@@ -154,14 +154,22 @@ class DataExportService {
           )
           .timeout(const Duration(seconds: 25));
 
-      final decoded = response.body.trim().isEmpty
-          ? null
-          : jsonDecode(response.body);
-      final payload = decoded is Map<String, dynamic>
-          ? decoded
-          : decoded is Map
-          ? Map<String, dynamic>.from(decoded)
-          : <String, dynamic>{};
+      // The worker answers in JSON, but a proxy or a platform-level failure can
+      // still return HTML. Never let that surface as "unexpected response".
+      Map<String, dynamic> payload = const <String, dynamic>{};
+      final rawBody = response.body.trim();
+      if (rawBody.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawBody);
+          if (decoded is Map<String, dynamic>) {
+            payload = decoded;
+          } else if (decoded is Map) {
+            payload = Map<String, dynamic>.from(decoded);
+          }
+        } on FormatException {
+          payload = const <String, dynamic>{};
+        }
+      }
 
       if (response.statusCode != 200 && response.statusCode != 202) {
         if (response.statusCode == 404) {
@@ -170,10 +178,28 @@ class DataExportService {
           );
         }
         final serverError = payload['error'];
+        if (serverError is String && serverError.trim().isNotEmpty) {
+          throw DataExportFailure(serverError);
+        }
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          throw const DataExportFailure(
+            'Your session expired. Sign in again and retry.',
+          );
+        }
+        if (response.statusCode == 429) {
+          throw const DataExportFailure(
+            'Too many export requests. Please try again later.',
+          );
+        }
         throw DataExportFailure(
-          serverError is String && serverError.trim().isNotEmpty
-              ? serverError
-              : 'Could not start your data export request. Please try again.',
+          'The export service is temporarily unavailable '
+          '(HTTP ${response.statusCode}). Please try again.',
+        );
+      }
+
+      if (payload.isEmpty) {
+        throw const DataExportFailure(
+          'The export service sent an empty response. Please try again.',
         );
       }
 
@@ -207,10 +233,6 @@ class DataExportService {
     } on TimeoutException {
       throw const DataExportFailure(
         'The export request timed out. Check your connection and try again.',
-      );
-    } on FormatException {
-      throw const DataExportFailure(
-        'The export service returned an unexpected response. Try again.',
       );
     } catch (_) {
       throw const DataExportFailure(
