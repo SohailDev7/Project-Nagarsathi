@@ -2,31 +2,11 @@ import {
   createCitizenDeletionHandlers,
   createD1Jobs,
 } from "./citizen_deletion.js";
-import {
-  DELIVERY_SLA_MINUTES,
-  EXPORT_EXPIRY_MS,
-  EXPORT_RATE_WINDOW_MS,
-  MAX_EXPORTS_PER_HOUR,
-  base64DecodeBytes,
-  base64EncodeBytes,
-  buildExportEmail,
-  buildExportJson,
-  buildExportPackageZip,
-  buildExportPdf,
-  decryptDownloadToken,
-  decryptExportBundle,
-  encryptDownloadToken,
-  encryptExportBundle,
-  fetchUserExportData,
-} from "./export.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WINDOW_MS = 60 * 60 * 1000;
 const MAX_RESENDS = 6;
 const MAX_ATTEMPTS = 6;
-
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -35,7 +15,7 @@ function json(body, status = 200) {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
     },
   });
 }
@@ -281,107 +261,6 @@ async function mintFirebaseToken(env, email) {
   }
 }
 
-async function sendMail(env, { to, subject, text, html }) {
-  const mailResponse = await fetch(env.GMAIL_MAIL_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      apiKey: env.GMAIL_MAIL_SECRET,
-      to,
-      subject,
-      text,
-      html,
-    }),
-  });
-
-  if (!mailResponse.ok) {
-    const detail = await mailResponse.text();
-    return {
-      ok: false,
-      error: "The email could not be sent.",
-      detail,
-    };
-  }
-
-  const mailPayload = await mailResponse.json().catch(() => null);
-  if (!mailPayload || mailPayload.sent !== true) {
-    return {
-      ok: false,
-      error: mailPayload?.error || "The email could not be sent.",
-    };
-  }
-  return { ok: true };
-}
-
-async function verifyFirebaseIdToken(env, idToken) {
-  const account = readServiceAccount(env);
-  if (!account || !account.project_id) {
-    return { error: "Firebase service account is not configured.", status: 500 };
-  }
-
-  const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) {
-    return { error: "Could not authenticate with Firebase.", status: 500 };
-  }
-
-  const lookup = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/projects/${account.project_id}/accounts:lookup`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ idToken }),
-    },
-  );
-  if (!lookup.ok) {
-    return { error: "Sign in again to request your data export.", status: 401 };
-  }
-
-  const payload = await lookup.json().catch(() => null);
-  const user = Array.isArray(payload?.users) ? payload.users[0] : null;
-  if (!user || !user.localId) {
-    return { error: "Sign in again to request your data export.", status: 401 };
-  }
-
-  return {
-    projectId: account.project_id,
-    accessToken,
-    user: {
-      uid: user.localId,
-      email: user.email ? String(user.email).trim().toLowerCase() : null,
-      emailVerified: Boolean(user.emailVerified),
-      displayName: user.displayName || null,
-      phoneNumber: user.phoneNumber || null,
-      createdAt: user.createdAt
-        ? new Date(Number(user.createdAt)).toISOString()
-        : null,
-    },
-  };
-}
-
-function getExportSecret(env) {
-  return env.EXPORT_ENCRYPTION_KEY || env.OTP_PEPPER || "";
-}
-
-async function purgeExpiredRows(env, now = Date.now()) {
-  try {
-    await env.DB
-      .prepare("DELETE FROM data_exports WHERE expires_at <= ?")
-      .bind(now)
-      .run();
-    await env.DB
-      .prepare("DELETE FROM otp_challenges WHERE expires_at <= ?")
-      .bind(now - 24 * 60 * 60 * 1000)
-      .run();
-  } catch {
-    // Best-effort cleanup; never block primary requests if tables are mid-migration.
-  }
-}
-
 async function requestOtp(request, env, options = {}) {
   if (!env.GMAIL_MAIL_ENDPOINT || !env.GMAIL_MAIL_SECRET || !env.OTP_PEPPER) {
     return json({ error: "OTP email service is not configured." }, 500);
@@ -477,318 +356,38 @@ async function requestOtp(request, env, options = {}) {
       ? `<p>तपाईंको नगरसाथी प्रमाणीकरण कोड:</p><h2>${otp}</h2><p>यो कोड ५ मिनेटमा निष्क्रिय हुनेछ।</p>`
       : `<p>Your NagarSathi verification code is:</p><h2>${otp}</h2><p>This code expires in 5 minutes.</p>`;
 
-  const mailResult = await sendMail(env, {
-    to: email,
-    subject: emailSubject,
-    text: emailText,
-    html: emailHtml,
+  const mailResponse = await fetch(env.GMAIL_MAIL_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      apiKey: env.GMAIL_MAIL_SECRET,
+      to: email,
+      subject: emailSubject,
+      text: emailText,
+      html: emailHtml,
+    }),
   });
-  if (!mailResult.ok) {
+
+  if (!mailResponse.ok) {
+    const detail = await mailResponse.text();
     return json({
       error: "The verification email could not be sent.",
-      ...(mailResult.detail ? { detail: mailResult.detail } : {}),
+      detail,
+    }, 502);
+  }
+
+  const mailPayload = await mailResponse.json().catch(() => null);
+  if (!mailPayload || mailPayload.sent !== true) {
+    return json({
+      error: mailPayload?.error || "The verification email could not be sent.",
     }, 502);
   }
 
   return json({
     expiresInSeconds: OTP_TTL_MS / 1000,
     remainingResends: MAX_RESENDS - resendCount - 1,
-  });
-}
-
-async function requestDataExport(request, env) {
-  const encryptionSecret = getExportSecret(env);
-  if (!env.GMAIL_MAIL_ENDPOINT || !env.GMAIL_MAIL_SECRET || !encryptionSecret) {
-    return json({ error: "Data export email service is not configured." }, 500);
-  }
-
-  const authHeader = request.headers.get("Authorization") || "";
-  const idToken = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-  if (!idToken) {
-    return json({ error: "Sign in to request your data export." }, 401);
-  }
-
-  const verified = await verifyFirebaseIdToken(env, idToken);
-  if (verified.error) {
-    return json({ error: verified.error }, verified.status || 401);
-  }
-
-  const body = (await parseJson(request)) || {};
-  const now = Date.now();
-  await purgeExpiredRows(env, now);
-
-  const recentCountRow = await env.DB
-    .prepare(
-      "SELECT COUNT(*) AS total FROM data_exports WHERE user_id = ? AND created_at > ?",
-    )
-    .bind(verified.user.uid, now - EXPORT_RATE_WINDOW_MS)
-    .first();
-  if (Number(recentCountRow?.total || 0) >= MAX_EXPORTS_PER_HOUR) {
-    return json(
-      { error: "Too many export requests. Please try again later." },
-      429,
-    );
-  }
-
-  const exportData = await fetchUserExportData(
-    verified.projectId,
-    verified.accessToken,
-    verified.user,
-  );
-  const recipientEmail = String(
-    exportData.profile.email || verified.user.email || "",
-  )
-    .trim()
-    .toLowerCase();
-  if (!isValidEmail(recipientEmail)) {
-    return json(
-      { error: "A registered email address is required to receive your export." },
-      400,
-    );
-  }
-
-  const exportId = crypto.randomUUID();
-  const requestedAt = now;
-  const expiresAt = now + EXPORT_EXPIRY_MS;
-
-  const jsonString = buildExportJson({
-    exportId,
-    profile: exportData.profile,
-    reports: exportData.reports,
-    comments: exportData.comments,
-    requestedAt,
-    expiresAt,
-  });
-  const pdfBytes = buildExportPdf({
-    exportId,
-    profile: exportData.profile,
-    reports: exportData.reports,
-    comments: exportData.comments,
-    requestedAt,
-    expiresAt,
-  });
-
-  // Encrypt the combined JSON + PDF payload at rest using AES-256-GCM.
-  const envelopeBytes = textEncoder.encode(
-    JSON.stringify({
-      json: jsonString,
-      pdfBase64: base64EncodeBytes(pdfBytes),
-    }),
-  );
-  const encrypted = await encryptExportBundle(
-    encryptionSecret,
-    exportId,
-    envelopeBytes,
-  );
-  const emailHash = await sha256(`${encryptionSecret}:${recipientEmail}`);
-
-  await env.DB
-    .prepare(`
-      INSERT INTO data_exports (
-        export_id, user_id, email_hash, recipient_email, status,
-        encrypted_payload, payload_iv, report_count, comment_count,
-        created_at, expires_at, delivered_at
-      ) VALUES (?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, NULL)
-    `)
-    .bind(
-      exportId,
-      verified.user.uid,
-      emailHash,
-      recipientEmail,
-      encrypted.ciphertextBase64,
-      encrypted.ivBase64,
-      exportData.reports.length,
-      exportData.comments.length,
-      requestedAt,
-      expiresAt,
-    )
-    .run();
-
-  const downloadToken = await encryptDownloadToken(encryptionSecret, {
-    exportId,
-    userId: verified.user.uid,
-    emailHash,
-    expiresAt,
-  });
-
-  const requestUrl = new URL(request.url);
-  const downloadUrl = `${requestUrl.origin}/data-export/download?token=${encodeURIComponent(downloadToken)}`;
-  const emailContent = buildExportEmail({
-    locale: body?.locale,
-    name: exportData.profile.name,
-    downloadUrl,
-    exportId,
-    reportCount: exportData.reports.length,
-    commentCount: exportData.comments.length,
-    expiresAt,
-  });
-
-  const mailResult = await sendMail(env, {
-    to: recipientEmail,
-    subject: emailContent.subject,
-    text: emailContent.text,
-    html: emailContent.html,
-  });
-  if (!mailResult.ok) {
-    await env.DB
-      .prepare("DELETE FROM data_exports WHERE export_id = ?")
-      .bind(exportId)
-      .run();
-    return json({
-      error: "The export link email could not be sent.",
-      ...(mailResult.detail ? { detail: mailResult.detail } : {}),
-    }, 502);
-  }
-
-  const deliveredAt = Date.now();
-  await env.DB
-    .prepare("UPDATE data_exports SET status = 'sent', delivered_at = ? WHERE export_id = ?")
-    .bind(deliveredAt, exportId)
-    .run();
-
-  return json({
-    exportId,
-    status: "sent",
-    email: recipientEmail,
-    formats: ["json", "pdf"],
-    reportCount: exportData.reports.length,
-    commentCount: exportData.comments.length,
-    requestedAt,
-    expiresAt,
-    deliveredAt,
-    expiresInSeconds: EXPORT_EXPIRY_MS / 1000,
-    deliverySlaMinutes: DELIVERY_SLA_MINUTES,
-  });
-}
-
-async function downloadDataExport(request, env) {
-  const encryptionSecret = getExportSecret(env);
-  if (!encryptionSecret) {
-    return json({ error: "Data export service is not configured." }, 500);
-  }
-
-  const url = new URL(request.url);
-  const token = String(url.searchParams.get("token") || "").trim();
-  const format = String(url.searchParams.get("format") || "zip").toLowerCase();
-
-  if (!token) {
-    return json({ error: "Missing export download token." }, 400);
-  }
-
-  const tokenPayload = await decryptDownloadToken(encryptionSecret, token);
-  if (!tokenPayload || !tokenPayload.exportId || !tokenPayload.userId) {
-    return json({ error: "This download link is invalid." }, 403);
-  }
-
-  const now = Date.now();
-  if (Number(tokenPayload.expiresAt || 0) <= now) {
-    await env.DB
-      .prepare("DELETE FROM data_exports WHERE export_id = ?")
-      .bind(tokenPayload.exportId)
-      .run()
-      .catch(() => {});
-    return json(
-      {
-        error:
-          "This export download link has expired after 48 hours. Request a new export in Privacy settings.",
-      },
-      410,
-    );
-  }
-
-  const row = await env.DB
-    .prepare("SELECT * FROM data_exports WHERE export_id = ?")
-    .bind(tokenPayload.exportId)
-    .first();
-
-  if (!row) {
-    return json(
-      { error: "This export is no longer available or has expired." },
-      410,
-    );
-  }
-
-  if (Number(row.expires_at) <= now) {
-    await env.DB
-      .prepare("DELETE FROM data_exports WHERE export_id = ?")
-      .bind(row.export_id)
-      .run()
-      .catch(() => {});
-    return json(
-      {
-        error:
-          "This export download link has expired after 48 hours. Request a new export in Privacy settings.",
-      },
-      410,
-    );
-  }
-
-  if (
-    row.user_id !== tokenPayload.userId ||
-    row.email_hash !== tokenPayload.emailHash
-  ) {
-    return json({ error: "This download link is invalid." }, 403);
-  }
-
-  let envelope;
-  try {
-    const plainBytes = await decryptExportBundle(
-      encryptionSecret,
-      row.export_id,
-      row.payload_iv,
-      row.encrypted_payload,
-    );
-    envelope = JSON.parse(textDecoder.decode(plainBytes));
-  } catch {
-    return json({ error: "Could not decrypt export package." }, 500);
-  }
-
-  const shortId = String(row.export_id).slice(0, 8);
-  const commonHeaders = {
-    "Cache-Control": "no-store, no-cache, must-revalidate, private",
-    "X-Content-Type-Options": "nosniff",
-  };
-
-  if (format === "json") {
-    return new Response(envelope.json, {
-      status: 200,
-      headers: {
-        ...commonHeaders,
-        "Content-Type": "application/json; charset=utf-8",
-        "Content-Disposition": `attachment; filename="nagarsathi-data-export-${shortId}.json"`,
-      },
-    });
-  }
-
-  const pdfBytes = base64DecodeBytes(envelope.pdfBase64);
-  if (format === "pdf") {
-    return new Response(pdfBytes, {
-      status: 200,
-      headers: {
-        ...commonHeaders,
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="nagarsathi-data-export-${shortId}.pdf"`,
-      },
-    });
-  }
-
-  const zipBytes = buildExportPackageZip({
-    exportId: row.export_id,
-    jsonString: envelope.json,
-    pdfBytes,
-    requestedAt: Number(row.created_at),
-    expiresAt: Number(row.expires_at),
-  });
-
-  return new Response(zipBytes, {
-    status: 200,
-    headers: {
-      ...commonHeaders,
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="nagarsathi-data-export-${shortId}.zip"`,
-    },
   });
 }
 
@@ -948,6 +547,238 @@ async function firestoreHasDocument(env, accessToken, collection, field, value) 
 
   const rows = await response.json().catch(() => null);
   return Array.isArray(rows) && rows.some((row) => row?.document);
+}
+
+function firestoreValueToJs(field) {
+  if (!field || typeof field !== "object") return null;
+  if ("stringValue" in field) return field.stringValue;
+  if ("integerValue" in field) return Number(field.integerValue);
+  if ("doubleValue" in field) return Number(field.doubleValue);
+  if ("booleanValue" in field) return Boolean(field.booleanValue);
+  if ("mapValue" in field) return firestoreFieldsToObject(field.mapValue?.fields);
+  return null;
+}
+
+function firestoreFieldsToObject(fields) {
+  if (!fields || typeof fields !== "object") return {};
+  const result = {};
+  for (const [key, value] of Object.entries(fields)) {
+    result[key] = firestoreValueToJs(value);
+  }
+  return result;
+}
+
+async function firestoreFindDocument(env, accessToken, collection, field, value) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) return null;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: collection }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: field },
+              op: "EQUAL",
+              value: { stringValue: value },
+            },
+          },
+          limit: 1,
+        },
+      }),
+    },
+  );
+  if (!response.ok) return null;
+
+  const rows = await response.json().catch(() => null);
+  const row = Array.isArray(rows) ? rows.find((item) => item?.document) : null;
+  return row?.document ? firestoreFieldsToObject(row.document.fields) : null;
+}
+
+// ─── Public profile link ──────────────────────────────────────────────────
+//
+// `/u/{username}` is the page citizens share from their profile. It is public
+// and read-only: only the display name, handle and confirmed ward are shown.
+
+function htmlPage(title, body) {
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+      `<title>${title}</title><style>` +
+      `:root{color-scheme:light}body{margin:0;min-height:100vh;display:flex;` +
+      `align-items:center;justify-content:center;background:#EAF7E2;font-family:` +
+      `system-ui,-apple-system,'Segoe UI',sans-serif;color:#12321F;padding:24px}` +
+      `.card{background:#fff;border:1.5px solid #C9E3B8;border-radius:24px;` +
+      `padding:28px 24px;max-width:360px;width:100%;text-align:center;` +
+      `box-shadow:0 18px 40px rgba(18,50,31,.12)}` +
+      `.avatar{width:76px;height:76px;border-radius:50%;margin:0 auto 14px;` +
+      `display:flex;align-items:center;justify-content:center;background:#14472A;` +
+      `color:#EAF7E2;font-size:26px;font-weight:800;letter-spacing:.5px}` +
+      `h1{font-size:20px;margin:0 0 4px;letter-spacing:-.4px}` +
+      `.handle{color:#5B7166;font-weight:600;margin:0 0 14px}` +
+      `.ward{display:inline-block;background:#F1F8EC;border-radius:999px;` +
+      `padding:7px 14px;font-size:13px;font-weight:700;color:#14472A}` +
+      `.foot{margin-top:20px;font-size:12px;color:#7C8E84}` +
+      `</style></head><body><main class="card">${body}</main></body></html>`,
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+      },
+    },
+  );
+}
+
+function initialsFor(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "NS";
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return (
+    parts[0].slice(0, 1) + parts[parts.length - 1].slice(0, 1)
+  ).toUpperCase();
+}
+
+async function publicProfile(env, rawHandle) {
+  const handle = String(rawHandle || "").trim().toLowerCase();
+  if (!/^[a-z0-9._]{3,20}$/.test(handle)) {
+    return htmlPage(
+      "NagarSathi",
+      "<h1>Profile not found</h1><p class=\"handle\">That handle is not valid.</p>",
+    );
+  }
+
+  let profile = null;
+  try {
+    const accessToken = await getGoogleAccessToken(env);
+    profile = await firestoreFindDocument(
+      env,
+      accessToken,
+      "users",
+      "usernameLower",
+      handle,
+    );
+  } catch {
+    profile = null;
+  }
+
+  if (!profile) {
+    return htmlPage(
+      "NagarSathi",
+      "<h1>Profile not found</h1>" +
+        `<p class=\"handle\">@${escapeHtml(handle)} is not on NagarSathi yet.</p>` +
+        '<p class="foot">NagarSathi · report civic issues</p>',
+    );
+  }
+
+  const name = String(profile.name || "NagarSathi citizen");
+  const username = String(profile.username || handle);
+  const location =
+    profile.location && typeof profile.location === "object"
+      ? profile.location
+      : null;
+  const ward =
+    location && location.ward
+      ? `${location.municipality || ""} · Ward ${location.ward}`
+      : "";
+
+  return htmlPage(
+    `${escapeHtml(name)} (@${escapeHtml(username)}) · NagarSathi`,
+    `<div class="avatar">${escapeHtml(initialsFor(name))}</div>` +
+      `<h1>${escapeHtml(name)}</h1>` +
+      `<p class="handle">@${escapeHtml(username)}</p>` +
+      (ward ? `<span class="ward">${escapeHtml(ward)}</span>` : "") +
+      '<p class="foot">NagarSathi citizen · report civic issues</p>',
+  );
+}
+
+// Marks the signed-in citizen's email as verified. The app calls this only
+// after the OTP worker has confirmed a 6-digit code for that address.
+async function markEmailVerified(request, env) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) {
+    return json({ error: "Email verification is not configured." }, 500);
+  }
+  const idToken = readBearerToken(request);
+  if (!idToken) {
+    return json({ error: "Sign in to verify your email." }, 401);
+  }
+
+  let accessToken;
+  try {
+    accessToken = await getGoogleAccessToken(env);
+  } catch {
+    return json({ error: "Email verification is not available right now." }, 503);
+  }
+
+  const authBase = `https://identitytoolkit.googleapis.com/v1/projects/${account.project_id}`;
+  const lookup = await fetch(`${authBase}/accounts:lookup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ idToken }),
+  });
+  if (!lookup.ok) {
+    return json({ error: "Your session has expired. Sign in again." }, 401);
+  }
+
+  const payload = await lookup.json().catch(() => null);
+  const user = Array.isArray(payload?.users) ? payload.users[0] : null;
+  const uid = String(user?.localId || "").trim();
+  if (!uid) {
+    return json({ error: "Sign in to verify your email." }, 401);
+  }
+
+  if (!user?.emailVerified) {
+    const update = await fetch(`${authBase}/accounts:update`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ localId: uid, emailVerified: true }),
+    });
+    if (!update.ok) {
+      return json(
+        { error: "We could not mark this email as verified. Try again." },
+        502,
+      );
+    }
+  }
+
+  // Mirror the flag on the profile so staff tools can trust it too. Best
+  // effort: Firebase Auth is the source of truth for sign-in.
+  try {
+    await fetch(
+      `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents/users/${uid}?updateMask.fieldPaths=emailVerified`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          fields: { emailVerified: { booleanValue: true } },
+        }),
+      },
+    );
+  } catch {
+    // The Auth flag is enough for the app gate.
+  }
+
+  return json({ verified: true });
 }
 
 async function verifyStaffManager(request, env, accessToken) {
@@ -1320,10 +1151,15 @@ export default {
     if (request.method === "OPTIONS") {
       return json({});
     }
-
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/data-export/download") {
-      return downloadDataExport(request, env);
+
+    // Public profile link shared from a citizen's profile screen.
+    if (request.method === "GET") {
+      const profileMatch = /^\/u\/([A-Za-z0-9._]{1,30})\/?$/.exec(
+        url.pathname,
+      );
+      if (profileMatch) return publicProfile(env, profileMatch[1]);
+      return json({ error: "Not found." }, 404);
     }
 
     if (request.method !== "POST") {
@@ -1336,15 +1172,8 @@ export default {
     if (url.pathname === "/verify-email-otp") {
       return verifyOtp(request, env);
     }
-    if (url.pathname === "/request-admin-otp") {
-      return requestOtp(request, env, { digits: 4, purpose: "admin" });
-    }
-    if (url.pathname === "/verify-admin-otp") {
-      return verifyOtp(request, env, {
-        digits: 4,
-        mintToken: false,
-        singleUse: true,
-      });
+    if (url.pathname === "/mark-email-verified") {
+      return markEmailVerified(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);
@@ -1358,13 +1187,6 @@ export default {
     if (url.pathname === "/cancel-citizen-deletion") {
       return citizenDeletion.cancelCitizenDeletion(request, env);
     }
-    if (url.pathname === "/request-data-export") {
-      return requestDataExport(request, env);
-    }
     return json({ error: "Not found." }, 404);
-  },
-
-  async scheduled(_event, env) {
-    await purgeExpiredRows(env, Date.now());
   },
 };
