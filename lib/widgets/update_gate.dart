@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/app_update.dart';
+import '../services/background_update_service.dart';
 import '../services/release_notification_service.dart';
 import '../services/shorebird_service.dart';
 import '../services/update_service.dart';
@@ -42,6 +43,12 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
       unawaited(_initReleaseNotifications());
       _runChecks();
     });
+
+    // Keeps a downloaded APK ready for the next update prompt and schedules the
+    // periodic check that downloads while the app is closed. Both are no-ops
+    // outside Android and when GitHub releases are not configured.
+    unawaited(BackgroundUpdateService.rememberInstalledVersion());
+    unawaited(BackgroundUpdateService.schedule());
   }
 
   Future<void> _initReleaseNotifications() async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/app_update.dart';
@@ -62,8 +64,26 @@ class _UpdateDialogState extends State<UpdateDialog>
   String? _error;
   String? _apkPath;
   bool _installerOpened = false;
+  bool _readyFromBackground = false;
 
   AppUpdate get _update => widget.update;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_reuseBackgroundDownload());
+  }
+
+  /// Uses an APK the periodic background job already downloaded, so the
+  /// citizen goes straight to the installer.
+  Future<void> _reuseBackgroundDownload() async {
+    final path = await widget.service.downloadedApkFor(_update);
+    if (!mounted || path == null) return;
+    setState(() {
+      _apkPath = path;
+      _readyFromBackground = true;
+    });
+  }
 
   /// Required updates cannot be dismissed, so no hold gesture is offered.
   bool get _canHoldToCancel => !_update.isPriority;
@@ -83,15 +103,18 @@ class _UpdateDialogState extends State<UpdateDialog>
     });
 
     try {
-      final path = await widget.service.downloadApk(
-        _update,
-        onProgress: (progress) {
-          if (mounted) setState(() => _progress = progress);
-        },
-      );
-      if (!mounted) return;
+      var path = _apkPath;
+      if (path == null) {
+        path = await widget.service.downloadApk(
+          _update,
+          onProgress: (progress) {
+            if (mounted) setState(() => _progress = progress);
+          },
+        );
+        if (!mounted) return;
+        _apkPath = path;
+      }
 
-      _apkPath = path;
       await widget.service.installApk(path);
       if (!mounted) return;
 
@@ -273,6 +296,9 @@ class _UpdateDialogState extends State<UpdateDialog>
                 _update.isPriority
                     ? 'NagarSathi ${_update.version.display} must be installed '
                           'to keep using the app.'
+                    : _readyFromBackground
+                    ? 'NagarSathi ${_update.version.display} was downloaded in '
+                          'the background and is ready to install.'
                     : 'NagarSathi ${_update.version.display} is ready. Download '
                           'is $_sizeLabel.',
                 style: const TextStyle(
@@ -515,23 +541,37 @@ class _UpdateDialogState extends State<UpdateDialog>
         _ErrorBox(message: _error!),
         const SizedBox(height: 14),
       ],
-      const _NoticeRow(
-        icon: Icons.wifi_rounded,
-        title: 'Use Wi-Fi if you can',
-        detail: 'A mobile-data download of this update may cost you.',
-      ),
-      const SizedBox(height: 8),
-      const _NoticeRow(
-        icon: Icons.phone_iphone_rounded,
-        title: 'Keep NagarSathi open',
-        detail: "Don't switch apps until the installer appears.",
-      ),
+      if (_readyFromBackground)
+        const _NoticeRow(
+          icon: Icons.download_done_rounded,
+          title: 'Already downloaded',
+          detail:
+              'NagarSathi fetched this update while the app was closed, so '
+              'installing only takes a moment.',
+        )
+      else ...[
+        const _NoticeRow(
+          icon: Icons.wifi_rounded,
+          title: 'Use Wi-Fi if you can',
+          detail: 'A mobile-data download of this update may cost you.',
+        ),
+        const SizedBox(height: 8),
+        const _NoticeRow(
+          icon: Icons.phone_iphone_rounded,
+          title: 'Keep NagarSathi open',
+          detail: "Don't switch apps until the installer appears.",
+        ),
+      ],
       const SizedBox(height: 18),
       if (_update.isPriority) ...[
         NsPrimaryButton(
-          label: _error == null ? 'Update now' : 'Try again',
+          label: _readyFromBackground
+              ? 'Install update'
+              : (_error == null ? 'Update now' : 'Try again'),
           onPressed: _updateNow,
-          icon: Icons.download_rounded,
+          icon: _readyFromBackground
+              ? Icons.system_update_alt_rounded
+              : Icons.download_rounded,
         ),
         const SizedBox(height: 12),
         const Text(
@@ -570,7 +610,9 @@ class _UpdateDialogState extends State<UpdateDialog>
             const SizedBox(width: 10),
             Expanded(
               child: NsPrimaryButton(
-                label: _error == null ? 'Update' : 'Retry',
+                label: _readyFromBackground
+                    ? 'Install'
+                    : (_error == null ? 'Update' : 'Retry'),
                 onPressed: _updateNow,
               ),
             ),
