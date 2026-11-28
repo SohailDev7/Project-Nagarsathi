@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/screens/delete_profile_screen.dart';
 import 'package:projectnagarsathi/screens/home_screen.dart';
 import 'package:projectnagarsathi/screens/login_screen.dart';
+import 'package:projectnagarsathi/screens/settings_screen.dart';
 import 'package:projectnagarsathi/services/auth_service.dart';
 import 'package:projectnagarsathi/theme/app_theme.dart';
 import 'package:projectnagarsathi/widgets/ns_deactivated_account_dialog.dart';
@@ -89,9 +90,15 @@ Future<void> _openDeletion(
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('home-avatar')));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.byKey(const Key('delete-my-profile')));
+  await tester.tap(find.byKey(const Key('open-settings')));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('delete-my-profile')));
+  await tester.scrollUntilVisible(
+    find.byKey(const Key('settings-delete-profile')),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('settings-delete-profile')));
   await tester.pumpAndSettle();
   expect(find.byType(DeleteProfileScreen), findsOneWidget);
   expect(auth.deletionCalls, 0);
@@ -124,7 +131,8 @@ void main() {
       expect(find.text('Confirm your password'), findsOneWidget);
       await _tap(tester, find.text('Keep my profile'));
       expect(find.byType(DeleteProfileScreen), findsNothing);
-      expect(find.byType(HomeScreen), findsOneWidget);
+      // Deletion is opened from Settings, so cancelling lands back there.
+      expect(find.byType(SettingsScreen), findsOneWidget);
       expect(auth.deletionCalls, 0);
     },
   );
@@ -234,53 +242,49 @@ void main() {
     expect(find.text('Profile deleted'), findsOneWidget);
   });
 
-  testWidgets(
-    'a deactivated account is stopped before it enters the app',
-    (tester) async {
-      final auth = _DeactivatedAuth();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildAppTheme(),
-          home: LoginScreen(authService: auth),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextFormField).first,
-        'citizen@example.com',
-      );
-      await tester.enterText(
-        find.byType(TextFormField).last,
-        'correct-password',
-      );
-      await tester.tap(find.byType(NsPrimaryButton).first);
-      await tester.pumpAndSettle();
+  testWidgets('a deactivated account is stopped before it enters the app', (
+    tester,
+  ) async {
+    final auth = _DeactivatedAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: LoginScreen(authService: auth),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'citizen@example.com',
+    );
+    await tester.enterText(find.byType(TextFormField).last, 'correct-password');
+    await tester.tap(find.byType(NsPrimaryButton).first);
+    await tester.pumpAndSettle();
 
-      expect(auth.signInCalls, 1);
-      expect(
-        find.text('Your account is being processed for deletion'),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('deactivated-log-in')), findsOneWidget);
-      expect(find.byKey(const Key('deactivated-continue')), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+    expect(auth.signInCalls, 1);
+    expect(
+      find.text('Your account is being processed for deletion'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('deactivated-log-in')), findsOneWidget);
+    expect(find.byKey(const Key('deactivated-continue')), findsOneWidget);
+    expect(find.byType(HomeScreen), findsNothing);
 
-      await tester.tap(find.byKey(const Key('deactivated-continue')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('deactivated-continue')));
+    await tester.pumpAndSettle();
 
-      expect(auth.cancels, 0);
-      expect(
-        find.text('Your account is being processed for deletion'),
-        findsNothing,
-      );
-      expect(find.byType(HomeScreen), findsNothing);
-      expect(find.byType(LoginScreen), findsOneWidget);
-      expect(
-        find.textContaining('Your account stays deactivated'),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(auth.cancels, 0);
+    expect(
+      find.text('Your account is being processed for deletion'),
+      findsNothing,
+    );
+    expect(find.byType(HomeScreen), findsNothing);
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(
+      find.textContaining('Your account stays deactivated'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('logging in from the notice cancels the deletion', (
     tester,

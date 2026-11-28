@@ -147,4 +147,61 @@ abstract final class Validators {
       return null;
     };
   }
+
+  /// Maximum allowed avatar upload size (5 MB).
+  static const int maxAvatarBytes = 5 * 1024 * 1024;
+
+  static final _profanityPattern = RegExp(
+    r'\b(fuck|shit|bitch|asshole|bastard|dick|cunt|slut|whore|idiot|moron|stupid|dumbass|motherfucker|randi|muji|madarchod|bhenchod|chutiya)\b',
+    caseSensitive: false,
+  );
+
+  /// Enforces a 3 to 40 character display name without offensive language.
+  static String? displayName(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.length < 3 || trimmed.length > 40) {
+      return 'Display name must be between 3 and 40 characters';
+    }
+    if (_profanityPattern.hasMatch(trimmed)) {
+      return 'Display name contains inappropriate language';
+    }
+    return null;
+  }
+
+  /// Image extensions the avatar picker accepts.
+  static const avatarImageExtensions = {'.jpg', '.jpeg', '.png', '.webp'};
+
+  static const _avatarMimeTypes = {
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+  };
+
+  /// Validates that an avatar upload is JPEG/PNG/WebP and at most 5 MB.
+  ///
+  /// Some Android gallery providers hand back a cached file with no extension,
+  /// so [mimeType] is used as a fallback when the name has none.
+  static String? validateAvatarFile({
+    required String fileName,
+    required int byteLength,
+    String? mimeType,
+  }) {
+    final lower = fileName.trim().toLowerCase();
+    final dot = lower.lastIndexOf('.');
+    final extension = dot > 0 ? lower.substring(dot) : '';
+    final mime = mimeType?.trim().toLowerCase() ?? '';
+    final hasKnownExtension = avatarImageExtensions.contains(extension);
+    final hasKnownMime = _avatarMimeTypes.contains(mime);
+    if (!hasKnownExtension && !(extension.isEmpty && hasKnownMime)) {
+      return 'Only JPEG, PNG and WebP images are supported';
+    }
+    if (byteLength <= 0) {
+      return 'Selected image file is empty';
+    }
+    if (byteLength > maxAvatarBytes) {
+      return 'Profile photo must be 5 MB or smaller';
+    }
+    return null;
+  }
 }

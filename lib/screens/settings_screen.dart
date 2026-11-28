@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import 'delete_profile_screen.dart';
 
 /// Preferences for language, appearance, App Lock, and privacy data export.
 ///
@@ -27,6 +28,7 @@ class SettingsScreen extends StatefulWidget {
     this.sessionService = const SessionService(),
     this.biometricService,
     this.dataExportService,
+    this.authService = const AuthService(),
   });
 
   /// Injectable for tests; defaults to the app-wide controller.
@@ -36,6 +38,9 @@ class SettingsScreen extends StatefulWidget {
   final SessionService sessionService;
   final BiometricService? biometricService;
   final DataExportService? dataExportService;
+
+  /// Passed to [DeleteProfileScreen] so the citizen deletes their own profile.
+  final AuthService authService;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -129,6 +134,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(context.l10n.staffPasswordChanged)));
+  }
+
+  Future<void> _openDeleteProfile() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DeleteProfileScreen(authService: widget.authService),
+      ),
+    );
   }
 
   Future<void> _setAppLock(bool next) async {
@@ -231,7 +244,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         _latestExport = exportRequest;
         _registeredEmail = exportRequest.email;
       });
-      _showSecurityMessage(strings.dataExportSuccessMessage(exportRequest.email));
+      _showSecurityMessage(
+        strings.dataExportSuccessMessage(exportRequest.email),
+      );
     } on DataExportFailure catch (error) {
       if (!mounted) return;
       setState(() {
@@ -454,6 +469,39 @@ class _SettingsScreenState extends State<SettingsScreen>
                         color: tokens.muted,
                       ),
                     ),
+                    // Staff and super admins have no citizen profile to delete.
+                    if (_staffSession == null) ...[
+                      const SizedBox(height: 32),
+                      Text(
+                        'Account',
+                        style: TextStyle(
+                          fontSize: 26,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.7,
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Deleting your profile removes your reports, comments '
+                        'and saved details. You will be asked to confirm first.',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          height: 1.45,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      NsOutlineButton(
+                        key: const Key('settings-delete-profile'),
+                        label: 'Delete my profile',
+                        icon: Icons.person_remove_outlined,
+                        tone: NsOutlineTone.danger,
+                        onPressed: _openDeleteProfile,
+                      ),
+                    ],
                   ],
                 );
               },
