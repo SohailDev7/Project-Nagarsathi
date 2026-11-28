@@ -112,9 +112,7 @@ void main() {
         'email': 'sita@example.com',
         'status': 'sent',
         'requestedAt': past.millisecondsSinceEpoch,
-        'expiresAt': past
-            .add(const Duration(hours: 48))
-            .millisecondsSinceEpoch,
+        'expiresAt': past.add(const Duration(hours: 48)).millisecondsSinceEpoch,
       });
 
       expect(loaded.status, DataExportStatus.expired);
@@ -201,258 +199,291 @@ void main() {
   });
 
   group('DataExportService', () {
-    test('sends authenticated request, persists result, and loads latest export', () async {
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final expires = now + const Duration(hours: 48).inMilliseconds;
-      late Map<String, String> capturedHeaders;
-      late Map<String, dynamic> capturedBody;
+    test(
+      'sends authenticated request, persists result, and loads latest export',
+      () async {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final expires = now + const Duration(hours: 48).inMilliseconds;
+        late Map<String, String> capturedHeaders;
+        late Map<String, dynamic> capturedBody;
 
-      final client = MockClient((request) async {
-        expect(request.url.toString(), 'https://api.example.test/request-data-export');
-        capturedHeaders = request.headers;
-        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
-        return http.Response(
-          jsonEncode(<String, dynamic>{
-            'exportId': 'exp-srv-1',
-            'status': 'sent',
-            'email': 'ram@example.com',
-            'formats': ['json', 'pdf'],
-            'reportCount': 4,
-            'commentCount': 7,
-            'requestedAt': now,
-            'expiresAt': expires,
-            'deliveredAt': now,
-            'deliverySlaMinutes': 15,
-          }),
-          200,
-        );
-      });
+        final client = MockClient((request) async {
+          expect(
+            request.url.toString(),
+            'https://api.example.test/request-data-export',
+          );
+          capturedHeaders = request.headers;
+          capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'exportId': 'exp-srv-1',
+              'status': 'sent',
+              'email': 'ram@example.com',
+              'formats': ['json', 'pdf'],
+              'reportCount': 4,
+              'commentCount': 7,
+              'requestedAt': now,
+              'expiresAt': expires,
+              'deliveredAt': now,
+              'deliverySlaMinutes': 15,
+            }),
+            200,
+          );
+        });
 
-      final service = DataExportService(
-        client: client,
-        workerUrl: 'https://api.example.test',
-        userContextLoader: () async => const DataExportUserContext(
-          uid: 'uid-ram',
-          email: 'ram@example.com',
-          idToken: 'firebase-id-token-xyz',
-          displayName: 'Ram',
-        ),
-      );
-
-      final result = await service.requestExport(locale: 'en');
-      expect(capturedHeaders['Authorization'], 'Bearer firebase-id-token-xyz');
-      expect(capturedBody['locale'], 'en');
-      expect(result.exportId, 'exp-srv-1');
-      expect(result.status, DataExportStatus.sent);
-      expect(result.reportCount, 4);
-      expect(result.commentCount, 7);
-
-      final cached = await service.loadLatestExport();
-      expect(cached, isNotNull);
-      expect(cached!.exportId, 'exp-srv-1');
-      expect(cached.email, 'ram@example.com');
-    });
-
-    test('throws DataExportFailure when unauthenticated or server returns error', () async {
-      final unauthService = DataExportService(
-        userContextLoader: () async => null,
-      );
-      await expectLater(
-        unauthService.requestExport(),
-        throwsA(isA<DataExportFailure>()),
-      );
-
-      final errorClient = MockClient(
-        (_) async => http.Response(
-          jsonEncode(<String, String>{'error': 'Too many export requests.'}),
-          429,
-        ),
-      );
-      final rateLimitedService = DataExportService(
-        client: errorClient,
-        workerUrl: 'https://api.example.test',
-        userContextLoader: () async => const DataExportUserContext(
-          uid: 'uid-1',
-          email: 'ram@example.com',
-          idToken: 'token',
-        ),
-      );
-      await expectLater(
-        rateLimitedService.requestExport(),
-        throwsA(
-          predicate<DataExportFailure>(
-            (e) => e.message == 'Too many export requests.',
+        final service = DataExportService(
+          client: client,
+          workerUrl: 'https://api.example.test',
+          userContextLoader: () async => const DataExportUserContext(
+            uid: 'uid-ram',
+            email: 'ram@example.com',
+            idToken: 'firebase-id-token-xyz',
+            displayName: 'Ram',
           ),
-        ),
-      );
-    });
+        );
+
+        final result = await service.requestExport(locale: 'en');
+        expect(
+          capturedHeaders['Authorization'],
+          'Bearer firebase-id-token-xyz',
+        );
+        expect(capturedBody['locale'], 'en');
+        expect(result.exportId, 'exp-srv-1');
+        expect(result.status, DataExportStatus.sent);
+        expect(result.reportCount, 4);
+        expect(result.commentCount, 7);
+
+        final cached = await service.loadLatestExport();
+        expect(cached, isNotNull);
+        expect(cached!.exportId, 'exp-srv-1');
+        expect(cached.email, 'ram@example.com');
+      },
+    );
+
+    test(
+      'throws DataExportFailure when unauthenticated or server returns error',
+      () async {
+        final unauthService = DataExportService(
+          userContextLoader: () async => null,
+        );
+        await expectLater(
+          unauthService.requestExport(),
+          throwsA(isA<DataExportFailure>()),
+        );
+
+        final errorClient = MockClient(
+          (_) async => http.Response(
+            jsonEncode(<String, String>{'error': 'Too many export requests.'}),
+            429,
+          ),
+        );
+        final rateLimitedService = DataExportService(
+          client: errorClient,
+          workerUrl: 'https://api.example.test',
+          userContextLoader: () async => const DataExportUserContext(
+            uid: 'uid-1',
+            email: 'ram@example.com',
+            idToken: 'token',
+          ),
+        );
+        await expectLater(
+          rateLimitedService.requestExport(),
+          throwsA(
+            predicate<DataExportFailure>(
+              (e) => e.message == 'Too many export requests.',
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('SettingsScreen Privacy & Download My Data UI', () {
-    testWidgets('Download My Data button initiates export and shows 48h expiry summary', (
-      tester,
-    ) async {
-      usePhoneSurface(tester);
-      final themeController = ThemeController(ThemeMode.light);
-      final langController = LanguageController(AppLocale.en);
-      addTearDown(themeController.dispose);
-      addTearDown(langController.dispose);
+    testWidgets(
+      'Download My Data button initiates export and shows 48h expiry summary',
+      (tester) async {
+        usePhoneSurface(tester);
+        final themeController = ThemeController(ThemeMode.light);
+        final langController = LanguageController(AppLocale.en);
+        addTearDown(themeController.dispose);
+        addTearDown(langController.dispose);
 
-      final fakeService = _FakeDataExportService(
-        email: 'sita@nagarsathi.app',
-      );
-
-      await tester.pumpWidget(
-        AppStringsScope(
-          strings: AppStrings.forLocale(AppLocale.en),
-          child: MaterialApp(
-            theme: buildAppTheme(),
-            home: SettingsScreen(
-              controller: themeController,
-              languageController: langController,
-              dataExportService: fakeService,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final downloadButton = find.byKey(const Key('download-my-data-button'));
-      await tester.scrollUntilVisible(
-        downloadButton,
-        250,
-        scrollable: find.byType(Scrollable),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Privacy'), findsOneWidget);
-      expect(find.text('Download My Data'), findsOneWidget);
-      expect(find.text('Formats: JSON & PDF archive'), findsOneWidget);
-      expect(
-        find.text('Download link expires automatically after 48 hours'),
-        findsOneWidget,
-      );
-
-      await tester.tap(downloadButton);
-      await tester.pumpAndSettle();
-
-      expect(fakeService.requestCalls, 1);
-      expect(fakeService.lastLocale, 'en');
-      expect(find.text('EMAIL SENT'), findsOneWidget);
-      expect(find.text('Sent to sita@nagarsathi.app'), findsOneWidget);
-      expect(find.text('3 report(s) · 5 comment(s)'), findsOneWidget);
-      expect(
-        find.byKey(const Key('data-export-summary-box')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('shows EXPIRED badge when previous export exceeded 48 hours and renders error cleanly', (
-      tester,
-    ) async {
-      usePhoneSurface(tester);
-      final themeController = ThemeController(ThemeMode.dark);
-      final langController = LanguageController(AppLocale.en);
-      addTearDown(themeController.dispose);
-      addTearDown(langController.dispose);
-
-      final past = DateTime.now().subtract(const Duration(hours: 50));
-      final fakeService = _FakeDataExportService(
-        email: 'sita@nagarsathi.app',
-        initialExport: DataExportRequest(
-          exportId: 'exp-expired',
-          userId: 'uid-1',
+        final fakeService = _FakeDataExportService(
           email: 'sita@nagarsathi.app',
-          status: DataExportStatus.expired,
-          requestedAt: past,
-          expiresAt: past.add(const Duration(hours: 48)),
-          reportCount: 1,
-          commentCount: 0,
-        ),
-        errorToThrow: const DataExportFailure('Could not reach export server.'),
-      );
+        );
 
-      await tester.pumpWidget(
-        AppStringsScope(
-          strings: AppStrings.forLocale(AppLocale.en),
-          child: MaterialApp(
-            theme: buildAppTheme(brightness: Brightness.dark),
-            home: SettingsScreen(
-              controller: themeController,
-              languageController: langController,
-              dataExportService: fakeService,
+        await tester.pumpWidget(
+          AppStringsScope(
+            strings: AppStrings.forLocale(AppLocale.en),
+            child: MaterialApp(
+              theme: buildAppTheme(),
+              home: SettingsScreen(
+                controller: themeController,
+                languageController: langController,
+                dataExportService: fakeService,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final downloadButton = find.byKey(const Key('download-my-data-button'));
-      await tester.scrollUntilVisible(
-        downloadButton,
-        250,
-        scrollable: find.byType(Scrollable),
-      );
-      await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Privacy'),
+          250,
+          scrollable: find.byType(Scrollable),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Privacy'), findsOneWidget);
 
-      expect(find.text('EXPIRED'), findsOneWidget);
-      expect(
-        find.text('Link expired after 48 hours. Request a new export anytime.'),
-        findsOneWidget,
-      );
+        final downloadButton = find.byKey(const Key('download-my-data-button'));
+        await tester.scrollUntilVisible(
+          downloadButton,
+          250,
+          scrollable: find.byType(Scrollable),
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(downloadButton);
-      await tester.pumpAndSettle();
+        expect(find.text('Download My Data'), findsOneWidget);
+        expect(find.text('Formats: JSON & PDF archive'), findsOneWidget);
+        expect(
+          find.text('Download link expires automatically after 48 hours'),
+          findsOneWidget,
+        );
 
-      expect(find.text('Could not reach export server.'), findsWidgets);
-    });
+        await tester.tap(downloadButton);
+        await tester.pumpAndSettle();
 
-    testWidgets('supports Nepali locale in Privacy & Download My Data section', (
-      tester,
-    ) async {
-      usePhoneSurface(tester);
-      final themeController = ThemeController(ThemeMode.light);
-      final langController = LanguageController(AppLocale.ne);
-      addTearDown(themeController.dispose);
-      addTearDown(langController.dispose);
+        expect(fakeService.requestCalls, 1);
+        expect(fakeService.lastLocale, 'en');
+        expect(find.text('EMAIL SENT'), findsOneWidget);
+        expect(find.text('Sent to sita@nagarsathi.app'), findsOneWidget);
+        expect(find.text('3 report(s) · 5 comment(s)'), findsOneWidget);
+        expect(
+          find.byKey(const Key('data-export-summary-box')),
+          findsOneWidget,
+        );
+      },
+    );
 
-      final fakeService = _FakeDataExportService(
-        email: 'sita@nagarsathi.app',
-      );
-      final neStrings = AppStrings.forLocale(AppLocale.ne);
+    testWidgets(
+      'shows EXPIRED badge when previous export exceeded 48 hours and renders error cleanly',
+      (tester) async {
+        usePhoneSurface(tester);
+        final themeController = ThemeController(ThemeMode.dark);
+        final langController = LanguageController(AppLocale.en);
+        addTearDown(themeController.dispose);
+        addTearDown(langController.dispose);
 
-      await tester.pumpWidget(
-        AppStringsScope(
-          strings: neStrings,
-          child: MaterialApp(
-            theme: buildAppTheme(),
-            home: SettingsScreen(
-              controller: themeController,
-              languageController: langController,
-              dataExportService: fakeService,
+        final past = DateTime.now().subtract(const Duration(hours: 50));
+        final fakeService = _FakeDataExportService(
+          email: 'sita@nagarsathi.app',
+          initialExport: DataExportRequest(
+            exportId: 'exp-expired',
+            userId: 'uid-1',
+            email: 'sita@nagarsathi.app',
+            status: DataExportStatus.expired,
+            requestedAt: past,
+            expiresAt: past.add(const Duration(hours: 48)),
+            reportCount: 1,
+            commentCount: 0,
+          ),
+          errorToThrow: const DataExportFailure(
+            'Could not reach export server.',
+          ),
+        );
+
+        await tester.pumpWidget(
+          AppStringsScope(
+            strings: AppStrings.forLocale(AppLocale.en),
+            child: MaterialApp(
+              theme: buildAppTheme(brightness: Brightness.dark),
+              home: SettingsScreen(
+                controller: themeController,
+                languageController: langController,
+                dataExportService: fakeService,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final downloadButton = find.byKey(const Key('download-my-data-button'));
-      await tester.scrollUntilVisible(
-        downloadButton,
-        250,
-        scrollable: find.byType(Scrollable),
-      );
-      await tester.pumpAndSettle();
+        final downloadButton = find.byKey(const Key('download-my-data-button'));
+        await tester.scrollUntilVisible(
+          downloadButton,
+          250,
+          scrollable: find.byType(Scrollable),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text(neStrings.privacyTitle), findsOneWidget);
-      expect(find.text(neStrings.downloadMyData), findsOneWidget);
+        expect(find.text('EXPIRED'), findsOneWidget);
+        expect(
+          find.text(
+            'Link expired after 48 hours. Request a new export anytime.',
+          ),
+          findsOneWidget,
+        );
 
-      await tester.tap(downloadButton);
-      await tester.pumpAndSettle();
+        await tester.tap(downloadButton);
+        await tester.pumpAndSettle();
 
-      expect(fakeService.requestCalls, 1);
-      expect(fakeService.lastLocale, 'ne');
-      expect(find.text(neStrings.dataExportEmailSentBadge), findsOneWidget);
-    });
+        expect(find.text('Could not reach export server.'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'supports Nepali locale in Privacy & Download My Data section',
+      (tester) async {
+        usePhoneSurface(tester);
+        final themeController = ThemeController(ThemeMode.light);
+        final langController = LanguageController(AppLocale.ne);
+        addTearDown(themeController.dispose);
+        addTearDown(langController.dispose);
+
+        final fakeService = _FakeDataExportService(
+          email: 'sita@nagarsathi.app',
+        );
+        final neStrings = AppStrings.forLocale(AppLocale.ne);
+
+        await tester.pumpWidget(
+          AppStringsScope(
+            strings: neStrings,
+            child: MaterialApp(
+              theme: buildAppTheme(),
+              home: SettingsScreen(
+                controller: themeController,
+                languageController: langController,
+                dataExportService: fakeService,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text(neStrings.privacyTitle),
+          250,
+          scrollable: find.byType(Scrollable),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(neStrings.privacyTitle), findsOneWidget);
+
+        final downloadButton = find.byKey(const Key('download-my-data-button'));
+        await tester.scrollUntilVisible(
+          downloadButton,
+          250,
+          scrollable: find.byType(Scrollable),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(neStrings.downloadMyData), findsOneWidget);
+
+        await tester.tap(downloadButton);
+        await tester.pumpAndSettle();
+
+        expect(fakeService.requestCalls, 1);
+        expect(fakeService.lastLocale, 'ne');
+        expect(find.text(neStrings.dataExportEmailSentBadge), findsOneWidget);
+      },
+    );
   });
 }

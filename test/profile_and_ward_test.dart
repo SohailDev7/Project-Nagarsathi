@@ -22,12 +22,36 @@ void main() {
       expect(Validators.displayName('a' * 40), isNull);
     });
 
-    test('validateAvatarFile allows JPEG/PNG up to 5MB and rejects others', () {
+    test('validateAvatarFile allows JPEG/PNG/WebP up to 5MB', () {
+      expect(
+        Validators.validateAvatarFile(fileName: 'avatar.gif', byteLength: 1024),
+        isNotNull,
+      );
       expect(
         Validators.validateAvatarFile(
-          fileName: 'avatar.gif',
-          byteLength: 1024,
+          fileName: 'avatar.webp',
+          byteLength: 2048,
         ),
+        isNull,
+      );
+      expect(
+        Validators.validateAvatarFile(
+          fileName: 'picked-photo',
+          byteLength: 2048,
+          mimeType: 'image/webp',
+        ),
+        isNull,
+      );
+      expect(
+        Validators.validateAvatarFile(
+          fileName: 'picked-photo',
+          byteLength: 2048,
+          mimeType: 'image/gif',
+        ),
+        isNotNull,
+      );
+      expect(
+        Validators.validateAvatarFile(fileName: 'avatar.webp', byteLength: 0),
         isNotNull,
       );
       expect(
@@ -74,10 +98,10 @@ void main() {
       final parsed = UserProfile.fromMap('u1', profile.toFirestoreMap());
       expect(parsed.displayName, 'Preeti Tamg');
       expect(parsed.homeWard, 10);
-      expect(
-        parsed.notificationChannels,
-        {NotificationChannel.push, NotificationChannel.email},
-      );
+      expect(parsed.notificationChannels, {
+        NotificationChannel.push,
+        NotificationChannel.email,
+      });
     });
   });
 
@@ -93,25 +117,24 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: ProfileScreen(),
-        ),
-      );
+      await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
       await tester.pump();
 
       // Update display name
       await tester.enterText(find.byType(TextFormField).first, 'Prachi Shahi');
       await tester.tap(find.text('Save display name'));
       await tester.pump();
-      expect(ProfileService.instance.notifier.value?.displayName, 'Prachi Shahi');
+      expect(
+        ProfileService.instance.notifier.value?.displayName,
+        'Prachi Shahi',
+      );
 
       // Reset avatar to default
       await tester.tap(find.text('Reset avatar'));
       await tester.pump();
       expect(ProfileService.instance.notifier.value?.hasCustomAvatar, isFalse);
 
-      // Select Ward 10 from dropdown and toggle SMS & Email
+      // Select Ward 10 from dropdown and toggle Email on
       await tester.drag(find.byType(ListView), const Offset(0, -400));
       await tester.pump();
       await tester.tap(find.byKey(const Key('home-ward-dropdown')));
@@ -121,7 +144,7 @@ void main() {
 
       await tester.drag(find.byType(ListView), const Offset(0, -250));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('channel-checkbox-sms')));
+      await tester.tap(find.byKey(const Key('channel-checkbox-email')));
       await tester.pump();
 
       await tester.tap(find.text('Save preferences'));
@@ -129,24 +152,25 @@ void main() {
 
       final saved = ProfileService.instance.notifier.value;
       expect(saved?.homeWard, 10);
-      expect(saved?.notificationChannels.contains(NotificationChannel.sms), isTrue);
+      expect(
+        saved?.notificationChannels.contains(NotificationChannel.email),
+        isTrue,
+      );
+      expect(
+        NotificationChannel.values.map((c) => c.key),
+        isNot(contains('sms')),
+      );
     });
 
     testWidgets('HomeScreen defaults feed to saved homeWard and updates live', (
       tester,
     ) async {
       ProfileService.instance.setForTest(
-        const UserProfile(
-          uid: 'u1',
-          displayName: 'Preeti Tamg',
-          homeWard: 10,
-        ),
+        const UserProfile(uid: 'u1', displayName: 'Preeti Tamg', homeWard: 10),
       );
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: HomeScreen(initialName: 'Preeti Tamg'),
-        ),
+        const MaterialApp(home: HomeScreen(initialName: 'Preeti Tamg')),
       );
       await tester.pump();
 
@@ -155,11 +179,7 @@ void main() {
 
       // Simulate immediate profile update (US-09)
       ProfileService.instance.setForTest(
-        const UserProfile(
-          uid: 'u1',
-          displayName: 'Prachi Shahi',
-          homeWard: 10,
-        ),
+        const UserProfile(uid: 'u1', displayName: 'Prachi Shahi', homeWard: 10),
       );
       await tester.pump();
 

@@ -1,7 +1,6 @@
 /// Notification delivery channels a citizen can subscribe to in their profile.
 enum NotificationChannel {
   push('push', 'Push notifications'),
-  sms('sms', 'SMS alerts'),
   email('email', 'Email updates');
 
   const NotificationChannel(this.key, this.label);
@@ -63,8 +62,9 @@ class UserProfile {
     return UserProfile(
       uid: uid ?? this.uid,
       displayName: displayName ?? this.displayName,
-      localPhotoPath:
-          clearLocalPhotoPath ? null : (localPhotoPath ?? this.localPhotoPath),
+      localPhotoPath: clearLocalPhotoPath
+          ? null
+          : (localPhotoPath ?? this.localPhotoPath),
       photoUrl: clearPhotoUrl ? null : (photoUrl ?? this.photoUrl),
       homeMunicipality: homeMunicipality ?? this.homeMunicipality,
       homeWard: clearHomeWard ? null : (homeWard ?? this.homeWard),
@@ -79,8 +79,8 @@ class UserProfile {
       if (photoUrl != null) 'photoUrl': photoUrl,
       'homeMunicipality': homeMunicipality,
       if (homeWard != null) 'homeWard': homeWard,
-      'notificationChannels':
-          notificationChannels.map((c) => c.key).toList()..sort(),
+      'notificationChannels': notificationChannels.map((c) => c.key).toList()
+        ..sort(),
     };
   }
 
@@ -119,6 +119,10 @@ class UserProfile {
     } else {
       channels.add(NotificationChannel.push);
     }
+
+    // SMS alerts were removed from the app; a stored "sms" key is ignored and
+    // a citizen left with no channel falls back to push notifications.
+    if (channels.isEmpty) channels.add(NotificationChannel.push);
 
     return UserProfile(
       uid: uid,

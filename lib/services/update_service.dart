@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/update_config.dart';
 import '../models/app_update.dart';
+import 'background_update_service.dart';
 
 class UpdateException implements Exception {
   const UpdateException(this.message);
@@ -124,6 +125,11 @@ class UpdateService {
       DateTime.now().add(UpdateConfig.snoozeDuration).millisecondsSinceEpoch,
     );
   }
+
+  /// An APK already downloaded by the background job, moved into this app's
+  /// temp directory, or null when there is nothing usable.
+  Future<String?> downloadedApkFor(AppUpdate update) =>
+      BackgroundUpdateService.takeDownloadedApk(update);
 
   Future<String> downloadApk(
     AppUpdate update, {

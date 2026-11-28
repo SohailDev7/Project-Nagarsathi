@@ -19,16 +19,38 @@ import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/ns_email_verification_gate.dart';
+import 'widgets/ns_launch_animation.dart';
 import 'widgets/update_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Initialize Firebase and load local preferences in parallel to reduce cold-start delay.
+
+  // Only these two cheap preference reads block the first frame. Firebase and
+  // the remembered-session checks can wait on Firestore for seconds, so they
+  // run behind the launch animation instead of behind a blank native window.
   await Future.wait([
-    FirebaseBootstrap.initialize(),
     ThemeController.instance.load(),
     LanguageController.instance.load(),
   ]);
+
+  runApp(_NagarSathiLauncher(startup: _resolveStartup()));
+}
+
+/// The screen the app opens on, once the start-up work has finished.
+class _Startup {
+  const _Startup({
+    required this.startSignedIn,
+    this.staffSession,
+    this.appLockEnabled = false,
+  });
+
+  final bool startSignedIn;
+  final StaffSession? staffSession;
+  final bool appLockEnabled;
+}
+
+Future<_Startup> _resolveStartup() async {
+  await FirebaseBootstrap.initialize();
 
   // Honour "Remember me on this device" before the first frame. Firebase keeps
   // its session on disk; when the user opted out we clear it and start at
@@ -109,13 +131,66 @@ Future<void> main() async {
     }
   }
 
-  runApp(
-    NagarSathiApp(
-      startSignedIn: startSignedIn,
-      initialStaffSession: staffSession,
-      appLockEnabled: appLockEnabled,
-    ),
+  return _Startup(
+    startSignedIn: startSignedIn,
+    staffSession: staffSession,
+    appLockEnabled: appLockEnabled,
   );
+}
+
+/// Plays the launch animation from the first frame while [_resolveStartup]
+/// finishes, then hands over to the real app.
+class _NagarSathiLauncher extends StatefulWidget {
+  const _NagarSathiLauncher({required this.startup});
+
+  final Future<_Startup> startup;
+
+  @override
+  State<_NagarSathiLauncher> createState() => _NagarSathiLauncherState();
+}
+
+class _NagarSathiLauncherState extends State<_NagarSathiLauncher> {
+  _Startup? _startup;
+
+  /// Built once so the curtain paints with the brand palette even before a
+  /// MaterialApp exists (and without rebuilding a ThemeData every frame).
+  late final ThemeData _splashTheme = buildAppTheme(brightness: Brightness.light);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.startup.then(
+      (startup) {
+        if (!mounted) return;
+        setState(() => _startup = startup);
+      },
+      onError: (Object error) {
+        // Never strand the citizen on the animation: fall back to sign-in.
+        debugPrint('Start-up failed: $error');
+        if (!mounted) return;
+        setState(() => _startup = const _Startup(startSignedIn: false));
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final startup = _startup;
+    return Theme(
+      data: _splashTheme,
+      child: NsLaunchAnimation(
+        enabled: true,
+        ready: startup != null,
+        child: startup == null
+            ? const SizedBox.shrink()
+            : NagarSathiApp(
+                startSignedIn: startup.startSignedIn,
+                initialStaffSession: startup.staffSession,
+                appLockEnabled: startup.appLockEnabled,
+              ),
+      ),
+    );
+  }
 }
 
 class NagarSathiApp extends StatefulWidget {
