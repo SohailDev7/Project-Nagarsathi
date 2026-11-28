@@ -9,6 +9,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_profile.dart';
 import '../utils/validators.dart';
 import 'auth_service.dart';
+import 'cloudinary_service.dart';
+
+/// Thrown when the cropped avatar was kept on the device but could not be
+/// uploaded to Cloudinary, so the account still shows the older cloud photo.
+class AvatarUploadException implements Exception {
+  const AvatarUploadException([this.message = 'Avatar upload failed.']);
+
+  final String message;
+
+  @override
+  String toString() => 'AvatarUploadException: $message';
+}
 
 /// Manages the signed-in citizen's profile, local avatar file, home ward,
 /// and notification channel preferences.
@@ -22,7 +34,9 @@ class ProfileService {
 
   static const _users = 'users';
 
-  final ValueNotifier<UserProfile?> notifier = ValueNotifier<UserProfile?>(null);
+  final ValueNotifier<UserProfile?> notifier = ValueNotifier<UserProfile?>(
+    null,
+  );
 
   String _uidKey(String base, String uid) => '${base}_$uid';
 
@@ -49,6 +63,9 @@ class ProfileService {
       final cachedAvatar = prefs
           .getString(_uidKey('cached_local_avatar', uid))
           ?.trim();
+      final cachedPhotoUrl = prefs
+          .getString(_uidKey('cached_cloud_avatar', uid))
+          ?.trim();
       final cachedWard = prefs.getInt(_uidKey('cached_home_ward', uid));
       final cachedMunicipality = prefs
           .getString(_uidKey('cached_home_municipality', uid))
@@ -70,6 +87,11 @@ class ProfileService {
           final parsed = NotificationChannel.fromKey(key);
           if (parsed != null) parsedChannels.add(parsed);
         }
+        // Older installs may only have had SMS selected, which is no longer
+        // offered: keep push so the citizen still hears about their ward.
+        if (parsedChannels.isEmpty) {
+          parsedChannels.add(NotificationChannel.push);
+        }
       }
 
       profile = profile.copyWith(
@@ -78,6 +100,10 @@ class ProfileService {
             : profile.displayName,
         localPhotoPath: validLocalAvatar,
         clearLocalPhotoPath: validLocalAvatar == null,
+        photoUrl: (cachedPhotoUrl != null && cachedPhotoUrl.isNotEmpty)
+            ? cachedPhotoUrl
+            : null,
+        clearPhotoUrl: cachedPhotoUrl == null || cachedPhotoUrl.isEmpty,
         homeWard: cachedWard ?? profile.homeWard,
         homeMunicipality:
             (cachedMunicipality != null && cachedMunicipality.isNotEmpty)
@@ -109,6 +135,7 @@ class ProfileService {
                   ? remote.displayName
                   : profile.displayName,
               photoUrl: remote.photoUrl,
+              clearPhotoUrl: remote.photoUrl == null,
               homeMunicipality: remote.homeMunicipality,
               homeWard: remote.homeWard ?? profile.homeWard,
               notificationChannels: doc.data()?['notificationChannels'] != null
@@ -157,23 +184,27 @@ class ProfileService {
     return updated;
   }
 
-  /// Saves the cropped avatar bytes locally and updates [notifier] immediately.
+  /// Saves the cropped avatar bytes locally and updates [notifier] immediately,
+  /// then uploads them to Cloudinary and stores the CDN URL in `photoUrl` so
+  /// the photo follows the account to other devices.
   ///
-  /// Swap this implementation with a Cloudinary upload later and store the
-  /// returned URL in `photoUrl`.
+  /// Throws [AvatarUploadException] when the cloud upload fails; the device
+  /// copy is kept either way. When Cloudinary is not configured the photo is
+  /// only stored locally.
   Future<UserProfile> saveAvatarBytes(Uint8List croppedBytes) async {
     final uid = _currentUid();
     final current = notifier.value ?? UserProfile(uid: uid);
 
     final docsDir = await getApplicationDocumentsDirectory();
-    final avatarDir = Directory('${docsDir.path}${Platform.pathSeparator}avatars');
+    final avatarDir = Directory(
+      '${docsDir.path}${Platform.pathSeparator}avatars',
+    );
     if (!avatarDir.existsSync()) {
       avatarDir.createSync(recursive: true);
     }
 
     // Use a timestamped filename so Image.file cache refreshes immediately.
-    final fileName =
-        '${uid}_${DateTime.now().millisecondsSinceEpoch}.png';
+    final fileName = '${uid}_${DateTime.now().millisecondsSinceEpoch}.png';
     final file = File('${avatarDir.path}${Platform.pathSeparator}$fileName');
     await file.writeAsBytes(croppedBytes, flush: true);
 
@@ -186,7 +217,7 @@ class ProfileService {
       } catch (_) {}
     }
 
-    final updated = current.copyWith(
+    var updated = current.copyWith(
       localPhotoPath: file.path,
       clearPhotoUrl: true,
     );
@@ -194,6 +225,33 @@ class ProfileService {
 
     final prefs = await _safePrefs();
     await prefs?.setString(_uidKey('cached_local_avatar', uid), file.path);
+
+    if (!CloudinaryService.instance.isConfigured) return updated;
+
+    try {
+      final url = await CloudinaryService.instance.uploadAvatar(
+        croppedBytes,
+        uid: uid,
+      );
+      updated = updated.copyWith(photoUrl: url);
+      notifier.value = updated;
+      await prefs?.setString(_uidKey('cached_cloud_avatar', uid), url);
+
+      if (AuthService.isConfigured) {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user != null) {
+          try {
+            await user.updatePhotoURL(url);
+          } catch (_) {}
+          await _mergeUserDoc(user.uid, {
+            'photoUrl': url,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+    } on CloudinaryException {
+      throw const AvatarUploadException();
+    }
 
     return updated;
   }
@@ -219,6 +277,7 @@ class ProfileService {
 
     final prefs = await _safePrefs();
     await prefs?.remove(_uidKey('cached_local_avatar', uid));
+    await prefs?.remove(_uidKey('cached_cloud_avatar', uid));
 
     if (AuthService.isConfigured) {
       final user = FirebaseAuth.instance.currentUser;

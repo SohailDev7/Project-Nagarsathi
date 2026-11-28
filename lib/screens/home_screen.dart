@@ -36,9 +36,7 @@ import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
-import 'delete_profile_screen.dart';
 import 'login_screen.dart';
-import 'profile_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -242,9 +240,7 @@ class _HomeScreenState extends State<HomeScreen> {
               .collection('users')
               .doc(user.uid)
               .get();
-          final stored = CitizenAvatarColor.fromKey(
-            doc.data()?['avatarColor'],
-          );
+          final stored = CitizenAvatarColor.fromKey(doc.data()?['avatarColor']);
           if (mounted) {
             setState(() {
               _avatarColor = stored;
@@ -485,13 +481,6 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadProfile(force: true);
   }
 
-  void _openProfileScreen() {
-    HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
-    );
-  }
-
   Future<void> _showAccountSheet() async {
     HapticFeedback.selectionClick();
     await _loadProfile();
@@ -537,28 +526,18 @@ class _HomeScreenState extends State<HomeScreen> {
           Navigator.of(sheetContext).pop();
           _signOut();
         },
-        onDeleteProfile: () {
-          Navigator.of(sheetContext).pop();
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  DeleteProfileScreen(authService: widget.authService),
-            ),
-          );
-        },
         checkingForUpdate: _checkingForUpdate,
         onCheckForUpdates: () {
           Navigator.of(sheetContext).pop();
           _checkForUpdates();
         },
-        onOpenProfile: () {
-          Navigator.of(sheetContext).pop();
-          _openProfileScreen();
-        },
         onOpenSettings: () {
           Navigator.of(sheetContext).pop();
-          Navigator.of(context)
-              .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+          Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => SettingsScreen(authService: widget.authService),
+            ),
+          );
         },
       ),
     );
@@ -1292,7 +1271,8 @@ class _ReportList extends StatelessWidget {
           _ReportRow(
             icon: filtered[index].icon,
             title: filtered[index].title,
-            subtitle: filtered[index].isCurrentUserAuthor &&
+            subtitle:
+                filtered[index].isCurrentUserAuthor &&
                     profile != null &&
                     profile!.displayName.trim().isNotEmpty
                 ? '${profile!.displayName.trim()} · ${filtered[index].subtitle}'
@@ -1472,9 +1452,7 @@ class _AccountSheet extends StatelessWidget {
     required this.initials,
     required this.avatarColor,
     required this.onSignOut,
-    required this.onDeleteProfile,
     required this.onCheckForUpdates,
-    required this.onOpenProfile,
     required this.onOpenSettings,
     required this.checkingForUpdate,
     this.profile,
@@ -1488,9 +1466,7 @@ class _AccountSheet extends StatelessWidget {
   final UserProfile? profile;
   final String? version;
   final VoidCallback onSignOut;
-  final VoidCallback onDeleteProfile;
   final VoidCallback onCheckForUpdates;
-  final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
 
@@ -1551,13 +1527,6 @@ class _AccountSheet extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             NsOutlineButton(
-              key: const Key('open-profile-settings'),
-              label: 'Edit profile',
-              icon: Icons.person_outline_rounded,
-              onPressed: onOpenProfile,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
               label: checkingForUpdate
                   ? '${strings.checkForUpdates}…'
                   : strings.checkForUpdates,
@@ -1577,14 +1546,6 @@ class _AccountSheet extends StatelessWidget {
               icon: Icons.logout_rounded,
               tone: NsOutlineTone.danger,
               onPressed: onSignOut,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
-              key: const Key('delete-my-profile'),
-              label: 'Delete my profile',
-              icon: Icons.person_remove_outlined,
-              tone: NsOutlineTone.danger,
-              onPressed: onDeleteProfile,
             ),
             if (version != null) ...[
               const SizedBox(height: 12),
