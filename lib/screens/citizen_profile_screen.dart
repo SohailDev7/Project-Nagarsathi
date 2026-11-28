@@ -7,19 +7,23 @@ import 'package:share_plus/share_plus.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
+import '../models/user_profile.dart';
 import '../services/auth_service.dart';
+import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
-import '../widgets/ns_citizen_avatar.dart';
+import '../widgets/ns_card.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import 'edit_profile_screen.dart';
 
-/// The citizen's own profile, laid out like an Instagram profile: a handle bar,
-/// an avatar beside the account stats, then the civic activity feed.
+/// The citizen's own profile: a header card with their photo, handle and civic
+/// stats, one "Edit profile" action that covers photo, name, ward and
+/// notification channels, then the civic activity feed.
 ///
 /// The bottom navigation stays visible, so leaving is a tab tap rather than a
 /// back arrow.
@@ -56,6 +60,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   DateTime? _usernameChangedAt;
   CitizenLocation? _location;
   CitizenAvatarColor _avatarColor = CitizenAvatarColor.fallback;
+  UserProfile? _profile;
 
   @override
   void initState() {
@@ -106,6 +111,22 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
       _avatarColor = avatarColor;
       _loading = false;
     });
+
+    // Photo, home ward and notification channels live on the shared profile.
+    // Loaded after the first paint so the screen never waits behind a spinner.
+    UserProfile? profile;
+    try {
+      profile = await ProfileService.instance.loadProfile(fallbackName: name);
+    } catch (_) {
+      profile = ProfileService.instance.notifier.value;
+    }
+    if (!mounted || profile == null) return;
+
+    final liveName = profile.displayName.trim();
+    setState(() {
+      _profile = profile;
+      if (liveName.isNotEmpty) _name = liveName;
+    });
   }
 
   static DateTime? _readTimestamp(Object? value) {
@@ -147,6 +168,9 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
           initialPhone: _phone ?? '',
           usernameChangedAt: _usernameChangedAt,
           initialAvatarColor: _avatarColor,
+          initialLocation: _location,
+          initialChannels:
+              _profile?.notificationChannels ?? const {NotificationChannel.push},
         ),
       ),
     );
@@ -167,13 +191,23 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     HapticFeedback.selectionClick();
     final picked = await showWardPicker(
       context,
-      initialMunicipality: _location?.municipality,
+      initialMunicipality:
+          _location?.municipality ?? _profile?.homeMunicipality,
     );
     if (picked == null || !mounted) return;
 
     final saved = await widget.authService.saveLocation(picked);
+    await ProfileService.instance.updatePreferences(
+      homeWard: picked.ward,
+      homeMunicipality: picked.municipality,
+      notificationChannels:
+          _profile?.notificationChannels ?? const {NotificationChannel.push},
+    );
     if (!mounted) return;
-    if (saved) setState(() => _location = picked);
+    setState(() {
+      _location = picked;
+      _profile = ProfileService.instance.notifier.value ?? _profile;
+    });
 
     final messenger = ScaffoldMessenger.of(context);
     messenger
@@ -243,7 +277,6 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
     final strings = context.l10n;
 
     return Scaffold(
@@ -255,174 +288,531 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
         ambientGlow: true,
         child: SafeArea(
           bottom: false,
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 430),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ProfileBar(
-                      title: _handle,
-                      onMenu: widget.onOpenAccountMenu,
-                    ),
-                    const SizedBox(height: 22),
-                    _buildHeader(strings),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: NsPrimaryButton(
-                            key: const Key('profile-edit'),
-                            label: strings.editProfile,
-                            icon: Icons.edit_rounded,
-                            height: 46,
-                            onPressed: _openEditProfile,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: NsOutlineButton(
-                            key: const Key('profile-share'),
-                            label: strings.shareProfile,
-                            icon: Icons.ios_share_rounded,
-                            height: 46,
-                            onPressed: _shareProfile,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            strings.profileActivity,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.4,
-                              color: tokens.heading,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.grid_view_rounded,
-                          size: 19,
-                          color: tokens.muted,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    _ActivityEmptyState(loading: _loading),
-                  ],
+          child: ValueListenableBuilder<UserProfile?>(
+            valueListenable: ProfileService.instance.notifier,
+            builder: (context, live, _) {
+              return SingleChildScrollView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
                 ),
-              ),
-            ),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _ProfileBar(
+                          title: _handle,
+                          onMenu: widget.onOpenAccountMenu,
+                        ),
+                        const SizedBox(height: 18),
+                        _buildIdentityCard(live, strings),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: NsPrimaryButton(
+                                key: const Key('profile-edit'),
+                                label: strings.editProfile,
+                                icon: Icons.edit_rounded,
+                                height: 46,
+                                onPressed: _openEditProfile,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: NsOutlineButton(
+                                key: const Key('profile-share'),
+                                label: strings.shareProfile,
+                                icon: Icons.ios_share_rounded,
+                                height: 46,
+                                onPressed: _shareProfile,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        _buildPreferencesCard(live),
+                        const SizedBox(height: 24),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                strings.profileActivity,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.4,
+                                  color: NsColors.of(context).heading,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.grid_view_rounded,
+                              size: 19,
+                              color: NsColors.of(context).muted,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        _ActivityEmptyState(loading: _loading),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader(AppStrings strings) {
+  Widget _buildIdentityCard(UserProfile? live, AppStrings strings) {
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final name = live?.displayName.trim().isNotEmpty == true
+        ? live!.displayName.trim()
+        : _displayName;
+    final ward = _location?.ward ?? live?.homeWard;
+    final municipality =
+        _location?.municipality ??
+        live?.homeMunicipality ??
+        'Kathmandu Metropolitan City';
+    final wardLabel = ward == null
+        ? strings.setYourLocation
+        : '$municipality · Ward $ward';
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        NsCitizenAvatar(
-          initials: _initials,
-          color: _avatarColor,
-          size: 92,
-          showBadge: true,
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surfaceSoft, tokens.surface],
         ),
-        const SizedBox(width: 18),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Stat(value: '0', label: strings.profileReports),
-                  _Stat(
-                    value: _location == null ? '—' : '${_location!.ward}',
-                    label: strings.profileWard,
-                  ),
-                  _Stat(
-                    value: _joinedAt == null ? '—' : '${_joinedAt!.year}',
-                    label: strings.profileSince,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                _displayName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  height: 1.2,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.3,
-                  color: tokens.heading,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: tokens.border, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.05),
+            offset: const Offset(0, 8),
+            blurRadius: 20,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: -46,
+            right: -34,
+            width: 140,
+            height: 140,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tokens.mint.withValues(alpha: isDark ? 0.55 : 0.8),
                 ),
               ),
-              const SizedBox(height: 2),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  key: const Key('profile-ward'),
-                  onTap: _changeWard,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 4,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _AvatarButton(
+                      profile: live,
+                      color: _avatarColor,
+                      initials: _initials,
+                      onTap: _openEditProfile,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.place_rounded,
-                          size: 13,
-                          color: tokens.accentText,
-                        ),
-                        const SizedBox(width: 3),
-                        Flexible(
-                          child: Text(
-                            _location == null
-                                ? strings.setYourLocation
-                                : '${_location!.municipality} · '
-                                      '${_location!.label}',
+                    const SizedBox(width: 15),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 19,
+                              height: 1.15,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5,
+                              color: tokens.heading,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _handle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                               color: tokens.muted,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.edit_location_alt_outlined,
-                          size: 13,
-                          color: tokens.muted,
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: const Key('profile-ward'),
+                              onTap: _changeWard,
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(8, 5, 9, 5),
+                                decoration: BoxDecoration(
+                                  color: tokens.mint,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: tokens.accentText.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                    width: 1.1,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.place_rounded,
+                                      size: 13,
+                                      color: tokens.accentText,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        wardLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: tokens.heading,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.edit_location_alt_outlined,
+                                      size: 12,
+                                      color: tokens.muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: tokens.border.withValues(alpha: 0.8),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      _StatTile(value: '0', label: strings.profileReports),
+                      _StatDivider(),
+                      _StatTile(
+                        value: ward == null ? '—' : '$ward',
+                        label: strings.profileWard,
+                      ),
+                      _StatDivider(),
+                      _StatTile(
+                        value: _joinedAt == null ? '—' : '${_joinedAt!.year}',
+                        label: strings.profileSince,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreferencesCard(UserProfile? live) {
+    final tokens = NsColors.of(context);
+    final ward = _location?.ward ?? live?.homeWard;
+    final municipality =
+        _location?.municipality ??
+        live?.homeMunicipality ??
+        'Kathmandu Metropolitan City';
+    final channels = live?.notificationChannels ?? const <NotificationChannel>{};
+
+    return NsCard(
+      key: const Key('profile-preferences'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your preferences',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.3,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const Key('profile-preferences-edit'),
+                onPressed: _openEditProfile,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  'Manage',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.accentText,
                   ),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          _PreferenceTile(
+            icon: Icons.location_on_rounded,
+            title: 'Home ward',
+            value: ward == null
+                ? 'Not set yet'
+                : '$municipality · Ward $ward',
+            onTap: _changeWard,
+          ),
+          Divider(height: 1, color: tokens.hairline),
+          _PreferenceTile(
+            icon: Icons.notifications_active_rounded,
+            title: 'Notifications',
+            value: channels.isEmpty
+                ? 'None selected'
+                : channels.map((channel) => channel.label).join(' · '),
+            onTap: _openEditProfile,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AvatarButton extends StatelessWidget {
+  const _AvatarButton({
+    required this.profile,
+    required this.color,
+    required this.initials,
+    required this.onTap,
+  });
+
+  final UserProfile? profile;
+  final CitizenAvatarColor color;
+  final String initials;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return SizedBox(
+      width: 92,
+      height: 92,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: NsUserAvatar(
+                profile: profile,
+                color: color,
+                initials: initials,
+                size: 88,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('profile-avatar-edit'),
+                onTap: onTap,
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: tokens.border, width: 1.3),
+                  ),
+                  child: Icon(
+                    Icons.photo_camera_rounded,
+                    size: 14,
+                    color: tokens.accentText,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 30,
+      color: NsColors.of(context).hairline,
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.4,
+              color: tokens.heading,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PreferenceTile extends StatelessWidget {
+  const _PreferenceTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: tokens.mint,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 16, color: tokens.accentText),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: tokens.muted,
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -495,48 +885,6 @@ class _CircleButton extends StatelessWidget {
           ),
           child: Icon(icon, size: 20, color: tokens.heading),
         ),
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
-              color: tokens.heading,
-            ),
-          ),
-          const SizedBox(height: 1),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: tokens.muted,
-            ),
-          ),
-        ],
       ),
     );
   }
