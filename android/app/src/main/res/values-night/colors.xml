@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches NsColors.dark.background. -->
+    <color name="ns_splash_background">#072A1C</color>
+</resources>

@@ -131,8 +131,9 @@ The email accounts `admin@nagarsathi.app`, `freefuzxcoj2@gmail.com`, `sohail@nag
 
 ### Citizen profile deletion
 
-The citizen's top-right avatar menu includes **Delete my profile**. Deletion
-requires explicit confirmation and fresh password or SMS verification. Citizens
+The citizen account's **Settings → Account → Delete my profile** action starts
+deletion (staff and super admins do not see it). Deletion requires explicit
+confirmation and fresh password or SMS verification. Citizens
 who signed in with Google or Facebook verify with that same linked account.
 The server removes the private profile and credentials, anonymizes public
 contributions, revokes sessions, and sends a final email when an email address
@@ -194,11 +195,43 @@ runtime.
 
 ### Avatar, profile sharing & email verification
 
-Citizens choose an avatar colour instead of a photo. The choice is stored on
-their profile as `avatarColor` (one of `forest`, `lime`, `teal`, `sky`, `sun`,
-`rose`, `plum`, `slate`) and rendered by `lib/widgets/ns_citizen_avatar.dart` on
-the home header, profile header and account sheet. **Edit profile** shows the
-swatches next to the initials preview.
+Citizens can use a photo or an avatar colour. A cropped photo is saved on the
+device (so it shows instantly and offline) and uploaded to Cloudinary; the
+returned CDN URL is stored as `users/{uid}.photoUrl` and cached in
+SharedPreferences, so the photo follows the account to other devices.
+`lib/services/cloudinary_service.dart` uploads through an **unsigned upload
+preset** — an API secret must never ship in the app. Configure it with:
+
+```text
+flutter run --dart-define=CLOUDINARY_CLOUD_NAME=your-cloud \
+            --dart-define=CLOUDINARY_UPLOAD_PRESET=nagarsathi-avatars \
+            --dart-define=CLOUDINARY_REPORTS_UPLOAD_PRESET=nagarsathi-reports
+```
+
+Create the preset as unsigned in Cloudinary and allow the `nagarsathi/avatars`
+folder. Without those values photos stay on the device. Removing a photo
+clears `photoUrl`; the CDN asset itself is left in place.
+
+### Report photos
+
+Report photos use their own unsigned preset, `nagarsathi-reports` (asset folder
+`nagarsathi/reports`), so the two upload paths can be limited and revoked
+independently. `CloudinaryService.uploadReportPhoto` returns a
+`CloudinaryPhoto` containing:
+
+- `url` — the photo capped at 1600 px wide (`c_limit,w_1600,q_auto,f_auto`)
+- `thumbnailUrl` — a `480×320` crop for feed cards
+- `publicId` — used by the trusted backend to delete the asset
+
+Store the URLs on the report (`photos: [url, …]`) instead of uploading the bytes
+to Firestore, and keep `publicId` alongside them when the report form is built.
+Unsigned presets can only create assets; deletes belong in `otp-worker` with
+the API key/secret, never in the app.
+
+The avatar colour (`avatarColor`, one of `forest`, `lime`, `teal`, `sky`, `sun`,
+`rose`, `plum`, `slate`) is only offered while there is no photo, and renders
+the initials preview through `lib/widgets/ns_citizen_avatar.dart` on the home
+header, profile header and account sheet.
 
 **Share profile** opens the native share sheet (`share_plus`) with a public
 link:
@@ -281,6 +314,15 @@ from the API. Keep it short; the dialog shows the first few lines.
 The app validates a downloaded file (size and ZIP/APK signature) before opening
 the installer. A corrupted or partial download is rejected with a retry prompt
 instead of Android's "There was a problem parsing the package" error.
+
+#### Background download
+
+`lib/services/background_update_service.dart` registers a WorkManager periodic
+task (every six hours, on any connection with the battery not low) that checks
+GitHub and downloads the APK while the app is closed. The next time the app
+opens, the update dialog finds the finished file and shows **Install update**
+instead of a download. Android's Doze mode and OEM battery savers make the
+timing best-effort, so the in-app download stays as the fallback.
 
 #### Signing
 

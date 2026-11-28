@@ -52,7 +52,8 @@ void main() {
     expect(find.text('Dark mode'), findsNothing);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Sign out'), findsOneWidget);
-    expect(find.text('Delete my profile'), findsOneWidget);
+    // Deletion lives inside Settings now, not in the account sheet.
+    expect(find.text('Delete my profile'), findsNothing);
   });
 
   testWidgets('the Profile tab opens the citizen profile screen', (
@@ -77,5 +78,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('theme-mode-dark')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-delete-profile')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-delete-profile')), findsOneWidget);
   });
 }
