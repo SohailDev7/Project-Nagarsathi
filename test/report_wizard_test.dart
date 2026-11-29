@@ -4,15 +4,26 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/models/civic_report.dart';
+import 'package:projectnagarsathi/models/report_media.dart';
 import 'package:projectnagarsathi/screens/report_issue_screen.dart';
 import 'package:projectnagarsathi/services/report_service.dart';
 import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/utils/image_compress.dart';
 import 'package:projectnagarsathi/widgets/ns_primary_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Smallest valid PNG, so `Image.memory` can decode a restored photo.
 final _pngBytes = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
+
+ReportMedia _photo(String name) =>
+    ReportMedia(kind: ReportMediaKind.photo, name: name, bytes: _pngBytes);
+
+ReportMedia _video(String path) => ReportMedia(
+  kind: ReportMediaKind.video,
+  name: path.split('/').last,
+  path: path,
 );
 
 Future<void> _pumpWizard(
@@ -65,7 +76,7 @@ void main() {
     expect(find.text('What is wrong?'), findsOneWidget);
     expect(_continueEnabled(tester), isFalse);
 
-    // A description alone is not enough: the photo is still missing.
+    // A description alone is not enough: a photo is still missing.
     await tester.enterText(
       find.byKey(const Key('report-description')),
       'Open manhole in front of the school gate',
@@ -80,7 +91,7 @@ void main() {
         ReportDraft(
           category: ReportCategory.waste,
           description: 'Garbage has been piling up at the corner shop',
-          photoBytes: _pngBytes,
+          media: [_photo('bin.png')],
           ward: 10,
           step: 1,
         ).toJson(),
@@ -100,15 +111,85 @@ void main() {
     expect(submit.onPressed, isNotNull);
   });
 
+  testWidgets('a draft with several photos and a video counts them all', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: ReportCategory.pothole,
+          description: 'Two separate potholes beside the bus stop shelter',
+          media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
+          ward: 10,
+          step: 1,
+        ).toJson(),
+      ),
+    });
+
+    await _pumpWizard(tester);
+
+    expect(find.byKey(const Key('report-review-photo')), findsOneWidget);
+    expect(find.byKey(const Key('report-review-media')), findsOneWidget);
+    expect(find.text('2/5 photos · 1 video'), findsOneWidget);
+  });
+
+  testWidgets('the details step shows a tile per attachment', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: ReportCategory.water,
+          description: 'Pipe leaking beside the ward office tap',
+          media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
+          ward: 10,
+          step: 1,
+        ).toJson(),
+      ),
+    });
+
+    await _pumpWizard(tester, initialCategory: null, service: ReportService());
+    // The draft resumes on review; step back to look at the attachment strip.
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('report-media-0')), findsOneWidget);
+    expect(find.byKey(const Key('report-media-1')), findsOneWidget);
+    expect(find.byKey(const Key('report-media-2')), findsOneWidget);
+    expect(find.byKey(const Key('report-video-2')), findsOneWidget);
+    expect(find.byKey(const Key('report-photo')), findsOneWidget);
+  });
+
+  testWidgets('removing an attachment keeps the rest', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: ReportCategory.water,
+          description: 'Pipe leaking beside the ward office tap',
+          media: [_photo('a.png'), _photo('b.png')],
+          ward: 10,
+        ).toJson(),
+      ),
+    });
+
+    await _pumpWizard(tester);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('report-media-remove-0')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('report-media-1')), findsNothing);
+    expect(find.byKey(const Key('report-media-0')), findsOneWidget);
+  });
+
   testWidgets('an offline submission is kept on the device', (tester) async {
-    // A filing that was interrupted just before sending: category, photo and
+    // A filing that was interrupted just before sending: category, photos and
     // description are all in place, so the wizard reopens on the review step.
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
           category: ReportCategory.sewer,
           description: 'Drain is blocked and spilling onto the lane',
-          photoBytes: _pngBytes,
+          media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
           step: 2,
         ).toJson(),
@@ -125,11 +206,14 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final queue = jsonDecode(prefs.getString(ReportService.queueKey)!) as List;
     expect(queue, hasLength(1));
-    expect((queue.first as Map)['category'], 'sewer');
+    final entry = queue.first as Map;
+    expect(entry['category'], 'sewer');
+    expect(entry['photos'], hasLength(2));
+    expect(entry['videoPath'], '/tmp/clip.mp4');
     expect(await service.loadDraft(), isNull);
   });
 
-  test('the draft round-trips through the device', () async {
+  test('the draft round-trips every attachment through the device', () async {
     SharedPreferences.setMockInitialValues({});
     final service = ReportService();
     final photo = Uint8List.fromList([1, 2, 3, 4]);
@@ -138,7 +222,19 @@ void main() {
       ReportDraft(
         category: ReportCategory.water,
         description: 'Pipe leaking beside the ward office tap',
-        photoBytes: photo,
+        media: [
+          ReportMedia(
+            kind: ReportMediaKind.photo,
+            name: 'first.png',
+            bytes: photo,
+          ),
+          ReportMedia(
+            kind: ReportMediaKind.photo,
+            name: 'second.png',
+            bytes: photo,
+          ),
+          _video('/tmp/clip.mp4'),
+        ],
         ward: 12,
         municipality: 'Lalitpur',
         step: 1,
@@ -149,12 +245,54 @@ void main() {
     expect(restored, isNotNull);
     expect(restored!.category, ReportCategory.water);
     expect(restored.description, 'Pipe leaking beside the ward office tap');
-    expect(restored.photoBytes, photo);
+    expect(restored.photoCount, 2);
+    expect(restored.videoCount, 1);
+    expect(restored.photos.first.bytes, photo);
+    expect(restored.firstVideo!.path, '/tmp/clip.mp4');
     expect(restored.ward, 12);
     expect(restored.municipality, 'Lalitpur');
     expect(restored.resumeStep, 2);
 
     await service.clearDraft();
     expect(await service.loadDraft(), isNull);
+  });
+
+  test('a draft saved with a single photo still opens', () {
+    final draft = ReportDraft.tryFromJson({
+      'category': 'waste',
+      'description': 'Overflowing bin outside the tea shop on the corner',
+      'photo': base64Encode(_pngBytes),
+      'photoName': 'bin.png',
+      'step': 1,
+    });
+
+    expect(draft, isNotNull);
+    expect(draft!.photoCount, 1);
+    expect(draft.videoCount, 0);
+    expect(draft.photos.single.name, 'bin.png');
+  });
+
+  test('the media policy caps photos and the single video', () {
+    final photos = [
+      for (var i = 0; i < ReportMediaPolicy.maxPhotos; i++) _photo('p$i.png'),
+    ];
+    expect(ReportMediaPolicy.canAddPhoto(photos), isFalse);
+    expect(ReportMediaPolicy.canAddVideo(photos), isTrue);
+
+    final withVideo = [...photos, _video('/tmp/clip.mp4')];
+    expect(ReportMediaPolicy.canAddVideo(withVideo), isFalse);
+
+    expect(
+      ReportMediaPolicy.videoFits(ReportMediaPolicy.maxVideoBytes),
+      isTrue,
+    );
+    expect(
+      ReportMediaPolicy.videoFits(ReportMediaPolicy.maxVideoBytes + 1),
+      isFalse,
+    );
+  });
+
+  test('a small photo is never inflated by compression', () {
+    expect(compressReportImage(_pngBytes), _pngBytes);
   });
 }
