@@ -202,6 +202,9 @@ abstract class AppStrings {
   String get navMap;
   String get navProgress;
 
+  // ── Map ───────────────────────────────────────────────────────────────────
+  String get mapUnavailable;
+
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
   String get staffProgress;
@@ -909,6 +912,9 @@ class EnglishStrings extends AppStrings {
   String get quickActions => 'Quick actions';
   @override
   String get navMap => 'Map';
+  @override
+  String get mapUnavailable =>
+      'The map needs a connection right now. Check your network and open the Map tab again.';
   @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
@@ -1850,6 +1856,9 @@ class NepaliStrings extends AppStrings {
   String get quickActions => 'छिटो कार्यहरू';
   @override
   String get navMap => 'नक्सा';
+  @override
+  String get mapUnavailable =>
+      'नक्सा अहिले इन्टरनेट बिना देखिँदैन। सञ्जाल जाँच गरेर नक्सा ट्याब फेरि खोल्नुहोस्।';
   @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override

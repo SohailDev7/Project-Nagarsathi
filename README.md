@@ -332,17 +332,27 @@ block updates for users who installed a release-signed build (and vice versa).
 Configure a stable release keystore in `android/app/build.gradle.kts` before
 shipping.
 
+#### Release feed proxy
+
+By default the app reads releases through the Cloudflare Worker in
+`release-proxy-worker/`, which keeps the GitHub token server-side and caches the
+list at the edge, so phones never hit GitHub's 60-requests-per-hour-per-IP limit
+(see that folder's README for deploy steps). Override the feed with
+`--dart-define=UPDATE_PROXY_URL=https://.../releases`.
+
 #### Optional overrides
 
 ```sh
 flutter build apk --release \
   --dart-define=GITHUB_REPO_OWNER=your-user \
   --dart-define=GITHUB_REPO_NAME=your-repo \
-  --dart-define=GITHUB_TOKEN=ghp_xxx
+  --dart-define=UPDATE_PROXY_URL=https://nagarsathi-releases.example.workers.dev/releases \
+  --dart-define=GITHUB_TOKEN=github_pat_xxx
 ```
 
-`GITHUB_TOKEN` is only needed for private repositories or to avoid API rate
-limits. Never commit a token; pass it at build time.
+`GITHUB_TOKEN` is only for private repositories. Don't ship a token in the APK:
+GitHub's Terms of Service forbid sharing a token to exceed rate limits. Put it
+on the Worker instead with `npx wrangler secret put GITHUB_TOKEN`.
 
 ### 2. Shorebird over-the-air patches
 

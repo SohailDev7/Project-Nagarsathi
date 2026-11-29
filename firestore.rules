@@ -60,18 +60,19 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == request.auth.uid;
       }
 
+      // TEMPORARY (old-build compatibility): builds up to 1.3.2 reserve the new
+      // handle inside the same transaction that writes the profile, and rules
+      // cannot see those uncommitted writes, so usernameReserved() always failed
+      // and every username change was rejected. The checks come back as soon as
+      // those builds are no longer in use — without them a modified client can
+      // write any usernameLower, so handles are no longer guaranteed unique.
       allow read: if isCurrentCitizen(uid);
       allow create: if isCurrentCitizen(uid)
         && request.resource.data.uid == uid
-        && request.resource.data.role == 'citizen'
-        && (!('usernameLower' in request.resource.data) || usernameReserved());
+        && request.resource.data.role == 'citizen';
       allow update: if isCurrentCitizen(uid)
         && request.resource.data.uid == uid
-        && request.resource.data.role == 'citizen'
-        && (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['usernameLower'])
-          || usernameReserved()
-        );
+        && request.resource.data.role == 'citizen';
       allow delete: if false;
 
       match /data_exports/{exportId} {
@@ -114,9 +115,12 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid;
       // A citizen may release only their own handle when renaming; nobody may
-      // reassign or overwrite one.
+      // reassign or overwrite one. A delete of a handle that was never claimed
+      // is a no-op, which the older builds issue blindly.
       allow delete: if request.auth != null
-        && resource.data.uid == request.auth.uid;
+        && (exists(/databases/$(database)/documents/usernames/$(username))
+          ? resource.data.uid == request.auth.uid
+          : true);
       allow update: if false;
     }
 
