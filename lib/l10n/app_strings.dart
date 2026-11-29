@@ -241,6 +241,46 @@ abstract class AppStrings {
   String wardConfirmSubtitle(String ward, String municipality);
   String get changeWard;
 
+  // ── Report wizard ─────────────────────────────────────────────────────────
+  String get reportWizardTitle;
+  String get reportTimeBadge;
+  String reportStepOf(int step);
+  String get reportStepCategory;
+  String get reportStepDetails;
+  String get reportStepReview;
+  String get reportSelectCategoryTitle;
+  String get reportSelectCategoryHelp;
+  String get reportCategoryOther;
+  String get reportPhotoLabel;
+  String get reportAddPhoto;
+  String get reportChangePhoto;
+  String get reportRemovePhoto;
+  String get reportPhotoHint;
+  String get reportPhotoMissing;
+  String get reportPhotoTooLarge;
+  String get reportPhotoFailed;
+  String get reportPhotoCamera;
+  String get reportPhotoGallery;
+  String get reportDetailsLabel;
+  String get reportDetailsHint;
+  String get reportDetailsTooShort;
+  String get reportMandatoryHint;
+  String get reportReviewTitle;
+  String get reportReviewHelp;
+  String get reportReviewDescription;
+  String get reportReviewNoLocation;
+  String get reportDraftSaved;
+  String get reportDraftRestored;
+  String get reportNext;
+  String get reportSend;
+  String get reportSubmitFailed;
+  String get reportSubmittedTitle;
+  String reportSubmittedBody(String ward);
+  String get reportSubmittedNoWard;
+  String get reportQueuedTitle;
+  String get reportQueuedBody;
+  String get reportDone;
+
   // ── Settings & Appearance ─────────────────────────────────────────────────
   String get appearanceTitle;
   String get settingsTitle;
@@ -951,6 +991,92 @@ class EnglishStrings extends AppStrings {
       'Based on your location, you are in $ward, $municipality.';
   @override
   String get changeWard => 'Change ward';
+
+  @override
+  String get reportWizardTitle => 'Report an issue';
+  @override
+  String get reportTimeBadge => 'Under 2 min';
+  @override
+  String reportStepOf(int step) => 'Step $step of 3';
+  @override
+  String get reportStepCategory => 'Category';
+  @override
+  String get reportStepDetails => 'Photo & details';
+  @override
+  String get reportStepReview => 'Review';
+  @override
+  String get reportSelectCategoryTitle => 'What is the problem?';
+  @override
+  String get reportSelectCategoryHelp =>
+      'Pick the closest match. It decides which ward desk handles it.';
+  @override
+  String get reportCategoryOther => 'Something else';
+  @override
+  String get reportPhotoLabel => 'Photo';
+  @override
+  String get reportAddPhoto => 'Add a photo';
+  @override
+  String get reportChangePhoto => 'Change photo';
+  @override
+  String get reportRemovePhoto => 'Remove';
+  @override
+  String get reportPhotoHint =>
+      'A clear photo helps the ward team find it fast.';
+  @override
+  String get reportPhotoMissing => 'Add a photo of the problem to continue.';
+  @override
+  String get reportPhotoTooLarge => 'That photo is too large. Try another one.';
+  @override
+  String get reportPhotoFailed => "Couldn't read that photo. Try another.";
+  @override
+  String get reportPhotoCamera => 'Take a photo';
+  @override
+  String get reportPhotoGallery => 'Choose from gallery';
+  @override
+  String get reportDetailsLabel => 'What is wrong?';
+  @override
+  String get reportDetailsHint =>
+      'For example: open manhole by the school gate since yesterday.';
+  @override
+  String get reportDetailsTooShort =>
+      'Use at least 15 characters so the ward team understands.';
+  @override
+  String get reportMandatoryHint => 'Fields marked * are required.';
+  @override
+  String get reportReviewTitle => 'Check before sending';
+  @override
+  String get reportReviewHelp =>
+      'This goes to your ward office together with your account name.';
+  @override
+  String get reportReviewDescription => 'DETAILS';
+  @override
+  String get reportReviewNoLocation => 'No ward set yet';
+  @override
+  String get reportDraftSaved => 'Draft saved on this phone';
+  @override
+  String get reportDraftRestored => 'Draft restored';
+  @override
+  String get reportNext => 'Continue';
+  @override
+  String get reportSend => 'Send report';
+  @override
+  String get reportSubmitFailed =>
+      "Couldn't send the report. Please try again.";
+  @override
+  String get reportSubmittedTitle => 'Report sent';
+  @override
+  String reportSubmittedBody(String ward) =>
+      'Sent to $ward. The ward team will review it shortly.';
+  @override
+  String get reportSubmittedNoWard =>
+      'Saved with your account. Your ward team will review it shortly.';
+  @override
+  String get reportQueuedTitle => 'Saved on this phone';
+  @override
+  String get reportQueuedBody =>
+      "You're offline. This report is saved and will be sent automatically when you're back online.";
+  @override
+  String get reportDone => 'Done';
 
   @override
   String get appearanceTitle => 'Appearance';
@@ -1893,6 +2019,94 @@ class NepaliStrings extends AppStrings {
       'तपाईंको स्थान अनुसार तपाईं ${AppLocale.ne.formatDigits(ward)}, $municipality मा हुनुहुन्छ।';
   @override
   String get changeWard => 'वडा बदल्नुहोस्';
+
+  @override
+  String get reportWizardTitle => 'समस्या रिपोर्ट गर्नुहोस्';
+  @override
+  String get reportTimeBadge => '२ मिनेटभित्र';
+  @override
+  String reportStepOf(int step) =>
+      'चरण ${AppLocale.ne.formatDigits(step)} / ३';
+  @override
+  String get reportStepCategory => 'वर्ग';
+  @override
+  String get reportStepDetails => 'फोटो र विवरण';
+  @override
+  String get reportStepReview => 'समीक्षा';
+  @override
+  String get reportSelectCategoryTitle => 'समस्या के हो?';
+  @override
+  String get reportSelectCategoryHelp =>
+      'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
+  @override
+  String get reportCategoryOther => 'अन्य';
+  @override
+  String get reportPhotoLabel => 'फोटो';
+  @override
+  String get reportAddPhoto => 'फोटो थप्नुहोस्';
+  @override
+  String get reportChangePhoto => 'फोटो बदल्नुहोस्';
+  @override
+  String get reportRemovePhoto => 'हटाउनुहोस्';
+  @override
+  String get reportPhotoHint =>
+      'स्पष्ट फोटोले वडा टोलीलाई छिटो भेट्न मद्दत गर्छ।';
+  @override
+  String get reportPhotoMissing => 'अगाडि बढ्न समस्याको फोटो थप्नुहोस्।';
+  @override
+  String get reportPhotoTooLarge =>
+      'यो फोटो धेरै ठूलो छ। अर्को फोटो प्रयास गर्नुहोस्।';
+  @override
+  String get reportPhotoFailed => 'यो फोटो पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get reportPhotoCamera => 'फोटो खिच्नुहोस्';
+  @override
+  String get reportPhotoGallery => 'ग्यालरीबाट छान्नुहोस्';
+  @override
+  String get reportDetailsLabel => 'के समस्या छ?';
+  @override
+  String get reportDetailsHint =>
+      'उदाहरण: हिजोदेखि विद्यालयको गेटअगाडि खुला म्यानहोल।';
+  @override
+  String get reportDetailsTooShort =>
+      'वडा टोलीले बुझ्न कम्तीमा १५ अक्षर लेख्नुहोस्।';
+  @override
+  String get reportMandatoryHint => '* चिन्ह भएका फाँटहरू अनिवार्य छन्।';
+  @override
+  String get reportReviewTitle => 'पठाउनुअघि जाँच्नुहोस्';
+  @override
+  String get reportReviewHelp =>
+      'यो तपाईंको खाताको नामसहित वडा कार्यालयमा जान्छ।';
+  @override
+  String get reportReviewDescription => 'विवरण';
+  @override
+  String get reportReviewNoLocation => 'वडा सेट गरिएको छैन';
+  @override
+  String get reportDraftSaved => 'मस्यौदा यो फोनमा सुरक्षित छ';
+  @override
+  String get reportDraftRestored => 'मस्यौदा पुनःस्थापित भयो';
+  @override
+  String get reportNext => 'अगाडि बढ्नुहोस्';
+  @override
+  String get reportSend => 'रिपोर्ट पठाउनुहोस्';
+  @override
+  String get reportSubmitFailed =>
+      'रिपोर्ट पठाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportSubmittedTitle => 'रिपोर्ट पठाइयो';
+  @override
+  String reportSubmittedBody(String ward) =>
+      '$ward मा पठाइयो। वडा टोलीले चाँडै समीक्षा गर्नेछ।';
+  @override
+  String get reportSubmittedNoWard =>
+      'तपाईंको खातामा सुरक्षित भयो। वडा टोलीले चाँडै समीक्षा गर्नेछ।';
+  @override
+  String get reportQueuedTitle => 'यो फोनमा सुरक्षित भयो';
+  @override
+  String get reportQueuedBody =>
+      'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
+  @override
+  String get reportDone => 'भयो';
 
   @override
   String get appearanceTitle => 'स्वरूप';

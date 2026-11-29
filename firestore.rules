@@ -97,6 +97,14 @@ service cloud.firestore {
         resource.data.authorId == request.auth.uid ||
         resource.data.reporterId == request.auth.uid
       );
+      // A citizen files a report under their own name. The owner and the
+      // initial status are fixed on creation; only the trusted backend moves a
+      // report forward from here.
+      allow create: if request.auth != null
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'reported';
+      allow update, delete: if false;
     }
 
     match /comments/{commentId} {
