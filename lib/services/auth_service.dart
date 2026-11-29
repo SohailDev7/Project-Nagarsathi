@@ -1100,7 +1100,15 @@ class AuthService {
     final userRef = db.collection(_users).doc(user.uid);
     final usernameRef = db.collection('usernames').doc(usernameKey);
 
+    var claimedHandle = false;
+    var saved = false;
     try {
+      // The rules only accept a profile whose `usernameLower` already has a
+      // reservation owned by this citizen, and a transaction cannot see the
+      // documents it writes. So the handle is claimed first, on its own, and
+      // released again if the profile write does not go through.
+      claimedHandle = await _claimUsername(db, usernameRef, user.uid, cleanUsername);
+
       await db.runTransaction((transaction) async {
         final profileSnapshot = await transaction.get(userRef);
         final existing = profileSnapshot.data();
@@ -1120,20 +1128,15 @@ class AuthService {
           }
         }
 
-        final reservation = await transaction.get(usernameRef);
-        if (reservation.exists && reservation.data()?['uid'] != user.uid) {
-          throw const UsernameUnavailable();
-        }
-        if (!reservation.exists) {
-          transaction.set(usernameRef, {
-            'uid': user.uid,
-            'username': cleanUsername,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-        }
         if (renaming) {
-          // Release the old handle so another citizen can claim it.
-          transaction.delete(db.collection('usernames').doc(previousKey));
+          // Release the old handle so another citizen can claim it. The delete
+          // rule reads the stored owner, so only an existing reservation may be
+          // removed.
+          final oldHandleRef = db.collection('usernames').doc(previousKey);
+          final oldHandle = await transaction.get(oldHandleRef);
+          if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
+            transaction.delete(oldHandleRef);
+          }
         }
         transaction.set(userRef, {
           'uid': user.uid,
@@ -1149,14 +1152,26 @@ class AuthService {
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       });
+      saved = true;
     } on UsernameUnavailable {
       rethrow;
     } on UsernameCooldown {
       rethrow;
-    } catch (_) {
+    } catch (error) {
+      // Keep the cause visible in logcat; the message stays generic because the
+      // raw Firestore failure means nothing to a citizen.
+      debugPrint('saveCitizenProfile failed: ${error.runtimeType} $error');
       throw const AuthFailure(
         'We could not save your profile. Check your connection and try again.',
       );
+    } finally {
+      if (claimedHandle && !saved) {
+        try {
+          await usernameRef.delete();
+        } catch (_) {
+          // A leftover reservation is invisible until the citizen retries.
+        }
+      }
     }
 
     try {
@@ -1168,6 +1183,36 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_display_name', cleanName);
     } catch (_) {}
+  }
+
+  /// Reserves `usernames/{key}` for [uid] when it is free.
+  ///
+  /// Returns true when this call created the reservation, so the caller can
+  /// release it again if the profile write that follows fails. Throws
+  /// [UsernameUnavailable] when another citizen already holds the handle.
+  Future<bool> _claimUsername(
+    FirebaseFirestore db,
+    DocumentReference<Map<String, dynamic>> usernameRef,
+    String uid,
+    String username,
+  ) async {
+    var created = false;
+    await db.runTransaction((transaction) async {
+      final reservation = await transaction.get(usernameRef);
+      if (reservation.exists) {
+        if (reservation.data()?['uid'] != uid) {
+          throw const UsernameUnavailable();
+        }
+        return;
+      }
+      transaction.set(usernameRef, {
+        'uid': uid,
+        'username': username,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      created = true;
+    });
+    return created;
   }
 
   Future<void> signIn({

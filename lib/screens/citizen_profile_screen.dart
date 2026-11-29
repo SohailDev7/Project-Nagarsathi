@@ -17,9 +17,11 @@ import '../widgets/ns_card.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import 'edit_profile_screen.dart';
+import 'map_screen.dart';
 
 /// The citizen's own profile: a header card with their photo, handle and civic
 /// stats, one "Edit profile" action that covers photo, name, ward and
@@ -264,10 +266,19 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
       );
   }
 
+  Future<void> _openMap() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const MapScreen()));
+  }
+
   void _onNavSelected(int index) {
     switch (index) {
       case 0:
         Navigator.of(context).maybePop();
+      case 2:
+        _openMap();
       case 3:
         break;
       default:

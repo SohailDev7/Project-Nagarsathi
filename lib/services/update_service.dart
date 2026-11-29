@@ -45,6 +45,8 @@ class UpdateService {
   static const _lastCheckKey = 'github_update_last_check';
   static const _snoozeVersionKey = 'github_update_snooze_version';
   static const _snoozeUntilKey = 'github_update_snooze_until';
+  static const _etagKey = 'github_update_etag';
+  static const _cacheKey = 'github_update_cache';
 
   Future<AppUpdate?> checkForUpdate({bool force = false}) async {
     if (!Platform.isAndroid || !UpdateConfig.isConfigured) return null;
@@ -66,6 +68,7 @@ class UpdateService {
     if (current == null) return null;
     debugPrint('Update check: installed ${current.display}');
 
+    final etag = prefs.getString(_etagKey);
     final response = await _client
         .get(
           UpdateConfig.releasesApi,
@@ -73,21 +76,53 @@ class UpdateService {
             'Accept': 'application/vnd.github+json',
             'X-GitHub-Api-Version': '2022-11-28',
             'User-Agent': 'NagarSathi',
-            if (UpdateConfig.githubToken.isNotEmpty)
+            if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+            if (UpdateConfig.proxyUrl.isEmpty &&
+                UpdateConfig.githubToken.isNotEmpty)
               'Authorization': 'Bearer ${UpdateConfig.githubToken}',
           },
         )
         .timeout(const Duration(seconds: 20));
 
-    if (response.statusCode != 200) {
-      throw UpdateException(
-        'GitHub releases request failed (HTTP ${response.statusCode}).',
-      );
+    final status = response.statusCode;
+    final cached = prefs.getString(_cacheKey);
+    final String body;
+
+    if (status == 304) {
+      if (cached == null) {
+        // The ETag outlived its cached body (an app data clear, for example).
+        // Drop it and fetch the full list once.
+        await prefs.remove(_etagKey);
+        return checkForUpdate(force: true);
+      }
+      body = cached;
+    } else if (status == 200) {
+      body = response.body;
+      await _cacheReleases(prefs, response.headers['etag'], body);
+    } else if (status == 403 || status == 429) {
+      // The public releases API allows 60 requests per hour per IP, and mobile
+      // carriers share IPs between many users, so this is easy to hit. Keep
+      // working from the last good response instead of failing the check.
+      if (cached == null) throw UpdateException(_rateLimitMessage(response));
+      debugPrint('Update check: HTTP $status, using cached releases');
+      body = cached;
+    } else if (status >= 500) {
+      if (cached != null) {
+        debugPrint('Update check: HTTP $status, using cached releases');
+        body = cached;
+      } else {
+        throw const UpdateException(
+          'The update service is unavailable right now. Try again in a few '
+          'minutes.',
+        );
+      }
+    } else {
+      throw UpdateException('GitHub releases request failed (HTTP $status).');
     }
 
     await prefs.setInt(_lastCheckKey, DateTime.now().millisecondsSinceEpoch);
 
-    final decoded = jsonDecode(response.body);
+    final decoded = jsonDecode(body);
     if (decoded is! List) return null;
 
     final update = selectUpdateFromReleases(
@@ -103,6 +138,74 @@ class UpdateService {
 
     debugPrint('Update check: found ${update.tag}');
     return update;
+  }
+
+  /// Stores the last releases payload with its ETag, so repeat checks cost no
+  /// GitHub quota: a conditional request answered with 304 does not count
+  /// against the hourly limit.
+  Future<void> _cacheReleases(
+    SharedPreferences prefs,
+    String? etag,
+    String body,
+  ) async {
+    if (etag != null && etag.isNotEmpty) {
+      await prefs.setString(_etagKey, etag);
+    }
+    final compact = _compactReleases(body);
+    if (compact != null) await prefs.setString(_cacheKey, compact);
+  }
+
+  /// Keeps only what [selectUpdateFromReleases] reads, so the cached payload
+  /// stays small even when release notes are long.
+  String? _compactReleases(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is! List) return null;
+      return jsonEncode([
+        for (final item in decoded)
+          if (item is Map)
+            {
+              'draft': item['draft'],
+              'prerelease': item['prerelease'],
+              'tag_name': item['tag_name'],
+              'body': item['body'],
+              'html_url': item['html_url'],
+              'assets': [
+                for (final asset in (item['assets'] as List? ?? const []))
+                  if (asset is Map)
+                    {
+                      'name': asset['name'],
+                      'size': asset['size'],
+                      'browser_download_url': asset['browser_download_url'],
+                    },
+              ],
+            },
+      ]);
+    } catch (error) {
+      debugPrint('Could not cache releases: $error');
+      return null;
+    }
+  }
+
+  String _rateLimitMessage(http.Response response) {
+    Duration? wait;
+    final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
+    if (retryAfter != null) wait = Duration(seconds: retryAfter);
+    if (wait == null) {
+      final reset = int.tryParse(response.headers['x-ratelimit-reset'] ?? '');
+      if (reset != null) {
+        final remaining = DateTime.fromMillisecondsSinceEpoch(reset * 1000)
+            .difference(DateTime.now());
+        if (remaining > Duration.zero) wait = remaining;
+      }
+    }
+    if (wait == null || wait.inMinutes < 1) {
+      return 'GitHub is rate-limiting update checks on this network. '
+          'Try again in a minute.';
+    }
+    final minutes = wait.inMinutes;
+    return 'GitHub is rate-limiting update checks on this network. '
+        'Try again in $minutes minute${minutes == 1 ? '' : 's'}.';
   }
 
   Future<bool> shouldPrompt(AppUpdate update) async {

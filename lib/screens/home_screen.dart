@@ -37,6 +37,7 @@ import '../widgets/ns_ward_picker.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
 import 'login_screen.dart';
+import 'map_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -445,6 +446,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (index) {
       case 0:
         break;
+      case 2:
+        _openMap();
       case 3:
         _openProfile();
       default:
@@ -460,6 +463,15 @@ class _HomeScreenState extends State<HomeScreen> {
       SnackBar(
         content: Text(context.l10n.comingSoon),
         duration: const Duration(milliseconds: 1600),
+      ),
+    );
+  }
+
+  Future<void> _openMap() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => MapScreen(onOpenProfile: _openProfile),
       ),
     );
   }

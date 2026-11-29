@@ -21,11 +21,7 @@ void backgroundUpdateDispatcher() {
 
 /// Snapshot of what the background job knows.
 class BackgroundUpdateState {
-  const BackgroundUpdateState({
-    this.installedVersion,
-    this.version,
-    this.path,
-  });
+  const BackgroundUpdateState({this.installedVersion, this.version, this.path});
 
   /// The version the app itself is running, written by the foreground app.
   final String? installedVersion;
@@ -76,7 +72,7 @@ abstract final class BackgroundUpdateService {
     'Accept': 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'NagarSathi',
-    if (UpdateConfig.githubToken.isNotEmpty)
+    if (UpdateConfig.proxyUrl.isEmpty && UpdateConfig.githubToken.isNotEmpty)
       'Authorization': 'Bearer ${UpdateConfig.githubToken}',
   };
 
@@ -273,7 +269,7 @@ abstract final class BackgroundUpdateService {
     }
   }
 
-    /// A file that is big enough, exists, and starts with the APK (ZIP) magic.
+  /// A file that is big enough, exists, and starts with the APK (ZIP) magic.
   static Future<bool> _isUsableApk(String? path) async {
     if (path == null || path.isEmpty) return false;
     final file = File(path);
