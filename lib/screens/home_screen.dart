@@ -11,10 +11,12 @@ import '../data/wards_catalog.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
+import '../models/civic_report.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
 import '../services/profile_service.dart';
+import '../services/report_service.dart';
 import '../services/session_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
@@ -38,6 +40,7 @@ import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
+import 'report_issue_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -85,6 +88,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Send anything filed while offline as soon as the app is back.
+    unawaited(ReportService.instance.flushPending());
     _name = widget.initialName;
     _email = widget.initialEmail;
     _loadProfile();
@@ -617,11 +622,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: 20),
-                          _ReportHero(onTap: _comingSoon),
+                          _ReportHero(onTap: () => _openReportWizard()),
                           const SizedBox(height: 26),
                           _SectionTitle(strings.reportInOneTap),
                           const SizedBox(height: 12),
-                          _CategoryRow(onTap: _comingSoon),
+                          _CategoryRow(
+                            onSelect: (category) =>
+                                _openReportWizard(category: category),
+                          ),
                           const SizedBox(height: 26),
                           _SectionTitle(
                             savedHomeWard == null
@@ -659,6 +667,25 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// Opens the guided report wizard, optionally with a category already picked
+  /// from the home feed. The ward comes from the confirmed location or profile,
+  /// so the report is routed without asking again.
+  Future<void> _openReportWizard({ReportCategory? category}) async {
+    HapticFeedback.selectionClick();
+    final profile = ProfileService.instance.notifier.value;
+    await Navigator.of(context).push<bool>(
+      NsPageRoute<bool>(
+        builder: (_) => ReportIssueScreen(
+          initialCategory: category,
+          ward: _location?.ward ?? profile?.homeWard,
+          municipality: _location?.municipality,
+          latitude: _location?.latitude,
+          longitude: _location?.longitude,
+        ),
+      ),
     );
   }
 
@@ -1080,22 +1107,30 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({required this.onTap});
+  const _CategoryRow({required this.onSelect});
 
-  final VoidCallback onTap;
+  final ValueChanged<ReportCategory> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final categories = [
-      (Icons.construction_rounded, strings.categoryRoads, AppColors.sun),
+      (ReportCategory.pothole, strings.categoryRoads, AppColors.sun),
       (
-        Icons.delete_outline_rounded,
+        ReportCategory.waste,
         strings.categoryGarbage,
         AppColors.primary,
       ),
-      (Icons.lightbulb_outline_rounded, strings.categoryLights, AppColors.sky),
-      (Icons.water_drop_outlined, strings.categoryWaterHero, AppColors.sky),
+      (
+        ReportCategory.streetlight,
+        strings.categoryLights,
+        AppColors.sky,
+      ),
+      (
+        ReportCategory.water,
+        strings.categoryWaterHero,
+        AppColors.sky,
+      ),
     ];
 
     return Row(
@@ -1104,10 +1139,10 @@ class _CategoryRow extends StatelessWidget {
           if (index > 0) const SizedBox(width: 9),
           Expanded(
             child: _CategoryTile(
-              icon: categories[index].$1,
+              icon: categories[index].$1.icon,
               label: categories[index].$2,
               tint: categories[index].$3,
-              onTap: onTap,
+              onTap: () => onSelect(categories[index].$1),
             ),
           ),
         ],
