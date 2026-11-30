@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -17,6 +18,22 @@ class ReportOutcome {
   /// True when the report was kept in the on-device queue instead of being
   /// written to Firestore.
   final bool queued;
+}
+
+/// Raised when an edit or withdrawal cannot be applied.
+class ReportActionException implements Exception {
+  const ReportActionException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'ReportActionException: $message';
+}
+
+/// Raised when the ward has taken the report on, so the author can no longer
+/// change or withdraw it.
+class ReportLockedException extends ReportActionException {
+  const ReportLockedException() : super('The report is no longer editable.');
 }
 
 /// Files citizen reports and keeps an unfinished draft on the device.
@@ -109,9 +126,10 @@ class ReportService {
             thumbnailUrl: photo.thumbnailUrl,
           );
         }
-        await _firestore().collection('reports').doc(id).set(
-          _reportDocument(report, uid),
-        );
+        await _firestore()
+            .collection('reports')
+            .doc(id)
+            .set(_reportDocument(report, uid));
         await clearDraft();
         return ReportOutcome(report: report, queued: false);
       } catch (_) {
@@ -157,9 +175,10 @@ class ReportService {
         } else {
           ready = ready.copyWith(status: SubmittedReport.statusReported);
         }
-        await _firestore().collection('reports').doc(report.id).set(
-          _reportDocument(ready, uid),
-        );
+        await _firestore()
+            .collection('reports')
+            .doc(report.id)
+            .set(_reportDocument(ready, uid));
         sent++;
       } catch (_) {
         remaining.add(entry);
@@ -167,6 +186,162 @@ class ReportService {
     }
     await _writeQueue(remaining);
     return sent;
+  }
+
+  /// Loads the signed-in citizen's reports, newest first.
+  ///
+  /// Returns an empty list when the device is offline or signed out, so the
+  /// caller can show the empty state instead of an error.
+  Future<List<SubmittedReport>> myReports() async {
+    final uid = _currentUid();
+    if (uid == null) return const [];
+
+    final snapshot = await _firestore()
+        .collection('reports')
+        .where('reporterId', isEqualTo: uid)
+        .get();
+    final reports = [for (final doc in snapshot.docs) ?_fromDocument(doc)];
+    reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return reports;
+  }
+
+  /// Saves the author's changes while the ward has not accepted the report.
+  ///
+  /// Only the category, description and photo can change; the revision count
+  /// and both edit timestamps are bumped so the ward can see it was revised.
+  Future<SubmittedReport> editReport({
+    required String id,
+    required ReportCategory category,
+    required String description,
+    Uint8List? newPhotoBytes,
+  }) async {
+    final trimmed = description.trim();
+    if (trimmed.length < ReportDraft.minDescriptionLength) {
+      throw const ReportActionException('The description is too short.');
+    }
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to change a report.');
+    }
+
+    final ref = _firestore().collection('reports').doc(id);
+    final current = await _editableReport(ref, uid);
+    final now = DateTime.now();
+
+    var photoUrl = current.photoUrl;
+    var thumbnailUrl = current.thumbnailUrl;
+    if (newPhotoBytes != null && newPhotoBytes.isNotEmpty) {
+      final photo = await _cloudinary.uploadReportPhoto(
+        newPhotoBytes,
+        reportId: id,
+      );
+      photoUrl = photo.url;
+      thumbnailUrl = photo.thumbnailUrl;
+    }
+
+    await ref.update({
+      'category': category.key,
+      'desk': category.desk,
+      'description': trimmed,
+      'photoUrl': photoUrl,
+      'thumbnailUrl': thumbnailUrl,
+      'status': SubmittedReport.statusReported,
+      'revision': current.revision + 1,
+      'editedAt': Timestamp.fromDate(now),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    return SubmittedReport(
+      id: current.id,
+      category: category,
+      description: trimmed,
+      createdAt: current.createdAt,
+      photoUrl: photoUrl,
+      thumbnailUrl: thumbnailUrl,
+      ward: current.ward,
+      municipality: current.municipality,
+      latitude: current.latitude,
+      longitude: current.longitude,
+      status: SubmittedReport.statusReported,
+      updatedAt: now,
+      revision: current.revision + 1,
+      cancellationReason: current.cancellationReason,
+    );
+  }
+
+  /// Withdraws a report the ward has not accepted yet, optionally recording
+  /// the author's reason.
+  Future<SubmittedReport> withdrawReport(String id, {String? reason}) async {
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to withdraw a report.');
+    }
+
+    final ref = _firestore().collection('reports').doc(id);
+    final current = await _editableReport(ref, uid);
+    final cleanReason = reason?.trim();
+    final now = DateTime.now();
+
+    await ref.update({
+      'status': SubmittedReport.statusCancelled,
+      'cancellationReason': cleanReason == null || cleanReason.isEmpty
+          ? null
+          : cleanReason,
+      'cancelledAt': Timestamp.fromDate(now),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'revision': current.revision + 1,
+    });
+
+    return current.copyWith(
+      status: SubmittedReport.statusCancelled,
+      revision: current.revision + 1,
+      updatedAt: now,
+      cancellationReason: cleanReason == null || cleanReason.isEmpty
+          ? null
+          : cleanReason,
+    );
+  }
+
+  /// Re-reads the report and refuses the change if it is not the caller's or
+  /// the ward has already moved it forward.
+  Future<SubmittedReport> _editableReport(
+    DocumentReference<Map<String, dynamic>> ref,
+    String uid,
+  ) async {
+    final snapshot = await ref.get();
+    final report = snapshot.exists ? _fromDocument(snapshot) : null;
+    if (report == null || !_isAuthor(report, snapshot.data(), uid)) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!report.canEditOrWithdraw) throw const ReportLockedException();
+    return report;
+  }
+
+  bool _isAuthor(
+    SubmittedReport report,
+    Map<String, dynamic>? data,
+    String uid,
+  ) {
+    return data?['reporterId'] == uid ||
+        data?['userId'] == uid ||
+        data?['authorId'] == uid;
+  }
+
+  SubmittedReport? _fromDocument(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    if (data == null) return null;
+    return SubmittedReport.tryFromJson({
+      ...data,
+      'id': doc.id,
+      'createdAt': _isoString(data['createdAt']),
+      'updatedAt': _isoString(data['updatedAt'] ?? data['editedAt']),
+    });
+  }
+
+  static String? _isoString(Object? value) {
+    if (value is Timestamp) return value.toDate().toUtc().toIso8601String();
+    if (value is String && value.isNotEmpty) return value;
+    return null;
   }
 
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
