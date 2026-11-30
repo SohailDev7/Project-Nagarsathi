@@ -30,6 +30,55 @@ abstract class AppStrings {
   String get optional;
   String get success;
 
+  /// ISO 639-1 code of this string set ('en' or 'ne').
+  String get languageCode;
+
+  // ── Ward zones & categories (super admin) ────────────────────────────────
+  String get wardZoneManagement;
+  String get wardZoneManagementDesc;
+  String get wardZonesTitle;
+  String get wardZonesSubtitle;
+  String get wardZoneUpload;
+  String get wardZoneClear;
+  String get wardZoneClearConfirm;
+  String get wardZoneActivate;
+  String get wardZoneNone;
+  String get wardZoneIssues;
+  String get wardZoneReady;
+  String get wardZoneMapTitle;
+  String get wardZoneListTitle;
+  String get wardZoneValidationFailed;
+  String get wardZoneFileError;
+  String get wardZoneCleared;
+  String wardZoneReadyBody(int count);
+  String wardZoneActiveSummary(int version, int count);
+  String wardZoneActivated(int version);
+  String wardZoneArea(String area);
+  String wardZonePoints(int points);
+  String get wardZoneAllWards;
+  String get wardZoneFitAll;
+  String get wardZoneFullscreen;
+  String get wardZoneInspectHint;
+  String get wardZoneInspecting;
+  String wardZoneRings(int count);
+  String get categoryManagement;
+  String get categoryManagementDesc;
+  String get categoryManagementTitle;
+  String get categoryManagementSubtitle;
+  String get categoryAdd;
+  String get categoryRename;
+  String get categoryNameEn;
+  String get categoryNameNe;
+  String get categoryDesk;
+  String get categoryIcon;
+  String get categoryInactive;
+  String get categoryBuiltIn;
+  String get categoryReset;
+  String get categoryResetConfirm;
+  String get categorySaved;
+  String get categorySaveFailed;
+  String get categoryNoItems;
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   String get signIn;
   String get signUp;
@@ -1764,6 +1813,122 @@ class EnglishStrings extends AppStrings {
   String get keepAppOpen => 'Keep NagarSathi open';
   @override
   String get useWifi => 'Use Wi-Fi if you can';
+
+  @override
+  String get languageCode => 'en';
+
+  @override
+  String get wardZoneManagement => 'Ward zones';
+  @override
+  String get wardZoneManagementDesc =>
+      'Upload KMC or LMC ward boundaries and validate them before activation.';
+  @override
+  String get wardZonesTitle => 'Ward zones';
+  @override
+  String get wardZonesSubtitle =>
+      'Upload a GeoJSON or KML file for one municipality. Boundaries are '
+      'checked for malformed rings, overlaps and gaps before activation, and '
+      'citizens pick up the new wards immediately.';
+  @override
+  String get wardZoneUpload => 'Upload GeoJSON / KML';
+  @override
+  String get wardZoneClear => 'Deactivate boundaries';
+  @override
+  String get wardZoneClearConfirm =>
+      'Citizens will no longer resolve a ward from the map until new '
+      'boundaries are activated. Existing reports are not changed.';
+  @override
+  String get wardZoneActivate => 'Activate boundaries';
+  @override
+  String get wardZoneNone =>
+      'No boundaries are active for this municipality yet. Upload a file to '
+      'start routing reports by ward polygon.';
+  @override
+  String get wardZoneIssues => 'Fix these before activating';
+  @override
+  String get wardZoneReady => 'Ready to activate';
+  @override
+  String get wardZoneMapTitle => 'Boundary preview';
+  @override
+  String get wardZoneListTitle => 'Wards in this set';
+  @override
+  String get wardZoneValidationFailed =>
+      'Could not update the ward boundaries. Check your connection and '
+      'try again.';
+  @override
+  String get wardZoneFileError =>
+      'Could not read that file. Choose a GeoJSON or KML file and try again.';
+  @override
+  String get wardZoneCleared => 'Ward boundaries deactivated.';
+  @override
+  String wardZoneReadyBody(int count) =>
+      '$count ward boundaries passed validation.';
+  @override
+  String wardZoneActiveSummary(int version, int count) =>
+      'v$version · $count active';
+  @override
+  String wardZoneActivated(int version) =>
+      'Ward boundaries activated (version $version). Citizens now use them.';
+  @override
+  String wardZoneArea(String area) => '$area km²';
+  @override
+  String wardZonePoints(int points) => '$points points';
+  @override
+  String get wardZoneAllWards => 'All wards';
+  @override
+  String get wardZoneFitAll => 'Fit all';
+  @override
+  String get wardZoneFullscreen => 'Expand map';
+  @override
+  String get wardZoneInspectHint =>
+      'Tap a ward below or on the map to zoom to its boundary.';
+  @override
+  String get wardZoneInspecting => 'Focused';
+  @override
+  String wardZoneRings(int count) =>
+      count == 1 ? '$count polygon' : '$count polygons';
+
+  @override
+  String get categoryManagement => 'Issue categories';
+  @override
+  String get categoryManagementDesc =>
+      'Add, rename or deactivate the categories citizens can report under.';
+  @override
+  String get categoryManagementTitle => 'Issue categories';
+  @override
+  String get categoryManagementSubtitle =>
+      'Changes are saved to the shared catalogue and reach open citizen apps '
+      'immediately. Each category routes to a ward desk.';
+  @override
+  String get categoryAdd => 'Add category';
+  @override
+  String get categoryRename => 'Rename category';
+  @override
+  String get categoryNameEn => 'English name';
+  @override
+  String get categoryNameNe => 'Nepali name';
+  @override
+  String get categoryDesk => 'Ward desk';
+  @override
+  String get categoryIcon => 'Icon';
+  @override
+  String get categoryInactive => 'Inactive';
+  @override
+  String get categoryBuiltIn => 'Built-in';
+  @override
+  String get categoryReset => 'Restore built-in categories';
+  @override
+  String get categoryResetConfirm =>
+      'The seven built-in categories become active again and any added '
+      'categories are removed from the catalogue. Reports already filed keep '
+      'their category.';
+  @override
+  String get categorySaved => 'Category catalogue saved.';
+  @override
+  String get categorySaveFailed =>
+      'Could not save the catalogue. Check your connection and try again.';
+  @override
+  String get categoryNoItems => 'No categories yet. Add the first one.';
 }
 
 /// Nepali (देवनागरी) implementation of [AppStrings].
@@ -2952,4 +3117,118 @@ class NepaliStrings extends AppStrings {
   String get keepAppOpen => 'नगरसाथी एप खुला राख्नुहोस्';
   @override
   String get useWifi => 'सकेसम्म Wi-Fi प्रयोग गर्नुहोस्';
+
+  @override
+  String get languageCode => 'ne';
+
+  @override
+  String get wardZoneManagement => 'वडा क्षेत्रहरू';
+  @override
+  String get wardZoneManagementDesc =>
+      'KMC वा LMC का वडा सीमाहरू अपलोड गरी सक्रिय गर्नु अघि प्रमाणित गर्नुहोस्।';
+  @override
+  String get wardZonesTitle => 'वडा क्षेत्रहरू';
+  @override
+  String get wardZonesSubtitle =>
+      'एक नगरपालिकाका लागि GeoJSON वा KML फाइल अपलोड गर्नुहोस्। सक्रिय गर्नु '
+      'अघि गलत रिङ, ओभरल्याप र खाली ठाउँ जाँचिन्छ, र नागरिकले नयाँ वडा '
+      'तुरुन्तै पाउँछन्।';
+  @override
+  String get wardZoneUpload => 'GeoJSON / KML अपलोड गर्नुहोस्';
+  @override
+  String get wardZoneClear => 'सीमाहरू निष्क्रिय गर्नुहोस्';
+  @override
+  String get wardZoneClearConfirm =>
+      'नयाँ सीमा सक्रिय नभएसम्म नागरिकले नक्साबाट वडा पहिचान गर्न पाउने '
+      'छैनन्। पहिले पेश भएका रिपोर्टमा कुनै परिवर्तन हुँदैन।';
+  @override
+  String get wardZoneActivate => 'सीमाहरू सक्रिय गर्नुहोस्';
+  @override
+  String get wardZoneNone =>
+      'यो नगरपालिकाका लागि अझै कुनै सीमा सक्रिय छैन। वडा बहुभुजअनुसार '
+      'रिपोर्ट रुट गर्न फाइल अपलोड गर्नुहोस्।';
+  @override
+  String get wardZoneIssues => 'सक्रिय गर्नु अघि यी सच्याउनुहोस्';
+  @override
+  String get wardZoneReady => 'सक्रिय गर्न तयार';
+  @override
+  String get wardZoneMapTitle => 'सीमा पूर्वावलोकन';
+  @override
+  String get wardZoneListTitle => 'यस सेटका वडाहरू';
+  @override
+  String get wardZoneValidationFailed =>
+      'वडा सीमा अद्यावधिक गर्न सकिएन। जडान जाँच गरी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get wardZoneFileError =>
+      'फाइल पढ्न सकिएन। GeoJSON वा KML फाइल छानी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get wardZoneCleared => 'वडा सीमाहरू निष्क्रिय गरियो।';
+  @override
+  String wardZoneReadyBody(int count) =>
+      '$count वडा सीमा प्रमाणीकरणमा उत्तीर्ण भए।';
+  @override
+  String wardZoneActiveSummary(int version, int count) =>
+      'v$version · $count सक्रिय';
+  @override
+  String wardZoneActivated(int version) =>
+      'वडा सीमाहरू सक्रिय भए (संस्करण $version)। नागरिकले अब यिनै प्रयोग गर्छन्।';
+  @override
+  String wardZoneArea(String area) => '$area वर्ग किमी';
+  @override
+  String wardZonePoints(int points) => '$points बिन्दु';
+  @override
+  String get wardZoneAllWards => 'सबै वडा';
+  @override
+  String get wardZoneFitAll => 'सबै देखाउनुहोस्';
+  @override
+  String get wardZoneFullscreen => 'नक्सा ठूलो पार्नुहोस्';
+  @override
+  String get wardZoneInspectHint =>
+      'सीमा हेर्न तलको वा नक्साको वडामा ट्याप गर्नुहोस्।';
+  @override
+  String get wardZoneInspecting => 'केन्द्रित';
+  @override
+  String wardZoneRings(int count) => '$count बहुभुज';
+
+  @override
+  String get categoryManagement => 'समस्या श्रेणीहरू';
+  @override
+  String get categoryManagementDesc =>
+      'नागरिकले रिपोर्ट गर्न सक्ने श्रेणी थप्नुहोस्, नाम बदल्नुहोस् वा '
+      'निष्क्रिय गर्नुहोस्।';
+  @override
+  String get categoryManagementTitle => 'समस्या श्रेणीहरू';
+  @override
+  String get categoryManagementSubtitle =>
+      'परिवर्तन साझा सूचीमा सुरक्षित हुन्छ र खुला नागरिक एपहरूमा तुरुन्तै '
+      'पुग्छ। प्रत्येक श्रेणी एक वडा डेस्कमा पठाइन्छ।';
+  @override
+  String get categoryAdd => 'श्रेणी थप्नुहोस्';
+  @override
+  String get categoryRename => 'श्रेणीको नाम बदल्नुहोस्';
+  @override
+  String get categoryNameEn => 'अंग्रेजी नाम';
+  @override
+  String get categoryNameNe => 'नेपाली नाम';
+  @override
+  String get categoryDesk => 'वडा डेस्क';
+  @override
+  String get categoryIcon => 'आइकन';
+  @override
+  String get categoryInactive => 'निष्क्रिय';
+  @override
+  String get categoryBuiltIn => 'पूर्वनिर्धारित';
+  @override
+  String get categoryReset => 'पूर्वनिर्धारित श्रेणी पुनर्स्थापना';
+  @override
+  String get categoryResetConfirm =>
+      'सात पूर्वनिर्धारित श्रेणी फेरि सक्रिय हुनेछन् र थपिएका श्रेणी सूचीबाट '
+      'हट्नेछन्। पहिले पेश भएका रिपोर्टको श्रेणी यथावत् रहन्छ।';
+  @override
+  String get categorySaved => 'श्रेणी सूची सुरक्षित भयो।';
+  @override
+  String get categorySaveFailed =>
+      'सूची सुरक्षित गर्न सकिएन। जडान जाँच गरी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get categoryNoItems => 'अझै कुनै श्रेणी छैन। पहिलो थप्नुहोस्।';
 }

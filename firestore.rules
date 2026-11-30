@@ -218,6 +218,27 @@ service cloud.firestore {
           ]));
     }
 
+    // Municipal ward boundaries (one document per ward) and the revision
+    // manifest. Any signed-in citizen reads them to resolve their ward; only a
+    // super admin may change them.
+    match /ward_zones/{zoneId} {
+      allow read: if request.auth != null;
+      allow write: if isVerifiedSuperAdmin();
+    }
+
+    // Shared, Firestore-driven configuration: the issue-category catalogue and
+    // the active ward-boundary revisions. Citizens need to read both so a
+    // change reaches open apps immediately.
+    match /config/categories {
+      allow read: if request.auth != null;
+      allow write: if isVerifiedSuperAdmin();
+    }
+
+    match /config/wardZones {
+      allow read: if request.auth != null;
+      allow write: if isVerifiedSuperAdmin();
+    }
+
     match /officer_audit_logs/{logId} {
       allow read, write: if isActiveStaffManager();
     }
