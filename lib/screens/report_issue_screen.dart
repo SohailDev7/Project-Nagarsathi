@@ -60,6 +60,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   ReportCategory? _category;
   Uint8List? _photo;
   String? _photoName;
+  double? _latitude;
+  double? _longitude;
+  String? _locationLabel;
+  String? _locationSource;
 
   int _step = 0;
   bool _loaded = false;
@@ -74,6 +78,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     super.initState();
     _service = widget.reportService ?? ReportService.instance;
     _category = widget.initialCategory;
+    // The saved ward is a starting point; the citizen can pin the exact spot.
+    _latitude = widget.latitude;
+    _longitude = widget.longitude;
     _description.addListener(_onDescriptionChanged);
     _loadDraft();
   }
@@ -99,6 +106,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         _description.text = draft.description;
         _photo = draft.photoBytes;
         _photoName = draft.photoName;
+        _latitude = draft.latitude ?? _latitude;
+        _longitude = draft.longitude ?? _longitude;
+        _locationLabel = draft.locationLabel ?? _locationLabel;
+        _locationSource = draft.locationSource ?? _locationSource;
         _restored = true;
         _step = draft.resumeStep;
         _loaded = true;
@@ -119,8 +130,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     photoName: _photoName,
     ward: widget.ward,
     municipality: widget.municipality,
-    latitude: widget.latitude,
-    longitude: widget.longitude,
+    latitude: _latitude,
+    longitude: _longitude,
+    locationLabel: _locationLabel,
+    locationSource: _locationSource,
     step: step ?? _step,
   );
 
@@ -145,6 +158,12 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   }
 
   bool get _detailsValid => _photo != null && _descriptionValid;
+
+  bool get _hasLocation => _latitude != null && _longitude != null;
+
+  String get _locationCoordinates => _hasLocation
+      ? '${_latitude!.toStringAsFixed(5)}, ${_longitude!.toStringAsFixed(5)}'
+      : '';
 
   bool get _descriptionValid =>
       _description.text.trim().length >= ReportDraft.minDescriptionLength;
@@ -201,17 +220,25 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       _showErrors = true;
     });
 
+    final rejectedMessage = context.l10n.reportRejected;
+    final failedMessage = context.l10n.reportSubmitFailed;
+
     ReportOutcome? outcome;
+    String? failure;
     try {
       outcome = await _service.submit(_snapshot(step: 2));
+    } on ReportRejectedException {
+      // The server refused it outright, so say so instead of promising an
+      // automatic retry that cannot succeed. The draft is kept for a retry.
+      failure = rejectedMessage;
     } catch (_) {
-      outcome = null;
+      failure = failedMessage;
     }
     if (!mounted) return;
 
     if (outcome == null) {
       setState(() => _submitting = false);
-      _showMessage(context.l10n.reportSubmitFailed);
+      _showMessage(failure ?? failedMessage);
       return;
     }
     setState(() {
@@ -674,6 +701,45 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                   ),
                 ],
               ),
+              if (_hasLocation) ...[
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.place_outlined,
+                      size: 14,
+                      color: tokens.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _locationLabel ?? _locationCoordinates,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.ink,
+                            ),
+                          ),
+                          if (_locationLabel != null)
+                            Text(
+                              _locationCoordinates,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.muted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               Divider(height: 1, color: tokens.hairline),
               const SizedBox(height: 12),

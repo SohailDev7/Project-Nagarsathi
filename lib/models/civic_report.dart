@@ -46,6 +46,15 @@ enum ReportCategory {
   }
 }
 
+/// How a report's location was established.
+abstract final class ReportLocationSource {
+  /// The device reported where the citizen was standing.
+  static const gps = 'gps';
+
+  /// The citizen dragged the map and dropped a pin.
+  static const pin = 'pin';
+}
+
 /// Everything the wizard has collected so far.
 ///
 /// The draft is persisted on the device after every change, so closing the app
@@ -60,6 +69,8 @@ class ReportDraft {
     this.municipality,
     this.latitude,
     this.longitude,
+    this.locationLabel,
+    this.locationSource,
     this.step = 0,
   });
 
@@ -77,6 +88,12 @@ class ReportDraft {
   final String? municipality;
   final double? latitude;
   final double? longitude;
+
+  /// Address of the spot picked on the map, when the geocoder found one.
+  final String? locationLabel;
+
+  /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
+  final String? locationSource;
 
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
@@ -107,6 +124,8 @@ class ReportDraft {
     String? municipality,
     double? latitude,
     double? longitude,
+    String? locationLabel,
+    String? locationSource,
     int? step,
     bool clearPhoto = false,
   }) {
@@ -119,6 +138,8 @@ class ReportDraft {
       municipality: municipality ?? this.municipality,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      locationLabel: locationLabel ?? this.locationLabel,
+      locationSource: locationSource ?? this.locationSource,
       step: step ?? this.step,
     );
   }
@@ -132,6 +153,8 @@ class ReportDraft {
     'municipality': municipality,
     'latitude': latitude,
     'longitude': longitude,
+    'locationLabel': locationLabel,
+    'locationSource': locationSource,
     'step': step,
   };
 
@@ -150,6 +173,12 @@ class ReportDraft {
       latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
+          : null,
+      locationLabel: raw['locationLabel'] is String
+          ? raw['locationLabel'] as String
+          : null,
+      locationSource: raw['locationSource'] is String
+          ? raw['locationSource'] as String
           : null,
       step: step is num ? step.toInt() : 0,
     );
@@ -183,6 +212,8 @@ class SubmittedReport {
     this.municipality,
     this.latitude,
     this.longitude,
+    this.locationLabel,
+    this.locationSource,
     this.status = statusReported,
   });
 
@@ -199,9 +230,23 @@ class SubmittedReport {
   final String? municipality;
   final double? latitude;
   final double? longitude;
+
+  /// Address of the spot the citizen pinned, when one was readable.
+  final String? locationLabel;
+
+  /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
+  final String? locationSource;
+
   final String status;
 
   bool get isPending => status == statusPending;
+
+  bool get hasLocation => latitude != null && longitude != null;
+
+  /// Compact "27.71720, 85.32400" label for lists and cards.
+  String get coordinates => hasLocation
+      ? '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}'
+      : '';
 
   SubmittedReport copyWith({
     String? photoUrl,
@@ -219,6 +264,8 @@ class SubmittedReport {
       municipality: municipality,
       latitude: latitude,
       longitude: longitude,
+      locationLabel: locationLabel,
+      locationSource: locationSource,
       status: status ?? this.status,
     );
   }
@@ -234,6 +281,8 @@ class SubmittedReport {
     'municipality': municipality,
     'latitude': latitude,
     'longitude': longitude,
+    'locationLabel': locationLabel,
+    'locationSource': locationSource,
     'status': status,
   };
 
@@ -259,6 +308,12 @@ class SubmittedReport {
       latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
+          : null,
+      locationLabel: raw['locationLabel'] is String
+          ? raw['locationLabel'] as String
+          : null,
+      locationSource: raw['locationSource'] is String
+          ? raw['locationSource'] as String
           : null,
       status: raw['status'] == statusPending ? statusPending : statusReported,
     );
