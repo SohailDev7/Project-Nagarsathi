@@ -184,10 +184,29 @@ class SubmittedReport {
     this.latitude,
     this.longitude,
     this.status = statusReported,
+    this.updatedAt,
+    this.revision = 0,
+    this.cancellationReason,
   });
 
+  /// Filed and waiting for the ward to pick it up. A report in this state is
+  /// the only one its author may still edit or withdraw.
   static const statusReported = 'reported';
+
+  /// Kept on the device until a connection sends it to Firestore.
   static const statusPending = 'pending';
+
+  /// The ward has started looking at the report; it is locked for the author.
+  static const statusUnderReview = 'under_review';
+
+  /// A ward officer has been assigned to fix it.
+  static const statusAssigned = 'assigned';
+
+  /// The issue was fixed and the report closed.
+  static const statusResolved = 'resolved';
+
+  /// The author withdrew the report before a ward accepted it.
+  static const statusCancelled = 'cancelled';
 
   final String id;
   final ReportCategory category;
@@ -201,12 +220,32 @@ class SubmittedReport {
   final double? longitude;
   final String status;
 
+  /// When the author last edited or withdrew the report.
+  final DateTime? updatedAt;
+
+  /// How many times the author edited the report after filing it.
+  final int revision;
+
+  /// Optional note the author left when withdrawing.
+  final String? cancellationReason;
+
   bool get isPending => status == statusPending;
+
+  bool get isCancelled => status == statusCancelled;
+
+  bool get wasEdited => revision > 0;
+
+  /// Edit and withdraw are only offered while the report is still `reported`;
+  /// once a ward moves it to under review or assigned it becomes read-only.
+  bool get canEditOrWithdraw => status == statusReported;
 
   SubmittedReport copyWith({
     String? photoUrl,
     String? thumbnailUrl,
     String? status,
+    DateTime? updatedAt,
+    int? revision,
+    String? cancellationReason,
   }) {
     return SubmittedReport(
       id: id,
@@ -220,6 +259,9 @@ class SubmittedReport {
       latitude: latitude,
       longitude: longitude,
       status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      revision: revision ?? this.revision,
+      cancellationReason: cancellationReason ?? this.cancellationReason,
     );
   }
 
@@ -235,6 +277,18 @@ class SubmittedReport {
     'latitude': latitude,
     'longitude': longitude,
     'status': status,
+    'updatedAt': updatedAt?.toUtc().toIso8601String(),
+    'revision': revision,
+    'cancellationReason': cancellationReason,
+  };
+
+  static const _knownStatuses = {
+    statusReported,
+    statusPending,
+    statusUnderReview,
+    statusAssigned,
+    statusResolved,
+    statusCancelled,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -243,6 +297,8 @@ class SubmittedReport {
     final id = raw['id'];
     if (category == null || id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
+    final rawStatus = raw['status'];
+    final revision = raw['revision'];
     return SubmittedReport(
       id: id,
       category: category,
@@ -260,7 +316,14 @@ class SubmittedReport {
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
           : null,
-      status: raw['status'] == statusPending ? statusPending : statusReported,
+      status: rawStatus is String && _knownStatuses.contains(rawStatus)
+          ? rawStatus
+          : statusReported,
+      updatedAt: DateTime.tryParse('${raw['updatedAt']}'),
+      revision: revision is num ? revision.toInt() : 0,
+      cancellationReason: raw['cancellationReason'] is String
+          ? raw['cancellationReason'] as String
+          : null,
     );
   }
 }

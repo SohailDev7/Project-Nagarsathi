@@ -284,6 +284,36 @@ abstract class AppStrings {
   String get reportQueuedBody;
   String get reportDone;
 
+  // ── My reports: edit & withdraw ───────────────────────────────────────────
+  String get myReportsTitle;
+  String get myReportsSubtitle;
+  String get myReportsEmptyTitle;
+  String get myReportsEmptyBody;
+  String get myReportsLoadFailed;
+  String get reportStatusSubmitted;
+  String get reportStatusUnderReview;
+  String get reportStatusAssigned;
+  String get reportStatusResolved;
+  String get reportStatusCancelled;
+  String get reportStatusPending;
+  String get reportEdit;
+  String get reportWithdraw;
+  String get reportLockedHint;
+  String get reportEditTitle;
+  String get reportEditHelp;
+  String get reportEditSaved;
+  String get reportEditFailed;
+  String get reportWithdrawTitle;
+  String get reportWithdrawBody;
+  String get reportWithdrawReasonLabel;
+  String get reportWithdrawReasonHint;
+  String get reportWithdrawConfirm;
+  String get reportWithdrawn;
+  String get reportWithdrawFailed;
+  String reportEditedNote(String when);
+  String get profileActivityOpen;
+  String get profileActivityHint;
+
   // ── Settings & Appearance ─────────────────────────────────────────────────
   String get appearanceTitle;
   String get settingsTitle;
@@ -1083,6 +1113,72 @@ class EnglishStrings extends AppStrings {
       "You're offline. This report is saved and will be sent automatically when you're back online.";
   @override
   String get reportDone => 'Done';
+
+  @override
+  String get myReportsTitle => 'My reports';
+  @override
+  String get myReportsSubtitle =>
+      'Edit or withdraw a report until a ward accepts it.';
+  @override
+  String get myReportsEmptyTitle => 'No reports yet';
+  @override
+  String get myReportsEmptyBody =>
+      'Issues you report will show up here with their live status.';
+  @override
+  String get myReportsLoadFailed =>
+      "Couldn't load your reports. Pull down to try again.";
+  @override
+  String get reportStatusSubmitted => 'Submitted';
+  @override
+  String get reportStatusUnderReview => 'Under Review';
+  @override
+  String get reportStatusAssigned => 'Assigned';
+  @override
+  String get reportStatusResolved => 'Resolved';
+  @override
+  String get reportStatusCancelled => 'Cancelled';
+  @override
+  String get reportStatusPending => 'Waiting to send';
+  @override
+  String get reportEdit => 'Edit';
+  @override
+  String get reportWithdraw => 'Withdraw';
+  @override
+  String get reportLockedHint =>
+      'This report can no longer be changed because a ward has accepted it.';
+  @override
+  String get reportEditTitle => 'Edit report';
+  @override
+  String get reportEditHelp =>
+      'Update the category, photo or details before the ward accepts it.';
+  @override
+  String get reportEditSaved => 'Report updated.';
+  @override
+  String get reportEditFailed =>
+      "Couldn't update the report. Please try again.";
+  @override
+  String get reportWithdrawTitle => 'Withdraw this report?';
+  @override
+  String get reportWithdrawBody =>
+      'The ward will stop working on it. It stays in your reports as Cancelled.';
+  @override
+  String get reportWithdrawReasonLabel => 'Reason (optional)';
+  @override
+  String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
+  @override
+  String get reportWithdrawConfirm => 'Withdraw report';
+  @override
+  String get reportWithdrawn => 'Report withdrawn.';
+  @override
+  String get reportWithdrawFailed =>
+      "Couldn't withdraw the report. Please try again.";
+  @override
+  String reportEditedNote(String when) => 'Edited $when';
+  @override
+  String get profileActivityOpen => 'Open my reports';
+  @override
+  String get profileActivityHint =>
+      'Edit or withdraw a report until a ward accepts it.';
 
   @override
   String get appearanceTitle => 'Appearance';
@@ -2116,6 +2212,72 @@ class NepaliStrings extends AppStrings {
       'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
   @override
   String get reportDone => 'भयो';
+
+  @override
+  String get myReportsTitle => 'मेरा रिपोर्टहरू';
+  @override
+  String get myReportsSubtitle =>
+      'वडाले स्वीकार नगरेसम्म रिपोर्ट सम्पादन वा फिर्ता गर्न सक्नुहुन्छ।';
+  @override
+  String get myReportsEmptyTitle => 'अहिलेसम्म कुनै रिपोर्ट छैन';
+  @override
+  String get myReportsEmptyBody =>
+      'तपाईंले पठाएका समस्या यहाँ तिनको पछिल्लो स्थितिसहित देखिनेछन्।';
+  @override
+  String get myReportsLoadFailed =>
+      'तपाईंका रिपोर्टहरू लोड गर्न सकिएन। तल तानेर पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportStatusSubmitted => 'पेश गरिएको';
+  @override
+  String get reportStatusUnderReview => 'समीक्षामा';
+  @override
+  String get reportStatusAssigned => 'जिम्मा दिइएको';
+  @override
+  String get reportStatusResolved => 'समाधान भएको';
+  @override
+  String get reportStatusCancelled => 'रद्द गरिएको';
+  @override
+  String get reportStatusPending => 'पठाउन बाँकी';
+  @override
+  String get reportEdit => 'सम्पादन';
+  @override
+  String get reportWithdraw => 'फिर्ता लिनुहोस्';
+  @override
+  String get reportLockedHint =>
+      'वडाले यो रिपोर्ट स्वीकार गरिसकेकाले अब परिवर्तन गर्न सकिँदैन।';
+  @override
+  String get reportEditTitle => 'रिपोर्ट सम्पादन';
+  @override
+  String get reportEditHelp =>
+      'वडाले स्वीकार गर्नुअघि श्रेणी, फोटो वा विवरण अद्यावधिक गर्नुहोस्।';
+  @override
+  String get reportEditSaved => 'रिपोर्ट अद्यावधिक भयो।';
+  @override
+  String get reportEditFailed =>
+      'रिपोर्ट अद्यावधिक गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
+  @override
+  String get reportWithdrawBody =>
+      'वडाले यसमा काम गर्न छोड्नेछ। यो तपाईंका रिपोर्टहरूमा रद्द भनेर रहनेछ।';
+  @override
+  String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
+  @override
+  String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
+  @override
+  String get reportWithdrawConfirm => 'रिपोर्ट फिर्ता लिनुहोस्';
+  @override
+  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिइयो।';
+  @override
+  String get reportWithdrawFailed =>
+      'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String reportEditedNote(String when) => '$when मा सम्पादित';
+  @override
+  String get profileActivityOpen => 'मेरा रिपोर्ट खोल्नुहोस्';
+  @override
+  String get profileActivityHint =>
+      'वडाले स्वीकार नगरेसम्म रिपोर्ट सम्पादन वा फिर्ता गर्न सक्नुहुन्छ।';
 
   @override
   String get appearanceTitle => 'स्वरूप';

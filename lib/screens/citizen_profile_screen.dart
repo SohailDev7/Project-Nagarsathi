@@ -22,6 +22,7 @@ import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import 'edit_profile_screen.dart';
 import 'map_screen.dart';
+import 'my_reports_screen.dart';
 
 /// The citizen's own profile: a header card with their photo, handle and civic
 /// stats, one "Edit profile" action that covers photo, name, ward and
@@ -185,6 +186,15 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     messenger
       ..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(context.l10n.profileSaved)));
+  }
+
+  /// Opens the citizen's own reports, where a report can still be edited or
+  /// withdrawn until a ward accepts it.
+  Future<void> _openMyReports() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push<void>(
+      NsPageRoute<void>(builder: (_) => const MyReportsScreen()),
+    );
   }
 
   /// Lets the citizen correct their ward straight from the profile, instead of
@@ -367,7 +377,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        _ActivityEmptyState(loading: _loading),
+                        _ActivityEmptyState(
+                          loading: _loading,
+                          onTap: _openMyReports,
+                        ),
                       ],
                     ),
                   ),
@@ -902,9 +915,10 @@ class _CircleButton extends StatelessWidget {
 }
 
 class _ActivityEmptyState extends StatelessWidget {
-  const _ActivityEmptyState({required this.loading});
+  const _ActivityEmptyState({required this.loading, required this.onTap});
 
   final bool loading;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -912,70 +926,84 @@ class _ActivityEmptyState extends StatelessWidget {
     final strings = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('profile-my-reports'),
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
-            offset: const Offset(0, 6),
-            blurRadius: 16,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: tokens.border, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
+                offset: const Offset(0, 6),
+                blurRadius: 16,
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              color: tokens.mint,
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: loading
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.4),
-                    )
-                  : const NsMascot(
-                      size: 50,
-                      mood: NsMascotMood.curious,
-                      look: Offset(0, 0.2),
+          child: Row(
+            children: [
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  color: tokens.mint,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: loading
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.4),
+                        )
+                      : const NsMascot(
+                          size: 50,
+                          mood: NsMascotMood.curious,
+                          look: Offset(0, 0.2),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.profileActivityEmptyTitle,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: tokens.heading,
+                      ),
                     ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  strings.profileActivityEmptyTitle,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      strings.profileActivityEmptyBody,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  strings.profileActivityEmptyBody,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: tokens.muted,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
