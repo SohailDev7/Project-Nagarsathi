@@ -6,8 +6,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
+import '../models/issue_category.dart';
 import '../models/report_media.dart';
+import '../services/category_service.dart';
 import '../services/report_service.dart';
+import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_compress.dart';
 import '../widgets/ns_back_button.dart';
@@ -43,7 +46,7 @@ class ReportIssueScreen extends StatefulWidget {
   final ImagePicker? imagePicker;
 
   /// Category picked on the home feed, which skips straight to the details.
-  final ReportCategory? initialCategory;
+  final IssueCategory? initialCategory;
 
   /// Ward and municipality the report is routed to.
   final int? ward;
@@ -62,8 +65,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   late final ReportService _service;
   final _description = TextEditingController();
 
-  ReportCategory? _category;
+  IssueCategory? _category;
   List<ReportMedia> _media = const [];
+  int? _ward;
+  String? _municipality;
 
   int _step = 0;
   bool _loaded = false;
@@ -78,8 +83,34 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     super.initState();
     _service = widget.reportService ?? ReportService.instance;
     _category = widget.initialCategory;
+    _ward = widget.ward;
+    _municipality = widget.municipality;
     _description.addListener(_onDescriptionChanged);
     _loadDraft();
+    CategoryService.instance.ensureLoaded();
+    _resolveZone();
+  }
+
+  /// Uses the activated ward boundaries to route the report, so a report
+  /// filed from GPS is routed by the polygon it falls in. Boundaries are only
+  /// consulted while no ward is known yet.
+  Future<void> _resolveZone() async {
+    final latitude = widget.latitude;
+    final longitude = widget.longitude;
+    if (latitude == null || longitude == null || _ward != null) return;
+    try {
+      final zone = await WardZoneService.instance.resolve(
+        latitude: latitude,
+        longitude: longitude,
+      );
+      if (!mounted || zone == null) return;
+      setState(() {
+        _ward = zone.ward;
+        _municipality = zone.municipality.code;
+      });
+    } catch (_) {
+      // Zones are best-effort; the saved location still routes the report.
+    }
   }
 
   @override
@@ -119,8 +150,8 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     category: _category,
     description: _description.text,
     media: List<ReportMedia>.of(_media),
-    ward: widget.ward,
-    municipality: widget.municipality,
+    ward: _ward,
+    municipality: _municipality,
     latitude: widget.latitude,
     longitude: widget.longitude,
     step: step ?? _step,
@@ -163,7 +194,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   bool get _canSubmit => _category != null && _detailsValid;
 
-  void _selectCategory(ReportCategory category) {
+  void _selectCategory(IssueCategory category) {
     HapticFeedback.selectionClick();
     setState(() {
       _category = category;
@@ -618,24 +649,43 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: ReportCategory.values.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 2.45,
-          ),
-          itemBuilder: (context, index) {
-            final category = ReportCategory.values[index];
-            return _CategoryCard(
-              key: Key('report-category-${category.key}'),
-              category: category,
-              label: category.label(strings),
-              selected: _category == category,
-              onTap: () => _selectCategory(category),
+        ValueListenableBuilder<List<IssueCategory>>(
+          valueListenable: CategoryService.instance.catalog,
+          builder: (context, catalog, _) {
+            final categories = [
+              for (final category in catalog)
+                if (category.active) category,
+            ];
+            if (categories.isEmpty) {
+              return Text(
+                strings.categoryNoItems,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.muted,
+                ),
+              );
+            }
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: categories.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 2.45,
+              ),
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                return _CategoryCard(
+                  key: Key('report-category-${category.key}'),
+                  category: category,
+                  label: category.label(strings),
+                  selected: _category?.key == category.key,
+                  onTap: () => _selectCategory(category),
+                );
+              },
             );
           },
         ),
@@ -1030,7 +1080,7 @@ class _CategoryCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final ReportCategory category;
+  final IssueCategory category;
   final String label;
   final bool selected;
   final VoidCallback onTap;

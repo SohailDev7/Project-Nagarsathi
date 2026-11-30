@@ -137,6 +137,12 @@ void main() {
         (en.dataExportExpiresIn(47, 59), ne.dataExportExpiresIn(47, 59)),
         (en.dataExportExpiredNotice, ne.dataExportExpiredNotice),
         (en.dataExportCounts(2, 3), ne.dataExportCounts(2, 3)),
+        (en.wardZoneAllWards, ne.wardZoneAllWards),
+        (en.wardZoneFitAll, ne.wardZoneFitAll),
+        (en.wardZoneFullscreen, ne.wardZoneFullscreen),
+        (en.wardZoneInspectHint, ne.wardZoneInspectHint),
+        (en.wardZoneInspecting, ne.wardZoneInspecting),
+        (en.wardZoneRings(2), ne.wardZoneRings(2)),
       ];
 
       for (final (e, n) in pairs) {

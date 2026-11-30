@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/models/civic_report.dart';
+import 'package:projectnagarsathi/models/issue_category.dart';
 import 'package:projectnagarsathi/screens/offline_reports_screen.dart';
 import 'package:projectnagarsathi/services/report_service.dart';
 import 'package:projectnagarsathi/theme/app_theme.dart';
@@ -14,7 +15,7 @@ void main() {
       ReportService.queueKey: jsonEncode([
         SubmittedReport(
           id: 'rep_1',
-          category: ReportCategory.waste,
+          category: IssueCategory.waste,
           description: 'Garbage piled up outside the school gate',
           createdAt: DateTime.utc(2026, 11, 29, 10),
           locationLabel: 'P88F+VHW, Kathmandu',

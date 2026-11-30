@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
+import 'issue_category.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -79,7 +80,7 @@ class ReportDraft {
   /// Matches the counter on the details field.
   static const maxDescriptionLength = 500;
 
-  final ReportCategory? category;
+  final IssueCategory? category;
   final String description;
 
   /// Attachments in the order the citizen added them.
@@ -130,7 +131,7 @@ class ReportDraft {
   }
 
   ReportDraft copyWith({
-    ReportCategory? category,
+    IssueCategory? category,
     String? description,
     List<ReportMedia>? media,
     int? ward,
@@ -197,7 +198,10 @@ class ReportDraft {
     }
 
     return ReportDraft(
-      category: ReportCategory.fromKey(raw['category']),
+      category: raw['category'] is String &&
+              (raw['category'] as String).isNotEmpty
+          ? IssueCategory.fromStoredKey(raw['category'])
+          : null,
       description: raw['description'] is String
           ? raw['description'] as String
           : '',
@@ -283,7 +287,7 @@ class SubmittedReport {
       value is String && statuses.contains(value) ? value : statusReported;
 
   final String id;
-  final ReportCategory category;
+  final IssueCategory category;
   final String description;
   final DateTime createdAt;
 
@@ -348,7 +352,7 @@ class SubmittedReport {
       : '';
 
   SubmittedReport copyWith({
-    ReportCategory? category,
+    IssueCategory? category,
     String? description,
     List<String>? photoUrls,
     List<String>? photoThumbnails,
@@ -406,9 +410,9 @@ class SubmittedReport {
 
   static SubmittedReport? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
-    final category = ReportCategory.fromKey(raw['category']);
+    final category = IssueCategory.fromStoredKey(raw['category']);
     final id = raw['id'];
-    if (category == null || id is! String || id.isEmpty) return null;
+    if (id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
     final updatedAt = DateTime.tryParse('${raw['updatedAt']}');
     final revision = raw['revision'];

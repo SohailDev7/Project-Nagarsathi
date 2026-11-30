@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/models/civic_report.dart';
+import 'package:projectnagarsathi/models/issue_category.dart';
 import 'package:projectnagarsathi/models/report_media.dart';
 import 'package:projectnagarsathi/screens/report_issue_screen.dart';
 import 'package:projectnagarsathi/services/report_service.dart';
@@ -29,7 +30,7 @@ ReportMedia _video(String path) => ReportMedia(
 Future<void> _pumpWizard(
   WidgetTester tester, {
   ReportService? service,
-  ReportCategory? initialCategory,
+  IssueCategory? initialCategory,
 }) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
@@ -89,7 +90,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.waste,
+          category: IssueCategory.waste,
           description: 'Garbage has been piling up at the corner shop',
           media: [_photo('bin.png')],
           ward: 10,
@@ -117,7 +118,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.pothole,
+          category: IssueCategory.pothole,
           description: 'Two separate potholes beside the bus stop shelter',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -137,7 +138,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.water,
+          category: IssueCategory.water,
           description: 'Pipe leaking beside the ward office tap',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -162,7 +163,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.water,
+          category: IssueCategory.water,
           description: 'Pipe leaking beside the ward office tap',
           media: [_photo('a.png'), _photo('b.png')],
           ward: 10,
@@ -187,7 +188,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.sewer,
+          category: IssueCategory.sewer,
           description: 'Drain is blocked and spilling onto the lane',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -220,7 +221,7 @@ void main() {
 
     await service.saveDraft(
       ReportDraft(
-        category: ReportCategory.water,
+        category: IssueCategory.water,
         description: 'Pipe leaking beside the ward office tap',
         media: [
           ReportMedia(
@@ -243,7 +244,7 @@ void main() {
 
     final restored = await service.loadDraft();
     expect(restored, isNotNull);
-    expect(restored!.category, ReportCategory.water);
+    expect(restored!.category, IssueCategory.water);
     expect(restored.description, 'Pipe leaking beside the ward office tap');
     expect(restored.photoCount, 2);
     expect(restored.videoCount, 1);
