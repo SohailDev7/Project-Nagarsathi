@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
@@ -7,11 +9,14 @@ import 'package:share_plus/share_plus.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
+import '../models/civic_report.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/profile_service.dart';
+import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
+import '../widgets/ns_chip.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_mascot.dart';
@@ -22,6 +27,7 @@ import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import 'edit_profile_screen.dart';
 import 'map_screen.dart';
+import 'offline_reports_screen.dart';
 
 /// The citizen's own profile: a header card with their photo, handle and civic
 /// stats, one "Edit profile" action that covers photo, name, ward and
@@ -63,6 +69,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   CitizenLocation? _location;
   CitizenAvatarColor _avatarColor = CitizenAvatarColor.fallback;
   UserProfile? _profile;
+  List<SubmittedReport> _reports = const [];
+  int _reportCount = 0;
+  int _pendingCount = 0;
+  bool _reportsLoading = true;
 
   @override
   void initState() {
@@ -114,6 +124,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
       _loading = false;
     });
 
+    // The citizen's own reports come from Firestore, so they are loaded after
+    // the identity card is already on screen.
+    unawaited(_loadReports());
+
     // Photo, home ward and notification channels live on the shared profile.
     // Loaded after the first paint so the screen never waits behind a spinner.
     UserProfile? profile;
@@ -129,6 +143,23 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
       _profile = profile;
       if (liveName.isNotEmpty) _name = liveName;
     });
+  }
+
+  Future<void> _loadReports() async {
+    final service = ReportService.instance;
+    final reports = await service.myReports();
+    final count = await service.countMyReports();
+    if (!mounted) return;
+    setState(() {
+      _reports = reports;
+      _reportCount = count > reports.length ? count : reports.length;
+      _reportsLoading = false;
+    });
+
+    // The on-device queue is read from disk, so it lands after the feed.
+    final pending = await service.pendingCount();
+    if (!mounted) return;
+    setState(() => _pendingCount = pending);
   }
 
   static DateTime? _readTimestamp(Object? value) {
@@ -273,6 +304,16 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     ).push(NsPageRoute<void>(builder: (_) => const MapScreen()));
   }
 
+  /// Shows what is still unsent on this phone, then refreshes the count.
+  Future<void> _openOfflineReports() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const OfflineReportsScreen()));
+    if (!mounted) return;
+    unawaited(_loadReports());
+  }
+
   void _onNavSelected(int index) {
     switch (index) {
       case 0:
@@ -367,7 +408,22 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        _ActivityEmptyState(loading: _loading),
+                        if (_pendingCount > 0) ...[
+                          _PendingReportsTile(
+                            count: _pendingCount,
+                            onTap: _openOfflineReports,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (_reports.isEmpty)
+                          _ActivityEmptyState(
+                            loading: _reportsLoading || _loading,
+                          )
+                        else
+                          for (final report in _reports) ...[
+                            _ReportActivityCard(report: report),
+                            const SizedBox(height: 10),
+                          ],
                       ],
                     ),
                   ),
@@ -540,7 +596,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                   ),
                   child: Row(
                     children: [
-                      _StatTile(value: '0', label: strings.profileReports),
+                      _StatTile(
+                        value: '$_reportCount',
+                        label: strings.profileReports,
+                      ),
                       _StatDivider(),
                       _StatTile(
                         value: ward == null ? '—' : '$ward',
@@ -896,6 +955,213 @@ class _CircleButton extends StatelessWidget {
           ),
           child: Icon(icon, size: 20, color: tokens.heading),
         ),
+      ),
+    );
+  }
+}
+
+/// Leads from the activity feed to the reports still waiting on this phone.
+class _PendingReportsTile extends StatelessWidget {
+  const _PendingReportsTile({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+
+    return GestureDetector(
+      key: const Key('profile-offline-reports'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: tokens.mint,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: tokens.border, width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 20, color: tokens.accentText),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    strings.offlineReportsTitle,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w900,
+                      color: tokens.heading,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    strings.offlineReportsWaiting(count),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 20, color: tokens.muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One report the citizen filed: photo, category, live status and where it is.
+class _ReportActivityCard extends StatelessWidget {
+  const _ReportActivityCard({required this.report});
+
+  final SubmittedReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final photo = report.thumbnailUrl ?? report.photoUrl;
+    final place = report.locationLabel ?? report.coordinates;
+    final created = report.createdAt.toLocal();
+
+    return Container(
+      key: Key('profile-report-${report.id}'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.border, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
+            offset: const Offset(0, 5),
+            blurRadius: 14,
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 66,
+              height: 66,
+              child: photo == null || photo.isEmpty
+                  ? Container(
+                      color: tokens.surfaceSoft,
+                      child: Icon(
+                        report.category.icon,
+                        size: 24,
+                        color: tokens.heading,
+                      ),
+                    )
+                  : Image.network(
+                      photo,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: tokens.surfaceSoft,
+                        child: Icon(
+                          report.category.icon,
+                          size: 24,
+                          color: tokens.heading,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        report.category.label(strings),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: tokens.heading,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    NsChip(
+                      label: report.isPending
+                          ? strings.reportStatusPending
+                          : strings.reportStatusReported,
+                      tone: report.isPending
+                          ? NsChipTone.sun
+                          : NsChipTone.green,
+                      compact: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  report.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.ink,
+                  ),
+                ),
+                if (place.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.place_outlined,
+                        size: 11,
+                        color: tokens.accentText,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          place,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 3),
+                Text(
+                  '${created.day}/${created.month}/${created.year}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
