@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/civic_report.dart';
+import '../models/report_media.dart';
 import 'cloudinary_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
@@ -97,9 +100,10 @@ class ReportService {
 
   /// Submits a finished draft.
   ///
-  /// When the device is offline, signed out, or a service rejects the write,
-  /// the report is queued on the device and returned with `queued: true`
-  /// instead of failing the filing.
+  /// Every attached photo is uploaded, followed by the optional clip, before
+  /// the report document is written. When the device is offline, signed out, or
+  /// a service rejects the write, the report is queued on the device and
+  /// returned with `queued: true` instead of failing the filing.
   Future<ReportOutcome> submit(ReportDraft draft) async {
     final category = draft.category;
     if (category == null || !draft.canSubmit) {
@@ -123,19 +127,43 @@ class ReportService {
     final uid = _currentUid();
     if (uid != null) {
       try {
-        if (draft.photoBytes != null) {
-          final photo = await _cloudinary.uploadReportPhoto(
-            draft.photoBytes!,
+        final photoUrls = <String>[];
+        final thumbnails = <String>[];
+        for (final photo in draft.photos) {
+          final bytes = photo.bytes;
+          if (bytes == null || bytes.isEmpty) continue;
+          final uploaded = await _cloudinary.uploadReportPhoto(
+            bytes,
             reportId: id,
           );
-          report = report.copyWith(
-            photoUrl: photo.url,
-            thumbnailUrl: photo.thumbnailUrl,
-          );
+          photoUrls.add(uploaded.url);
+          thumbnails.add(uploaded.thumbnailUrl);
         }
-        await _firestore().collection('reports').doc(id).set(
-          _reportDocument(report, uid),
+
+        String? videoUrl;
+        final video = draft.firstVideo;
+        if (video != null) {
+          final bytes = await _readVideo(video);
+          // A restored draft can outlive the picker's temp file; the report
+          // still goes out, just without the clip.
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVideo(
+              bytes,
+              reportId: id,
+            );
+            videoUrl = uploaded.url;
+          }
+        }
+
+        report = report.copyWith(
+          photoUrls: photoUrls,
+          photoThumbnails: thumbnails,
+          videoUrl: videoUrl,
         );
+        await _firestore()
+            .collection('reports')
+            .doc(id)
+            .set(_reportDocument(report, uid));
         await clearDraft();
         return ReportOutcome(report: report, queued: false);
       } on FirebaseException catch (error) {
@@ -155,7 +183,7 @@ class ReportService {
     }
 
     report = report.copyWith(status: SubmittedReport.statusPending);
-    await _enqueue(report, draft.photoBytes);
+    await _enqueue(report, draft);
     await clearDraft();
     return ReportOutcome(report: report, queued: true);
   }
@@ -303,24 +331,57 @@ class ReportService {
       final report = SubmittedReport.tryFromJson(entry);
       if (report == null) continue;
       try {
-        var ready = report;
-        final bytes = ReportDraft.decodePhoto(entry['photo']);
-        if (bytes != null) {
-          final photo = await _cloudinary.uploadReportPhoto(
-            bytes,
-            reportId: report.id,
-          );
-          ready = ready.copyWith(
-            photoUrl: photo.url,
-            thumbnailUrl: photo.thumbnailUrl,
-            status: SubmittedReport.statusReported,
-          );
+        final photoUrls = <String>[];
+        final thumbnails = <String>[];
+
+        final payloads = entry['photos'];
+        if (payloads is List && payloads.isNotEmpty) {
+          for (final payload in payloads) {
+            final bytes = ReportMedia.decodeBase64(payload);
+            if (bytes == null) continue;
+            final uploaded = await _cloudinary.uploadReportPhoto(
+              bytes,
+              reportId: report.id,
+            );
+            photoUrls.add(uploaded.url);
+            thumbnails.add(uploaded.thumbnailUrl);
+          }
         } else {
-          ready = ready.copyWith(status: SubmittedReport.statusReported);
+          // Queue entries written before reports held several attachments.
+          final bytes = ReportDraft.decodePhoto(entry['photo']);
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportPhoto(
+              bytes,
+              reportId: report.id,
+            );
+            photoUrls.add(uploaded.url);
+            thumbnails.add(uploaded.thumbnailUrl);
+          }
         }
-        await _firestore().collection('reports').doc(report.id).set(
-          _reportDocument(ready, uid),
+
+        String? videoUrl;
+        final videoPath = entry['videoPath'];
+        if (videoPath is String && videoPath.isNotEmpty) {
+          final bytes = await _readFile(videoPath);
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVideo(
+              bytes,
+              reportId: report.id,
+            );
+            videoUrl = uploaded.url;
+          }
+        }
+
+        final ready = report.copyWith(
+          photoUrls: photoUrls,
+          photoThumbnails: thumbnails,
+          videoUrl: videoUrl,
+          status: SubmittedReport.statusReported,
         );
+        await _firestore()
+            .collection('reports')
+            .doc(report.id)
+            .set(_reportDocument(ready, uid));
         sent++;
       } catch (_) {
         remaining.add(entry);
@@ -339,6 +400,11 @@ class ReportService {
     'description': report.description,
     'photoUrl': report.photoUrl,
     'thumbnailUrl': report.thumbnailUrl,
+    'photoUrls': report.photoUrls,
+    'photoThumbnails': report.photoThumbnails,
+    'photoCount': report.photoCount,
+    'videoUrl': report.videoUrl,
+    'hasVideo': report.hasVideo,
     'ward': report.ward,
     'municipality': report.municipality,
     'latitude': report.latitude,
@@ -350,14 +416,38 @@ class ReportService {
     'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
   };
 
-  Future<void> _enqueue(SubmittedReport report, List<int>? photoBytes) async {
+  /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB
+  /// video has no business being base64-encoded into preferences.
+  Future<void> _enqueue(SubmittedReport report, ReportDraft draft) async {
     final entries = await _readQueue();
+    final photos = [
+      for (final photo in draft.photos)
+        if (photo.bytes != null) base64Encode(photo.bytes!),
+    ];
+    final videoPath = draft.firstVideo?.path;
     entries.add({
       ...report.copyWith(status: SubmittedReport.statusPending).toJson(),
-      if (photoBytes != null && photoBytes.isNotEmpty)
-        'photo': base64Encode(photoBytes),
+      if (photos.isNotEmpty) 'photos': photos,
+      if (videoPath != null && videoPath.isNotEmpty) 'videoPath': videoPath,
     });
     await _writeQueue(entries);
+  }
+
+  Future<Uint8List?> _readVideo(ReportMedia video) async {
+    final path = video.path;
+    if (path == null || path.isEmpty) return null;
+    return _readFile(path);
+  }
+
+  Future<Uint8List?> _readFile(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<List<Map<String, Object?>>> _readQueue() async {

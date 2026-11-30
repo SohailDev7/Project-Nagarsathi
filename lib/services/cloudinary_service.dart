@@ -31,6 +31,17 @@ class CloudinaryPhoto {
   final String publicId;
 }
 
+/// A report video that was uploaded to Cloudinary.
+///
+/// Videos are stored on the CDN exactly like photos, so a report document only
+/// ever carries URLs.
+class CloudinaryVideo {
+  const CloudinaryVideo({required this.url, required this.publicId});
+
+  final String url;
+  final String publicId;
+}
+
 /// Uploads citizen images to Cloudinary and returns delivery URLs.
 ///
 /// Two unsigned upload presets keep each upload path separate:
@@ -93,6 +104,9 @@ class CloudinaryService {
   static const reportThumbnailTransformation =
       'c_fill,w_480,h_320,q_auto,f_auto';
 
+  /// Clips are re-encoded on delivery; mp4 stays the source of truth.
+  static const reportVideoTransformation = 'q_auto';
+
   static final CloudinaryService instance = CloudinaryService();
 
   final String cloudName;
@@ -112,7 +126,7 @@ class CloudinaryService {
   /// Throws [CloudinaryException] when the upload fails; callers keep the
   /// device copy so the citizen still sees their new photo.
   Future<String> uploadAvatar(Uint8List bytes, {required String uid}) async {
-    final upload = await _uploadImage(
+    final upload = await _upload(
       bytes,
       preset: uploadPreset,
       folder: avatarFolder,
@@ -132,7 +146,7 @@ class CloudinaryService {
     Uint8List bytes, {
     required String reportId,
   }) async {
-    final upload = await _uploadImage(
+    final upload = await _upload(
       bytes,
       preset: reportUploadPreset,
       publicIdPrefix: 'report_${_safeId(reportId)}',
@@ -142,6 +156,29 @@ class CloudinaryService {
     return CloudinaryPhoto(
       url: _deliver(upload, reportTransformation),
       thumbnailUrl: _deliver(upload, reportThumbnailTransformation),
+      publicId: upload.publicId,
+    );
+  }
+
+  /// Uploads the short clip attached to a report.
+  ///
+  /// Videos take the same unsigned preset but go to Cloudinary's video
+  /// endpoint, which is what makes the returned URL playable.
+  Future<CloudinaryVideo> uploadReportVideo(
+    Uint8List bytes, {
+    required String reportId,
+  }) async {
+    final upload = await _upload(
+      bytes,
+      preset: reportUploadPreset,
+      publicIdPrefix: 'report_${_safeId(reportId)}',
+      filename: 'report.mp4',
+      configured: isReportUploadConfigured,
+      resourceType: 'video',
+      timeout: const Duration(seconds: 180),
+    );
+    return CloudinaryVideo(
+      url: _deliver(upload, reportVideoTransformation, resourceType: 'video'),
       publicId: upload.publicId,
     );
   }
@@ -158,13 +195,15 @@ class CloudinaryService {
     return '$head$avatarTransformation/$tail';
   }
 
-  Future<_UploadResult> _uploadImage(
+  Future<_UploadResult> _upload(
     Uint8List bytes, {
     required String preset,
     required String publicIdPrefix,
     required String filename,
     required bool configured,
     String? folder,
+    String resourceType = 'image',
+    Duration timeout = const Duration(seconds: 45),
   }) async {
     if (!configured) {
       throw const CloudinaryException('Cloudinary is not configured.');
@@ -172,7 +211,7 @@ class CloudinaryService {
 
     final uri = Uri.https(
       'api.cloudinary.com',
-      '/v1_1/$cloudName/image/upload',
+      '/v1_1/$cloudName/$resourceType/upload',
     );
     final request = http.MultipartRequest('POST', uri)
       ..fields['upload_preset'] = preset
@@ -187,16 +226,17 @@ class CloudinaryService {
 
     final httpClient = client ?? http.Client();
     try {
-      final response = await httpClient
-          .send(request)
-          .timeout(const Duration(seconds: 45));
+      final response = await httpClient.send(request).timeout(timeout);
       final body = await response.stream.bytesToString();
       if (response.statusCode != 200) {
         throw CloudinaryException(
           _errorMessage(body) ?? 'Upload failed (${response.statusCode}).',
         );
       }
-      final result = _UploadResult.fromBody(body);
+      final result = _UploadResult.fromBody(
+        body,
+        fallbackFormat: resourceType == 'video' ? 'mp4' : 'jpg',
+      );
       if (result == null) {
         throw const CloudinaryException(
           'Cloudinary did not return an image URL.',
@@ -212,9 +252,13 @@ class CloudinaryService {
     }
   }
 
-  String _deliver(_UploadResult upload, String transformation) {
+  String _deliver(
+    _UploadResult upload,
+    String transformation, {
+    String resourceType = 'image',
+  }) {
     final version = upload.version == null ? '' : 'v${upload.version}/';
-    return 'https://res.cloudinary.com/$cloudName/image/upload/'
+    return 'https://res.cloudinary.com/$cloudName/$resourceType/upload/'
         '$transformation/$version${upload.publicId}.${upload.format}';
   }
 
@@ -249,7 +293,7 @@ class _UploadResult {
   final String format;
   final String? version;
 
-  static _UploadResult? fromBody(String body) {
+  static _UploadResult? fromBody(String body, {String fallbackFormat = 'jpg'}) {
     try {
       final decoded = jsonDecode(body);
       if (decoded is! Map) return null;
@@ -261,7 +305,7 @@ class _UploadResult {
       final version = decoded['version'];
       return _UploadResult(
         publicId: publicId,
-        format: format is String && format.isNotEmpty ? format : 'jpg',
+        format: format is String && format.isNotEmpty ? format : fallbackFormat,
         version: version is num ? version.toInt().toString() : null,
       );
     } catch (_) {

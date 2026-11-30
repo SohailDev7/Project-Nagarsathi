@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
+import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
 ///
@@ -63,8 +63,7 @@ class ReportDraft {
   const ReportDraft({
     this.category,
     this.description = '',
-    this.photoBytes,
-    this.photoName,
+    this.media = const [],
     this.ward,
     this.municipality,
     this.latitude,
@@ -82,8 +81,10 @@ class ReportDraft {
 
   final ReportCategory? category;
   final String description;
-  final Uint8List? photoBytes;
-  final String? photoName;
+
+  /// Attachments in the order the citizen added them.
+  final List<ReportMedia> media;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
@@ -98,15 +99,28 @@ class ReportDraft {
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
 
-  bool get hasPhoto => photoBytes != null && photoBytes!.isNotEmpty;
+  List<ReportMedia> get photos =>
+      media.where((item) => item.isPhoto).toList(growable: false);
 
-  bool get hasDescription =>
-      description.trim().length >= minDescriptionLength;
+  List<ReportMedia> get videos =>
+      media.where((item) => item.isVideo).toList(growable: false);
+
+  ReportMedia? get firstPhoto => photos.isEmpty ? null : photos.first;
+
+  ReportMedia? get firstVideo => videos.isEmpty ? null : videos.first;
+
+  int get photoCount => photos.length;
+
+  int get videoCount => videos.length;
+
+  bool get hasPhoto => photoCount > 0;
+
+  bool get hasDescription => description.trim().length >= minDescriptionLength;
 
   bool get canSubmit => category != null && hasPhoto && hasDescription;
 
   bool get isEmpty =>
-      category == null && description.trim().isEmpty && !hasPhoto;
+      category == null && description.trim().isEmpty && media.isEmpty;
 
   /// First step that still needs work; 2 when everything is ready to send.
   int get resumeStep {
@@ -118,8 +132,7 @@ class ReportDraft {
   ReportDraft copyWith({
     ReportCategory? category,
     String? description,
-    Uint8List? photoBytes,
-    String? photoName,
+    List<ReportMedia>? media,
     int? ward,
     String? municipality,
     double? latitude,
@@ -127,13 +140,11 @@ class ReportDraft {
     String? locationLabel,
     String? locationSource,
     int? step,
-    bool clearPhoto = false,
   }) {
     return ReportDraft(
       category: category ?? this.category,
       description: description ?? this.description,
-      photoBytes: clearPhoto ? null : (photoBytes ?? this.photoBytes),
-      photoName: clearPhoto ? null : (photoName ?? this.photoName),
+      media: media ?? this.media,
       ward: ward ?? this.ward,
       municipality: municipality ?? this.municipality,
       latitude: latitude ?? this.latitude,
@@ -147,8 +158,7 @@ class ReportDraft {
   Map<String, Object?> toJson() => {
     'category': category?.key,
     'description': description,
-    'photo': photoBytes == null ? null : base64Encode(photoBytes!),
-    'photoName': photoName,
+    'media': [for (final item in media) item.toJson()],
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
@@ -161,16 +171,44 @@ class ReportDraft {
   static ReportDraft? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
     final step = raw['step'];
+
+    final media = <ReportMedia>[];
+    final stored = raw['media'];
+    if (stored is List) {
+      for (final entry in stored) {
+        final item = ReportMedia.tryFromJson(entry);
+        if (item != null) media.add(item);
+      }
+    }
+    // Drafts saved before reports could carry several attachments hold one
+    // base64 photo under `photo`.
+    if (media.isEmpty) {
+      final legacy = ReportMedia.decodeBase64(raw['photo']);
+      if (legacy != null) {
+        final name = raw['photoName'];
+        media.add(
+          ReportMedia(
+            kind: ReportMediaKind.photo,
+            name: name is String ? name : 'photo.jpg',
+            bytes: legacy,
+          ),
+        );
+      }
+    }
+
     return ReportDraft(
       category: ReportCategory.fromKey(raw['category']),
-      description: raw['description'] is String ? raw['description'] as String : '',
-      photoBytes: decodePhoto(raw['photo']),
-      photoName: raw['photoName'] is String ? raw['photoName'] as String : null,
+      description: raw['description'] is String
+          ? raw['description'] as String
+          : '',
+      media: media,
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
           : null,
-      latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
+      latitude: raw['latitude'] is num
+          ? (raw['latitude'] as num).toDouble()
+          : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
           : null,
@@ -184,16 +222,9 @@ class ReportDraft {
     );
   }
 
-  /// Decodes the base64 photo stored in a draft or queued report.
-  static Uint8List? decodePhoto(Object? value) {
-    if (value is! String || value.isEmpty) return null;
-    try {
-      final bytes = base64Decode(value);
-      return bytes.isEmpty ? null : bytes;
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Decodes a base64 photo stored in an older draft or queued report.
+  static Uint8List? decodePhoto(Object? value) =>
+      ReportMedia.decodeBase64(value);
 }
 
 /// A report after the wizard finished with it.
@@ -206,8 +237,9 @@ class SubmittedReport {
     required this.category,
     required this.description,
     required this.createdAt,
-    this.photoUrl,
-    this.thumbnailUrl,
+    this.photoUrls = const [],
+    this.photoThumbnails = const [],
+    this.videoUrl,
     this.ward,
     this.municipality,
     this.latitude,
@@ -224,8 +256,16 @@ class SubmittedReport {
   final ReportCategory category;
   final String description;
   final DateTime createdAt;
-  final String? photoUrl;
-  final String? thumbnailUrl;
+
+  /// Delivery URLs of every uploaded photo, in the order they were attached.
+  final List<String> photoUrls;
+
+  /// Feed-sized crops matching [photoUrls] one to one.
+  final List<String> photoThumbnails;
+
+  /// Delivery URL of the uploaded clip, when the report has one.
+  final String? videoUrl;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
@@ -239,6 +279,16 @@ class SubmittedReport {
 
   final String status;
 
+  /// First photo, kept so existing single-photo readers keep working.
+  String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
+
+  String? get thumbnailUrl =>
+      photoThumbnails.isEmpty ? null : photoThumbnails.first;
+
+  int get photoCount => photoUrls.length;
+
+  bool get hasVideo => videoUrl != null && videoUrl!.trim().isNotEmpty;
+
   bool get isPending => status == statusPending;
 
   bool get hasLocation => latitude != null && longitude != null;
@@ -249,8 +299,9 @@ class SubmittedReport {
       : '';
 
   SubmittedReport copyWith({
-    String? photoUrl,
-    String? thumbnailUrl,
+    List<String>? photoUrls,
+    List<String>? photoThumbnails,
+    String? videoUrl,
     String? status,
   }) {
     return SubmittedReport(
@@ -258,8 +309,9 @@ class SubmittedReport {
       category: category,
       description: description,
       createdAt: createdAt,
-      photoUrl: photoUrl ?? this.photoUrl,
-      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      photoUrls: photoUrls ?? this.photoUrls,
+      photoThumbnails: photoThumbnails ?? this.photoThumbnails,
+      videoUrl: videoUrl ?? this.videoUrl,
       ward: ward,
       municipality: municipality,
       latitude: latitude,
@@ -277,6 +329,9 @@ class SubmittedReport {
     'createdAt': createdAt.toUtc().toIso8601String(),
     'photoUrl': photoUrl,
     'thumbnailUrl': thumbnailUrl,
+    'photoUrls': photoUrls,
+    'photoThumbnails': photoThumbnails,
+    'videoUrl': videoUrl,
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
@@ -292,20 +347,36 @@ class SubmittedReport {
     final id = raw['id'];
     if (category == null || id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
+
+    final photoUrls = _stringList(raw['photoUrls']);
+    if (photoUrls.isEmpty && raw['photoUrl'] is String) {
+      photoUrls.add((raw['photoUrl'] as String));
+    }
+    final thumbnails = _stringList(raw['photoThumbnails']);
+    if (thumbnails.isEmpty && raw['thumbnailUrl'] is String) {
+      thumbnails.add(raw['thumbnailUrl'] as String);
+    }
+
     return SubmittedReport(
       id: id,
       category: category,
-      description: raw['description'] is String ? raw['description'] as String : '',
+      description: raw['description'] is String
+          ? raw['description'] as String
+          : '',
       createdAt: createdAt ?? DateTime.now(),
-      photoUrl: raw['photoUrl'] is String ? raw['photoUrl'] as String : null,
-      thumbnailUrl: raw['thumbnailUrl'] is String
-          ? raw['thumbnailUrl'] as String
+      photoUrls: photoUrls,
+      photoThumbnails: thumbnails,
+      videoUrl:
+          raw['videoUrl'] is String && (raw['videoUrl'] as String).isNotEmpty
+          ? raw['videoUrl'] as String
           : null,
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
           : null,
-      latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
+      latitude: raw['latitude'] is num
+          ? (raw['latitude'] as num).toDouble()
+          : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
           : null,
@@ -318,4 +389,10 @@ class SubmittedReport {
       status: raw['status'] == statusPending ? statusPending : statusReported,
     );
   }
+
+  static List<String> _stringList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is String && value.isNotEmpty) value,
+  ];
 }

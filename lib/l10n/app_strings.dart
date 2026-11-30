@@ -264,6 +264,19 @@ abstract class AppStrings {
   String get reportPhotoFailed;
   String get reportPhotoCamera;
   String get reportPhotoGallery;
+  String get reportMediaLabel;
+  String get reportAddMedia;
+  String get reportChoosePhotos;
+  String get reportRecordVideo;
+  String get reportChooseVideo;
+  String get reportMediaHint;
+  String get reportMediaMissing;
+  String get reportPhotoLimit;
+  String get reportVideoLimit;
+  String get reportVideoTooLarge;
+  String get reportVideoBadge;
+  String get reportMediaFailed;
+  String reportMediaCounter(int photos, int maxPhotos, int videos);
   String get reportDetailsLabel;
   String get reportDetailsHint;
   String get reportDetailsTooShort;
@@ -767,7 +780,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get profileSetupSignOut => 'Sign out';
   @override
-  String get rememberMeHelper => 'Stay signed in so you do not type your password next time.';
+  String get rememberMeHelper =>
+      'Stay signed in so you do not type your password next time.';
   @override
   String get errUsername => 'Enter a username.';
   @override
@@ -1063,6 +1077,36 @@ class EnglishStrings extends AppStrings {
   String get reportPhotoCamera => 'Take a photo';
   @override
   String get reportPhotoGallery => 'Choose from gallery';
+  @override
+  String get reportMediaLabel => 'Photos & video';
+  @override
+  String get reportAddMedia => 'Add photos or video';
+  @override
+  String get reportChoosePhotos => 'Choose photos';
+  @override
+  String get reportRecordVideo => 'Record a video';
+  @override
+  String get reportChooseVideo => 'Choose a video';
+  @override
+  String get reportMediaHint =>
+      'Up to 5 photos and one video of 15 seconds or less. Large photos are compressed for you.';
+  @override
+  String get reportMediaMissing =>
+      'Add at least one photo of the problem to continue.';
+  @override
+  String get reportPhotoLimit => 'You can add up to 5 photos.';
+  @override
+  String get reportVideoLimit => 'One video per report.';
+  @override
+  String get reportVideoTooLarge =>
+      'That video is too large. Keep it under 20 MB.';
+  @override
+  String get reportVideoBadge => 'VIDEO';
+  @override
+  String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos photos${videos > 0 ? ' · $videos video' : ''}';
   @override
   String get reportDetailsLabel => 'What is wrong?';
   @override
@@ -1905,7 +1949,8 @@ class NepaliStrings extends AppStrings {
   String usernameLocked(String days) =>
       '$days दिनपछि प्रयोगकर्ता नाम फेरि परिवर्तन गर्न सक्नुहुन्छ।';
   @override
-  String get usernameChangeReady => 'अब प्रयोगकर्ता नाम परिवर्तन गर्न सक्नुहुन्छ।';
+  String get usernameChangeReady =>
+      'अब प्रयोगकर्ता नाम परिवर्तन गर्न सक्नुहुन्छ।';
   @override
   String get chooseWardTitle => 'आफ्नो वडा छान्नुहोस्';
   @override
@@ -2119,8 +2164,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportTimeBadge => '२ मिनेटभित्र';
   @override
-  String reportStepOf(int step) =>
-      'चरण ${AppLocale.ne.formatDigits(step)} / ३';
+  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ३';
   @override
   String get reportStepCategory => 'वर्ग';
   @override
@@ -2156,6 +2200,36 @@ class NepaliStrings extends AppStrings {
   String get reportPhotoCamera => 'फोटो खिच्नुहोस्';
   @override
   String get reportPhotoGallery => 'ग्यालरीबाट छान्नुहोस्';
+  @override
+  String get reportMediaLabel => 'फोटो र भिडियो';
+  @override
+  String get reportAddMedia => 'फोटो वा भिडियो थप्नुहोस्';
+  @override
+  String get reportChoosePhotos => 'फोटोहरू छान्नुहोस्';
+  @override
+  String get reportRecordVideo => 'भिडियो रेकर्ड गर्नुहोस्';
+  @override
+  String get reportChooseVideo => 'भिडियो छान्नुहोस्';
+  @override
+  String get reportMediaHint =>
+      '५ वटासम्म फोटो र १५ सेकेन्डसम्मको एक भिडियो। ठूला फोटो स्वतः सानो गरिन्छ।';
+  @override
+  String get reportMediaMissing =>
+      'अगाडि बढ्न समस्याको कम्तीमा एक फोटो थप्नुहोस्।';
+  @override
+  String get reportPhotoLimit => 'तपाईं ५ वटासम्म फोटो थप्न सक्नुहुन्छ।';
+  @override
+  String get reportVideoLimit => 'एक रिपोर्टमा एउटा मात्र भिडियो हुन्छ।';
+  @override
+  String get reportVideoTooLarge =>
+      'यो भिडियो धेरै ठूलो छ। २० MB भित्र राख्नुहोस्।';
+  @override
+  String get reportVideoBadge => 'भिडियो';
+  @override
+  String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos फोटो${videos > 0 ? ' · $videos भिडियो' : ''}';
   @override
   String get reportDetailsLabel => 'के समस्या छ?';
   @override
