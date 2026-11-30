@@ -24,15 +24,6 @@ class ReportOutcome {
   final bool queued;
 }
 
-/// Thrown when the ward already accepted a report, so the author may no longer
-/// edit or withdraw it.
-class ReportLockedException implements Exception {
-  const ReportLockedException();
-
-  @override
-  String toString() => 'ReportLockedException';
-}
-
 /// Thrown when the server refused a submission outright, so keeping it in the
 /// retry queue would promise a delivery that can never happen.
 class ReportRejectedException implements Exception {
@@ -42,6 +33,17 @@ class ReportRejectedException implements Exception {
 
   @override
   String toString() => 'ReportRejectedException($code)';
+}
+
+/// Thrown when a report can no longer be changed because the ward has already
+/// started working on it.
+class ReportLockedException implements Exception {
+  const ReportLockedException([this.id]);
+
+  final String? id;
+
+  @override
+  String toString() => 'ReportLockedException($id)';
 }
 
 /// One report waiting in the on-device queue, with its photo when it has one.
@@ -238,9 +240,7 @@ class ReportService {
       ]);
     }
 
-    return [
-      for (final report in reports) _applyCachedAuthor(report),
-    ];
+    return [for (final report in reports) _applyCachedAuthor(report)];
   }
 
   static bool _needsAuthorLookup(SubmittedReport report) =>
@@ -262,9 +262,7 @@ class ReportService {
         photoUrl: _cleanString(data['photoUrl']),
         avatarColor: _cleanString(data['avatarColor']),
       );
-    } catch (_) {
-      // Rules not deployed or offline: skip without failing the feed.
-    }
+    } catch (_) {}
   }
 
   static SubmittedReport _applyCachedAuthor(SubmittedReport report) {
@@ -362,10 +360,7 @@ class ReportService {
   }
 
   /// Rebuilds a stored report from its Firestore document.
-  static SubmittedReport? _fromDocument(
-    String id,
-    Map<String, dynamic> data,
-  ) {
+  static SubmittedReport? _fromDocument(String id, Map<String, dynamic> data) {
     final category = IssueCategory.fromStoredKey(data['category']);
 
     final createdAt = switch (data['createdAt']) {
@@ -520,9 +515,6 @@ class ReportService {
   }
 
   /// Revises a report the ward has not accepted yet.
-  ///
-  /// Uploads a replacement photo when one was picked, bumps the revision and
-  /// keeps the routed desk in step with the chosen category.
   Future<void> editReport({
     required String id,
     required IssueCategory category,
@@ -535,8 +527,9 @@ class ReportService {
     if (!snapshot.exists || data == null) {
       throw const ReportRejectedException('missing-report');
     }
-    if (data['status'] != SubmittedReport.statusReported) {
-      throw const ReportLockedException();
+    if (SubmittedReport.statusFrom(data['status']) !=
+        SubmittedReport.statusReported) {
+      throw ReportLockedException(id);
     }
 
     final photoUrls = _stringList(data['photoUrls']);
@@ -574,24 +567,32 @@ class ReportService {
       'revision': FieldValue.increment(1),
       'editedAt': now,
       'updatedAt': now,
+      'clientUpdatedAt': now.toDate().toUtc().toIso8601String(),
     });
   }
 
-  /// Withdraws (deletes) a report the ward has not accepted yet.
-  Future<void> withdrawReport(String id, {String? reason = ''}) async {
+  /// Withdraws a report before the ward accepts it.
+  Future<void> withdrawReport(String id, {String? reason}) async {
     final doc = _firestore().collection('reports').doc(id);
     final snapshot = await doc.get();
     final data = snapshot.data();
     if (!snapshot.exists || data == null) {
       throw const ReportRejectedException('missing-report');
     }
-    final status = data['status'];
-    if (status != SubmittedReport.statusReported &&
-        status != SubmittedReport.statusCancelled) {
-      throw const ReportLockedException();
+    if (SubmittedReport.statusFrom(data['status']) !=
+        SubmittedReport.statusReported) {
+      throw ReportLockedException(id);
     }
 
-    await doc.delete();
+    final now = Timestamp.now();
+    await doc.update({
+      'status': SubmittedReport.statusCancelled,
+      'cancellationReason': reason == null || reason.trim().isEmpty
+          ? null
+          : reason.trim(),
+      'updatedAt': now,
+      'clientUpdatedAt': now.toDate().toUtc().toIso8601String(),
+    });
   }
 
   Future<void> _ensureAuthorProfileLoaded() async {
@@ -612,59 +613,30 @@ class ReportService {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  String? _currentAuthorName(SubmittedReport report) {
-    final explicit = _cleanString(report.authorName);
-    if (explicit != null) return explicit;
-    final profileName = _cleanString(
-      ProfileService.instance.notifier.value?.displayName,
-    );
-    if (profileName != null) return profileName;
-    try {
-      return _cleanString(FirebaseAuth.instance.currentUser?.displayName);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {
-    final profile = ProfileService.instance.notifier.value;
-    final authorName = _currentAuthorName(report);
-    final authorUsername =
-        _cleanString(report.authorUsername) ?? _cleanString(profile?.username);
-    final authorPhotoUrl =
-        _cleanString(report.authorPhotoUrl) ?? _cleanString(profile?.photoUrl);
-    final authorAvatarColor =
-        _cleanString(report.authorAvatarColor) ??
-        _cleanString(profile?.avatarColor);
-    return {
-      'reporterId': uid,
-      'userId': uid,
-      'authorId': uid,
-      if (authorName != null) 'authorName': authorName,
-      if (authorUsername != null) 'authorUsername': authorUsername,
-      if (authorPhotoUrl != null) 'authorPhotoUrl': authorPhotoUrl,
-      if (authorAvatarColor != null) 'authorAvatarColor': authorAvatarColor,
-      'category': report.category.key,
-      'desk': report.category.desk,
-      'description': report.description,
-      'photoUrl': report.photoUrl,
-      'thumbnailUrl': report.thumbnailUrl,
-      'photoUrls': report.photoUrls,
-      'photoThumbnails': report.photoThumbnails,
-      'photoCount': report.photoCount,
-      'videoUrl': report.videoUrl,
-      'hasVideo': report.hasVideo,
-      'ward': report.ward,
-      'municipality': report.municipality,
-      'latitude': report.latitude,
-      'longitude': report.longitude,
-      'locationLabel': report.locationLabel,
-      'locationSource': report.locationSource,
-      'status': SubmittedReport.statusReported,
-      'createdAt': Timestamp.fromDate(report.createdAt),
-      'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
-    };
-  }
+  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
+    'reporterId': uid,
+    'userId': uid,
+    'authorId': uid,
+    'category': report.category.key,
+    'desk': report.category.desk,
+    'description': report.description,
+    'photoUrl': report.photoUrl,
+    'thumbnailUrl': report.thumbnailUrl,
+    'photoUrls': report.photoUrls,
+    'photoThumbnails': report.photoThumbnails,
+    'photoCount': report.photoCount,
+    'videoUrl': report.videoUrl,
+    'hasVideo': report.hasVideo,
+    'ward': report.ward,
+    'municipality': report.municipality,
+    'latitude': report.latitude,
+    'longitude': report.longitude,
+    'locationLabel': report.locationLabel,
+    'locationSource': report.locationSource,
+    'status': SubmittedReport.statusReported,
+    'createdAt': Timestamp.fromDate(report.createdAt),
+    'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
+  };
 
   /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB
   /// video has no business being base64-encoded into preferences.
