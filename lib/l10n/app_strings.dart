@@ -245,11 +245,28 @@ abstract class AppStrings {
   String get categorySewer;
   String get categoryTree;
   String get navHome;
+  String get navFeed;
   String get navReports;
   String get navNotifications;
   String get navProfile;
   String get navMap;
   String get navProgress;
+
+  // ── Community Feed ────────────────────────────────────────────────────────
+  String get feedTitle;
+  String get feedSubtitle;
+  String get feedEmptyTitle;
+  String get feedEmptyBody;
+  String get feedFilterAll;
+  String get feedFilterMyWard;
+  String get feedYou;
+  String get feedCitizen;
+  String get feedLoadFailed;
+  String get feedJustNow;
+  String feedMinutesAgo(int minutes);
+  String feedHoursAgo(int hours);
+  String feedDaysAgo(int days);
+  String get feedShareReport;
 
   // ── Map ───────────────────────────────────────────────────────────────────
   String get mapUnavailable;
@@ -1019,6 +1036,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get navHome => 'Home';
   @override
+  String get navFeed => 'Feed';
+  @override
   String get navReports => 'Reports';
   @override
   String get navNotifications => 'Notifications';
@@ -1332,18 +1351,48 @@ class EnglishStrings extends AppStrings {
   String get reportEditFailed =>
       "Couldn't update the report. Please try again.";
   @override
+  String get feedTitle => 'Community feed';
+  @override
+  String get feedSubtitle => 'Live reports submitted across your city.';
+  @override
+  String get feedEmptyTitle => 'No reports yet';
+  @override
+  String get feedEmptyBody =>
+      'Reports submitted by citizens will appear here as soon as they are filed.';
+  @override
+  String get feedFilterAll => 'All';
+  @override
+  String get feedFilterMyWard => 'My ward';
+  @override
+  String get feedYou => 'You';
+  @override
+  String get feedCitizen => 'Citizen';
+  @override
+  String get feedLoadFailed => "Couldn't load the feed. Pull down to retry.";
+  @override
+  String get feedJustNow => 'Just now';
+  @override
+  String feedMinutesAgo(int minutes) => '${minutes}m ago';
+  @override
+  String feedHoursAgo(int hours) => '${hours}h ago';
+  @override
+  String feedDaysAgo(int days) => '${days}d ago';
+  @override
+  String get feedShareReport => 'Share report';
+
+  @override
   String get reportWithdrawTitle => 'Withdraw this report?';
   @override
   String get reportWithdrawBody =>
-      'The ward will stop working on it. It stays in your reports as Cancelled.';
+      'This permanently deletes the report. You can only withdraw before the ward accepts it.';
   @override
   String get reportWithdrawReasonLabel => 'Reason (optional)';
   @override
   String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
   @override
-  String get reportWithdrawConfirm => 'Withdraw report';
+  String get reportWithdrawConfirm => 'Withdraw & delete';
   @override
-  String get reportWithdrawn => 'Report withdrawn.';
+  String get reportWithdrawn => 'Report withdrawn and deleted.';
   @override
   String get reportWithdrawFailed =>
       "Couldn't withdraw the report. Please try again.";
@@ -2320,6 +2369,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get navHome => 'गृहपृष्ठ';
   @override
+  String get navFeed => 'फिड';
+  @override
   String get navReports => 'मेरो रिपोर्ट';
   @override
   String get navNotifications => 'सूचनाहरू';
@@ -2633,18 +2684,48 @@ class NepaliStrings extends AppStrings {
   String get reportEditFailed =>
       'रिपोर्ट अद्यावधिक गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
+  String get feedTitle => 'सामुदायिक फिड';
+  @override
+  String get feedSubtitle => 'तपाईंको शहरभरिबाट पेश गरिएका रिपोर्टहरू।';
+  @override
+  String get feedEmptyTitle => 'अझै रिपोर्ट छैन';
+  @override
+  String get feedEmptyBody =>
+      'नागरिकहरूले पेश गरेका रिपोर्टहरू यहाँ देखिनेछन्।';
+  @override
+  String get feedFilterAll => 'सबै';
+  @override
+  String get feedFilterMyWard => 'मेरो वडा';
+  @override
+  String get feedYou => 'तपाईं';
+  @override
+  String get feedCitizen => 'नागरिक';
+  @override
+  String get feedLoadFailed => 'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
+  @override
+  String get feedJustNow => 'अहिले भर्खर';
+  @override
+  String feedMinutesAgo(int minutes) => '$minutes मिनेट अघि';
+  @override
+  String feedHoursAgo(int hours) => '$hours घण्टा अघि';
+  @override
+  String feedDaysAgo(int days) => '$days दिन अघि';
+  @override
+  String get feedShareReport => 'रिपोर्ट साझा गर्नुहोस्';
+
+  @override
   String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
   @override
   String get reportWithdrawBody =>
-      'वडाले यसमा काम गर्न छोड्नेछ। यो तपाईंका रिपोर्टहरूमा रद्द भनेर रहनेछ।';
+      'यसले रिपोर्ट स्थायी रूपमा मेटाउनेछ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
   @override
   String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
   @override
   String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
   @override
-  String get reportWithdrawConfirm => 'रिपोर्ट फिर्ता लिनुहोस्';
+  String get reportWithdrawConfirm => 'फिर्ता लिनुहोस् र मेटाउनुहोस्';
   @override
-  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिइयो।';
+  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिई मेटाइयो।';
   @override
   String get reportWithdrawFailed =>
       'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';

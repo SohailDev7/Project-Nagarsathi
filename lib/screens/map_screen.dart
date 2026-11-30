@@ -12,6 +12,8 @@ import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/map_support.dart';
 import '../widgets/ns_bottom_nav.dart';
+import '../widgets/ns_route.dart';
+import 'feed_screen.dart';
 
 /// The citizen Map tab: a MapLibre map centred on the ward the citizen
 /// confirmed, so they can see the area their reports are routed to.
@@ -24,10 +26,14 @@ class MapScreen extends StatefulWidget {
   const MapScreen({
     super.key,
     this.authService = const AuthService(),
+    this.onOpenFeed,
     this.onOpenProfile,
   });
 
   final AuthService authService;
+
+  /// Opens the community feed after this screen pops.
+  final VoidCallback? onOpenFeed;
 
   /// Opens the profile after this screen pops. The map is pushed from Home,
   /// which owns the profile route and its callbacks.
@@ -124,6 +130,16 @@ class _MapScreenState extends State<MapScreen> {
 
   void _onNavSelected(int index) {
     switch (index) {
+      case 1:
+        if (widget.onOpenFeed != null) {
+          final openFeed = widget.onOpenFeed!;
+          Navigator.of(context).pop();
+          openFeed();
+        } else {
+          Navigator.of(context).pushReplacement(
+            NsPageRoute<void>(builder: (_) => const FeedScreen()),
+          );
+        }
       case 2:
         break;
       case 3:
@@ -135,7 +151,7 @@ class _MapScreenState extends State<MapScreen> {
           Navigator.of(context).maybePop();
         }
       default:
-        Navigator.of(context).maybePop();
+        Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
 

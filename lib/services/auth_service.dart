@@ -1175,6 +1175,16 @@ class AuthService {
     }
 
     try {
+      await db.collection('public_profiles').doc(user.uid).set({
+        'name': cleanName,
+        'username': cleanUsername,
+        if (avatarColor != null && avatarColor.trim().isNotEmpty)
+          'avatarColor': avatarColor.trim().toLowerCase(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+
+    try {
       await user.updateDisplayName(cleanName);
     } catch (_) {
       // The Firestore copy is the source of truth for the profile.
@@ -1182,6 +1192,15 @@ class AuthService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_display_name', cleanName);
+      if (cleanUsername.isNotEmpty) {
+        await prefs.setString('cached_username_${user.uid}', cleanUsername);
+      }
+      if (avatarColor != null && avatarColor.trim().isNotEmpty) {
+        await prefs.setString(
+          'cached_avatar_color_${user.uid}',
+          avatarColor.trim().toLowerCase(),
+        );
+      }
     } catch (_) {}
   }
 

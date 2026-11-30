@@ -39,6 +39,7 @@ import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
+import 'feed_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
 import 'report_issue_screen.dart';
@@ -452,6 +453,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (index) {
       case 0:
         break;
+      case 1:
+        _openFeed();
       case 2:
         _openMap();
       case 3:
@@ -473,11 +476,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _openFeed() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => FeedScreen(
+          onOpenMap: _openMap,
+          onOpenProfile: _openProfile,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openMap() async {
     HapticFeedback.selectionClick();
     await Navigator.of(context).push(
       NsPageRoute<void>(
-        builder: (_) => MapScreen(onOpenProfile: _openProfile),
+        builder: (_) => MapScreen(
+          onOpenFeed: _openFeed,
+          onOpenProfile: _openProfile,
+        ),
       ),
     );
   }
@@ -489,6 +507,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => CitizenProfileScreen(
           initialName: _name,
           onOpenAccountMenu: _showAccountSheet,
+          onOpenFeed: _openFeed,
           onProfileChanged: (name) {
             if (mounted) setState(() => _name = name);
           },
@@ -637,7 +656,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? strings.aroundYou
                                 : '${strings.aroundYou} · Ward $savedHomeWard',
                             action: strings.seeAll,
-                            onAction: _comingSoon,
+                            onAction: _openFeed,
                           ),
                           const SizedBox(height: 12),
                           _ReportList(

@@ -13,7 +13,7 @@ class NsBottomNav extends StatelessWidget {
     required this.onSelect,
   });
 
-  /// 0 Home, 1 Reports, 2 Map, 3 Profile.
+  /// 0 Home, 1 Feed, 2 Map, 3 Profile.
   final int activeIndex;
   final ValueChanged<int> onSelect;
 
@@ -30,9 +30,9 @@ class NsBottomNav extends StatelessWidget {
         label: strings.navHome,
       ),
       _NavItemData(
-        icon: Icons.assignment_outlined,
-        activeIcon: Icons.assignment_rounded,
-        label: strings.navReports,
+        icon: Icons.dynamic_feed_outlined,
+        activeIcon: Icons.dynamic_feed_rounded,
+        label: strings.navFeed,
       ),
       _NavItemData(
         icon: Icons.map_outlined,
