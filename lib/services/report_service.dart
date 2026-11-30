@@ -10,6 +10,7 @@ import '../models/civic_report.dart';
 import '../models/issue_category.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
+import 'profile_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
 /// the device for a connection.
@@ -169,6 +170,7 @@ class ReportService {
           photoThumbnails: thumbnails,
           videoUrl: videoUrl,
         );
+        await _ensureAuthorProfileLoaded();
         await _firestore()
             .collection('reports')
             .doc(id)
@@ -195,6 +197,87 @@ class ReportService {
     await _enqueue(report, draft);
     await clearDraft();
     return ReportOutcome(report: report, queued: true);
+  }
+
+  /// UID of the currently signed-in user, or null outside Firebase auth.
+  String? get currentUserId => _currentUid();
+
+  static final Map<String, _AuthorCard> _authorCache = {};
+
+  /// Community feed across all citizens, newest first.
+  Future<List<SubmittedReport>> allReports({int limit = 60}) async {
+    final snapshot = await _firestore()
+        .collection('reports')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .get();
+    final reports = <SubmittedReport>[];
+    for (final doc in snapshot.docs) {
+      final report = _fromDocument(doc.id, doc.data());
+      if (report != null && !report.isCancelled) reports.add(report);
+    }
+    reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return _enrichAuthors(reports);
+  }
+
+  Future<List<SubmittedReport>> _enrichAuthors(
+    List<SubmittedReport> reports,
+  ) async {
+    final missingUids = <String>{};
+    for (final report in reports) {
+      final uid = report.reporterId;
+      if (uid == null || uid.isEmpty) continue;
+      if (_needsAuthorLookup(report) && !_authorCache.containsKey(uid)) {
+        missingUids.add(uid);
+      }
+    }
+
+    if (missingUids.isNotEmpty) {
+      await Future.wait([
+        for (final uid in missingUids) _fetchPublicAuthor(uid),
+      ]);
+    }
+
+    return [
+      for (final report in reports) _applyCachedAuthor(report),
+    ];
+  }
+
+  static bool _needsAuthorLookup(SubmittedReport report) =>
+      report.authorUsername == null ||
+      report.authorName == null ||
+      (report.authorPhotoUrl == null && report.authorAvatarColor == null);
+
+  Future<void> _fetchPublicAuthor(String uid) async {
+    try {
+      final doc = await _firestore()
+          .collection('public_profiles')
+          .doc(uid)
+          .get();
+      final data = doc.data();
+      if (!doc.exists || data == null) return;
+      _authorCache[uid] = _AuthorCard(
+        name: _cleanString(data['name']),
+        username: _cleanString(data['username']),
+        photoUrl: _cleanString(data['photoUrl']),
+        avatarColor: _cleanString(data['avatarColor']),
+      );
+    } catch (_) {
+      // Rules not deployed or offline: skip without failing the feed.
+    }
+  }
+
+  static SubmittedReport _applyCachedAuthor(SubmittedReport report) {
+    final uid = report.reporterId;
+    if (uid == null) return report;
+    final cached = _authorCache[uid];
+    if (cached == null) return report;
+    return report.copyWith(
+      authorName: report.authorName ?? cached.name,
+      authorUsername: report.authorUsername ?? cached.username,
+      authorPhotoUrl: report.authorPhotoUrl ?? cached.photoUrl,
+      authorAvatarColor: report.authorAvatarColor ?? cached.avatarColor,
+    );
   }
 
   /// The signed-in citizen's own reports, newest first.
@@ -290,8 +373,16 @@ class ReportService {
       final String value => DateTime.tryParse(value),
       _ => null,
     };
+    final updatedAt = switch (data['updatedAt']) {
+      final Timestamp value => value.toDate(),
+      final String value => DateTime.tryParse(value),
+      _ => null,
+    };
     final latitude = data['latitude'];
     final longitude = data['longitude'];
+    final revision = data['revision'];
+    final reporterRaw =
+        data['reporterId'] ?? data['userId'] ?? data['authorId'];
 
     // Reports written before multi-photo support carry one `photoUrl`.
     final photoUrls = _stringList(data['photoUrls']);
@@ -328,9 +419,19 @@ class ReportService {
       locationSource: data['locationSource'] is String
           ? data['locationSource'] as String
           : null,
-      status: data['status'] == SubmittedReport.statusPending
-          ? SubmittedReport.statusPending
-          : SubmittedReport.statusReported,
+      status: SubmittedReport.statusFrom(data['status']),
+      updatedAt: updatedAt,
+      revision: revision is num ? revision.toInt() : 0,
+      cancellationReason: data['cancellationReason'] is String
+          ? data['cancellationReason'] as String
+          : null,
+      reporterId: reporterRaw is String && reporterRaw.isNotEmpty
+          ? reporterRaw
+          : null,
+      authorName: _cleanString(data['authorName']),
+      authorUsername: _cleanString(data['authorUsername']),
+      authorPhotoUrl: _cleanString(data['authorPhotoUrl']),
+      authorAvatarColor: _cleanString(data['authorAvatarColor']),
     );
   }
 
@@ -404,6 +505,7 @@ class ReportService {
           videoUrl: videoUrl,
           status: SubmittedReport.statusReported,
         );
+        await _ensureAuthorProfileLoaded();
         await _firestore()
             .collection('reports')
             .doc(report.id)
@@ -475,7 +577,7 @@ class ReportService {
     });
   }
 
-  /// Withdraws a report the ward has not accepted yet.
+  /// Withdraws (deletes) a report the ward has not accepted yet.
   Future<void> withdrawReport(String id, {String? reason = ''}) async {
     final doc = _firestore().collection('reports').doc(id);
     final snapshot = await doc.get();
@@ -483,44 +585,86 @@ class ReportService {
     if (!snapshot.exists || data == null) {
       throw const ReportRejectedException('missing-report');
     }
-    if (data['status'] != SubmittedReport.statusReported) {
+    final status = data['status'];
+    if (status != SubmittedReport.statusReported &&
+        status != SubmittedReport.statusCancelled) {
       throw const ReportLockedException();
     }
 
-    final now = Timestamp.now();
-    final trimmed = (reason ?? '').trim();
-    await doc.update({
-      'status': SubmittedReport.statusCancelled,
-      if (trimmed.isNotEmpty) 'cancellationReason': trimmed,
-      'cancelledAt': now,
-      'updatedAt': now,
-    });
+    await doc.delete();
   }
 
-  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
-    'reporterId': uid,
-    'userId': uid,
-    'authorId': uid,
-    'category': report.category.key,
-    'desk': report.category.desk,
-    'description': report.description,
-    'photoUrl': report.photoUrl,
-    'thumbnailUrl': report.thumbnailUrl,
-    'photoUrls': report.photoUrls,
-    'photoThumbnails': report.photoThumbnails,
-    'photoCount': report.photoCount,
-    'videoUrl': report.videoUrl,
-    'hasVideo': report.hasVideo,
-    'ward': report.ward,
-    'municipality': report.municipality,
-    'latitude': report.latitude,
-    'longitude': report.longitude,
-    'locationLabel': report.locationLabel,
-    'locationSource': report.locationSource,
-    'status': SubmittedReport.statusReported,
-    'createdAt': Timestamp.fromDate(report.createdAt),
-    'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
-  };
+  Future<void> _ensureAuthorProfileLoaded() async {
+    final current = ProfileService.instance.notifier.value;
+    if (current != null &&
+        current.displayName.trim().isNotEmpty &&
+        current.username != null) {
+      return;
+    }
+    try {
+      await ProfileService.instance.loadProfile();
+    } catch (_) {}
+  }
+
+  static String? _cleanString(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  String? _currentAuthorName(SubmittedReport report) {
+    final explicit = _cleanString(report.authorName);
+    if (explicit != null) return explicit;
+    final profileName = _cleanString(
+      ProfileService.instance.notifier.value?.displayName,
+    );
+    if (profileName != null) return profileName;
+    try {
+      return _cleanString(FirebaseAuth.instance.currentUser?.displayName);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {
+    final profile = ProfileService.instance.notifier.value;
+    final authorName = _currentAuthorName(report);
+    final authorUsername =
+        _cleanString(report.authorUsername) ?? _cleanString(profile?.username);
+    final authorPhotoUrl =
+        _cleanString(report.authorPhotoUrl) ?? _cleanString(profile?.photoUrl);
+    final authorAvatarColor =
+        _cleanString(report.authorAvatarColor) ??
+        _cleanString(profile?.avatarColor);
+    return {
+      'reporterId': uid,
+      'userId': uid,
+      'authorId': uid,
+      if (authorName != null) 'authorName': authorName,
+      if (authorUsername != null) 'authorUsername': authorUsername,
+      if (authorPhotoUrl != null) 'authorPhotoUrl': authorPhotoUrl,
+      if (authorAvatarColor != null) 'authorAvatarColor': authorAvatarColor,
+      'category': report.category.key,
+      'desk': report.category.desk,
+      'description': report.description,
+      'photoUrl': report.photoUrl,
+      'thumbnailUrl': report.thumbnailUrl,
+      'photoUrls': report.photoUrls,
+      'photoThumbnails': report.photoThumbnails,
+      'photoCount': report.photoCount,
+      'videoUrl': report.videoUrl,
+      'hasVideo': report.hasVideo,
+      'ward': report.ward,
+      'municipality': report.municipality,
+      'latitude': report.latitude,
+      'longitude': report.longitude,
+      'locationLabel': report.locationLabel,
+      'locationSource': report.locationSource,
+      'status': SubmittedReport.statusReported,
+      'createdAt': Timestamp.fromDate(report.createdAt),
+      'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
+    };
+  }
 
   /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB
   /// video has no business being base64-encoded into preferences.
@@ -614,4 +758,18 @@ class ReportService {
     final salt = now % 9973;
     return 'rep_${now}_$salt';
   }
+}
+
+class _AuthorCard {
+  const _AuthorCard({
+    this.name,
+    this.username,
+    this.photoUrl,
+    this.avatarColor,
+  });
+
+  final String? name;
+  final String? username;
+  final String? photoUrl;
+  final String? avatarColor;
 }

@@ -60,6 +60,12 @@ class ProfileService {
 
     if (prefs != null) {
       final cachedName = prefs.getString('cached_display_name')?.trim();
+      final cachedUsername = prefs
+          .getString(_uidKey('cached_username', uid))
+          ?.trim();
+      final cachedAvatarColor = prefs
+          .getString(_uidKey('cached_avatar_color', uid))
+          ?.trim();
       final cachedAvatar = prefs
           .getString(_uidKey('cached_local_avatar', uid))
           ?.trim();
@@ -98,6 +104,12 @@ class ProfileService {
         displayName: (cachedName != null && cachedName.isNotEmpty)
             ? cachedName
             : profile.displayName,
+        username: (cachedUsername != null && cachedUsername.isNotEmpty)
+            ? cachedUsername
+            : profile.username,
+        avatarColor: (cachedAvatarColor != null && cachedAvatarColor.isNotEmpty)
+            ? cachedAvatarColor
+            : profile.avatarColor,
         localPhotoPath: validLocalAvatar,
         clearLocalPhotoPath: validLocalAvatar == null,
         photoUrl: (cachedPhotoUrl != null && cachedPhotoUrl.isNotEmpty)
@@ -134,6 +146,8 @@ class ProfileService {
               displayName: remote.displayName.isNotEmpty
                   ? remote.displayName
                   : profile.displayName,
+              username: remote.username ?? profile.username,
+              avatarColor: remote.avatarColor ?? profile.avatarColor,
               photoUrl: remote.photoUrl,
               clearPhotoUrl: remote.photoUrl == null,
               homeMunicipality: remote.homeMunicipality,
@@ -142,6 +156,22 @@ class ProfileService {
                   ? remote.notificationChannels
                   : profile.notificationChannels,
             );
+            if (prefs != null) {
+              if (profile.username != null && profile.username!.isNotEmpty) {
+                await prefs.setString(
+                  _uidKey('cached_username', user.uid),
+                  profile.username!,
+                );
+              }
+              if (profile.avatarColor != null &&
+                  profile.avatarColor!.isNotEmpty) {
+                await prefs.setString(
+                  _uidKey('cached_avatar_color', user.uid),
+                  profile.avatarColor!,
+                );
+              }
+            }
+            await _syncPublicProfile(user.uid, profile);
           }
         } catch (_) {
           // Keep cached/local profile if offline or rules reject read.
@@ -178,6 +208,7 @@ class ProfileService {
           'displayName': cleanName,
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        await _syncPublicProfile(user.uid, updated);
       }
     }
 
@@ -247,6 +278,7 @@ class ProfileService {
             'photoUrl': url,
             'updatedAt': FieldValue.serverTimestamp(),
           });
+          await _syncPublicProfile(user.uid, updated);
         }
       }
     } on CloudinaryException {
@@ -289,6 +321,7 @@ class ProfileService {
           'photoUrl': FieldValue.delete(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        await _syncPublicProfile(user.uid, updated, clearPhotoUrl: true);
       }
     }
 
@@ -348,6 +381,35 @@ class ProfileService {
   @visibleForTesting
   void setForTest(UserProfile? profile) {
     notifier.value = profile;
+  }
+
+  Future<void> _syncPublicProfile(
+    String uid,
+    UserProfile profile, {
+    bool clearPhotoUrl = false,
+  }) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('public_profiles')
+          .doc(uid)
+          .set({
+            if (profile.displayName.trim().isNotEmpty)
+              'name': profile.displayName.trim(),
+            if (profile.username != null && profile.username!.trim().isNotEmpty)
+              'username': profile.username!.trim(),
+            if (clearPhotoUrl)
+              'photoUrl': FieldValue.delete()
+            else if (profile.photoUrl != null &&
+                profile.photoUrl!.trim().isNotEmpty)
+              'photoUrl': profile.photoUrl!.trim(),
+            if (profile.avatarColor != null &&
+                profile.avatarColor!.trim().isNotEmpty)
+              'avatarColor': profile.avatarColor!.trim().toLowerCase(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+    } catch (_) {
+      // Best-effort mirror; never blocks profile updates offline.
+    }
   }
 
   Future<void> _mergeUserDoc(String uid, Map<String, dynamic> fields) async {
