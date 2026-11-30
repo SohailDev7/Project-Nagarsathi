@@ -12,6 +12,7 @@ import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
 import '../models/civic_report.dart';
+import '../models/issue_category.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
@@ -679,7 +680,9 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.of(context).push<bool>(
       NsPageRoute<bool>(
         builder: (_) => ReportIssueScreen(
-          initialCategory: category,
+          initialCategory: category == null
+              ? null
+              : IssueCategory.fromReportCategory(category),
           ward: _location?.ward ?? profile?.homeWard,
           municipality: _location?.municipality,
           latitude: _location?.latitude,

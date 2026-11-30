@@ -19,7 +19,9 @@ import '../widgets/ns_pressable.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
+import 'admin/category_management_screen.dart';
 import 'admin/ward_officer_management_screen.dart';
+import 'admin/ward_zone_management_screen.dart';
 import 'settings_screen.dart';
 import 'staff_login_screen.dart';
 
@@ -103,6 +105,24 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
     Navigator.of(context).push(
       NsPageRoute<void>(
         builder: (_) => WardOfficerManagementScreen(initialTab: tab),
+      ),
+    );
+  }
+
+  void _openWardZones() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => const WardZoneManagementScreen(),
+      ),
+    );
+  }
+
+  void _openCategories() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => const CategoryManagementScreen(),
       ),
     );
   }
@@ -334,6 +354,20 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                           title: strings.openAuditTrail,
                           body: strings.auditInfo,
                           onTap: () => _openOfficers(tab: 1),
+                        ),
+                        const SizedBox(height: 10),
+                        _ConsoleAction(
+                          icon: Icons.map_outlined,
+                          title: strings.wardZoneManagement,
+                          body: strings.wardZoneManagementDesc,
+                          onTap: _openWardZones,
+                        ),
+                        const SizedBox(height: 10),
+                        _ConsoleAction(
+                          icon: Icons.category_outlined,
+                          title: strings.categoryManagement,
+                          body: strings.categoryManagementDesc,
+                          onTap: _openCategories,
                         ),
                         const SizedBox(height: 24),
                         Row(

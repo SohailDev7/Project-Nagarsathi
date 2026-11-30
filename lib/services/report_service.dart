@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/civic_report.dart';
+import '../models/issue_category.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
 
@@ -21,6 +21,15 @@ class ReportOutcome {
   /// True when the report was kept in the on-device queue instead of being
   /// written to Firestore.
   final bool queued;
+}
+
+/// Thrown when the ward already accepted a report, so the author may no longer
+/// edit or withdraw it.
+class ReportLockedException implements Exception {
+  const ReportLockedException();
+
+  @override
+  String toString() => 'ReportLockedException';
 }
 
 /// Thrown when the server refused a submission outright, so keeping it in the
@@ -274,8 +283,7 @@ class ReportService {
     String id,
     Map<String, dynamic> data,
   ) {
-    final category = ReportCategory.fromKey(data['category']);
-    if (category == null) return null;
+    final category = IssueCategory.fromStoredKey(data['category']);
 
     final createdAt = switch (data['createdAt']) {
       final Timestamp value => value.toDate(),
@@ -407,6 +415,86 @@ class ReportService {
     }
     await _writeQueue(remaining);
     return sent;
+  }
+
+  /// Revises a report the ward has not accepted yet.
+  ///
+  /// Uploads a replacement photo when one was picked, bumps the revision and
+  /// keeps the routed desk in step with the chosen category.
+  Future<void> editReport({
+    required String id,
+    required IssueCategory category,
+    required String description,
+    Uint8List? newPhotoBytes,
+  }) async {
+    final doc = _firestore().collection('reports').doc(id);
+    final snapshot = await doc.get();
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) {
+      throw const ReportRejectedException('missing-report');
+    }
+    if (data['status'] != SubmittedReport.statusReported) {
+      throw const ReportLockedException();
+    }
+
+    final photoUrls = _stringList(data['photoUrls']);
+    if (photoUrls.isEmpty && data['photoUrl'] is String) {
+      photoUrls.add(data['photoUrl'] as String);
+    }
+    final thumbnails = _stringList(data['photoThumbnails']);
+    if (thumbnails.isEmpty && data['thumbnailUrl'] is String) {
+      thumbnails.add(data['thumbnailUrl'] as String);
+    }
+
+    if (newPhotoBytes != null && newPhotoBytes.isNotEmpty) {
+      final uploaded = await _cloudinary.uploadReportPhoto(
+        newPhotoBytes,
+        reportId: id,
+      );
+      photoUrls
+        ..clear()
+        ..add(uploaded.url);
+      thumbnails
+        ..clear()
+        ..add(uploaded.thumbnailUrl);
+    }
+
+    final now = Timestamp.now();
+    await doc.update({
+      'category': category.key,
+      'desk': category.desk,
+      'description': description.trim(),
+      'photoUrl': photoUrls.isEmpty ? null : photoUrls.first,
+      'thumbnailUrl': thumbnails.isEmpty ? null : thumbnails.first,
+      'photoUrls': photoUrls,
+      'photoThumbnails': thumbnails,
+      'photoCount': photoUrls.length,
+      'revision': FieldValue.increment(1),
+      'editedAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  /// Withdraws a report the ward has not accepted yet.
+  Future<void> withdrawReport(String id, {String? reason = ''}) async {
+    final doc = _firestore().collection('reports').doc(id);
+    final snapshot = await doc.get();
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) {
+      throw const ReportRejectedException('missing-report');
+    }
+    if (data['status'] != SubmittedReport.statusReported) {
+      throw const ReportLockedException();
+    }
+
+    final now = Timestamp.now();
+    final trimmed = (reason ?? '').trim();
+    await doc.update({
+      'status': SubmittedReport.statusCancelled,
+      if (trimmed.isNotEmpty) 'cancellationReason': trimmed,
+      'cancelledAt': now,
+      'updatedAt': now,
+    });
   }
 
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
