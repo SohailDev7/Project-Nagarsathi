@@ -6,20 +6,24 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
+import '../models/report_media.dart';
 import '../services/report_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/image_compress.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
 
-/// Guided three-step report wizard: category, photo & details, review & submit.
+/// Guided three-step report wizard: category, photos & details, review & send.
 ///
-/// The draft is written to the device after every change, so an interrupted
-/// filing (a call, a dead connection, closing the app) resumes exactly where
-/// it stopped. A report that cannot be sent is queued on the phone instead of
-/// being lost.
+/// A report carries up to five photos and one short clip. Photos are downscaled
+/// before they are stored, so several attachments still fit comfortably in the
+/// saved draft. The draft is written to the device after every change, so an
+/// interrupted filing (a call, a dead connection, closing the app) resumes
+/// exactly where it stopped. A report that cannot be sent is queued on the
+/// phone instead of being lost.
 class ReportIssueScreen extends StatefulWidget {
   const ReportIssueScreen({
     super.key,
@@ -51,15 +55,15 @@ class ReportIssueScreen extends StatefulWidget {
   State<ReportIssueScreen> createState() => _ReportIssueScreenState();
 }
 
-class _ReportIssueScreenState extends State<ReportIssueScreen> {
-  static const _maxPhotoBytes = 8 * 1024 * 1024;
+/// One row of the attachment sheet.
+enum _MediaAction { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
 
+class _ReportIssueScreenState extends State<ReportIssueScreen> {
   late final ReportService _service;
   final _description = TextEditingController();
 
   ReportCategory? _category;
-  Uint8List? _photo;
-  String? _photoName;
+  List<ReportMedia> _media = const [];
 
   int _step = 0;
   bool _loaded = false;
@@ -97,8 +101,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       setState(() {
         _category = draft.category ?? widget.initialCategory;
         _description.text = draft.description;
-        _photo = draft.photoBytes;
-        _photoName = draft.photoName;
+        _media = List<ReportMedia>.of(draft.media);
         _restored = true;
         _step = draft.resumeStep;
         _loaded = true;
@@ -115,8 +118,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   ReportDraft _snapshot({int? step}) => ReportDraft(
     category: _category,
     description: _description.text,
-    photoBytes: _photo,
-    photoName: _photoName,
+    media: List<ReportMedia>.of(_media),
     ward: widget.ward,
     municipality: widget.municipality,
     latitude: widget.latitude,
@@ -144,7 +146,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     unawaited(_service.saveDraft(_snapshot()));
   }
 
-  bool get _detailsValid => _photo != null && _descriptionValid;
+  int get _photoCount => ReportMediaPolicy.photoCount(_media);
+
+  bool get _hasPhoto => _photoCount > 0;
+
+  bool get _detailsValid => _hasPhoto && _descriptionValid;
 
   bool get _descriptionValid =>
       _description.text.trim().length >= ReportDraft.minDescriptionLength;
@@ -220,8 +226,17 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     });
   }
 
-  Future<void> _pickPhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
+  /// Opens the attachment sheet, hiding the sources that are already used up.
+  Future<void> _addMedia() async {
+    final strings = context.l10n;
+    final canAddPhoto = ReportMediaPolicy.canAddPhoto(_media);
+    final canAddVideo = ReportMediaPolicy.canAddVideo(_media);
+    if (!canAddPhoto && !canAddVideo) {
+      _showMessage(strings.reportPhotoLimit);
+      return;
+    }
+
+    final action = await showModalBottomSheet<_MediaAction>(
       context: context,
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
@@ -236,62 +251,185 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                context.l10n.reportAddPhoto,
+                strings.reportAddMedia,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
                   color: NsColors.of(context).heading,
                 ),
               ),
+              const SizedBox(height: 4),
+              Text(
+                strings.reportMediaCounter(
+                  _photoCount,
+                  ReportMediaPolicy.maxPhotos,
+                  ReportMediaPolicy.videoCount(_media),
+                ),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: NsColors.of(context).muted,
+                ),
+              ),
               const SizedBox(height: 14),
-              _PhotoSourceTile(
-                icon: Icons.photo_camera_rounded,
-                label: context.l10n.reportPhotoCamera,
-                onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-              ),
-              const SizedBox(height: 10),
-              _PhotoSourceTile(
-                icon: Icons.photo_library_rounded,
-                label: context.l10n.reportPhotoGallery,
-                onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-              ),
+              if (canAddPhoto) ...[
+                _PhotoSourceTile(
+                  icon: Icons.photo_camera_rounded,
+                  label: strings.reportPhotoCamera,
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_MediaAction.cameraPhoto),
+                ),
+                const SizedBox(height: 10),
+                _PhotoSourceTile(
+                  icon: Icons.photo_library_rounded,
+                  label: strings.reportChoosePhotos,
+                  onTap: () =>
+                      Navigator.of(sheetContext)
+                          .pop(_MediaAction.galleryPhotos),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (canAddVideo) ...[
+                _PhotoSourceTile(
+                  icon: Icons.videocam_rounded,
+                  label: strings.reportRecordVideo,
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_MediaAction.cameraVideo),
+                ),
+                const SizedBox(height: 10),
+                _PhotoSourceTile(
+                  icon: Icons.video_library_rounded,
+                  label: strings.reportChooseVideo,
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_MediaAction.galleryVideo),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (action == null || !mounted) return;
+
+    await switch (action) {
+      _MediaAction.cameraPhoto => _pickPhotos(ImageSource.camera),
+      _MediaAction.galleryPhotos => _pickPhotos(ImageSource.gallery),
+      _MediaAction.cameraVideo => _pickVideo(ImageSource.camera),
+      _MediaAction.galleryVideo => _pickVideo(ImageSource.gallery),
+    };
+  }
+
+  Future<void> _pickPhotos(ImageSource source) async {
+    final strings = context.l10n;
+    final remaining =
+        ReportMediaPolicy.maxPhotos - ReportMediaPolicy.photoCount(_media);
+    if (remaining <= 0) {
+      _showMessage(strings.reportPhotoLimit);
+      return;
+    }
 
     try {
-      final picked = await (widget.imagePicker ?? ImagePicker()).pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 85,
-      );
-      if (picked == null || !mounted) return;
+      final picker = widget.imagePicker ?? ImagePicker();
+      final List<XFile> picked;
+      if (source == ImageSource.camera) {
+        final shot = await picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+        );
+        picked = shot == null ? const <XFile>[] : <XFile>[shot];
+      } else {
+        picked = await picker.pickMultiImage(
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+          limit: remaining,
+        );
+      }
+      if (picked.isEmpty || !mounted) return;
 
-      final bytes = await picked.readAsBytes();
+      final added = <ReportMedia>[];
+      var skipped = false;
+      for (final file in picked.take(remaining)) {
+        final raw = await file.readAsBytes();
+        if (raw.isEmpty) continue;
+        final bytes = compressReportImage(raw);
+        if (!ReportMediaPolicy.photoFits(bytes.length)) {
+          skipped = true;
+          continue;
+        }
+        added.add(
+          ReportMedia(
+            kind: ReportMediaKind.photo,
+            name: file.name.isEmpty ? file.path : file.name,
+            bytes: bytes,
+          ),
+        );
+      }
       if (!mounted) return;
-      if (bytes.isEmpty || bytes.length > _maxPhotoBytes) {
-        _showMessage(context.l10n.reportPhotoTooLarge);
+      if (added.isEmpty) {
+        _showMessage(strings.reportPhotoFailed);
         return;
       }
 
       setState(() {
-        _photo = bytes;
-        _photoName = picked.name.isNotEmpty ? picked.name : picked.path;
+        _media = [..._media, ...added];
         _showErrors = false;
       });
       _saveDraftNow();
+
+      if (skipped) {
+        _showMessage(strings.reportPhotoTooLarge);
+      } else if (picked.length > remaining) {
+        _showMessage(strings.reportPhotoLimit);
+      }
     } catch (_) {
       if (mounted) _showMessage(context.l10n.reportPhotoFailed);
     }
   }
 
-  void _removePhoto() {
+  Future<void> _pickVideo(ImageSource source) async {
+    final strings = context.l10n;
+    if (!ReportMediaPolicy.canAddVideo(_media)) {
+      _showMessage(strings.reportVideoLimit);
+      return;
+    }
+
+    try {
+      final picker = widget.imagePicker ?? ImagePicker();
+      final picked = await picker.pickVideo(
+        source: source,
+        maxDuration: const Duration(seconds: ReportMediaPolicy.maxVideoSeconds),
+      );
+      if (picked == null || !mounted) return;
+
+      final length = await picked.length();
+      if (!ReportMediaPolicy.videoFits(length)) {
+        if (mounted) _showMessage(strings.reportVideoTooLarge);
+        return;
+      }
+      if (!mounted) return;
+
+      setState(() {
+        _media = [
+          ..._media,
+          ReportMedia(
+            kind: ReportMediaKind.video,
+            name: picked.name.isEmpty ? picked.path : picked.name,
+            path: picked.path,
+          ),
+        ];
+        _showErrors = false;
+      });
+      _saveDraftNow();
+    } catch (_) {
+      if (mounted) _showMessage(context.l10n.reportMediaFailed);
+    }
+  }
+
+  void _removeMediaAt(int index) {
+    if (index < 0 || index >= _media.length) return;
     setState(() {
-      _photo = null;
-      _photoName = null;
+      _media = [..._media]..removeAt(index);
     });
     _saveDraftNow();
   }
@@ -341,16 +479,16 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
       child: Row(
         children: [
-          NsBackButton(
-            onPressed: () => Navigator.of(context).pop(done),
-          ),
+          NsBackButton(onPressed: () => Navigator.of(context).pop(done)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  done ? strings.reportSubmittedTitle : strings.reportWizardTitle,
+                  done
+                      ? strings.reportSubmittedTitle
+                      : strings.reportWizardTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -507,28 +645,37 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   Widget _buildDetailsStep(AppStrings strings) {
     final tokens = NsColors.of(context);
-    final photoMissing = _photo == null;
+    final photoMissing = !_hasPhoto;
     final descriptionMissing = !_descriptionValid;
+    // The CTA stays disabled until the field is valid, so surface the reason as
+    // soon as the citizen starts typing instead of waiting for a tap that the
+    // disabled button would swallow.
+    final showDescriptionError =
+        descriptionMissing &&
+        (_showErrors || _description.text.trim().isNotEmpty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel(text: strings.reportPhotoLabel, required: true),
+        _FieldLabel(text: strings.reportMediaLabel, required: true),
         const SizedBox(height: 8),
-        _PhotoCard(
-          photo: _photo,
-          onAttach: _pickPhoto,
-          onChange: _pickPhoto,
-          onRemove: _removePhoto,
-          addLabel: strings.reportAddPhoto,
-          changeLabel: strings.reportChangePhoto,
-          removeLabel: strings.reportRemovePhoto,
+        _MediaEditor(
+          media: _media,
+          onAdd: _addMedia,
+          onRemove: _removeMediaAt,
+          addLabel: strings.reportAddMedia,
+          videoBadge: strings.reportVideoBadge,
+          counterLabel: strings.reportMediaCounter(
+            _photoCount,
+            ReportMediaPolicy.maxPhotos,
+            ReportMediaPolicy.videoCount(_media),
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           photoMissing && _showErrors
-              ? strings.reportPhotoMissing
-              : strings.reportPhotoHint,
+              ? strings.reportMediaMissing
+              : strings.reportMediaHint,
           style: TextStyle(
             fontSize: 12,
             height: 1.35,
@@ -561,7 +708,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
               fontWeight: FontWeight.w700,
               color: tokens.muted,
             ),
-            errorText: descriptionMissing && _showErrors
+            errorText: showDescriptionError
                 ? strings.reportDetailsTooShort
                 : null,
           ),
@@ -584,6 +731,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     final category = _category;
     if (category == null) return const SizedBox.shrink();
 
+    final photo = _media.where((item) => item.isPhoto).firstOrNull;
     final location = widget.ward == null
         ? strings.reportReviewNoLocation
         : '${strings.wardLabel('${widget.ward}')}'
@@ -619,11 +767,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             children: [
               Row(
                 children: [
-                  if (_photo != null)
+                  if (photo?.bytes != null)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.memory(
-                        _photo!,
+                        photo!.bytes!,
                         key: const Key('report-review-photo'),
                         width: 64,
                         height: 64,
@@ -666,6 +814,20 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          strings.reportMediaCounter(
+                            _photoCount,
+                            ReportMediaPolicy.maxPhotos,
+                            ReportMediaPolicy.videoCount(_media),
+                          ),
+                          key: const Key('report-review-media'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
                             color: tokens.muted,
                           ),
                         ),
@@ -730,16 +892,12 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                   key: _step == 2
                       ? const Key('report-submit')
                       : const Key('report-continue'),
-                  label: _step == 2
-                      ? strings.reportSend
-                      : strings.reportNext,
+                  label: _step == 2 ? strings.reportSend : strings.reportNext,
                   icon: _step == 2
                       ? Icons.send_rounded
                       : Icons.arrow_forward_rounded,
                   isLoading: _submitting,
-                  onPressed: canAct
-                      ? (_step == 2 ? _submit : _continue)
-                      : null,
+                  onPressed: canAct ? (_step == 2 ? _submit : _continue) : null,
                 ),
               ),
             ],
@@ -949,137 +1107,212 @@ class _CategoryCard extends StatelessWidget {
   }
 }
 
-class _PhotoCard extends StatelessWidget {
-  const _PhotoCard({
-    required this.photo,
-    required this.onAttach,
-    required this.onChange,
+/// The attachment strip: one tile per picked file plus a tile that opens the
+/// picker, and a caption telling the citizen how much room is left.
+class _MediaEditor extends StatelessWidget {
+  const _MediaEditor({
+    required this.media,
+    required this.onAdd,
     required this.onRemove,
     required this.addLabel,
-    required this.changeLabel,
-    required this.removeLabel,
+    required this.videoBadge,
+    required this.counterLabel,
   });
 
-  final Uint8List? photo;
-  final VoidCallback onAttach;
-  final VoidCallback onChange;
-  final VoidCallback onRemove;
+  final List<ReportMedia> media;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onRemove;
   final String addLabel;
-  final String changeLabel;
-  final String removeLabel;
+  final String videoBadge;
+  final String counterLabel;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final data = photo;
-
-    if (data == null) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const Key('report-photo'),
-          onTap: onAttach,
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            height: 140,
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: tokens.inputBorder, width: 1.4),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: tokens.mint,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Icon(
-                    Icons.add_a_photo_rounded,
-                    size: 21,
-                    color: tokens.accentText,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  addLabel,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+    final canAdd =
+        ReportMediaPolicy.canAddPhoto(media) ||
+        ReportMediaPolicy.canAddVideo(media);
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Stack(
-            children: [
-              Image.memory(
-                data,
-                key: const Key('report-photo-preview'),
-                width: double.infinity,
-                height: 190,
-                fit: BoxFit.cover,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var index = 0; index < media.length; index++)
+              _MediaThumb(
+                key: ValueKey('report-media-$index'),
+                media: media[index],
+                index: index,
+                videoBadge: videoBadge,
+                onRemove: () => onRemove(index),
               ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Material(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    key: const Key('report-photo-remove'),
-                    customBorder: const CircleBorder(),
-                    onTap: onRemove,
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 17,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
+            if (canAdd) _AddMediaTile(label: addLabel, onTap: onAdd),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          counterLabel,
+          key: const Key('report-media-counter'),
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: tokens.muted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddMediaTile extends StatelessWidget {
+  const _AddMediaTile({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('report-photo'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: 92,
+          height: 92,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.inputBorder, width: 1.4),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: tokens.mint,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  Icons.add_a_photo_rounded,
+                  size: 17,
+                  color: tokens.accentText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  height: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.heading,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: NsOutlineButton(
-                label: changeLabel,
-                height: 44,
-                icon: Icons.swap_horiz_rounded,
-                onPressed: onChange,
+      ),
+    );
+  }
+}
+
+class _MediaThumb extends StatelessWidget {
+  const _MediaThumb({
+    super.key,
+    required this.media,
+    required this.index,
+    required this.videoBadge,
+    required this.onRemove,
+  });
+
+  final ReportMedia media;
+  final int index;
+  final String videoBadge;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final bytes = media.bytes;
+
+    return SizedBox(
+      width: 92,
+      height: 92,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: media.isVideo || bytes == null
+                  ? Container(
+                      key: Key('report-video-$index'),
+                      color: tokens.surfaceSoft,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.play_circle_fill_rounded,
+                            size: 30,
+                            color: tokens.heading,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            videoBadge,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.6,
+                              color: tokens.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Image.memory(
+                      bytes,
+                      key: index == 0
+                          ? const Key('report-photo-preview')
+                          : null,
+                      width: 92,
+                      height: 92,
+                      fit: BoxFit.cover,
+                    ),
+            ),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.55),
+              shape: const CircleBorder(),
+              child: InkWell(
+                key: Key('report-media-remove-$index'),
+                customBorder: const CircleBorder(),
+                onTap: onRemove,
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: NsOutlineButton(
-                label: removeLabel,
-                height: 44,
-                tone: NsOutlineTone.danger,
-                icon: Icons.delete_outline_rounded,
-                onPressed: onRemove,
-              ),
-            ),
-          ],
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1124,11 +1357,7 @@ class _PhotoSourceTile extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: tokens.muted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
             ],
           ),
         ),
@@ -1169,9 +1398,8 @@ class _SuccessPanel extends StatelessWidget {
               border: Border.all(
                 color: queued
                     ? tokens.border
-                    : Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.5),
+                    : Theme.of(context).colorScheme.primary
+                          .withValues(alpha: 0.5),
                 width: 2,
               ),
             ),
@@ -1218,11 +1446,7 @@ class _SuccessPanel extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
-                report.category.icon,
-                size: 19,
-                color: tokens.heading,
-              ),
+              Icon(report.category.icon, size: 19, color: tokens.heading),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

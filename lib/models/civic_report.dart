@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
+import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
 ///
@@ -46,6 +46,15 @@ enum ReportCategory {
   }
 }
 
+/// How a report's location was established.
+abstract final class ReportLocationSource {
+  /// The device reported where the citizen was standing.
+  static const gps = 'gps';
+
+  /// The citizen dragged the map and dropped a pin.
+  static const pin = 'pin';
+}
+
 /// Everything the wizard has collected so far.
 ///
 /// The draft is persisted on the device after every change, so closing the app
@@ -54,12 +63,13 @@ class ReportDraft {
   const ReportDraft({
     this.category,
     this.description = '',
-    this.photoBytes,
-    this.photoName,
+    this.media = const [],
     this.ward,
     this.municipality,
     this.latitude,
     this.longitude,
+    this.locationLabel,
+    this.locationSource,
     this.step = 0,
   });
 
@@ -71,25 +81,46 @@ class ReportDraft {
 
   final ReportCategory? category;
   final String description;
-  final Uint8List? photoBytes;
-  final String? photoName;
+
+  /// Attachments in the order the citizen added them.
+  final List<ReportMedia> media;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
   final double? longitude;
 
+  /// Address of the spot picked on the map, when the geocoder found one.
+  final String? locationLabel;
+
+  /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
+  final String? locationSource;
+
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
 
-  bool get hasPhoto => photoBytes != null && photoBytes!.isNotEmpty;
+  List<ReportMedia> get photos =>
+      media.where((item) => item.isPhoto).toList(growable: false);
 
-  bool get hasDescription =>
-      description.trim().length >= minDescriptionLength;
+  List<ReportMedia> get videos =>
+      media.where((item) => item.isVideo).toList(growable: false);
+
+  ReportMedia? get firstPhoto => photos.isEmpty ? null : photos.first;
+
+  ReportMedia? get firstVideo => videos.isEmpty ? null : videos.first;
+
+  int get photoCount => photos.length;
+
+  int get videoCount => videos.length;
+
+  bool get hasPhoto => photoCount > 0;
+
+  bool get hasDescription => description.trim().length >= minDescriptionLength;
 
   bool get canSubmit => category != null && hasPhoto && hasDescription;
 
   bool get isEmpty =>
-      category == null && description.trim().isEmpty && !hasPhoto;
+      category == null && description.trim().isEmpty && media.isEmpty;
 
   /// First step that still needs work; 2 when everything is ready to send.
   int get resumeStep {
@@ -101,24 +132,25 @@ class ReportDraft {
   ReportDraft copyWith({
     ReportCategory? category,
     String? description,
-    Uint8List? photoBytes,
-    String? photoName,
+    List<ReportMedia>? media,
     int? ward,
     String? municipality,
     double? latitude,
     double? longitude,
+    String? locationLabel,
+    String? locationSource,
     int? step,
-    bool clearPhoto = false,
   }) {
     return ReportDraft(
       category: category ?? this.category,
       description: description ?? this.description,
-      photoBytes: clearPhoto ? null : (photoBytes ?? this.photoBytes),
-      photoName: clearPhoto ? null : (photoName ?? this.photoName),
+      media: media ?? this.media,
       ward: ward ?? this.ward,
       municipality: municipality ?? this.municipality,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      locationLabel: locationLabel ?? this.locationLabel,
+      locationSource: locationSource ?? this.locationSource,
       step: step ?? this.step,
     );
   }
@@ -126,45 +158,73 @@ class ReportDraft {
   Map<String, Object?> toJson() => {
     'category': category?.key,
     'description': description,
-    'photo': photoBytes == null ? null : base64Encode(photoBytes!),
-    'photoName': photoName,
+    'media': [for (final item in media) item.toJson()],
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
     'longitude': longitude,
+    'locationLabel': locationLabel,
+    'locationSource': locationSource,
     'step': step,
   };
 
   static ReportDraft? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
     final step = raw['step'];
+
+    final media = <ReportMedia>[];
+    final stored = raw['media'];
+    if (stored is List) {
+      for (final entry in stored) {
+        final item = ReportMedia.tryFromJson(entry);
+        if (item != null) media.add(item);
+      }
+    }
+    // Drafts saved before reports could carry several attachments hold one
+    // base64 photo under `photo`.
+    if (media.isEmpty) {
+      final legacy = ReportMedia.decodeBase64(raw['photo']);
+      if (legacy != null) {
+        final name = raw['photoName'];
+        media.add(
+          ReportMedia(
+            kind: ReportMediaKind.photo,
+            name: name is String ? name : 'photo.jpg',
+            bytes: legacy,
+          ),
+        );
+      }
+    }
+
     return ReportDraft(
       category: ReportCategory.fromKey(raw['category']),
-      description: raw['description'] is String ? raw['description'] as String : '',
-      photoBytes: decodePhoto(raw['photo']),
-      photoName: raw['photoName'] is String ? raw['photoName'] as String : null,
+      description: raw['description'] is String
+          ? raw['description'] as String
+          : '',
+      media: media,
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
           : null,
-      latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
+      latitude: raw['latitude'] is num
+          ? (raw['latitude'] as num).toDouble()
+          : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
+          : null,
+      locationLabel: raw['locationLabel'] is String
+          ? raw['locationLabel'] as String
+          : null,
+      locationSource: raw['locationSource'] is String
+          ? raw['locationSource'] as String
           : null,
       step: step is num ? step.toInt() : 0,
     );
   }
 
-  /// Decodes the base64 photo stored in a draft or queued report.
-  static Uint8List? decodePhoto(Object? value) {
-    if (value is! String || value.isEmpty) return null;
-    try {
-      final bytes = base64Decode(value);
-      return bytes.isEmpty ? null : bytes;
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Decodes a base64 photo stored in an older draft or queued report.
+  static Uint8List? decodePhoto(Object? value) =>
+      ReportMedia.decodeBase64(value);
 }
 
 /// A report after the wizard finished with it.
@@ -177,91 +237,148 @@ class SubmittedReport {
     required this.category,
     required this.description,
     required this.createdAt,
-    this.photoUrl,
-    this.thumbnailUrl,
+    this.photoUrls = const [],
+    this.photoThumbnails = const [],
+    this.videoUrl,
     this.ward,
     this.municipality,
     this.latitude,
     this.longitude,
+    this.locationLabel,
+    this.locationSource,
     this.status = statusReported,
     this.updatedAt,
     this.revision = 0,
     this.cancellationReason,
   });
 
-  /// Filed and waiting for the ward to pick it up. A report in this state is
-  /// the only one its author may still edit or withdraw.
   static const statusReported = 'reported';
-
-  /// Kept on the device until a connection sends it to Firestore.
   static const statusPending = 'pending';
 
   /// The ward has started looking at the report; it is locked for the author.
   static const statusUnderReview = 'under_review';
 
-  /// A ward officer has been assigned to fix it.
+  /// The ward handed the report to a field team; also locked for the author.
   static const statusAssigned = 'assigned';
 
-  /// The issue was fixed and the report closed.
+  /// The ward finished the work.
   static const statusResolved = 'resolved';
 
   /// The author withdrew the report before a ward accepted it.
   static const statusCancelled = 'cancelled';
 
+  /// Every status this app understands, so a value it has never seen is never
+  /// mistaken for a report the author may still change.
+  static const statuses = <String>{
+    statusReported,
+    statusPending,
+    statusUnderReview,
+    statusAssigned,
+    statusResolved,
+    statusCancelled,
+  };
+
+  /// Reads the status stored on a document or a queue entry.
+  static String statusFrom(Object? value) =>
+      value is String && statuses.contains(value) ? value : statusReported;
+
   final String id;
   final ReportCategory category;
   final String description;
   final DateTime createdAt;
-  final String? photoUrl;
-  final String? thumbnailUrl;
+
+  /// Delivery URLs of every uploaded photo, in the order they were attached.
+  final List<String> photoUrls;
+
+  /// Feed-sized crops matching [photoUrls] one to one.
+  final List<String> photoThumbnails;
+
+  /// Delivery URL of the uploaded clip, when the report has one.
+  final String? videoUrl;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
   final double? longitude;
+
+  /// Address of the spot the citizen pinned, when one was readable.
+  final String? locationLabel;
+
+  /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
+  final String? locationSource;
+
   final String status;
 
-  /// When the author last edited or withdrew the report.
+  /// When the author last changed the report; null while it is untouched.
   final DateTime? updatedAt;
 
-  /// How many times the author edited the report after filing it.
+  /// How many times the author revised the report after filing it.
   final int revision;
 
-  /// Optional note the author left when withdrawing.
+  /// The author's optional note when they withdrew the report.
   final String? cancellationReason;
+
+  /// First photo, kept so existing single-photo readers keep working.
+  String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
+
+  String? get thumbnailUrl =>
+      photoThumbnails.isEmpty ? null : photoThumbnails.first;
+
+  int get photoCount => photoUrls.length;
+
+  bool get hasVideo => videoUrl != null && videoUrl!.trim().isNotEmpty;
 
   bool get isPending => status == statusPending;
 
+  /// The author withdrew this report, so no ward will work on it.
   bool get isCancelled => status == statusCancelled;
 
+  /// True once the author has revised the report at least once.
   bool get wasEdited => revision > 0;
 
-  /// Edit and withdraw are only offered while the report is still `reported`;
-  /// once a ward moves it to under review or assigned it becomes read-only.
+  /// Edit and withdraw are offered only while the ward has not accepted the
+  /// report. Under review, assigned and resolved are read-only.
   bool get canEditOrWithdraw => status == statusReported;
 
+  bool get hasLocation => latitude != null && longitude != null;
+
+  /// Compact "27.71720, 85.32400" label for lists and cards.
+  String get coordinates => hasLocation
+      ? '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}'
+      : '';
+
   SubmittedReport copyWith({
-    String? photoUrl,
-    String? thumbnailUrl,
+    ReportCategory? category,
+    String? description,
+    List<String>? photoUrls,
+    List<String>? photoThumbnails,
+    String? videoUrl,
     String? status,
     DateTime? updatedAt,
     int? revision,
     String? cancellationReason,
+    bool clearCancellationReason = false,
   }) {
     return SubmittedReport(
       id: id,
-      category: category,
-      description: description,
+      category: category ?? this.category,
+      description: description ?? this.description,
       createdAt: createdAt,
-      photoUrl: photoUrl ?? this.photoUrl,
-      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      photoUrls: photoUrls ?? this.photoUrls,
+      photoThumbnails: photoThumbnails ?? this.photoThumbnails,
+      videoUrl: videoUrl ?? this.videoUrl,
       ward: ward,
       municipality: municipality,
       latitude: latitude,
       longitude: longitude,
+      locationLabel: locationLabel,
+      locationSource: locationSource,
       status: status ?? this.status,
       updatedAt: updatedAt ?? this.updatedAt,
       revision: revision ?? this.revision,
-      cancellationReason: cancellationReason ?? this.cancellationReason,
+      cancellationReason: clearCancellationReason
+          ? null
+          : (cancellationReason ?? this.cancellationReason),
     );
   }
 
@@ -272,23 +389,19 @@ class SubmittedReport {
     'createdAt': createdAt.toUtc().toIso8601String(),
     'photoUrl': photoUrl,
     'thumbnailUrl': thumbnailUrl,
+    'photoUrls': photoUrls,
+    'photoThumbnails': photoThumbnails,
+    'videoUrl': videoUrl,
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
     'longitude': longitude,
+    'locationLabel': locationLabel,
+    'locationSource': locationSource,
     'status': status,
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
     'revision': revision,
     'cancellationReason': cancellationReason,
-  };
-
-  static const _knownStatuses = {
-    statusReported,
-    statusPending,
-    statusUnderReview,
-    statusAssigned,
-    statusResolved,
-    statusCancelled,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -297,33 +410,59 @@ class SubmittedReport {
     final id = raw['id'];
     if (category == null || id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
-    final rawStatus = raw['status'];
+    final updatedAt = DateTime.tryParse('${raw['updatedAt']}');
     final revision = raw['revision'];
+
+    final photoUrls = _stringList(raw['photoUrls']);
+    if (photoUrls.isEmpty && raw['photoUrl'] is String) {
+      photoUrls.add((raw['photoUrl'] as String));
+    }
+    final thumbnails = _stringList(raw['photoThumbnails']);
+    if (thumbnails.isEmpty && raw['thumbnailUrl'] is String) {
+      thumbnails.add(raw['thumbnailUrl'] as String);
+    }
+
     return SubmittedReport(
       id: id,
       category: category,
-      description: raw['description'] is String ? raw['description'] as String : '',
+      description: raw['description'] is String
+          ? raw['description'] as String
+          : '',
       createdAt: createdAt ?? DateTime.now(),
-      photoUrl: raw['photoUrl'] is String ? raw['photoUrl'] as String : null,
-      thumbnailUrl: raw['thumbnailUrl'] is String
-          ? raw['thumbnailUrl'] as String
+      photoUrls: photoUrls,
+      photoThumbnails: thumbnails,
+      videoUrl:
+          raw['videoUrl'] is String && (raw['videoUrl'] as String).isNotEmpty
+          ? raw['videoUrl'] as String
           : null,
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
           : null,
-      latitude: raw['latitude'] is num ? (raw['latitude'] as num).toDouble() : null,
+      latitude: raw['latitude'] is num
+          ? (raw['latitude'] as num).toDouble()
+          : null,
       longitude: raw['longitude'] is num
           ? (raw['longitude'] as num).toDouble()
           : null,
-      status: rawStatus is String && _knownStatuses.contains(rawStatus)
-          ? rawStatus
-          : statusReported,
-      updatedAt: DateTime.tryParse('${raw['updatedAt']}'),
+      locationLabel: raw['locationLabel'] is String
+          ? raw['locationLabel'] as String
+          : null,
+      locationSource: raw['locationSource'] is String
+          ? raw['locationSource'] as String
+          : null,
+      status: statusFrom(raw['status']),
+      updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
       cancellationReason: raw['cancellationReason'] is String
           ? raw['cancellationReason'] as String
           : null,
     );
   }
+
+  static List<String> _stringList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is String && value.isNotEmpty) value,
+  ];
 }
