@@ -16,6 +16,7 @@ import '../utils/image_compress.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_confetti.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
 
@@ -71,12 +72,17 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   String? _municipality;
 
   int _step = 0;
+  String? _addressLabel;
+  bool _returnToReview = false;
   bool _loaded = false;
   bool _restored = false;
   bool _showErrors = false;
   bool _submitting = false;
   ReportOutcome? _outcome;
   Timer? _saveTimer;
+  late final _wardController = TextEditingController();
+  late final _municipalityController = TextEditingController();
+  late final _addressController = TextEditingController();
 
   @override
   void initState() {
@@ -85,6 +91,8 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     _category = widget.initialCategory;
     _ward = widget.ward;
     _municipality = widget.municipality;
+    _wardController.text = widget.ward?.toString() ?? '';
+    _municipalityController.text = widget.municipality ?? '';
     _description.addListener(_onDescriptionChanged);
     _loadDraft();
     CategoryService.instance.ensureLoaded();
@@ -116,6 +124,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _wardController.dispose();
+    _municipalityController.dispose();
+    _addressController.dispose();
     _description.removeListener(_onDescriptionChanged);
     if (_outcome == null && _loaded) {
       unawaited(_service.saveDraft(_snapshot()));
@@ -133,10 +144,16 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         _category = draft.category ?? widget.initialCategory;
         _description.text = draft.description;
         _media = List<ReportMedia>.of(draft.media);
+        _ward = draft.ward ?? widget.ward;
+        _municipality = draft.municipality ?? widget.municipality;
+        _addressLabel = draft.locationLabel;
         _restored = true;
         _step = draft.resumeStep;
         _loaded = true;
       });
+      _wardController.text = _ward?.toString() ?? '';
+      _municipalityController.text = _municipality ?? '';
+      _addressController.text = _addressLabel ?? '';
       return;
     }
 
@@ -150,10 +167,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     category: _category,
     description: _description.text,
     media: List<ReportMedia>.of(_media),
-    ward: _ward,
-    municipality: _municipality,
+    ward: _ward ?? widget.ward,
+    municipality: _municipality ?? widget.municipality,
     latitude: widget.latitude,
     longitude: widget.longitude,
+    locationLabel: _addressLabel,
     step: step ?? _step,
   );
 
@@ -177,6 +195,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     unawaited(_service.saveDraft(_snapshot()));
   }
 
+  /// Index of the review step: the wizard always ends here.
+  static const _reviewStep = 3;
+
   int get _photoCount => ReportMediaPolicy.photoCount(_media);
 
   bool get _hasPhoto => _photoCount > 0;
@@ -186,22 +207,65 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   bool get _descriptionValid =>
       _description.text.trim().length >= ReportDraft.minDescriptionLength;
 
+  /// A blank ward is allowed (the report still files), but a number outside
+  /// 1–99 is rejected: it would be routed to a desk that does not exist.
+  bool get _locationValid {
+    final typed = _wardController.text.trim();
+    if (typed.isEmpty) return true;
+    return _ward != null && _ward! >= 1 && _ward! <= 99;
+  }
+
   bool get _canContinue => switch (_step) {
     0 => _category != null,
     1 => _detailsValid,
-    _ => _canSubmit,
+    2 => _locationValid,
+    _ => _canSubmit && _locationValid,
   };
 
-  bool get _canSubmit => _category != null && _detailsValid;
+  bool get _canSubmit => _category != null && _detailsValid && _locationValid;
 
   void _selectCategory(IssueCategory category) {
     HapticFeedback.selectionClick();
+    final returning = _returnToReview;
     setState(() {
       _category = category;
-      _step = 1;
+      _step = returning ? _reviewStep : 1;
+      _returnToReview = false;
       _showErrors = false;
     });
     _saveDraftNow();
+  }
+
+  /// Jumps straight back to the step behind an inline review "Edit" button and
+  /// remembers to come back to the review once that step is valid.
+  void _startEdit(int step) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _step = step;
+      _showErrors = false;
+      _returnToReview = true;
+    });
+    _saveDraftNow();
+  }
+
+  void _onWardChanged(String raw) {
+    final value = int.tryParse(raw.trim());
+    setState(() {
+      _ward = value != null && value >= 1 && value <= 99 ? value : null;
+    });
+    _saveDraftSoon();
+  }
+
+  void _onMunicipalityChanged(String raw) {
+    final value = raw.trim();
+    setState(() => _municipality = value.isEmpty ? null : value);
+    _saveDraftSoon();
+  }
+
+  void _onAddressChanged(String raw) {
+    final value = raw.trim();
+    setState(() => _addressLabel = value.isEmpty ? null : value);
+    _saveDraftSoon();
   }
 
   void _goToStep(int step) {
@@ -214,6 +278,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   void _goBack() {
     if (_step > 0) {
+      _returnToReview = false;
       _goToStep(_step - 1);
       return;
     }
@@ -226,6 +291,12 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       return;
     }
     HapticFeedback.selectionClick();
+    if (_returnToReview && _step < _reviewStep) {
+      _returnToReview = false;
+      _goToStep(_reviewStep);
+      return;
+    }
+    _returnToReview = false;
     _goToStep(_step + 1);
   }
 
@@ -240,7 +311,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
     ReportOutcome? outcome;
     try {
-      outcome = await _service.submit(_snapshot(step: 2));
+      outcome = await _service.submit(_snapshot(step: _reviewStep));
     } catch (_) {
       outcome = null;
     }
@@ -590,6 +661,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           labels: [
             strings.reportStepCategory,
             strings.reportStepDetails,
+            strings.reportStepLocation,
             strings.reportStepReview,
           ],
         ),
@@ -602,6 +674,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             child: switch (_step) {
               0 => _buildCategoryStep(strings),
               1 => _buildDetailsStep(strings),
+              2 => _buildLocationStep(strings),
               _ => _buildReviewStep(strings),
             },
           ),
@@ -776,16 +849,118 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
+  Widget _buildLocationStep(AppStrings strings) {
+    final tokens = NsColors.of(context);
+    final wardEmpty = _wardController.text.trim().isEmpty;
+    final showWardError = !_locationValid && (_showErrors || !wardEmpty);
+
+    TextStyle fieldStyle() => TextStyle(
+      fontSize: 14.5,
+      height: 1.35,
+      fontWeight: FontWeight.w700,
+      color: tokens.ink,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FieldLabel(text: strings.reportWardLabel, required: false),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('report-ward'),
+          controller: _wardController,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(2),
+          ],
+          style: fieldStyle(),
+          decoration: InputDecoration(
+            hintText: strings.reportWardHint,
+            errorText: showWardError ? strings.reportWardInvalid : null,
+          ),
+          onChanged: _onWardChanged,
+        ),
+        if (wardEmpty && !showWardError) ...[
+          const SizedBox(height: 6),
+          Text(
+            strings.reportLocationMissing,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              color: tokens.muted,
+            ),
+          ),
+        ],
+        if (widget.latitude != null && widget.longitude != null) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.my_location_rounded, size: 13, color: tokens.muted),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  '${widget.latitude!.toStringAsFixed(5)}, '
+                  '${widget.longitude!.toStringAsFixed(5)}',
+                  key: const Key('report-coordinates'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 22),
+        _FieldLabel(text: strings.reportMunicipalityLabel, required: false),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('report-municipality'),
+          controller: _municipalityController,
+          textCapitalization: TextCapitalization.words,
+          style: fieldStyle(),
+          decoration: InputDecoration(hintText: strings.reportMunicipalityHint),
+          onChanged: _onMunicipalityChanged,
+        ),
+        const SizedBox(height: 22),
+        _FieldLabel(text: strings.reportAddressLabel, required: false),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('report-address'),
+          controller: _addressController,
+          maxLines: 3,
+          minLines: 2,
+          textCapitalization: TextCapitalization.sentences,
+          style: fieldStyle(),
+          decoration: InputDecoration(hintText: strings.reportAddressHint),
+          onChanged: _onAddressChanged,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          strings.reportMandatoryHint,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: tokens.muted,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildReviewStep(AppStrings strings) {
     final tokens = NsColors.of(context);
     final category = _category;
     if (category == null) return const SizedBox.shrink();
 
-    final photo = _media.where((item) => item.isPhoto).firstOrNull;
-    final location = widget.ward == null
+    final wardLabel = _ward == null
         ? strings.reportReviewNoLocation
-        : '${strings.wardLabel('${widget.ward}')}'
-              '${widget.municipality == null ? '' : ' · ${widget.municipality}'}';
+        : strings.wardLabel('$_ward');
+    final municipality = _municipality?.trim() ?? '';
+    final address = _addressLabel?.trim() ?? '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -793,7 +968,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         _FieldLabel(text: strings.reportReviewTitle, required: false),
         const SizedBox(height: 6),
         Text(
-          strings.reportReviewHelp,
+          strings.reportReviewEditHint,
           style: TextStyle(
             fontSize: 12.5,
             height: 1.4,
@@ -802,115 +977,120 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.9),
-              width: 1.2,
+        _ReviewCard(
+          icon: category.icon,
+          title: strings.reportStepCategory,
+          editKey: const Key('report-edit-category'),
+          editLabel: strings.reportEdit,
+          onEdit: () => _startEdit(0),
+          child: Text(
+            category.label(strings),
+            key: const Key('report-review-category'),
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w900,
+              color: tokens.heading,
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        _ReviewCard(
+          icon: Icons.photo_library_rounded,
+          title: strings.reportMediaLabel,
+          editKey: const Key('report-edit-media'),
+          editLabel: strings.reportEdit,
+          onEdit: () => _startEdit(1),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (photo?.bytes != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(
-                        photo!.bytes!,
-                        key: const Key('report-review-photo'),
-                        width: 64,
-                        height: 64,
-                        fit: BoxFit.cover,
-                      ),
-                    )
-                  else
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        category.icon,
-                        size: 26,
-                        color: tokens.heading,
-                      ),
-                    ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          category.label(strings),
-                          key: const Key('report-review-category'),
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w900,
-                            color: tokens.heading,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          location,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          strings.reportMediaCounter(
-                            _photoCount,
-                            ReportMediaPolicy.maxPhotos,
-                            ReportMediaPolicy.videoCount(_media),
-                          ),
-                          key: const Key('report-review-media'),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: tokens.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              _ReviewMediaStrip(
+                media: _media,
+                videoBadge: strings.reportVideoBadge,
               ),
-              const SizedBox(height: 14),
-              Divider(height: 1, color: tokens.hairline),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(
-                strings.reportReviewDescription,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.6,
-                  color: tokens.muted,
+                strings.reportMediaCounter(
+                  _photoCount,
+                  ReportMediaPolicy.maxPhotos,
+                  ReportMediaPolicy.videoCount(_media),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _description.text.trim(),
-                key: const Key('report-review-description'),
+                key: const Key('report-review-media'),
                 style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.45,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.ink,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.muted,
                 ),
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+        _ReviewCard(
+          icon: Icons.place_rounded,
+          title: strings.reportReviewLocation,
+          editKey: const Key('report-edit-location'),
+          editLabel: strings.reportEdit,
+          onEdit: () => _startEdit(2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                wardLabel,
+                key: const Key('report-review-location'),
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  color: tokens.heading,
+                ),
+              ),
+              if (municipality.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  municipality,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                address.isEmpty ? strings.reportReviewNoAddress : address,
+                key: const Key('report-review-address'),
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                  color: address.isEmpty ? tokens.muted : tokens.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _ReviewCard(
+          icon: Icons.notes_rounded,
+          title: strings.reportReviewDescription,
+          editKey: const Key('report-edit-description'),
+          editLabel: strings.reportEdit,
+          onEdit: () => _startEdit(1),
+          child: Text(
+            _description.text.trim(),
+            key: const Key('report-review-description'),
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+              color: tokens.ink,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _PrivacyNote(
+          key: const Key('report-review-privacy'),
+          title: strings.reportReviewPrivacyTitle,
+          note: strings.reportReviewPrivacyNote,
         ),
       ],
     );
@@ -939,15 +1119,21 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
               ],
               Expanded(
                 child: NsPrimaryButton(
-                  key: _step == 2
+                  key: _step == _reviewStep
                       ? const Key('report-submit')
                       : const Key('report-continue'),
-                  label: _step == 2 ? strings.reportSend : strings.reportNext,
-                  icon: _step == 2
+                  label: _step == _reviewStep
+                      ? strings.reportSend
+                      : (_returnToReview
+                            ? strings.reportBackToReview
+                            : strings.reportNext),
+                  icon: _step == _reviewStep
                       ? Icons.send_rounded
                       : Icons.arrow_forward_rounded,
                   isLoading: _submitting,
-                  onPressed: canAct ? (_step == 2 ? _submit : _continue) : null,
+                  onPressed: canAct
+                      ? (_step == _reviewStep ? _submit : _continue)
+                      : null,
                 ),
               ),
             ],
@@ -1416,7 +1602,398 @@ class _PhotoSourceTile extends StatelessWidget {
   }
 }
 
-class _SuccessPanel extends StatelessWidget {
+/// A review section: a small icon, the section name, an inline "Edit" button
+/// that jumps back to the matching wizard step, and the value itself.
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({
+    required this.icon,
+    required this.title,
+    required this.editKey,
+    required this.editLabel,
+    required this.onEdit,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String title;
+  final Key editKey;
+  final String editLabel;
+  final VoidCallback onEdit;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: tokens.border.withValues(alpha: 0.9),
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 15, color: tokens.heading),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.7,
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+              _ReviewEditButton(key: editKey, label: editLabel, onTap: onEdit),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(left: 2, right: 4),
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReviewEditButton extends StatelessWidget {
+  const _ReviewEditButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              scheme.primary.withValues(alpha: 0.12),
+              tokens.surface,
+            ),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: scheme.primary.withValues(alpha: 0.35),
+              width: 1.1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.edit_rounded, size: 13, color: scheme.primary),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Horizontal strip of every attachment, in the order it was added.
+class _ReviewMediaStrip extends StatelessWidget {
+  const _ReviewMediaStrip({required this.media, required this.videoBadge});
+
+  final List<ReportMedia> media;
+  final String videoBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    if (media.isEmpty) {
+      return Text(
+        videoBadge,
+        style: TextStyle(fontSize: 12, color: tokens.muted),
+      );
+    }
+
+    return SizedBox(
+      height: 64,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: media.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final item = media[index];
+          final bytes = item.bytes;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: item.isVideo || bytes == null
+                  ? Container(
+                      key: Key('report-review-video-$index'),
+                      color: tokens.surfaceSoft,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.play_circle_fill_rounded,
+                            size: 24,
+                            color: tokens.heading,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            videoBadge,
+                            style: TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                              color: tokens.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Image.memory(
+                      bytes,
+                      key: index == 0 ? const Key('report-review-photo') : null,
+                      width: 64,
+                      height: 64,
+                      fit: BoxFit.cover,
+                    ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Plain-language disclosure of what happens to the report and its media.
+class _PrivacyNote extends StatelessWidget {
+  const _PrivacyNote({super.key, required this.title, required this.note});
+
+  final String title;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border, width: 1.1),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: tokens.mint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.lock_outline_rounded,
+              size: 16,
+              color: tokens.accentText,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  note,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The code the citizen quotes to the ward office, with one-tap copy.
+class _TrackingCard extends StatelessWidget {
+  const _TrackingCard({
+    required this.code,
+    required this.label,
+    required this.hint,
+    required this.copyLabel,
+    required this.onCopy,
+  });
+
+  final String code;
+  final String label;
+  final String hint;
+  final String copyLabel;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      key: const Key('report-tracking-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          scheme.primary.withValues(alpha: 0.08),
+          tokens.surface,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: scheme.primary.withValues(alpha: 0.4),
+          width: 1.4,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.confirmation_number_outlined,
+                size: 15,
+                color: tokens.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  code,
+                  key: const Key('report-tracking-id'),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  key: const Key('report-tracking-copy'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onCopy,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 9,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.copy_rounded,
+                          size: 14,
+                          color: tokens.heading,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          copyLabel,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.heading,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            hint,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+              color: tokens.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Animated confirmation: a check that springs in, a confetti burst, the
+/// tracking code, and the privacy reminder.
+class _SuccessPanel extends StatefulWidget {
   const _SuccessPanel({
     required this.outcome,
     required this.ward,
@@ -1428,39 +2005,103 @@ class _SuccessPanel extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
+  State<_SuccessPanel> createState() => _SuccessPanelState();
+}
+
+class _SuccessPanelState extends State<_SuccessPanel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 640),
+  );
+  late final Animation<double> _scale = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.elasticOut,
+  );
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _controller,
+    curve: const Interval(0, 0.5, curve: Curves.easeOut),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      // Respect the phone's "remove animations" setting.
+      _controller.value = 1;
+      return;
+    }
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyTrackingCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
+    HapticFeedback.selectionClick();
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(content: Text(context.l10n.reportTrackingCopied)),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final report = outcome.report;
-    final queued = outcome.queued;
+    final scheme = Theme.of(context).colorScheme;
+    final report = widget.outcome.report;
+    final queued = widget.outcome.queued;
+    final ward = widget.ward;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 26),
-        Center(
-          child: Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-              color: queued ? tokens.surfaceSoft : tokens.mint,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: queued
-                    ? tokens.border
-                    : Theme.of(context).colorScheme.primary
-                          .withValues(alpha: 0.5),
-                width: 2,
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 136,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (!queued) const Positioned.fill(child: NsConfetti()),
+              ScaleTransition(
+                scale: _scale,
+                child: Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    color: queued ? tokens.surfaceSoft : tokens.mint,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: queued
+                          ? tokens.border
+                          : scheme.primary.withValues(alpha: 0.5),
+                      width: 2,
+                    ),
+                  ),
+                  child: FadeTransition(
+                    opacity: _fade,
+                    child: Icon(
+                      queued ? Icons.cloud_off_rounded : Icons.check_rounded,
+                      size: 42,
+                      color: queued ? tokens.muted : tokens.accentText,
+                    ),
+                  ),
+                ),
               ),
-            ),
-            child: Icon(
-              queued ? Icons.cloud_off_rounded : Icons.check_rounded,
-              size: 38,
-              color: queued ? tokens.muted : tokens.accentText,
-            ),
+            ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 6),
         Text(
           queued ? strings.reportQueuedTitle : strings.reportSubmittedTitle,
           textAlign: TextAlign.center,
@@ -1486,7 +2127,15 @@ class _SuccessPanel extends StatelessWidget {
             color: tokens.muted,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
+        _TrackingCard(
+          code: report.trackingCode,
+          label: strings.reportTrackingLabel,
+          hint: strings.reportTrackingHint,
+          copyLabel: strings.reportTrackingCopy,
+          onCopy: () => _copyTrackingCode(report.trackingCode),
+        ),
+        const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
@@ -1508,23 +2157,30 @@ class _SuccessPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                report.id,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.muted,
+              if (ward != null)
+                Text(
+                  strings.wardLabel('$ward'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.muted,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 14),
+        _PrivacyNote(
+          key: const Key('report-success-privacy'),
+          title: strings.reportReviewPrivacyTitle,
+          note: strings.reportReviewPrivacyNote,
+        ),
+        const SizedBox(height: 20),
         NsPrimaryButton(
           key: const Key('report-done'),
           label: strings.reportDone,
           icon: Icons.check_rounded,
-          onPressed: onDone,
+          onPressed: widget.onDone,
         ),
       ],
     );
