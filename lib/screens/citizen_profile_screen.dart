@@ -25,7 +25,9 @@ import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
+import '../widgets/report_withdraw_sheet.dart';
 import 'edit_profile_screen.dart';
+import 'edit_report_screen.dart';
 import 'map_screen.dart';
 import 'offline_reports_screen.dart';
 
@@ -73,6 +75,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   int _reportCount = 0;
   int _pendingCount = 0;
   bool _reportsLoading = true;
+  String? _busyReportId;
 
   @override
   void initState() {
@@ -160,6 +163,51 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     final pending = await service.pendingCount();
     if (!mounted) return;
     setState(() => _pendingCount = pending);
+  }
+
+  /// Opens the edit form for a report the ward has not accepted yet.
+  Future<void> _editReport(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => EditReportScreen(report: report)),
+    );
+    if (saved == true && mounted) {
+      _showReportMessage(context.l10n.reportEditSaved);
+      await _loadReports();
+    }
+  }
+
+  /// Withdraws a report, asking for the optional reason first.
+  Future<void> _withdrawReport(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result = await showReportWithdrawSheet(context, report);
+    if (result == null || !mounted) return;
+
+    setState(() => _busyReportId = report.id);
+    try {
+      await ReportService.instance.withdrawReport(
+        report.id,
+        reason: result.reason,
+      );
+      if (!mounted) return;
+      _showReportMessage(context.l10n.reportWithdrawn);
+      await _loadReports();
+    } on ReportLockedException {
+      if (!mounted) return;
+      _showReportMessage(context.l10n.reportLockedHint);
+      await _loadReports();
+    } catch (_) {
+      if (mounted) _showReportMessage(context.l10n.reportWithdrawFailed);
+    } finally {
+      if (mounted) setState(() => _busyReportId = null);
+    }
+  }
+
+  void _showReportMessage(String message) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   static DateTime? _readTimestamp(Object? value) {
@@ -421,7 +469,12 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                           )
                         else
                           for (final report in _reports) ...[
-                            _ReportActivityCard(report: report),
+                            _ReportActivityCard(
+                              report: report,
+                              busy: _busyReportId == report.id,
+                              onEdit: () => _editReport(report),
+                              onWithdraw: () => _withdrawReport(report),
+                            ),
                             const SizedBox(height: 10),
                           ],
                       ],
@@ -1020,11 +1073,21 @@ class _PendingReportsTile extends StatelessWidget {
   }
 }
 
-/// One report the citizen filed: photo, category, live status and where it is.
+/// One report the citizen filed: photo, category, live status and where it
+/// is. While the ward has not accepted it the card also offers Edit and
+/// Withdraw; afterwards it is read-only.
 class _ReportActivityCard extends StatelessWidget {
-  const _ReportActivityCard({required this.report});
+  const _ReportActivityCard({
+    required this.report,
+    required this.busy,
+    required this.onEdit,
+    required this.onWithdraw,
+  });
 
   final SubmittedReport report;
+  final bool busy;
+  final VoidCallback onEdit;
+  final VoidCallback onWithdraw;
 
   @override
   Widget build(BuildContext context) {
@@ -1034,6 +1097,8 @@ class _ReportActivityCard extends StatelessWidget {
     final photo = report.thumbnailUrl ?? report.photoUrl;
     final place = report.locationLabel ?? report.coordinates;
     final created = report.createdAt.toLocal();
+    final (statusLabel, statusTone) = _statusStyle(strings);
+    final reason = report.cancellationReason?.trim();
 
     return Container(
       key: Key('profile-report-${report.id}'),
@@ -1050,120 +1115,215 @@ class _ReportActivityCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: 66,
-              height: 66,
-              child: photo == null || photo.isEmpty
-                  ? Container(
-                      color: tokens.surfaceSoft,
-                      child: Icon(
-                        report.category.icon,
-                        size: 24,
-                        color: tokens.heading,
-                      ),
-                    )
-                  : Image.network(
-                      photo,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: tokens.surfaceSoft,
-                        child: Icon(
-                          report.category.icon,
-                          size: 24,
-                          color: tokens.heading,
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        report.category.label(strings),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w900,
-                          color: tokens.heading,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    NsChip(
-                      label: report.isPending
-                          ? strings.reportStatusPending
-                          : strings.reportStatusReported,
-                      tone: report.isPending
-                          ? NsChipTone.sun
-                          : NsChipTone.green,
-                      compact: true,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  report.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.ink,
-                  ),
-                ),
-                if (place.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.place_outlined,
-                        size: 11,
-                        color: tokens.accentText,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          place,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.muted,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 66,
+                  height: 66,
+                  child: photo == null || photo.isEmpty
+                      ? Container(
+                          color: tokens.surfaceSoft,
+                          child: Icon(
+                            report.category.icon,
+                            size: 24,
+                            color: tokens.heading,
                           ),
+                        )
+                      : Image.network(
+                          photo,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: tokens.surfaceSoft,
+                            child: Icon(
+                              report.category.icon,
+                              size: 24,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            report.category.label(strings),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        NsChip(
+                          label: statusLabel,
+                          tone: statusTone,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      report.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    if (place.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.place_outlined,
+                            size: 11,
+                            color: tokens.accentText,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              place,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 3),
+                    Text(
+                      '${created.day}/${created.month}/${created.year}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    if (report.wasEdited && report.updatedAt != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        strings.reportEditedNote(_formatDate(report.updatedAt!)),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.muted,
                         ),
                       ),
                     ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (report.canEditOrWithdraw) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: NsOutlineButton(
+                    key: Key('report-edit-${report.id}'),
+                    label: strings.reportEdit,
+                    icon: Icons.edit_outlined,
+                    height: 40,
+                    onPressed: busy ? null : onEdit,
                   ),
-                ],
-                const SizedBox(height: 3),
-                Text(
-                  '${created.day}/${created.month}/${created.year}',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.muted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: NsOutlineButton(
+                    key: Key('report-withdraw-${report.id}'),
+                    label: strings.reportWithdraw,
+                    icon: Icons.undo_rounded,
+                    height: 40,
+                    tone: NsOutlineTone.danger,
+                    onPressed: busy ? null : onWithdraw,
                   ),
                 ),
               ],
             ),
-          ),
+          ] else if (report.isCancelled) ...[
+            if (reason != null && reason.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '\u201c$reason\u201d',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ] else if (!report.isPending) ...[
+            const SizedBox(height: 8),
+            Text(
+              strings.reportLockedHint,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  static String _formatDate(DateTime date) {
+    final local = date.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
+  }
+
+  (String, NsChipTone) _statusStyle(AppStrings strings) {
+    return switch (report.status) {
+      SubmittedReport.statusPending => (
+        strings.reportStatusPending,
+        NsChipTone.muted,
+      ),
+      SubmittedReport.statusUnderReview => (
+        strings.reportStatusUnderReview,
+        NsChipTone.sky,
+      ),
+      SubmittedReport.statusAssigned => (
+        strings.reportStatusAssigned,
+        NsChipTone.sun,
+      ),
+      SubmittedReport.statusResolved => (
+        strings.reportStatusResolved,
+        NsChipTone.green,
+      ),
+      SubmittedReport.statusCancelled => (
+        strings.reportStatusCancelled,
+        NsChipTone.muted,
+      ),
+      _ => (strings.reportStatusSubmitted, NsChipTone.sun),
+    };
   }
 }
 
