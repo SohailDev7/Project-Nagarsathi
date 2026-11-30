@@ -264,6 +264,19 @@ abstract class AppStrings {
   String get reportPhotoFailed;
   String get reportPhotoCamera;
   String get reportPhotoGallery;
+  String get reportMediaLabel;
+  String get reportAddMedia;
+  String get reportChoosePhotos;
+  String get reportRecordVideo;
+  String get reportChooseVideo;
+  String get reportMediaHint;
+  String get reportMediaMissing;
+  String get reportPhotoLimit;
+  String get reportVideoLimit;
+  String get reportVideoTooLarge;
+  String get reportVideoBadge;
+  String get reportMediaFailed;
+  String reportMediaCounter(int photos, int maxPhotos, int videos);
   String get reportDetailsLabel;
   String get reportDetailsHint;
   String get reportDetailsTooShort;
@@ -283,6 +296,31 @@ abstract class AppStrings {
   String get reportQueuedTitle;
   String get reportQueuedBody;
   String get reportDone;
+  String get reportLocationTitle;
+  String get reportLocationHelp;
+  String get reportLocationAdd;
+  String get reportLocationChange;
+  String get reportLocationPickerTitle;
+  String get reportLocationPickerHelp;
+  String get reportLocationCurrent;
+  String get reportLocationConfirm;
+  String get reportLocationLocating;
+  String get reportLocationFailed;
+  String get reportLocationResolving;
+  String get reportLocationPinned;
+  String reportLocationCoordinates(String coordinates);
+  String get reportStatusReported;
+  String get reportStatusPending;
+  String get reportRejected;
+  String get offlineReportsTitle;
+  String get offlineReportsEmpty;
+  String offlineReportsWaiting(int count);
+  String get offlineReportsSendNow;
+  String get offlineReportsSentNothing;
+  String offlineReportsSentMessage(int count);
+  String get offlineReportsRemove;
+  String get offlineReportsRemoveTitle;
+  String get offlineReportsRemoveBody;
 
   // ── My reports: edit & withdraw ───────────────────────────────────────────
   String get myReportsTitle;
@@ -295,7 +333,6 @@ abstract class AppStrings {
   String get reportStatusAssigned;
   String get reportStatusResolved;
   String get reportStatusCancelled;
-  String get reportStatusPending;
   String get reportEdit;
   String get reportWithdraw;
   String get reportLockedHint;
@@ -772,7 +809,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get profileSetupSignOut => 'Sign out';
   @override
-  String get rememberMeHelper => 'Stay signed in so you do not type your password next time.';
+  String get rememberMeHelper =>
+      'Stay signed in so you do not type your password next time.';
   @override
   String get errUsername => 'Enter a username.';
   @override
@@ -1069,6 +1107,36 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportPhotoGallery => 'Choose from gallery';
   @override
+  String get reportMediaLabel => 'Photos & video';
+  @override
+  String get reportAddMedia => 'Add photos or video';
+  @override
+  String get reportChoosePhotos => 'Choose photos';
+  @override
+  String get reportRecordVideo => 'Record a video';
+  @override
+  String get reportChooseVideo => 'Choose a video';
+  @override
+  String get reportMediaHint =>
+      'Up to 5 photos and one video of 15 seconds or less. Large photos are compressed for you.';
+  @override
+  String get reportMediaMissing =>
+      'Add at least one photo of the problem to continue.';
+  @override
+  String get reportPhotoLimit => 'You can add up to 5 photos.';
+  @override
+  String get reportVideoLimit => 'One video per report.';
+  @override
+  String get reportVideoTooLarge =>
+      'That video is too large. Keep it under 20 MB.';
+  @override
+  String get reportVideoBadge => 'VIDEO';
+  @override
+  String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos photos${videos > 0 ? ' · $videos video' : ''}';
+  @override
   String get reportDetailsLabel => 'What is wrong?';
   @override
   String get reportDetailsHint =>
@@ -1113,6 +1181,66 @@ class EnglishStrings extends AppStrings {
       "You're offline. This report is saved and will be sent automatically when you're back online.";
   @override
   String get reportDone => 'Done';
+  @override
+  String get reportLocationTitle => 'Location';
+  @override
+  String get reportLocationHelp =>
+      'Pin the exact spot so the ward team can find it.';
+  @override
+  String get reportLocationAdd => 'Add location';
+  @override
+  String get reportLocationChange => 'Change';
+  @override
+  String get reportLocationPickerTitle => 'Pin the exact spot';
+  @override
+  String get reportLocationPickerHelp =>
+      'Drag the map so the pin sits on the problem, then use this spot.';
+  @override
+  String get reportLocationCurrent => 'Use my current location';
+  @override
+  String get reportLocationConfirm => 'Use this spot';
+  @override
+  String get reportLocationLocating => 'Finding your location…';
+  @override
+  String get reportLocationFailed =>
+      "Couldn't get your location. Pin it on the map instead.";
+  @override
+  String get reportLocationResolving => 'Reading the address…';
+  @override
+  String get reportLocationPinned => 'Pinned spot';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'With the ward';
+  @override
+  String get reportStatusPending => 'Waiting to send';
+  @override
+  String get reportRejected =>
+      'The ward office rejected this report. It was not sent — please try again later.';
+  @override
+  String get offlineReportsTitle => 'Offline reports';
+  @override
+  String get offlineReportsEmpty =>
+      'Nothing is waiting to send. Reports you file without a connection appear here.';
+  @override
+  String offlineReportsWaiting(int count) => count == 1
+      ? '1 report waiting to send'
+      : '$count reports waiting to send';
+  @override
+  String get offlineReportsSendNow => 'Send now';
+  @override
+  String get offlineReportsSentNothing =>
+      "Couldn't send them yet. Check your connection and try again.";
+  @override
+  String offlineReportsSentMessage(int count) =>
+      count == 1 ? 'Sent 1 report.' : 'Sent $count reports.';
+  @override
+  String get offlineReportsRemove => 'Remove';
+  @override
+  String get offlineReportsRemoveTitle => 'Remove this report?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'It will be deleted from this phone and never sent to the ward office.';
 
   @override
   String get myReportsTitle => 'My reports';
@@ -1137,8 +1265,6 @@ class EnglishStrings extends AppStrings {
   String get reportStatusResolved => 'Resolved';
   @override
   String get reportStatusCancelled => 'Cancelled';
-  @override
-  String get reportStatusPending => 'Waiting to send';
   @override
   String get reportEdit => 'Edit';
   @override
@@ -1916,7 +2042,8 @@ class NepaliStrings extends AppStrings {
   String usernameLocked(String days) =>
       '$days दिनपछि प्रयोगकर्ता नाम फेरि परिवर्तन गर्न सक्नुहुन्छ।';
   @override
-  String get usernameChangeReady => 'अब प्रयोगकर्ता नाम परिवर्तन गर्न सक्नुहुन्छ।';
+  String get usernameChangeReady =>
+      'अब प्रयोगकर्ता नाम परिवर्तन गर्न सक्नुहुन्छ।';
   @override
   String get chooseWardTitle => 'आफ्नो वडा छान्नुहोस्';
   @override
@@ -2130,8 +2257,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportTimeBadge => '२ मिनेटभित्र';
   @override
-  String reportStepOf(int step) =>
-      'चरण ${AppLocale.ne.formatDigits(step)} / ३';
+  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ३';
   @override
   String get reportStepCategory => 'वर्ग';
   @override
@@ -2167,6 +2293,36 @@ class NepaliStrings extends AppStrings {
   String get reportPhotoCamera => 'फोटो खिच्नुहोस्';
   @override
   String get reportPhotoGallery => 'ग्यालरीबाट छान्नुहोस्';
+  @override
+  String get reportMediaLabel => 'फोटो र भिडियो';
+  @override
+  String get reportAddMedia => 'फोटो वा भिडियो थप्नुहोस्';
+  @override
+  String get reportChoosePhotos => 'फोटोहरू छान्नुहोस्';
+  @override
+  String get reportRecordVideo => 'भिडियो रेकर्ड गर्नुहोस्';
+  @override
+  String get reportChooseVideo => 'भिडियो छान्नुहोस्';
+  @override
+  String get reportMediaHint =>
+      '५ वटासम्म फोटो र १५ सेकेन्डसम्मको एक भिडियो। ठूला फोटो स्वतः सानो गरिन्छ।';
+  @override
+  String get reportMediaMissing =>
+      'अगाडि बढ्न समस्याको कम्तीमा एक फोटो थप्नुहोस्।';
+  @override
+  String get reportPhotoLimit => 'तपाईं ५ वटासम्म फोटो थप्न सक्नुहुन्छ।';
+  @override
+  String get reportVideoLimit => 'एक रिपोर्टमा एउटा मात्र भिडियो हुन्छ।';
+  @override
+  String get reportVideoTooLarge =>
+      'यो भिडियो धेरै ठूलो छ। २० MB भित्र राख्नुहोस्।';
+  @override
+  String get reportVideoBadge => 'भिडियो';
+  @override
+  String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos फोटो${videos > 0 ? ' · $videos भिडियो' : ''}';
   @override
   String get reportDetailsLabel => 'के समस्या छ?';
   @override
@@ -2212,6 +2368,64 @@ class NepaliStrings extends AppStrings {
       'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
   @override
   String get reportDone => 'भयो';
+  @override
+  String get reportLocationTitle => 'स्थान';
+  @override
+  String get reportLocationHelp =>
+      'वडा टोलीले भेट्न सक्ने ठ्याक्कै स्थान देखाउनुहोस्।';
+  @override
+  String get reportLocationAdd => 'स्थान थप्नुहोस्';
+  @override
+  String get reportLocationChange => 'बदल्नुहोस्';
+  @override
+  String get reportLocationPickerTitle => 'ठ्याक्कै स्थान देखाउनुहोस्';
+  @override
+  String get reportLocationPickerHelp =>
+      'नक्सा सारेर पिन समस्यामा राख्नुहोस्, त्यसपछि यही स्थान प्रयोग गर्नुहोस्।';
+  @override
+  String get reportLocationCurrent => 'मेरो हालको स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationConfirm => 'यही स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationLocating => 'तपाईंको स्थान खोज्दै…';
+  @override
+  String get reportLocationFailed =>
+      'तपाईंको स्थान भेटिएन। नक्सामा पिन राख्नुहोस्।';
+  @override
+  String get reportLocationResolving => 'ठेगाना पढ्दै…';
+  @override
+  String get reportLocationPinned => 'पिन गरिएको स्थान';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'वडामा पठाइयो';
+  @override
+  String get reportStatusPending => 'पठाउन बाँकी';
+  @override
+  String get reportRejected =>
+      'वडा कार्यालयले यो रिपोर्ट अस्वीकार गर्‍यो। यो पठाइएन — कृपया पछि पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get offlineReportsTitle => 'अफलाइन रिपोर्टहरू';
+  @override
+  String get offlineReportsEmpty =>
+      'पठाउन बाँकी केही छैन। इन्टरनेट बिना पठाएका रिपोर्टहरू यहाँ देखिन्छन्।';
+  @override
+  String offlineReportsWaiting(int count) =>
+      '$count रिपोर्ट पठाउन बाँकी';
+  @override
+  String get offlineReportsSendNow => 'अहिले पठाउनुहोस्';
+  @override
+  String get offlineReportsSentNothing =>
+      'अझै पठाउन सकिएन। इन्टरनेट जाँच गरेर पुनः प्रयास गर्नुहोस्।';
+  @override
+  String offlineReportsSentMessage(int count) => '$count रिपोर्ट पठाइयो।';
+  @override
+  String get offlineReportsRemove => 'हटाउनुहोस्';
+  @override
+  String get offlineReportsRemoveTitle => 'यो रिपोर्ट हटाउने?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'यो फोनबाट मेटिनेछ र वडा कार्यालयमा कहिल्यै पठाइने छैन।';
 
   @override
   String get myReportsTitle => 'मेरा रिपोर्टहरू';
@@ -2236,8 +2450,6 @@ class NepaliStrings extends AppStrings {
   String get reportStatusResolved => 'समाधान भएको';
   @override
   String get reportStatusCancelled => 'रद्द गरिएको';
-  @override
-  String get reportStatusPending => 'पठाउन बाँकी';
   @override
   String get reportEdit => 'सम्पादन';
   @override

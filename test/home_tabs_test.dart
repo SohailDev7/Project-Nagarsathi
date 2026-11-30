@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/screens/citizen_profile_screen.dart';
 import 'package:projectnagarsathi/screens/home_screen.dart';
+import 'package:projectnagarsathi/screens/map_screen.dart';
 import 'package:projectnagarsathi/theme/app_theme.dart';
 
 Future<void> _pumpHome(WidgetTester tester) async {
@@ -21,23 +22,28 @@ Future<void> _pumpHome(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('only the home tab is available for now', (tester) async {
+  testWidgets('the Reports tab is still coming soon', (tester) async {
     await _pumpHome(tester);
 
     expect(find.text('Around you'), findsOneWidget);
     expect(find.text('Report an issue'), findsOneWidget);
 
-    for (final tab in ['Reports', 'Map']) {
-      await tester.tap(find.text(tab));
-      await tester.pump();
-      expect(find.text('Feature coming soon.'), findsOneWidget);
+    await tester.tap(find.text('Reports'));
+    await tester.pump();
+    expect(find.text('Feature coming soon.'), findsOneWidget);
 
-      // Home stays put behind the message.
-      expect(find.text('Around you'), findsOneWidget);
+    // Home stays put behind the message.
+    expect(find.text('Around you'), findsOneWidget);
+  });
 
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-    }
+  testWidgets('the Map tab opens the ward map', (tester) async {
+    await _pumpHome(tester);
+
+    await tester.tap(find.text('Map'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(MapScreen), findsOneWidget);
   });
 
   testWidgets('the avatar opens the citizen account sheet', (tester) async {

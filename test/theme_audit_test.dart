@@ -5,6 +5,7 @@ import 'package:projectnagarsathi/models/citizen_location.dart';
 import 'package:projectnagarsathi/screens/forgot_password_screen.dart';
 import 'package:projectnagarsathi/screens/home_screen.dart';
 import 'package:projectnagarsathi/screens/login_screen.dart';
+import 'package:projectnagarsathi/screens/map_screen.dart';
 import 'package:projectnagarsathi/screens/sign_up_screen.dart';
 import 'package:projectnagarsathi/screens/staff_home_screen.dart';
 import 'package:projectnagarsathi/screens/staff_login_screen.dart';
@@ -149,10 +150,11 @@ Future<void> _openComingSoon(WidgetTester tester) async {
   expect(find.text('Feature coming soon.'), findsOneWidget);
 }
 
-Future<void> _openMapComingSoon(WidgetTester tester) async {
+Future<void> _openMap(WidgetTester tester) async {
   await tester.tap(find.text('Map'));
-  await tester.pump(const Duration(milliseconds: 120));
-  expect(find.text('Feature coming soon.'), findsOneWidget);
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.byType(MapScreen), findsOneWidget);
 }
 
 Future<void> _openProfileSheet(WidgetTester tester) async {
@@ -232,13 +234,14 @@ void main() {
       _homeScreen,
       interact: _openComingSoon,
       settleAfterInteract: false,
-      note: 'Only the Home tab exists; Reports/Map/Profile show snackbars.',
+      note: 'The Reports tab still shows its coming-soon snackbar.',
     );
     _auditBothModes(
       'HomeScreen Map tab',
       _homeScreen,
-      interact: _openMapComingSoon,
+      interact: _openMap,
       settleAfterInteract: false,
+      note: 'The Map tab opens the ward map; style fetch fails offline.',
     );
     _auditBothModes(
       'HomeScreen Profile tab',

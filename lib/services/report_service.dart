@@ -1,11 +1,13 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/civic_report.dart';
+import '../models/report_media.dart';
 import 'cloudinary_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
@@ -18,6 +20,17 @@ class ReportOutcome {
   /// True when the report was kept in the on-device queue instead of being
   /// written to Firestore.
   final bool queued;
+}
+
+/// Thrown when the server refused a submission outright, so keeping it in the
+/// retry queue would promise a delivery that can never happen.
+class ReportRejectedException implements Exception {
+  const ReportRejectedException(this.code);
+
+  final String code;
+
+  @override
+  String toString() => 'ReportRejectedException($code)';
 }
 
 /// Raised when an edit or withdrawal cannot be applied.
@@ -34,6 +47,16 @@ class ReportActionException implements Exception {
 /// change or withdraw it.
 class ReportLockedException extends ReportActionException {
   const ReportLockedException() : super('The report is no longer editable.');
+}
+
+/// One report waiting in the on-device queue, with its photo when it has one.
+class QueuedReport {
+  const QueuedReport({required this.report, this.photo});
+
+  final SubmittedReport report;
+
+  /// The photo as it was picked, or null when the filing had none.
+  final Uint8List? photo;
 }
 
 /// Files citizen reports and keeps an unfinished draft on the device.
@@ -92,9 +115,10 @@ class ReportService {
 
   /// Submits a finished draft.
   ///
-  /// When the device is offline, signed out, or a service rejects the write,
-  /// the report is queued on the device and returned with `queued: true`
-  /// instead of failing the filing.
+  /// Every attached photo is uploaded, followed by the optional clip, before
+  /// the report document is written. When the device is offline, signed out, or
+  /// a service rejects the write, the report is queued on the device and
+  /// returned with `queued: true` instead of failing the filing.
   Future<ReportOutcome> submit(ReportDraft draft) async {
     final category = draft.category;
     if (category == null || !draft.canSubmit) {
@@ -111,37 +135,223 @@ class ReportService {
       municipality: draft.municipality,
       latitude: draft.latitude,
       longitude: draft.longitude,
+      locationLabel: draft.locationLabel,
+      locationSource: draft.locationSource,
     );
 
     final uid = _currentUid();
     if (uid != null) {
       try {
-        if (draft.photoBytes != null) {
-          final photo = await _cloudinary.uploadReportPhoto(
-            draft.photoBytes!,
+        final photoUrls = <String>[];
+        final thumbnails = <String>[];
+        for (final photo in draft.photos) {
+          final bytes = photo.bytes;
+          if (bytes == null || bytes.isEmpty) continue;
+          final uploaded = await _cloudinary.uploadReportPhoto(
+            bytes,
             reportId: id,
           );
-          report = report.copyWith(
-            photoUrl: photo.url,
-            thumbnailUrl: photo.thumbnailUrl,
-          );
+          photoUrls.add(uploaded.url);
+          thumbnails.add(uploaded.thumbnailUrl);
         }
+
+        String? videoUrl;
+        final video = draft.firstVideo;
+        if (video != null) {
+          final bytes = await _readVideo(video);
+          // A restored draft can outlive the picker's temp file; the report
+          // still goes out, just without the clip.
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVideo(
+              bytes,
+              reportId: id,
+            );
+            videoUrl = uploaded.url;
+          }
+        }
+
+        report = report.copyWith(
+          photoUrls: photoUrls,
+          photoThumbnails: thumbnails,
+          videoUrl: videoUrl,
+        );
         await _firestore()
             .collection('reports')
             .doc(id)
             .set(_reportDocument(report, uid));
         await clearDraft();
         return ReportOutcome(report: report, queued: false);
+      } on FirebaseException catch (error) {
+        // A refused write (rules, bad data) fails again on every retry, so the
+        // citizen is told instead of being promised an automatic send.
+        if (!_isRetryable(error)) {
+          debugPrint(
+            'Report ${report.id} was refused by the server: '
+            '${error.code} — ${error.message}',
+          );
+          throw ReportRejectedException(error.code);
+        }
+        // A transient failure falls through to the on-device queue.
       } catch (_) {
         // Fall through to the on-device queue.
       }
     }
 
     report = report.copyWith(status: SubmittedReport.statusPending);
-    await _enqueue(report, draft.photoBytes);
+    await _enqueue(report, draft);
     await clearDraft();
     return ReportOutcome(report: report, queued: true);
   }
+
+  /// The signed-in citizen's own reports, newest first.
+  ///
+  /// Reads from `reports` where this citizen is the reporter, which is what the
+  /// Firestore rules allow them to read. Sorted here because an equality filter
+  /// with an `orderBy` would need a composite index.
+  Future<List<SubmittedReport>> myReports({int limit = 20}) async {
+    final uid = _currentUid();
+    if (uid == null) return const [];
+
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .where('reporterId', isEqualTo: uid)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report != null) reports.add(report);
+      }
+      reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return reports;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// How many reports the citizen has filed, for the profile stat.
+  Future<int> countMyReports() async {
+    final uid = _currentUid();
+    if (uid == null) return 0;
+
+    try {
+      final count = await _firestore()
+          .collection('reports')
+          .where('reporterId', isEqualTo: uid)
+          .count()
+          .get();
+      return count.count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The reports still waiting on this phone, newest first.
+  Future<List<QueuedReport>> pendingReports() async {
+    final entries = await _readQueue();
+    final items = <QueuedReport>[];
+    for (final entry in entries) {
+      final report = SubmittedReport.tryFromJson(entry);
+      if (report == null) continue;
+      items.add(
+        QueuedReport(
+          report: report.copyWith(status: SubmittedReport.statusPending),
+          photo: ReportDraft.decodePhoto(entry['photo']),
+        ),
+      );
+    }
+    items.sort((a, b) => b.report.createdAt.compareTo(a.report.createdAt));
+    return items;
+  }
+
+  /// How many reports are waiting on this phone.
+  Future<int> pendingCount() async {
+    final entries = await _readQueue();
+    var count = 0;
+    for (final entry in entries) {
+      if (SubmittedReport.tryFromJson(entry) != null) count++;
+    }
+    return count;
+  }
+
+  /// Drops one queued report so it is never sent.
+  Future<void> removePending(String id) async {
+    final entries = await _readQueue();
+    await _writeQueue([
+      for (final entry in entries)
+        if (entry['id'] != id) entry,
+    ]);
+  }
+
+  /// Rebuilds a stored report from its Firestore document.
+  static SubmittedReport? _fromDocument(
+    String id,
+    Map<String, dynamic> data,
+  ) {
+    final category = ReportCategory.fromKey(data['category']);
+    if (category == null) return null;
+
+    final createdAt = switch (data['createdAt']) {
+      final Timestamp value => value.toDate(),
+      final String value => DateTime.tryParse(value),
+      _ => null,
+    };
+    final updatedAt = switch (data['updatedAt']) {
+      final Timestamp value => value.toDate(),
+      final String value => DateTime.tryParse(value),
+      _ => null,
+    };
+    final latitude = data['latitude'];
+    final longitude = data['longitude'];
+    final revision = data['revision'];
+
+    final photoUrls = _stringList(data['photoUrls']);
+    if (photoUrls.isEmpty && data['photoUrl'] is String) {
+      photoUrls.add(data['photoUrl'] as String);
+    }
+    final thumbnails = _stringList(data['photoThumbnails']);
+    if (thumbnails.isEmpty && data['thumbnailUrl'] is String) {
+      thumbnails.add(data['thumbnailUrl'] as String);
+    }
+    final videoUrl = data['videoUrl'];
+
+    return SubmittedReport(
+      id: id,
+      category: category,
+      description: data['description'] is String
+          ? data['description'] as String
+          : '',
+      createdAt: createdAt ?? DateTime.now(),
+      photoUrls: photoUrls,
+      photoThumbnails: thumbnails,
+      videoUrl: videoUrl is String && videoUrl.isNotEmpty ? videoUrl : null,
+      ward: data['ward'] is num ? (data['ward'] as num).toInt() : null,
+      municipality: data['municipality'] is String
+          ? data['municipality'] as String
+          : null,
+      latitude: latitude is num ? latitude.toDouble() : null,
+      longitude: longitude is num ? longitude.toDouble() : null,
+      locationLabel: data['locationLabel'] is String
+          ? data['locationLabel'] as String
+          : null,
+      locationSource: data['locationSource'] is String
+          ? data['locationSource'] as String
+          : null,
+      status: SubmittedReport.statusFrom(data['status']),
+      updatedAt: updatedAt,
+      revision: revision is num ? revision.toInt() : 0,
+      cancellationReason: data['cancellationReason'] is String
+          ? data['cancellationReason'] as String
+          : null,
+    );
+  }
+
+  static List<String> _stringList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is String && value.isNotEmpty) value,
+  ];
 
   /// Sends reports that were queued while offline.
   ///
@@ -160,21 +370,53 @@ class ReportService {
       final report = SubmittedReport.tryFromJson(entry);
       if (report == null) continue;
       try {
-        var ready = report;
-        final bytes = ReportDraft.decodePhoto(entry['photo']);
-        if (bytes != null) {
-          final photo = await _cloudinary.uploadReportPhoto(
-            bytes,
-            reportId: report.id,
-          );
-          ready = ready.copyWith(
-            photoUrl: photo.url,
-            thumbnailUrl: photo.thumbnailUrl,
-            status: SubmittedReport.statusReported,
-          );
+        final photoUrls = <String>[];
+        final thumbnails = <String>[];
+
+        final payloads = entry['photos'];
+        if (payloads is List && payloads.isNotEmpty) {
+          for (final payload in payloads) {
+            final bytes = ReportMedia.decodeBase64(payload);
+            if (bytes == null) continue;
+            final uploaded = await _cloudinary.uploadReportPhoto(
+              bytes,
+              reportId: report.id,
+            );
+            photoUrls.add(uploaded.url);
+            thumbnails.add(uploaded.thumbnailUrl);
+          }
         } else {
-          ready = ready.copyWith(status: SubmittedReport.statusReported);
+          // Queue entries written before reports held several attachments.
+          final bytes = ReportDraft.decodePhoto(entry['photo']);
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportPhoto(
+              bytes,
+              reportId: report.id,
+            );
+            photoUrls.add(uploaded.url);
+            thumbnails.add(uploaded.thumbnailUrl);
+          }
         }
+
+        String? videoUrl;
+        final videoPath = entry['videoPath'];
+        if (videoPath is String && videoPath.isNotEmpty) {
+          final bytes = await _readFile(videoPath);
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVideo(
+              bytes,
+              reportId: report.id,
+            );
+            videoUrl = uploaded.url;
+          }
+        }
+
+        final ready = report.copyWith(
+          photoUrls: photoUrls,
+          photoThumbnails: thumbnails,
+          videoUrl: videoUrl,
+          status: SubmittedReport.statusReported,
+        );
         await _firestore()
             .collection('reports')
             .doc(report.id)
@@ -186,23 +428,6 @@ class ReportService {
     }
     await _writeQueue(remaining);
     return sent;
-  }
-
-  /// Loads the signed-in citizen's reports, newest first.
-  ///
-  /// Returns an empty list when the device is offline or signed out, so the
-  /// caller can show the empty state instead of an error.
-  Future<List<SubmittedReport>> myReports() async {
-    final uid = _currentUid();
-    if (uid == null) return const [];
-
-    final snapshot = await _firestore()
-        .collection('reports')
-        .where('reporterId', isEqualTo: uid)
-        .get();
-    final reports = [for (final doc in snapshot.docs) ?_fromDocument(doc)];
-    reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return reports;
   }
 
   /// Saves the author's changes while the ward has not accepted the report.
@@ -228,44 +453,41 @@ class ReportService {
     final current = await _editableReport(ref, uid);
     final now = DateTime.now();
 
-    var photoUrl = current.photoUrl;
-    var thumbnailUrl = current.thumbnailUrl;
+    var photoUrls = current.photoUrls;
+    var thumbnails = current.photoThumbnails;
     if (newPhotoBytes != null && newPhotoBytes.isNotEmpty) {
-      final photo = await _cloudinary.uploadReportPhoto(
+      final uploaded = await _cloudinary.uploadReportPhoto(
         newPhotoBytes,
         reportId: id,
       );
-      photoUrl = photo.url;
-      thumbnailUrl = photo.thumbnailUrl;
+      // The new picture replaces the first one; the other attachments stay.
+      photoUrls = [uploaded.url, ...photoUrls.skip(1)];
+      thumbnails = [uploaded.thumbnailUrl, ...thumbnails.skip(1)];
     }
 
     await ref.update({
       'category': category.key,
       'desk': category.desk,
       'description': trimmed,
-      'photoUrl': photoUrl,
-      'thumbnailUrl': thumbnailUrl,
+      'photoUrl': photoUrls.isEmpty ? null : photoUrls.first,
+      'thumbnailUrl': thumbnails.isEmpty ? null : thumbnails.first,
+      'photoUrls': photoUrls,
+      'photoThumbnails': thumbnails,
+      'photoCount': photoUrls.length,
       'status': SubmittedReport.statusReported,
       'revision': current.revision + 1,
       'editedAt': Timestamp.fromDate(now),
       'updatedAt': FieldValue.serverTimestamp(),
     });
 
-    return SubmittedReport(
-      id: current.id,
+    return current.copyWith(
       category: category,
       description: trimmed,
-      createdAt: current.createdAt,
-      photoUrl: photoUrl,
-      thumbnailUrl: thumbnailUrl,
-      ward: current.ward,
-      municipality: current.municipality,
-      latitude: current.latitude,
-      longitude: current.longitude,
+      photoUrls: photoUrls,
+      photoThumbnails: thumbnails,
       status: SubmittedReport.statusReported,
-      updatedAt: now,
       revision: current.revision + 1,
-      cancellationReason: current.cancellationReason,
+      updatedAt: now,
     );
   }
 
@@ -280,13 +502,12 @@ class ReportService {
     final ref = _firestore().collection('reports').doc(id);
     final current = await _editableReport(ref, uid);
     final cleanReason = reason?.trim();
+    final hasReason = cleanReason != null && cleanReason.isNotEmpty;
     final now = DateTime.now();
 
     await ref.update({
       'status': SubmittedReport.statusCancelled,
-      'cancellationReason': cleanReason == null || cleanReason.isEmpty
-          ? null
-          : cleanReason,
+      'cancellationReason': hasReason ? cleanReason : null,
       'cancelledAt': Timestamp.fromDate(now),
       'updatedAt': FieldValue.serverTimestamp(),
       'revision': current.revision + 1,
@@ -296,9 +517,8 @@ class ReportService {
       status: SubmittedReport.statusCancelled,
       revision: current.revision + 1,
       updatedAt: now,
-      cancellationReason: cleanReason == null || cleanReason.isEmpty
-          ? null
-          : cleanReason,
+      cancellationReason: hasReason ? cleanReason : null,
+      clearCancellationReason: !hasReason,
     );
   }
 
@@ -309,39 +529,20 @@ class ReportService {
     String uid,
   ) async {
     final snapshot = await ref.get();
-    final report = snapshot.exists ? _fromDocument(snapshot) : null;
-    if (report == null || !_isAuthor(report, snapshot.data(), uid)) {
+    final data = snapshot.data();
+    final report = snapshot.exists ? _fromDocument(snapshot.id, data!) : null;
+    if (report == null || data == null) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    final mine =
+        data['reporterId'] == uid ||
+        data['userId'] == uid ||
+        data['authorId'] == uid;
+    if (!mine) {
       throw const ReportActionException('This report is not yours.');
     }
     if (!report.canEditOrWithdraw) throw const ReportLockedException();
     return report;
-  }
-
-  bool _isAuthor(
-    SubmittedReport report,
-    Map<String, dynamic>? data,
-    String uid,
-  ) {
-    return data?['reporterId'] == uid ||
-        data?['userId'] == uid ||
-        data?['authorId'] == uid;
-  }
-
-  SubmittedReport? _fromDocument(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    if (data == null) return null;
-    return SubmittedReport.tryFromJson({
-      ...data,
-      'id': doc.id,
-      'createdAt': _isoString(data['createdAt']),
-      'updatedAt': _isoString(data['updatedAt'] ?? data['editedAt']),
-    });
-  }
-
-  static String? _isoString(Object? value) {
-    if (value is Timestamp) return value.toDate().toUtc().toIso8601String();
-    if (value is String && value.isNotEmpty) return value;
-    return null;
   }
 
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
@@ -353,23 +554,54 @@ class ReportService {
     'description': report.description,
     'photoUrl': report.photoUrl,
     'thumbnailUrl': report.thumbnailUrl,
+    'photoUrls': report.photoUrls,
+    'photoThumbnails': report.photoThumbnails,
+    'photoCount': report.photoCount,
+    'videoUrl': report.videoUrl,
+    'hasVideo': report.hasVideo,
     'ward': report.ward,
     'municipality': report.municipality,
     'latitude': report.latitude,
     'longitude': report.longitude,
+    'locationLabel': report.locationLabel,
+    'locationSource': report.locationSource,
     'status': SubmittedReport.statusReported,
     'createdAt': Timestamp.fromDate(report.createdAt),
     'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
   };
 
-  Future<void> _enqueue(SubmittedReport report, List<int>? photoBytes) async {
+  /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB
+  /// video has no business being base64-encoded into preferences.
+  Future<void> _enqueue(SubmittedReport report, ReportDraft draft) async {
     final entries = await _readQueue();
+    final photos = [
+      for (final photo in draft.photos)
+        if (photo.bytes != null) base64Encode(photo.bytes!),
+    ];
+    final videoPath = draft.firstVideo?.path;
     entries.add({
       ...report.copyWith(status: SubmittedReport.statusPending).toJson(),
-      if (photoBytes != null && photoBytes.isNotEmpty)
-        'photo': base64Encode(photoBytes),
+      if (photos.isNotEmpty) 'photos': photos,
+      if (videoPath != null && videoPath.isNotEmpty) 'videoPath': videoPath,
     });
     await _writeQueue(entries);
+  }
+
+  Future<Uint8List?> _readVideo(ReportMedia video) async {
+    final path = video.path;
+    if (path == null || path.isEmpty) return null;
+    return _readFile(path);
+  }
+
+  Future<Uint8List?> _readFile(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<List<Map<String, Object?>>> _readQueue() async {
@@ -397,6 +629,21 @@ class ReportService {
       }
       await prefs.setString(queueKey, jsonEncode(entries));
     } catch (_) {}
+  }
+
+  /// Whether a Firestore failure is worth retrying. Only connection and
+  /// server-side trouble is; anything the rules reject is permanent.
+  static bool _isRetryable(FirebaseException error) {
+    return switch (error.code) {
+      'unavailable' ||
+      'deadline-exceeded' ||
+      'resource-exhausted' ||
+      'aborted' ||
+      'internal' ||
+      'cancelled' ||
+      'network-request-failed' => true,
+      _ => false,
+    };
   }
 
   String? _currentUid() {
