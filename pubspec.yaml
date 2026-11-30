@@ -37,9 +37,7 @@ dependencies:
   image: ^4.13.1
   crop_your_image: ^2.0.0
   workmanager: ^0.10.10
-  flutter_map: ^8.3.2
-  latlong2: ^0.10.1
-  flutter_map_vector_tiles: ^2.12.0
+  maplibre: ^0.4.0
 
 dev_dependencies:
   flutter_test:

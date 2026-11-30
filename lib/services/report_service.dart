@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,27 @@ class ReportOutcome {
   /// True when the report was kept in the on-device queue instead of being
   /// written to Firestore.
   final bool queued;
+}
+
+/// Thrown when the server refused a submission outright, so keeping it in the
+/// retry queue would promise a delivery that can never happen.
+class ReportRejectedException implements Exception {
+  const ReportRejectedException(this.code);
+
+  final String code;
+
+  @override
+  String toString() => 'ReportRejectedException($code)';
+}
+
+/// One report waiting in the on-device queue, with its photo when it has one.
+class QueuedReport {
+  const QueuedReport({required this.report, this.photo});
+
+  final SubmittedReport report;
+
+  /// The photo as it was picked, or null when the filing had none.
+  final Uint8List? photo;
 }
 
 /// Files citizen reports and keeps an unfinished draft on the device.
@@ -94,6 +116,8 @@ class ReportService {
       municipality: draft.municipality,
       latitude: draft.latitude,
       longitude: draft.longitude,
+      locationLabel: draft.locationLabel,
+      locationSource: draft.locationSource,
     );
 
     final uid = _currentUid();
@@ -114,6 +138,17 @@ class ReportService {
         );
         await clearDraft();
         return ReportOutcome(report: report, queued: false);
+      } on FirebaseException catch (error) {
+        // A refused write (rules, bad data) fails again on every retry, so the
+        // citizen is told instead of being promised an automatic send.
+        if (!_isRetryable(error)) {
+          debugPrint(
+            'Report ${report.id} was refused by the server: '
+            '${error.code} — ${error.message}',
+          );
+          throw ReportRejectedException(error.code);
+        }
+        // A transient failure falls through to the on-device queue.
       } catch (_) {
         // Fall through to the on-device queue.
       }
@@ -123,6 +158,132 @@ class ReportService {
     await _enqueue(report, draft.photoBytes);
     await clearDraft();
     return ReportOutcome(report: report, queued: true);
+  }
+
+  /// The signed-in citizen's own reports, newest first.
+  ///
+  /// Reads from `reports` where this citizen is the reporter, which is what the
+  /// Firestore rules allow them to read. Sorted here because an equality filter
+  /// with an `orderBy` would need a composite index.
+  Future<List<SubmittedReport>> myReports({int limit = 20}) async {
+    final uid = _currentUid();
+    if (uid == null) return const [];
+
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .where('reporterId', isEqualTo: uid)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report != null) reports.add(report);
+      }
+      reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return reports;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// How many reports the citizen has filed, for the profile stat.
+  Future<int> countMyReports() async {
+    final uid = _currentUid();
+    if (uid == null) return 0;
+
+    try {
+      final count = await _firestore()
+          .collection('reports')
+          .where('reporterId', isEqualTo: uid)
+          .count()
+          .get();
+      return count.count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The reports still waiting on this phone, newest first.
+  Future<List<QueuedReport>> pendingReports() async {
+    final entries = await _readQueue();
+    final items = <QueuedReport>[];
+    for (final entry in entries) {
+      final report = SubmittedReport.tryFromJson(entry);
+      if (report == null) continue;
+      items.add(
+        QueuedReport(
+          report: report.copyWith(status: SubmittedReport.statusPending),
+          photo: ReportDraft.decodePhoto(entry['photo']),
+        ),
+      );
+    }
+    items.sort((a, b) => b.report.createdAt.compareTo(a.report.createdAt));
+    return items;
+  }
+
+  /// How many reports are waiting on this phone.
+  Future<int> pendingCount() async {
+    final entries = await _readQueue();
+    var count = 0;
+    for (final entry in entries) {
+      if (SubmittedReport.tryFromJson(entry) != null) count++;
+    }
+    return count;
+  }
+
+  /// Drops one queued report so it is never sent.
+  Future<void> removePending(String id) async {
+    final entries = await _readQueue();
+    await _writeQueue([
+      for (final entry in entries)
+        if (entry['id'] != id) entry,
+    ]);
+  }
+
+  /// Rebuilds a stored report from its Firestore document.
+  static SubmittedReport? _fromDocument(
+    String id,
+    Map<String, dynamic> data,
+  ) {
+    final category = ReportCategory.fromKey(data['category']);
+    if (category == null) return null;
+
+    final createdAt = switch (data['createdAt']) {
+      final Timestamp value => value.toDate(),
+      final String value => DateTime.tryParse(value),
+      _ => null,
+    };
+    final latitude = data['latitude'];
+    final longitude = data['longitude'];
+
+    return SubmittedReport(
+      id: id,
+      category: category,
+      description: data['description'] is String
+          ? data['description'] as String
+          : '',
+      createdAt: createdAt ?? DateTime.now(),
+      photoUrl: data['photoUrl'] is String ? data['photoUrl'] as String : null,
+      thumbnailUrl: data['thumbnailUrl'] is String
+          ? data['thumbnailUrl'] as String
+          : null,
+      ward: data['ward'] is num ? (data['ward'] as num).toInt() : null,
+      municipality: data['municipality'] is String
+          ? data['municipality'] as String
+          : null,
+      latitude: latitude is num ? latitude.toDouble() : null,
+      longitude: longitude is num ? longitude.toDouble() : null,
+      locationLabel: data['locationLabel'] is String
+          ? data['locationLabel'] as String
+          : null,
+      locationSource: data['locationSource'] is String
+          ? data['locationSource'] as String
+          : null,
+      status: data['status'] == SubmittedReport.statusPending
+          ? SubmittedReport.statusPending
+          : SubmittedReport.statusReported,
+    );
   }
 
   /// Sends reports that were queued while offline.
@@ -182,6 +343,8 @@ class ReportService {
     'municipality': report.municipality,
     'latitude': report.latitude,
     'longitude': report.longitude,
+    'locationLabel': report.locationLabel,
+    'locationSource': report.locationSource,
     'status': SubmittedReport.statusReported,
     'createdAt': Timestamp.fromDate(report.createdAt),
     'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
@@ -222,6 +385,21 @@ class ReportService {
       }
       await prefs.setString(queueKey, jsonEncode(entries));
     } catch (_) {}
+  }
+
+  /// Whether a Firestore failure is worth retrying. Only connection and
+  /// server-side trouble is; anything the rules reject is permanent.
+  static bool _isRetryable(FirebaseException error) {
+    return switch (error.code) {
+      'unavailable' ||
+      'deadline-exceeded' ||
+      'resource-exhausted' ||
+      'aborted' ||
+      'internal' ||
+      'cancelled' ||
+      'network-request-failed' => true,
+      _ => false,
+    };
   }
 
   String? _currentUid() {

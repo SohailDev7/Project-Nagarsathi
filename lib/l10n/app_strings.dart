@@ -283,6 +283,31 @@ abstract class AppStrings {
   String get reportQueuedTitle;
   String get reportQueuedBody;
   String get reportDone;
+  String get reportLocationTitle;
+  String get reportLocationHelp;
+  String get reportLocationAdd;
+  String get reportLocationChange;
+  String get reportLocationPickerTitle;
+  String get reportLocationPickerHelp;
+  String get reportLocationCurrent;
+  String get reportLocationConfirm;
+  String get reportLocationLocating;
+  String get reportLocationFailed;
+  String get reportLocationResolving;
+  String get reportLocationPinned;
+  String reportLocationCoordinates(String coordinates);
+  String get reportStatusReported;
+  String get reportStatusPending;
+  String get reportRejected;
+  String get offlineReportsTitle;
+  String get offlineReportsEmpty;
+  String offlineReportsWaiting(int count);
+  String get offlineReportsSendNow;
+  String get offlineReportsSentNothing;
+  String offlineReportsSentMessage(int count);
+  String get offlineReportsRemove;
+  String get offlineReportsRemoveTitle;
+  String get offlineReportsRemoveBody;
 
   // ── Settings & Appearance ─────────────────────────────────────────────────
   String get appearanceTitle;
@@ -1083,6 +1108,66 @@ class EnglishStrings extends AppStrings {
       "You're offline. This report is saved and will be sent automatically when you're back online.";
   @override
   String get reportDone => 'Done';
+  @override
+  String get reportLocationTitle => 'Location';
+  @override
+  String get reportLocationHelp =>
+      'Pin the exact spot so the ward team can find it.';
+  @override
+  String get reportLocationAdd => 'Add location';
+  @override
+  String get reportLocationChange => 'Change';
+  @override
+  String get reportLocationPickerTitle => 'Pin the exact spot';
+  @override
+  String get reportLocationPickerHelp =>
+      'Drag the map so the pin sits on the problem, then use this spot.';
+  @override
+  String get reportLocationCurrent => 'Use my current location';
+  @override
+  String get reportLocationConfirm => 'Use this spot';
+  @override
+  String get reportLocationLocating => 'Finding your location…';
+  @override
+  String get reportLocationFailed =>
+      "Couldn't get your location. Pin it on the map instead.";
+  @override
+  String get reportLocationResolving => 'Reading the address…';
+  @override
+  String get reportLocationPinned => 'Pinned spot';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'With the ward';
+  @override
+  String get reportStatusPending => 'Waiting to send';
+  @override
+  String get reportRejected =>
+      'The ward office rejected this report. It was not sent — please try again later.';
+  @override
+  String get offlineReportsTitle => 'Offline reports';
+  @override
+  String get offlineReportsEmpty =>
+      'Nothing is waiting to send. Reports you file without a connection appear here.';
+  @override
+  String offlineReportsWaiting(int count) => count == 1
+      ? '1 report waiting to send'
+      : '$count reports waiting to send';
+  @override
+  String get offlineReportsSendNow => 'Send now';
+  @override
+  String get offlineReportsSentNothing =>
+      "Couldn't send them yet. Check your connection and try again.";
+  @override
+  String offlineReportsSentMessage(int count) =>
+      count == 1 ? 'Sent 1 report.' : 'Sent $count reports.';
+  @override
+  String get offlineReportsRemove => 'Remove';
+  @override
+  String get offlineReportsRemoveTitle => 'Remove this report?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'It will be deleted from this phone and never sent to the ward office.';
 
   @override
   String get appearanceTitle => 'Appearance';
@@ -2116,6 +2201,64 @@ class NepaliStrings extends AppStrings {
       'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
   @override
   String get reportDone => 'भयो';
+  @override
+  String get reportLocationTitle => 'स्थान';
+  @override
+  String get reportLocationHelp =>
+      'वडा टोलीले भेट्न सक्ने ठ्याक्कै स्थान देखाउनुहोस्।';
+  @override
+  String get reportLocationAdd => 'स्थान थप्नुहोस्';
+  @override
+  String get reportLocationChange => 'बदल्नुहोस्';
+  @override
+  String get reportLocationPickerTitle => 'ठ्याक्कै स्थान देखाउनुहोस्';
+  @override
+  String get reportLocationPickerHelp =>
+      'नक्सा सारेर पिन समस्यामा राख्नुहोस्, त्यसपछि यही स्थान प्रयोग गर्नुहोस्।';
+  @override
+  String get reportLocationCurrent => 'मेरो हालको स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationConfirm => 'यही स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationLocating => 'तपाईंको स्थान खोज्दै…';
+  @override
+  String get reportLocationFailed =>
+      'तपाईंको स्थान भेटिएन। नक्सामा पिन राख्नुहोस्।';
+  @override
+  String get reportLocationResolving => 'ठेगाना पढ्दै…';
+  @override
+  String get reportLocationPinned => 'पिन गरिएको स्थान';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'वडामा पठाइयो';
+  @override
+  String get reportStatusPending => 'पठाउन बाँकी';
+  @override
+  String get reportRejected =>
+      'वडा कार्यालयले यो रिपोर्ट अस्वीकार गर्‍यो। यो पठाइएन — कृपया पछि पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get offlineReportsTitle => 'अफलाइन रिपोर्टहरू';
+  @override
+  String get offlineReportsEmpty =>
+      'पठाउन बाँकी केही छैन। इन्टरनेट बिना पठाएका रिपोर्टहरू यहाँ देखिन्छन्।';
+  @override
+  String offlineReportsWaiting(int count) =>
+      '$count रिपोर्ट पठाउन बाँकी';
+  @override
+  String get offlineReportsSendNow => 'अहिले पठाउनुहोस्';
+  @override
+  String get offlineReportsSentNothing =>
+      'अझै पठाउन सकिएन। इन्टरनेट जाँच गरेर पुनः प्रयास गर्नुहोस्।';
+  @override
+  String offlineReportsSentMessage(int count) => '$count रिपोर्ट पठाइयो।';
+  @override
+  String get offlineReportsRemove => 'हटाउनुहोस्';
+  @override
+  String get offlineReportsRemoveTitle => 'यो रिपोर्ट हटाउने?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'यो फोनबाट मेटिनेछ र वडा कार्यालयमा कहिल्यै पठाइने छैन।';
 
   @override
   String get appearanceTitle => 'स्वरूप';
