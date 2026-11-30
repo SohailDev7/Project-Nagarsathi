@@ -285,6 +285,16 @@ class ReportService {
     final latitude = data['latitude'];
     final longitude = data['longitude'];
 
+    // Reports written before multi-photo support carry one `photoUrl`.
+    final photoUrls = _stringList(data['photoUrls']);
+    if (photoUrls.isEmpty && data['photoUrl'] is String) {
+      photoUrls.add(data['photoUrl'] as String);
+    }
+    final thumbnails = _stringList(data['photoThumbnails']);
+    if (thumbnails.isEmpty && data['thumbnailUrl'] is String) {
+      thumbnails.add(data['thumbnailUrl'] as String);
+    }
+
     return SubmittedReport(
       id: id,
       category: category,
@@ -292,9 +302,11 @@ class ReportService {
           ? data['description'] as String
           : '',
       createdAt: createdAt ?? DateTime.now(),
-      photoUrl: data['photoUrl'] is String ? data['photoUrl'] as String : null,
-      thumbnailUrl: data['thumbnailUrl'] is String
-          ? data['thumbnailUrl'] as String
+      photoUrls: photoUrls,
+      photoThumbnails: thumbnails,
+      videoUrl:
+          data['videoUrl'] is String && (data['videoUrl'] as String).isNotEmpty
+          ? data['videoUrl'] as String
           : null,
       ward: data['ward'] is num ? (data['ward'] as num).toInt() : null,
       municipality: data['municipality'] is String
@@ -313,6 +325,12 @@ class ReportService {
           : SubmittedReport.statusReported,
     );
   }
+
+  static List<String> _stringList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is String && value.isNotEmpty) value,
+  ];
 
   /// Sends reports that were queued while offline.
   ///
