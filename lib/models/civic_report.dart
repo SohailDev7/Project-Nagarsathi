@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
+import '../utils/tracking_code.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -122,11 +123,12 @@ class ReportDraft {
   bool get isEmpty =>
       category == null && description.trim().isEmpty && media.isEmpty;
 
-  /// First step that still needs work; 2 when everything is ready to send.
+  /// First step that still needs work; 3 (the review) when everything is
+  /// ready to send. Location is optional, so it never holds a draft back.
   int get resumeStep {
     if (category == null) return 0;
     if (!hasPhoto || !hasDescription) return 1;
-    return 2;
+    return 3;
   }
 
   ReportDraft copyWith({
@@ -341,6 +343,10 @@ class SubmittedReport {
   bool get canEditOrWithdraw => status == statusReported;
 
   bool get hasLocation => latitude != null && longitude != null;
+
+  /// Short code shown after filing, so the citizen never has to read out the
+  /// full document id over the phone.
+  String get trackingCode => ReportTrackingCode.fromId(id);
 
   /// Compact "27.71720, 85.32400" label for lists and cards.
   String get coordinates => hasLocation
