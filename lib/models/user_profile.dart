@@ -22,6 +22,8 @@ class UserProfile {
   const UserProfile({
     required this.uid,
     this.displayName = '',
+    this.username,
+    this.avatarColor,
     this.localPhotoPath,
     this.photoUrl,
     this.homeMunicipality = 'Kathmandu Metropolitan City',
@@ -31,6 +33,8 @@ class UserProfile {
 
   final String uid;
   final String displayName;
+  final String? username;
+  final String? avatarColor;
 
   /// Local file path for the cropped avatar (ready to be replaced by a
   /// Cloudinary upload URL later).
@@ -50,6 +54,8 @@ class UserProfile {
   UserProfile copyWith({
     String? uid,
     String? displayName,
+    String? username,
+    String? avatarColor,
     String? localPhotoPath,
     bool clearLocalPhotoPath = false,
     String? photoUrl,
@@ -62,6 +68,8 @@ class UserProfile {
     return UserProfile(
       uid: uid ?? this.uid,
       displayName: displayName ?? this.displayName,
+      username: username ?? this.username,
+      avatarColor: avatarColor ?? this.avatarColor,
       localPhotoPath: clearLocalPhotoPath
           ? null
           : (localPhotoPath ?? this.localPhotoPath),
@@ -76,6 +84,9 @@ class UserProfile {
     return {
       'name': displayName,
       'displayName': displayName,
+      if (username != null && username!.trim().isNotEmpty) 'username': username,
+      if (avatarColor != null && avatarColor!.trim().isNotEmpty)
+        'avatarColor': avatarColor,
       if (photoUrl != null) 'photoUrl': photoUrl,
       'homeMunicipality': homeMunicipality,
       if (homeWard != null) 'homeWard': homeWard,
@@ -89,6 +100,8 @@ class UserProfile {
 
     final rawName =
         (data['displayName'] as String?) ?? (data['name'] as String?) ?? '';
+    final rawUsername = data['username'] as String?;
+    final rawAvatarColor = data['avatarColor'] as String?;
     final rawPhotoUrl = data['photoUrl'] as String?;
 
     int? ward;
@@ -127,6 +140,12 @@ class UserProfile {
     return UserProfile(
       uid: uid,
       displayName: rawName.trim(),
+      username: rawUsername?.trim().isNotEmpty == true
+          ? rawUsername!.trim()
+          : null,
+      avatarColor: rawAvatarColor?.trim().isNotEmpty == true
+          ? rawAvatarColor!.trim().toLowerCase()
+          : null,
       photoUrl: rawPhotoUrl?.trim().isNotEmpty == true
           ? rawPhotoUrl!.trim()
           : null,
