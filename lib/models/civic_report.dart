@@ -247,10 +247,40 @@ class SubmittedReport {
     this.locationLabel,
     this.locationSource,
     this.status = statusReported,
+    this.updatedAt,
+    this.revision = 0,
+    this.cancellationReason,
   });
 
   static const statusReported = 'reported';
   static const statusPending = 'pending';
+
+  /// The ward has started looking at the report; it is locked for the author.
+  static const statusUnderReview = 'under_review';
+
+  /// The ward handed the report to a field team; also locked for the author.
+  static const statusAssigned = 'assigned';
+
+  /// The ward finished the work.
+  static const statusResolved = 'resolved';
+
+  /// The author withdrew the report before a ward accepted it.
+  static const statusCancelled = 'cancelled';
+
+  /// Every status this app understands, so a value it has never seen is never
+  /// mistaken for a report the author may still change.
+  static const statuses = <String>{
+    statusReported,
+    statusPending,
+    statusUnderReview,
+    statusAssigned,
+    statusResolved,
+    statusCancelled,
+  };
+
+  /// Reads the status stored on a document or a queue entry.
+  static String statusFrom(Object? value) =>
+      value is String && statuses.contains(value) ? value : statusReported;
 
   final String id;
   final ReportCategory category;
@@ -279,6 +309,15 @@ class SubmittedReport {
 
   final String status;
 
+  /// When the author last changed the report; null while it is untouched.
+  final DateTime? updatedAt;
+
+  /// How many times the author revised the report after filing it.
+  final int revision;
+
+  /// The author's optional note when they withdrew the report.
+  final String? cancellationReason;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -291,6 +330,16 @@ class SubmittedReport {
 
   bool get isPending => status == statusPending;
 
+  /// The author withdrew this report, so no ward will work on it.
+  bool get isCancelled => status == statusCancelled;
+
+  /// True once the author has revised the report at least once.
+  bool get wasEdited => revision > 0;
+
+  /// Edit and withdraw are offered only while the ward has not accepted the
+  /// report. Under review, assigned and resolved are read-only.
+  bool get canEditOrWithdraw => status == statusReported;
+
   bool get hasLocation => latitude != null && longitude != null;
 
   /// Compact "27.71720, 85.32400" label for lists and cards.
@@ -299,15 +348,21 @@ class SubmittedReport {
       : '';
 
   SubmittedReport copyWith({
+    ReportCategory? category,
+    String? description,
     List<String>? photoUrls,
     List<String>? photoThumbnails,
     String? videoUrl,
     String? status,
+    DateTime? updatedAt,
+    int? revision,
+    String? cancellationReason,
+    bool clearCancellationReason = false,
   }) {
     return SubmittedReport(
       id: id,
-      category: category,
-      description: description,
+      category: category ?? this.category,
+      description: description ?? this.description,
       createdAt: createdAt,
       photoUrls: photoUrls ?? this.photoUrls,
       photoThumbnails: photoThumbnails ?? this.photoThumbnails,
@@ -319,6 +374,11 @@ class SubmittedReport {
       locationLabel: locationLabel,
       locationSource: locationSource,
       status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      revision: revision ?? this.revision,
+      cancellationReason: clearCancellationReason
+          ? null
+          : (cancellationReason ?? this.cancellationReason),
     );
   }
 
@@ -339,6 +399,9 @@ class SubmittedReport {
     'locationLabel': locationLabel,
     'locationSource': locationSource,
     'status': status,
+    'updatedAt': updatedAt?.toUtc().toIso8601String(),
+    'revision': revision,
+    'cancellationReason': cancellationReason,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -347,6 +410,8 @@ class SubmittedReport {
     final id = raw['id'];
     if (category == null || id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
+    final updatedAt = DateTime.tryParse('${raw['updatedAt']}');
+    final revision = raw['revision'];
 
     final photoUrls = _stringList(raw['photoUrls']);
     if (photoUrls.isEmpty && raw['photoUrl'] is String) {
@@ -386,7 +451,12 @@ class SubmittedReport {
       locationSource: raw['locationSource'] is String
           ? raw['locationSource'] as String
           : null,
-      status: raw['status'] == statusPending ? statusPending : statusReported,
+      status: statusFrom(raw['status']),
+      updatedAt: updatedAt,
+      revision: revision is num ? revision.toInt() : 0,
+      cancellationReason: raw['cancellationReason'] is String
+          ? raw['cancellationReason'] as String
+          : null,
     );
   }
 
