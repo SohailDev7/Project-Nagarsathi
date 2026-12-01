@@ -12,6 +12,7 @@ import 'screens/staff_home_screen.dart';
 import 'screens/superadmin_home_screen.dart';
 import 'screens/admin/ward_officer_management_screen.dart';
 import 'services/auth_service.dart';
+import 'services/category_service.dart';
 import 'services/firebase_bootstrap.dart';
 import 'services/session_service.dart';
 import 'services/staff_auth_service.dart';
@@ -51,6 +52,11 @@ class _Startup {
 
 Future<_Startup> _resolveStartup() async {
   await FirebaseBootstrap.initialize();
+
+  // Keep the shared issue-category catalogue live for every signed-in
+  // citizen, so a super-admin rename or a new category reaches this app
+  // without a restart.
+  CategoryService.instance.watch().ignore();
 
   // Honour "Remember me on this device" before the first frame. Firebase keeps
   // its session on disk; when the user opted out we clear it and start at

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
+import '../models/issue_category.dart';
+import '../services/category_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_back_button.dart';
@@ -40,7 +42,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
 
   late final ReportService _service;
   late final TextEditingController _description;
-  late ReportCategory _category;
+  late IssueCategory _category;
   Uint8List? _photo;
   bool _saving = false;
   bool _showErrors = false;
@@ -51,6 +53,9 @@ class _EditReportScreenState extends State<EditReportScreen> {
     _service = widget.reportService ?? ReportService.instance;
     _category = widget.report.category;
     _description = TextEditingController(text: widget.report.description);
+    CategoryService.instance.ensureLoaded().whenComplete(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -233,12 +238,13 @@ class _EditReportScreenState extends State<EditReportScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final category in ReportCategory.values)
+                              for (final category
+                                  in CategoryService.instance.active)
                                 _CategoryChip(
                                   key: Key('edit-category-${category.key}'),
                                   category: category,
                                   label: category.label(strings),
-                                  selected: _category == category,
+                                  selected: _category.key == category.key,
                                   onTap: () {
                                     HapticFeedback.selectionClick();
                                     setState(() => _category = category);
@@ -378,7 +384,7 @@ class _CategoryChip extends StatelessWidget {
     required this.onTap,
   });
 
-  final ReportCategory category;
+  final IssueCategory category;
   final String label;
   final bool selected;
   final VoidCallback onTap;
