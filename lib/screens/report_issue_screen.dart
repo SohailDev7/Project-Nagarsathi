@@ -9,6 +9,7 @@ import '../models/civic_report.dart';
 import '../models/issue_category.dart';
 import '../models/report_media.dart';
 import '../services/category_service.dart';
+import '../services/location_service.dart';
 import '../services/report_service.dart';
 import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
@@ -19,6 +20,7 @@ import '../widgets/ns_chip.dart';
 import '../widgets/ns_confetti.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_report_location_picker.dart';
 
 /// Guided three-step report wizard: category, photos & details, review & send.
 ///
@@ -38,6 +40,7 @@ class ReportIssueScreen extends StatefulWidget {
     this.municipality,
     this.latitude,
     this.longitude,
+    this.locationService = const LocationService(),
   });
 
   /// Overridable for tests.
@@ -55,6 +58,10 @@ class ReportIssueScreen extends StatefulWidget {
   final double? latitude;
   final double? longitude;
 
+  /// Reads the address and ward for a spot picked on the map. Overridable for
+  /// tests so the geocoder plugin is not needed.
+  final LocationService locationService;
+
   @override
   State<ReportIssueScreen> createState() => _ReportIssueScreenState();
 }
@@ -68,13 +75,14 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   IssueCategory? _category;
   List<ReportMedia> _media = const [];
-  int? _ward;
-  String? _municipality;
 
   int _step = 0;
   int? _ward;
   String? _municipality;
   String? _addressLabel;
+  double? _latitude;
+  double? _longitude;
+  String? _locationSource;
   bool _returnToReview = false;
   bool _loaded = false;
   bool _restored = false;
@@ -82,9 +90,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   bool _submitting = false;
   ReportOutcome? _outcome;
   Timer? _saveTimer;
-  late final _wardController = TextEditingController();
-  late final _municipalityController = TextEditingController();
-  late final _addressController = TextEditingController();
+
+  /// True while the address label is a landmark the citizen searched for, so
+  /// reverse geocoding does not replace the name they picked.
+  bool _labelFromSearch = false;
 
   @override
   void initState() {
@@ -93,10 +102,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     _category = widget.initialCategory;
     _ward = widget.ward;
     _municipality = widget.municipality;
-    _ward = widget.ward;
-    _municipality = widget.municipality;
-    _wardController.text = widget.ward?.toString() ?? '';
-    _municipalityController.text = widget.municipality ?? '';
+    _latitude = widget.latitude;
+    _longitude = widget.longitude;
+    _locationSource = _latitude == null ? null : ReportLocationSource.gps;
     _description.addListener(_onDescriptionChanged);
     _loadDraft();
     CategoryService.instance.ensureLoaded();
@@ -128,9 +136,6 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   @override
   void dispose() {
     _saveTimer?.cancel();
-    _wardController.dispose();
-    _municipalityController.dispose();
-    _addressController.dispose();
     _description.removeListener(_onDescriptionChanged);
     if (_outcome == null && _loaded) {
       unawaited(_service.saveDraft(_snapshot()));
@@ -151,13 +156,13 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         _ward = draft.ward ?? widget.ward;
         _municipality = draft.municipality ?? widget.municipality;
         _addressLabel = draft.locationLabel;
+        _latitude = draft.latitude ?? widget.latitude;
+        _longitude = draft.longitude ?? widget.longitude;
+        _locationSource = draft.locationSource;
         _restored = true;
         _step = draft.resumeStep;
         _loaded = true;
       });
-      _wardController.text = _ward?.toString() ?? '';
-      _municipalityController.text = _municipality ?? '';
-      _addressController.text = _addressLabel ?? '';
       return;
     }
 
@@ -171,13 +176,12 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     category: _category,
     description: _description.text,
     media: List<ReportMedia>.of(_media),
-    ward: _ward,
-    municipality: _municipality,
     ward: _ward ?? widget.ward,
     municipality: _municipality ?? widget.municipality,
-    latitude: widget.latitude,
-    longitude: widget.longitude,
+    latitude: _latitude,
+    longitude: _longitude,
     locationLabel: _addressLabel,
+    locationSource: _locationSource,
     step: step ?? _step,
   );
 
@@ -213,23 +217,16 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   bool get _descriptionValid =>
       _description.text.trim().length >= ReportDraft.minDescriptionLength;
 
-  /// A blank ward is allowed (the report still files), but a number outside
-  /// 1–99 is rejected: it would be routed to a desk that does not exist.
-  bool get _locationValid {
-    final typed = _wardController.text.trim();
-    if (typed.isEmpty) return true;
-    return _ward != null && _ward! >= 1 && _ward! <= 99;
-  }
-
   bool get _canContinue => switch (_step) {
     0 => _category != null,
     1 => _detailsValid,
-    2 => _locationValid,
-    _ => _canSubmit && _locationValid,
+    2 => true,
+    _ => _canSubmit,
   };
 
-  bool get _canSubmit =>
-      _category != null && _detailsValid && _locationValid;
+  /// The map is the location: whatever the pin sits on is saved, so filing only
+  /// needs a category and the details.
+  bool get _canSubmit => _category != null && _detailsValid;
 
   void _selectCategory(IssueCategory category) {
     HapticFeedback.selectionClick();
@@ -255,24 +252,83 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     _saveDraftNow();
   }
 
-  void _onWardChanged(String raw) {
-    final value = int.tryParse(raw.trim());
+  /// Records the spot the citizen moved the map to and reads its address, so
+  /// the report keeps the exact coordinates and a place the ward can find.
+  void _onSpotPicked(({double latitude, double longitude}) spot) {
+    if (_latitude == spot.latitude && _longitude == spot.longitude) return;
     setState(() {
-      _ward = value != null && value >= 1 && value <= 99 ? value : null;
+      _latitude = spot.latitude;
+      _longitude = spot.longitude;
+      _locationSource = ReportLocationSource.pin;
+      // A new spot means a new place: the label follows the pin again.
+      _labelFromSearch = false;
+    });
+    _saveDraftSoon();
+    unawaited(_describeSpot(spot.latitude, spot.longitude));
+  }
+
+  /// Keeps the landmark the citizen searched for as the report's place, so the
+  /// ward team reads a name they know instead of only coordinates.
+  void _onLandmarkSelected(String label) {
+    final value = label.trim();
+    if (value.isEmpty) return;
+    setState(() {
+      _addressLabel = value;
+      _labelFromSearch = true;
     });
     _saveDraftSoon();
   }
 
-  void _onMunicipalityChanged(String raw) {
-    final value = raw.trim();
-    setState(() => _municipality = value.isEmpty ? null : value);
+  /// Reverse geocodes the pinned spot, falling back to the published ward
+  /// boundaries for routing. Best-effort: without a connection the coordinates
+  /// are still saved.
+  Future<void> _describeSpot(double latitude, double longitude) async {
+    int? zoneWard;
+    String? zoneMunicipality;
+    try {
+      final zone = await WardZoneService.instance.resolve(
+        latitude: latitude,
+        longitude: longitude,
+      );
+      if (zone != null) {
+        zoneWard = zone.ward;
+        zoneMunicipality = zone.municipality.code;
+      }
+    } catch (_) {
+      // Boundaries are best-effort; the geocoder below still runs.
+    }
+
+    final described = await widget.locationService.describe(
+      latitude,
+      longitude,
+    );
+    if (!mounted || _latitude != latitude || _longitude != longitude) return;
+
+    setState(() {
+      if (!_labelFromSearch &&
+          described.label != null &&
+          described.label!.isNotEmpty) {
+        _addressLabel = described.label;
+      }
+      final ward = zoneWard ?? described.ward;
+      if (ward != null && _ward == null) {
+        _ward = ward;
+      }
+      final municipality = zoneMunicipality ?? described.municipality;
+      if (municipality != null &&
+          (_municipality == null || _municipality!.trim().isEmpty)) {
+        _municipality = municipality;
+      }
+    });
     _saveDraftSoon();
   }
 
-  void _onAddressChanged(String raw) {
-    final value = raw.trim();
-    setState(() => _addressLabel = value.isEmpty ? null : value);
-    _saveDraftSoon();
+  /// "27.71720, 85.32400" for the pinned spot, or null when it is not set.
+  String? get _coordinatesLabel {
+    final latitude = _latitude;
+    final longitude = _longitude;
+    if (latitude == null || longitude == null) return null;
+    return '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
   }
 
   void _goToStep(int step) {
@@ -552,6 +608,10 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
+    // The location step owns the whole space left between the header and the
+    // buttons, so its map can use it instead of scrolling.
+    final mapStep = _step == 2 && _outcome == null && _loaded;
+
     return Scaffold(
       body: NsBackground(
         ambientGlow: true,
@@ -561,16 +621,18 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             children: [
               _buildHeader(strings),
               Expanded(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 430),
-                      child: _buildBody(strings),
-                    ),
-                  ),
-                ),
+                child: mapStep
+                    ? _buildMapStep(strings)
+                    : SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 430),
+                            child: _buildBody(strings),
+                          ),
+                        ),
+                      ),
               ),
               if (_outcome == null && _loaded) _buildActions(strings),
             ],
@@ -663,15 +725,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        _StepRail(
-          current: _step,
-          labels: [
-            strings.reportStepCategory,
-            strings.reportStepDetails,
-            strings.reportStepLocation,
-            strings.reportStepReview,
-          ],
-        ),
+        _buildStepRail(strings),
         const SizedBox(height: 22),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
@@ -709,6 +763,52 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildStepRail(AppStrings strings) {
+    return _StepRail(
+      current: _step,
+      labels: [
+        strings.reportStepCategory,
+        strings.reportStepDetails,
+        strings.reportStepLocation,
+        strings.reportStepReview,
+      ],
+    );
+  }
+
+  /// The location step takes the space the ward and municipality boxes used to
+  /// fill: the search bar sits on the map, and the one caption under it names
+  /// the spot. The ward is read from the pin, never typed.
+  Widget _buildMapStep(AppStrings strings) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_restored) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: NsChip(
+                    label: strings.reportDraftRestored,
+                    tone: NsChipTone.sky,
+                    icon: Icons.restore_rounded,
+                    compact: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              _buildStepRail(strings),
+              const SizedBox(height: 14),
+              Expanded(child: _buildLocationStep(strings)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -858,106 +958,56 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   Widget _buildLocationStep(AppStrings strings) {
     final tokens = NsColors.of(context);
-    final wardEmpty = _wardController.text.trim().isEmpty;
-    final showWardError =
-        !_locationValid && (_showErrors || !wardEmpty);
-
-    TextStyle fieldStyle() => TextStyle(
-      fontSize: 14.5,
-      height: 1.35,
-      fontWeight: FontWeight.w700,
-      color: tokens.ink,
-    );
+    final address = _addressLabel?.trim() ?? '';
+    final coordinates = _coordinatesLabel;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel(text: strings.reportWardLabel, required: false),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('report-ward'),
-          controller: _wardController,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(2),
-          ],
-          style: fieldStyle(),
-          decoration: InputDecoration(
-            hintText: strings.reportWardHint,
-            errorText: showWardError ? strings.reportWardInvalid : null,
+        Expanded(
+          child: NsReportLocationPicker(
+            key: const Key('report-location-map'),
+            height: null,
+            latitude: _latitude,
+            longitude: _longitude,
+            locationService: widget.locationService,
+            onChanged: _onSpotPicked,
+            onPlaceSelected: _onLandmarkSelected,
           ),
-          onChanged: _onWardChanged,
         ),
-        if (wardEmpty && !showWardError) ...[
-          const SizedBox(height: 6),
-          Text(
-            strings.reportLocationMissing,
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.place_rounded, size: 14, color: tokens.muted),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                address.isNotEmpty ? address : strings.reportLocationPickerHelp,
+                key: const Key('report-location-address'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                  color: address.isNotEmpty ? tokens.ink : tokens.muted,
+                ),
+              ),
             ),
-          ),
-        ],
-        if (widget.latitude != null && widget.longitude != null) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(Icons.my_location_rounded, size: 13, color: tokens.muted),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  '${widget.latitude!.toStringAsFixed(5)}, '
-                  '${widget.longitude!.toStringAsFixed(5)}',
-                  key: const Key('report-coordinates'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.muted,
-                  ),
+            if (coordinates != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                coordinates,
+                key: const Key('report-coordinates'),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.muted,
                 ),
               ),
             ],
-          ),
-        ],
-        const SizedBox(height: 22),
-        _FieldLabel(text: strings.reportMunicipalityLabel, required: false),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('report-municipality'),
-          controller: _municipalityController,
-          textCapitalization: TextCapitalization.words,
-          style: fieldStyle(),
-          decoration: InputDecoration(
-            hintText: strings.reportMunicipalityHint,
-          ),
-          onChanged: _onMunicipalityChanged,
-        ),
-        const SizedBox(height: 22),
-        _FieldLabel(text: strings.reportAddressLabel, required: false),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('report-address'),
-          controller: _addressController,
-          maxLines: 3,
-          minLines: 2,
-          textCapitalization: TextCapitalization.sentences,
-          style: fieldStyle(),
-          decoration: InputDecoration(
-            hintText: strings.reportAddressHint,
-          ),
-          onChanged: _onAddressChanged,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          strings.reportMandatoryHint,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
+          ],
         ),
       ],
     );
@@ -973,6 +1023,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         : strings.wardLabel('$_ward');
     final municipality = _municipality?.trim() ?? '';
     final address = _addressLabel?.trim() ?? '';
+    // Without a readable address the pinned coordinates still tell the ward
+    // team where to go.
+    final locationLine = address.isNotEmpty
+        ? address
+        : (_coordinatesLabel ?? '');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1068,13 +1123,15 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
               ],
               const SizedBox(height: 4),
               Text(
-                address.isEmpty ? strings.reportReviewNoAddress : address,
+                locationLine.isEmpty
+                    ? strings.reportReviewNoAddress
+                    : locationLine,
                 key: const Key('report-review-address'),
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.4,
                   fontWeight: FontWeight.w600,
-                  color: address.isEmpty ? tokens.muted : tokens.ink,
+                  color: locationLine.isEmpty ? tokens.muted : tokens.ink,
                 ),
               ),
             ],
@@ -1278,7 +1335,7 @@ class _CategoryCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final ReportCategory category;
+  final IssueCategory category;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -2012,7 +2069,6 @@ class _TrackingCard extends StatelessWidget {
     );
   }
 }
-
 /// Animated confirmation: a check that springs in, a confetti burst, the
 /// tracking code, and the privacy reminder.
 class _SuccessPanel extends StatefulWidget {
