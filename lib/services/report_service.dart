@@ -8,8 +8,10 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/civic_report.dart';
+import '../models/issue_category.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
+import 'profile_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
 /// the device for a connection.
@@ -34,7 +36,7 @@ class ReportRejectedException implements Exception {
   String toString() => 'ReportRejectedException($code)';
 }
 
-/// Raised when an edit or withdrawal cannot be applied.
+/// Thrown when an edit or withdrawal cannot be applied.
 class ReportActionException implements Exception {
   const ReportActionException(this.message);
 
@@ -44,10 +46,16 @@ class ReportActionException implements Exception {
   String toString() => 'ReportActionException: $message';
 }
 
-/// Raised when the ward has taken the report on, so the author can no longer
-/// change or withdraw it.
+/// Thrown when a report can no longer be changed because the ward has already
+/// started working on it.
 class ReportLockedException extends ReportActionException {
-  const ReportLockedException() : super('The report is no longer editable.');
+  const ReportLockedException([this.id])
+    : super('The report is no longer editable.');
+
+  final String? id;
+
+  @override
+  String toString() => 'ReportLockedException($id)';
 }
 
 /// One report waiting in the on-device queue, with its photo when it has one.
@@ -186,6 +194,7 @@ class ReportService {
           photoThumbnails: thumbnails,
           videoUrl: videoUrl,
         );
+        await _ensureAuthorProfileLoaded();
         await _firestore()
             .collection('reports')
             .doc(id)
@@ -212,6 +221,83 @@ class ReportService {
     await _enqueue(report, draft);
     await clearDraft();
     return ReportOutcome(report: report, queued: true);
+  }
+
+  /// UID of the currently signed-in user, or null outside Firebase auth.
+  String? get currentUserId => _currentUid();
+
+  static final Map<String, _AuthorCard> _authorCache = {};
+
+  /// Community feed across all citizens, newest first.
+  Future<List<SubmittedReport>> allReports({int limit = 60}) async {
+    final snapshot = await _firestore()
+        .collection('reports')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .get();
+    final reports = <SubmittedReport>[];
+    for (final doc in snapshot.docs) {
+      final report = _fromDocument(doc.id, doc.data());
+      if (report != null && !report.isCancelled) reports.add(report);
+    }
+    reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return _enrichAuthors(reports);
+  }
+
+  Future<List<SubmittedReport>> _enrichAuthors(
+    List<SubmittedReport> reports,
+  ) async {
+    final missingUids = <String>{};
+    for (final report in reports) {
+      final uid = report.reporterId;
+      if (uid == null || uid.isEmpty) continue;
+      if (_needsAuthorLookup(report) && !_authorCache.containsKey(uid)) {
+        missingUids.add(uid);
+      }
+    }
+
+    if (missingUids.isNotEmpty) {
+      await Future.wait([
+        for (final uid in missingUids) _fetchPublicAuthor(uid),
+      ]);
+    }
+
+    return [for (final report in reports) _applyCachedAuthor(report)];
+  }
+
+  static bool _needsAuthorLookup(SubmittedReport report) =>
+      report.authorUsername == null ||
+      report.authorName == null ||
+      (report.authorPhotoUrl == null && report.authorAvatarColor == null);
+
+  Future<void> _fetchPublicAuthor(String uid) async {
+    try {
+      final doc = await _firestore()
+          .collection('public_profiles')
+          .doc(uid)
+          .get();
+      final data = doc.data();
+      if (!doc.exists || data == null) return;
+      _authorCache[uid] = _AuthorCard(
+        name: _cleanString(data['name']),
+        username: _cleanString(data['username']),
+        photoUrl: _cleanString(data['photoUrl']),
+        avatarColor: _cleanString(data['avatarColor']),
+      );
+    } catch (_) {}
+  }
+
+  static SubmittedReport _applyCachedAuthor(SubmittedReport report) {
+    final uid = report.reporterId;
+    if (uid == null) return report;
+    final cached = _authorCache[uid];
+    if (cached == null) return report;
+    return report.copyWith(
+      authorName: report.authorName ?? cached.name,
+      authorUsername: report.authorUsername ?? cached.username,
+      authorPhotoUrl: report.authorPhotoUrl ?? cached.photoUrl,
+      authorAvatarColor: report.authorAvatarColor ?? cached.avatarColor,
+    );
   }
 
   /// The signed-in citizen's own reports, newest first.
@@ -296,12 +382,8 @@ class ReportService {
   }
 
   /// Rebuilds a stored report from its Firestore document.
-  static SubmittedReport? _fromDocument(
-    String id,
-    Map<String, dynamic> data,
-  ) {
-    final category = ReportCategory.fromKey(data['category']);
-    if (category == null) return null;
+  static SubmittedReport? _fromDocument(String id, Map<String, dynamic> data) {
+    final category = IssueCategory.fromStoredKey(data['category']);
 
     final createdAt = switch (data['createdAt']) {
       final Timestamp value => value.toDate(),
@@ -316,7 +398,10 @@ class ReportService {
     final latitude = data['latitude'];
     final longitude = data['longitude'];
     final revision = data['revision'];
+    final reporterRaw =
+        data['reporterId'] ?? data['userId'] ?? data['authorId'];
 
+    // Reports written before multi-photo support carry one `photoUrl`.
     final photoUrls = _stringList(data['photoUrls']);
     if (photoUrls.isEmpty && data['photoUrl'] is String) {
       photoUrls.add(data['photoUrl'] as String);
@@ -325,7 +410,6 @@ class ReportService {
     if (thumbnails.isEmpty && data['thumbnailUrl'] is String) {
       thumbnails.add(data['thumbnailUrl'] as String);
     }
-    final videoUrl = data['videoUrl'];
 
     return SubmittedReport(
       id: id,
@@ -336,7 +420,10 @@ class ReportService {
       createdAt: createdAt ?? DateTime.now(),
       photoUrls: photoUrls,
       photoThumbnails: thumbnails,
-      videoUrl: videoUrl is String && videoUrl.isNotEmpty ? videoUrl : null,
+      videoUrl:
+          data['videoUrl'] is String && (data['videoUrl'] as String).isNotEmpty
+          ? data['videoUrl'] as String
+          : null,
       ward: data['ward'] is num ? (data['ward'] as num).toInt() : null,
       municipality: data['municipality'] is String
           ? data['municipality'] as String
@@ -355,6 +442,13 @@ class ReportService {
       cancellationReason: data['cancellationReason'] is String
           ? data['cancellationReason'] as String
           : null,
+      reporterId: reporterRaw is String && reporterRaw.isNotEmpty
+          ? reporterRaw
+          : null,
+      authorName: _cleanString(data['authorName']),
+      authorUsername: _cleanString(data['authorUsername']),
+      authorPhotoUrl: _cleanString(data['authorPhotoUrl']),
+      authorAvatarColor: _cleanString(data['authorAvatarColor']),
     );
   }
 
@@ -428,6 +522,7 @@ class ReportService {
           videoUrl: videoUrl,
           status: SubmittedReport.statusReported,
         );
+        await _ensureAuthorProfileLoaded();
         await _firestore()
             .collection('reports')
             .doc(report.id)
@@ -449,7 +544,7 @@ class ReportService {
   /// report a ward has already picked up.
   Future<SubmittedReport> editReport({
     required String id,
-    required ReportCategory category,
+    required IssueCategory category,
     required String description,
     Uint8List? newPhotoBytes,
   }) async {
@@ -638,6 +733,24 @@ class ReportService {
     return report;
   }
 
+  Future<void> _ensureAuthorProfileLoaded() async {
+    final current = ProfileService.instance.notifier.value;
+    if (current != null &&
+        current.displayName.trim().isNotEmpty &&
+        current.username != null) {
+      return;
+    }
+    try {
+      await ProfileService.instance.loadProfile();
+    } catch (_) {}
+  }
+
+  static String? _cleanString(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
     'reporterId': uid,
     'userId': uid,
@@ -755,4 +868,18 @@ class ReportService {
     final salt = now % 9973;
     return 'rep_${now}_$salt';
   }
+}
+
+class _AuthorCard {
+  const _AuthorCard({
+    this.name,
+    this.username,
+    this.photoUrl,
+    this.avatarColor,
+  });
+
+  final String? name;
+  final String? username;
+  final String? photoUrl;
+  final String? avatarColor;
 }

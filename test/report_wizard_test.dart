@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/models/civic_report.dart';
+import 'package:projectnagarsathi/models/issue_category.dart';
 import 'package:projectnagarsathi/models/report_media.dart';
 import 'package:projectnagarsathi/screens/report_issue_screen.dart';
 import 'package:projectnagarsathi/services/report_service.dart';
 import 'package:projectnagarsathi/theme/app_theme.dart';
 import 'package:projectnagarsathi/utils/image_compress.dart';
+import 'package:projectnagarsathi/utils/tracking_code.dart';
 import 'package:projectnagarsathi/widgets/ns_primary_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,7 +31,8 @@ ReportMedia _video(String path) => ReportMedia(
 Future<void> _pumpWizard(
   WidgetTester tester, {
   ReportService? service,
-  ReportCategory? initialCategory,
+  IssueCategory? initialCategory,
+  Brightness brightness = Brightness.light,
 }) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
@@ -42,7 +45,7 @@ Future<void> _pumpWizard(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildAppTheme(),
+      theme: buildAppTheme(brightness: brightness),
       home: ReportIssueScreen(
         reportService: service,
         initialCategory: initialCategory,
@@ -89,7 +92,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.waste,
+          category: IssueCategory.waste,
           description: 'Garbage has been piling up at the corner shop',
           media: [_photo('bin.png')],
           ward: 10,
@@ -117,7 +120,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.pothole,
+          category: IssueCategory.pothole,
           description: 'Two separate potholes beside the bus stop shelter',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -137,7 +140,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.water,
+          category: IssueCategory.water,
           description: 'Pipe leaking beside the ward office tap',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -147,7 +150,9 @@ void main() {
     });
 
     await _pumpWizard(tester, initialCategory: null, service: ReportService());
-    // The draft resumes on review; step back to look at the attachment strip.
+    // The draft resumes on review; step back past location to the attachments.
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
 
@@ -162,7 +167,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.water,
+          category: IssueCategory.water,
           description: 'Pipe leaking beside the ward office tap',
           media: [_photo('a.png'), _photo('b.png')],
           ward: 10,
@@ -171,6 +176,8 @@ void main() {
     });
 
     await _pumpWizard(tester);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
 
@@ -187,7 +194,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.sewer,
+          category: IssueCategory.sewer,
           description: 'Drain is blocked and spilling onto the lane',
           media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
           ward: 10,
@@ -213,6 +220,132 @@ void main() {
     expect(await service.loadDraft(), isNull);
   });
 
+  testWidgets('the review lists every section with an edit shortcut', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: IssueCategory.streetlight,
+          description: 'Street light outside the ward office stays off',
+          media: [_photo('a.png')],
+          ward: 10,
+          municipality: 'Kathmandu Metropolitan City',
+          locationLabel: 'Near the school gate',
+        ).toJson(),
+      ),
+    });
+
+    await _pumpWizard(tester);
+
+    expect(find.byKey(const Key('report-review-category')), findsOneWidget);
+    expect(find.byKey(const Key('report-review-location')), findsOneWidget);
+    expect(find.byKey(const Key('report-review-address')), findsOneWidget);
+    expect(find.byKey(const Key('report-review-description')), findsOneWidget);
+    expect(find.byKey(const Key('report-review-privacy')), findsOneWidget);
+    expect(find.text('Near the school gate'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('report-edit-category')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('What is the problem?'), findsOneWidget);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the review renders in ${brightness.name} mode', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        ReportService.draftKey: jsonEncode(
+          ReportDraft(
+            category: IssueCategory.sewer,
+            description: 'Drain is blocked and spilling onto the lane',
+            media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
+            ward: 10,
+            municipality: 'Kathmandu Metropolitan City',
+            locationLabel: 'Behind the ward office',
+          ).toJson(),
+        ),
+      });
+
+      await _pumpWizard(tester, brightness: brightness);
+
+      expect(find.byKey(const Key('report-review-privacy')), findsOneWidget);
+      expect(find.byKey(const Key('report-edit-location')), findsOneWidget);
+      expect(
+        find.byKey(const Key('report-review-description')),
+        findsOneWidget,
+      );
+      // Overflow or a failed colour lookup would surface as an exception.
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('editing the ward returns straight to the review', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: IssueCategory.streetlight,
+          description: 'Street light outside the ward office stays off',
+          media: [_photo('a.png')],
+          ward: 10,
+        ).toJson(),
+      ),
+    });
+
+    await _pumpWizard(tester);
+    await tester.tap(find.byKey(const Key('report-edit-location')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('report-ward')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('report-ward')), '12');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Back to review'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('report-continue')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ward 12'), findsOneWidget);
+  });
+
+  testWidgets('the success screen shows the tracking id and privacy note', (
+    tester,
+  ) async {
+    // A filing that is ready to send: the wizard reopens on the review step.
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: IssueCategory.waste,
+          description: 'Overflowing bin outside the tea shop on the corner',
+          media: [_photo('bin.png')],
+          ward: 10,
+          step: 3,
+        ).toJson(),
+      ),
+    });
+    final service = ReportService();
+    await _pumpWizard(tester, service: service);
+
+    await tester.tap(find.byKey(const Key('report-submit')));
+    await tester.pumpAndSettle();
+
+    final tracking = tester.widget<SelectableText>(
+      find.byKey(const Key('report-tracking-id')),
+    );
+    expect(tracking.data, matches(RegExp(r'^NS-[0-9A-Z]{6}$')));
+    expect(find.byKey(const Key('report-success-privacy')), findsOneWidget);
+  });
+
+  test('a tracking code is stable, short and free of look-alike letters', () {
+    final code = ReportTrackingCode.fromId('rep_1795869339123_42');
+
+    expect(code, matches(RegExp(r'^NS-[0-9A-HJKMNP-TV-Z]{6}$')));
+    expect(ReportTrackingCode.fromId('rep_1795869339123_42'), code);
+    expect(ReportTrackingCode.fromId('rep_1795869339124_43'), isNot(code));
+  });
+
   test('the draft round-trips every attachment through the device', () async {
     SharedPreferences.setMockInitialValues({});
     final service = ReportService();
@@ -220,7 +353,7 @@ void main() {
 
     await service.saveDraft(
       ReportDraft(
-        category: ReportCategory.water,
+        category: IssueCategory.water,
         description: 'Pipe leaking beside the ward office tap',
         media: [
           ReportMedia(
@@ -243,7 +376,7 @@ void main() {
 
     final restored = await service.loadDraft();
     expect(restored, isNotNull);
-    expect(restored!.category, ReportCategory.water);
+    expect(restored!.category, IssueCategory.water);
     expect(restored.description, 'Pipe leaking beside the ward office tap');
     expect(restored.photoCount, 2);
     expect(restored.videoCount, 1);
@@ -251,7 +384,7 @@ void main() {
     expect(restored.firstVideo!.path, '/tmp/clip.mp4');
     expect(restored.ward, 12);
     expect(restored.municipality, 'Lalitpur');
-    expect(restored.resumeStep, 2);
+    expect(restored.resumeStep, 3);
 
     await service.clearDraft();
     expect(await service.loadDraft(), isNull);

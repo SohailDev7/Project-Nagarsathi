@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
+import '../utils/tracking_code.dart';
+import 'issue_category.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -79,7 +81,7 @@ class ReportDraft {
   /// Matches the counter on the details field.
   static const maxDescriptionLength = 500;
 
-  final ReportCategory? category;
+  final IssueCategory? category;
   final String description;
 
   /// Attachments in the order the citizen added them.
@@ -122,15 +124,16 @@ class ReportDraft {
   bool get isEmpty =>
       category == null && description.trim().isEmpty && media.isEmpty;
 
-  /// First step that still needs work; 2 when everything is ready to send.
+  /// First step that still needs work; 3 (the review) when everything is
+  /// ready to send. Location is optional, so it never holds a draft back.
   int get resumeStep {
     if (category == null) return 0;
     if (!hasPhoto || !hasDescription) return 1;
-    return 2;
+    return 3;
   }
 
   ReportDraft copyWith({
-    ReportCategory? category,
+    IssueCategory? category,
     String? description,
     List<ReportMedia>? media,
     int? ward,
@@ -197,7 +200,10 @@ class ReportDraft {
     }
 
     return ReportDraft(
-      category: ReportCategory.fromKey(raw['category']),
+      category: raw['category'] is String &&
+              (raw['category'] as String).isNotEmpty
+          ? IssueCategory.fromStoredKey(raw['category'])
+          : null,
       description: raw['description'] is String
           ? raw['description'] as String
           : '',
@@ -250,6 +256,11 @@ class SubmittedReport {
     this.updatedAt,
     this.revision = 0,
     this.cancellationReason,
+    this.reporterId,
+    this.authorName,
+    this.authorUsername,
+    this.authorPhotoUrl,
+    this.authorAvatarColor,
   });
 
   static const statusReported = 'reported';
@@ -283,7 +294,7 @@ class SubmittedReport {
       value is String && statuses.contains(value) ? value : statusReported;
 
   final String id;
-  final ReportCategory category;
+  final IssueCategory category;
   final String description;
   final DateTime createdAt;
 
@@ -318,6 +329,21 @@ class SubmittedReport {
   /// The author's optional note when they withdrew the report.
   final String? cancellationReason;
 
+  /// Firebase UID of the citizen who filed the report, when known.
+  final String? reporterId;
+
+  /// Display name of the citizen who filed the report, when stored.
+  final String? authorName;
+
+  /// `@username` of the citizen who filed the report, when stored.
+  final String? authorUsername;
+
+  /// Avatar URL of the citizen who filed the report, when stored.
+  final String? authorPhotoUrl;
+
+  /// Chosen [CitizenAvatarColor] key of the author, when stored.
+  final String? authorAvatarColor;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -342,13 +368,17 @@ class SubmittedReport {
 
   bool get hasLocation => latitude != null && longitude != null;
 
+  /// Short code shown after filing, so the citizen never has to read out the
+  /// full document id over the phone.
+  String get trackingCode => ReportTrackingCode.fromId(id);
+
   /// Compact "27.71720, 85.32400" label for lists and cards.
   String get coordinates => hasLocation
       ? '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}'
       : '';
 
   SubmittedReport copyWith({
-    ReportCategory? category,
+    IssueCategory? category,
     String? description,
     List<String>? photoUrls,
     List<String>? photoThumbnails,
@@ -358,6 +388,11 @@ class SubmittedReport {
     int? revision,
     String? cancellationReason,
     bool clearCancellationReason = false,
+    String? reporterId,
+    String? authorName,
+    String? authorUsername,
+    String? authorPhotoUrl,
+    String? authorAvatarColor,
   }) {
     return SubmittedReport(
       id: id,
@@ -379,6 +414,11 @@ class SubmittedReport {
       cancellationReason: clearCancellationReason
           ? null
           : (cancellationReason ?? this.cancellationReason),
+      reporterId: reporterId ?? this.reporterId,
+      authorName: authorName ?? this.authorName,
+      authorUsername: authorUsername ?? this.authorUsername,
+      authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
+      authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
     );
   }
 
@@ -402,13 +442,18 @@ class SubmittedReport {
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
     'revision': revision,
     'cancellationReason': cancellationReason,
+    'reporterId': reporterId,
+    'authorName': authorName,
+    'authorUsername': authorUsername,
+    'authorPhotoUrl': authorPhotoUrl,
+    'authorAvatarColor': authorAvatarColor,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
-    final category = ReportCategory.fromKey(raw['category']);
+    final category = IssueCategory.fromStoredKey(raw['category']);
     final id = raw['id'];
-    if (category == null || id is! String || id.isEmpty) return null;
+    if (id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');
     final updatedAt = DateTime.tryParse('${raw['updatedAt']}');
     final revision = raw['revision'];
@@ -456,6 +501,21 @@ class SubmittedReport {
       revision: revision is num ? revision.toInt() : 0,
       cancellationReason: raw['cancellationReason'] is String
           ? raw['cancellationReason'] as String
+          : null,
+      reporterId: raw['reporterId'] is String
+          ? raw['reporterId'] as String
+          : null,
+      authorName: raw['authorName'] is String
+          ? raw['authorName'] as String
+          : null,
+      authorUsername: raw['authorUsername'] is String
+          ? raw['authorUsername'] as String
+          : null,
+      authorPhotoUrl: raw['authorPhotoUrl'] is String
+          ? raw['authorPhotoUrl'] as String
+          : null,
+      authorAvatarColor: raw['authorAvatarColor'] is String
+          ? raw['authorAvatarColor'] as String
           : null,
     );
   }
