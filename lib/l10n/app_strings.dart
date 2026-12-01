@@ -245,14 +245,38 @@ abstract class AppStrings {
   String get categorySewer;
   String get categoryTree;
   String get navHome;
+  String get navFeed;
   String get navReports;
   String get navNotifications;
   String get navProfile;
   String get navMap;
   String get navProgress;
 
+  // ── Community Feed ────────────────────────────────────────────────────────
+  String get feedTitle;
+  String get feedSubtitle;
+  String get feedEmptyTitle;
+  String get feedEmptyBody;
+  String get feedFilterAll;
+  String get feedFilterMyWard;
+  String get feedYou;
+  String get feedCitizen;
+  String get feedLoadFailed;
+  String get feedJustNow;
+  String feedMinutesAgo(int minutes);
+  String feedHoursAgo(int hours);
+  String feedDaysAgo(int days);
+  String get feedShareReport;
+
   // ── Map ───────────────────────────────────────────────────────────────────
   String get mapUnavailable;
+  String get mapMyWard;
+  String get mapCurrentWard;
+  String get mapFindingYou;
+  String get mapNoWardHere;
+  String get mapWardUnknown;
+  String get mapLocateMe;
+  String mapWardValue(int ward);
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
@@ -370,6 +394,9 @@ abstract class AppStrings {
   String get reportLocationChange;
   String get reportLocationPickerTitle;
   String get reportLocationPickerHelp;
+  String get reportLandmarkSearchHint;
+  String get reportLandmarkSearchEmpty;
+  String get reportLandmarkSearchFailed;
   String get reportLocationCurrent;
   String get reportLocationConfirm;
   String get reportLocationLocating;
@@ -1038,6 +1065,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get navHome => 'Home';
   @override
+  String get navFeed => 'Feed';
+  @override
   String get navReports => 'Reports';
   @override
   String get navNotifications => 'Notifications';
@@ -1091,6 +1120,20 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapUnavailable =>
       'The map needs a connection right now. Check your network and open the Map tab again.';
+  @override
+  String get mapMyWard => 'My ward';
+  @override
+  String get mapCurrentWard => 'Current ward';
+  @override
+  String get mapFindingYou => 'Finding you…';
+  @override
+  String get mapNoWardHere => 'No ward here';
+  @override
+  String get mapWardUnknown => 'Not set yet';
+  @override
+  String get mapLocateMe => 'Show my location';
+  @override
+  String mapWardValue(int ward) => 'Ward $ward';
   @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
@@ -1306,6 +1349,14 @@ class EnglishStrings extends AppStrings {
   String get reportLocationPickerHelp =>
       'Drag the map so the pin sits on the problem, then use this spot.';
   @override
+  String get reportLandmarkSearchHint => 'Search a landmark or area';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'No place found. Try a nearby landmark, or move the pin.';
+  @override
+  String get reportLandmarkSearchFailed =>
+      "Search isn't available right now. Move the pin to the spot instead.";
+  @override
   String get reportLocationCurrent => 'Use my current location';
   @override
   String get reportLocationConfirm => 'Use this spot';
@@ -1393,18 +1444,48 @@ class EnglishStrings extends AppStrings {
   String get reportEditFailed =>
       "Couldn't update the report. Please try again.";
   @override
+  String get feedTitle => 'Community feed';
+  @override
+  String get feedSubtitle => 'Live reports submitted across your city.';
+  @override
+  String get feedEmptyTitle => 'No reports yet';
+  @override
+  String get feedEmptyBody =>
+      'Reports submitted by citizens will appear here as soon as they are filed.';
+  @override
+  String get feedFilterAll => 'All';
+  @override
+  String get feedFilterMyWard => 'My ward';
+  @override
+  String get feedYou => 'You';
+  @override
+  String get feedCitizen => 'Citizen';
+  @override
+  String get feedLoadFailed => "Couldn't load the feed. Pull down to retry.";
+  @override
+  String get feedJustNow => 'Just now';
+  @override
+  String feedMinutesAgo(int minutes) => '${minutes}m ago';
+  @override
+  String feedHoursAgo(int hours) => '${hours}h ago';
+  @override
+  String feedDaysAgo(int days) => '${days}d ago';
+  @override
+  String get feedShareReport => 'Share report';
+
+  @override
   String get reportWithdrawTitle => 'Withdraw this report?';
   @override
   String get reportWithdrawBody =>
-      'The ward will stop working on it. It stays in your reports as Cancelled.';
+      'This permanently deletes the report. You can only withdraw before the ward accepts it.';
   @override
   String get reportWithdrawReasonLabel => 'Reason (optional)';
   @override
   String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
   @override
-  String get reportWithdrawConfirm => 'Withdraw report';
+  String get reportWithdrawConfirm => 'Withdraw & delete';
   @override
-  String get reportWithdrawn => 'Report withdrawn.';
+  String get reportWithdrawn => 'Report withdrawn and deleted.';
   @override
   String get reportWithdrawFailed =>
       "Couldn't withdraw the report. Please try again.";
@@ -2381,6 +2462,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get navHome => 'गृहपृष्ठ';
   @override
+  String get navFeed => 'फिड';
+  @override
   String get navReports => 'मेरो रिपोर्ट';
   @override
   String get navNotifications => 'सूचनाहरू';
@@ -2435,6 +2518,20 @@ class NepaliStrings extends AppStrings {
   String get mapUnavailable =>
       'नक्सा अहिले इन्टरनेट बिना देखिँदैन। सञ्जाल जाँच गरेर नक्सा ट्याब फेरि खोल्नुहोस्।';
   @override
+  String get mapMyWard => 'मेरो वडा';
+  @override
+  String get mapCurrentWard => 'हालको वडा';
+  @override
+  String get mapFindingYou => 'तपाईंको स्थान खोजिँदै…';
+  @override
+  String get mapNoWardHere => 'वडा भेटिएन';
+  @override
+  String get mapWardUnknown => 'अझै तोकिएको छैन';
+  @override
+  String get mapLocateMe => 'मेरो स्थान देखाउनुहोस्';
+  @override
+  String mapWardValue(int ward) => 'वडा ${AppLocale.ne.formatDigits(ward)}';
+  @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override
   String get communityReporting => 'सामुदायिक रिपोर्टिङ';
@@ -2483,8 +2580,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportTimeBadge => '२ मिनेटभित्र';
   @override
-  String reportStepOf(int step) =>
-      'चरण ${AppLocale.ne.formatDigits(step)} / ४';
+  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ४';
   @override
   String get reportStepCategory => 'वर्ग';
   @override
@@ -2652,6 +2748,14 @@ class NepaliStrings extends AppStrings {
   String get reportLocationPickerHelp =>
       'नक्सा सारेर पिन समस्यामा राख्नुहोस्, त्यसपछि यही स्थान प्रयोग गर्नुहोस्।';
   @override
+  String get reportLandmarkSearchHint => 'चिनारी वा क्षेत्र खोज्नुहोस्';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'कुनै स्थान भेटिएन। नजिकैको चिनारी खोज्नुहोस् वा पिन सार्नुहोस्।';
+  @override
+  String get reportLandmarkSearchFailed =>
+      'अहिले खोजी उपलब्ध छैन। पिन सारेर स्थान राख्नुहोस्।';
+  @override
   String get reportLocationCurrent => 'मेरो हालको स्थान प्रयोग गर्नुहोस्';
   @override
   String get reportLocationConfirm => 'यही स्थान प्रयोग गर्नुहोस्';
@@ -2679,8 +2783,7 @@ class NepaliStrings extends AppStrings {
   String get offlineReportsEmpty =>
       'पठाउन बाँकी केही छैन। इन्टरनेट बिना पठाएका रिपोर्टहरू यहाँ देखिन्छन्।';
   @override
-  String offlineReportsWaiting(int count) =>
-      '$count रिपोर्ट पठाउन बाँकी';
+  String offlineReportsWaiting(int count) => '$count रिपोर्ट पठाउन बाँकी';
   @override
   String get offlineReportsSendNow => 'अहिले पठाउनुहोस्';
   @override
@@ -2737,18 +2840,49 @@ class NepaliStrings extends AppStrings {
   String get reportEditFailed =>
       'रिपोर्ट अद्यावधिक गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
+  String get feedTitle => 'सामुदायिक फिड';
+  @override
+  String get feedSubtitle => 'तपाईंको शहरभरिबाट पेश गरिएका रिपोर्टहरू।';
+  @override
+  String get feedEmptyTitle => 'अझै रिपोर्ट छैन';
+  @override
+  String get feedEmptyBody =>
+      'नागरिकहरूले पेश गरेका रिपोर्टहरू यहाँ देखिनेछन्।';
+  @override
+  String get feedFilterAll => 'सबै';
+  @override
+  String get feedFilterMyWard => 'मेरो वडा';
+  @override
+  String get feedYou => 'तपाईं';
+  @override
+  String get feedCitizen => 'नागरिक';
+  @override
+  String get feedLoadFailed =>
+      'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
+  @override
+  String get feedJustNow => 'अहिले भर्खर';
+  @override
+  String feedMinutesAgo(int minutes) => '$minutes मिनेट अघि';
+  @override
+  String feedHoursAgo(int hours) => '$hours घण्टा अघि';
+  @override
+  String feedDaysAgo(int days) => '$days दिन अघि';
+  @override
+  String get feedShareReport => 'रिपोर्ट साझा गर्नुहोस्';
+
+  @override
   String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
   @override
   String get reportWithdrawBody =>
-      'वडाले यसमा काम गर्न छोड्नेछ। यो तपाईंका रिपोर्टहरूमा रद्द भनेर रहनेछ।';
+      'यसले रिपोर्ट स्थायी रूपमा मेटाउनेछ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
   @override
   String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
   @override
   String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
   @override
-  String get reportWithdrawConfirm => 'रिपोर्ट फिर्ता लिनुहोस्';
+  String get reportWithdrawConfirm => 'फिर्ता लिनुहोस् र मेटाउनुहोस्';
   @override
-  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिइयो।';
+  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिई मेटाइयो।';
   @override
   String get reportWithdrawFailed =>
       'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';

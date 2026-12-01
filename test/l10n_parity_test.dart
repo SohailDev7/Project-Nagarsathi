@@ -143,6 +143,21 @@ void main() {
         (en.wardZoneInspectHint, ne.wardZoneInspectHint),
         (en.wardZoneInspecting, ne.wardZoneInspecting),
         (en.wardZoneRings(2), ne.wardZoneRings(2)),
+        (en.navFeed, ne.navFeed),
+        (en.feedTitle, ne.feedTitle),
+        (en.feedSubtitle, ne.feedSubtitle),
+        (en.feedEmptyTitle, ne.feedEmptyTitle),
+        (en.feedEmptyBody, ne.feedEmptyBody),
+        (en.feedFilterAll, ne.feedFilterAll),
+        (en.feedFilterMyWard, ne.feedFilterMyWard),
+        (en.feedYou, ne.feedYou),
+        (en.feedCitizen, ne.feedCitizen),
+        (en.feedLoadFailed, ne.feedLoadFailed),
+        (en.feedJustNow, ne.feedJustNow),
+        (en.feedMinutesAgo(5), ne.feedMinutesAgo(5)),
+        (en.feedHoursAgo(2), ne.feedHoursAgo(2)),
+        (en.feedDaysAgo(3), ne.feedDaysAgo(3)),
+        (en.feedShareReport, ne.feedShareReport),
       ];
 
       for (final (e, n) in pairs) {

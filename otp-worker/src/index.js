@@ -19,6 +19,7 @@ import {
   encryptExportBundle,
   fetchUserExportData,
 } from "./export.js";
+import { createReportEditHandlers } from "./report_edits.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WINDOW_MS = 60 * 60 * 1000;
@@ -1672,6 +1673,12 @@ async function sendCitizenDeletionConfirmation(env, email, deleteAt) {
   if (!payload || payload.sent !== true) throw new Error("mail-failed");
 }
 
+const reportEdits = createReportEditHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  logger: console,
+});
+
 const citizenDeletion = createCitizenDeletionHandlers({
   jobsFor: (env) => createD1Jobs(env.DB),
   projectId: (env) => readServiceAccount(env)?.project_id || "",
@@ -1749,6 +1756,12 @@ export default {
     }
     if (url.pathname === "/request-data-export") {
       return requestDataExport(request, env);
+    }
+    if (url.pathname === "/reports/edit") {
+      return reportEdits.editReport(request, env);
+    }
+    if (url.pathname === "/reports/withdraw") {
+      return reportEdits.withdrawReport(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

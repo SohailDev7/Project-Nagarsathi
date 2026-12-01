@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
-import 'issue_category.dart';
 import '../utils/tracking_code.dart';
+import 'issue_category.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -81,7 +81,7 @@ class ReportDraft {
   /// Matches the counter on the details field.
   static const maxDescriptionLength = 500;
 
-  final ReportCategory? category;
+  final IssueCategory? category;
   final String description;
 
   /// Attachments in the order the citizen added them.
@@ -256,6 +256,11 @@ class SubmittedReport {
     this.updatedAt,
     this.revision = 0,
     this.cancellationReason,
+    this.reporterId,
+    this.authorName,
+    this.authorUsername,
+    this.authorPhotoUrl,
+    this.authorAvatarColor,
   });
 
   static const statusReported = 'reported';
@@ -324,6 +329,21 @@ class SubmittedReport {
   /// The author's optional note when they withdrew the report.
   final String? cancellationReason;
 
+  /// Firebase UID of the citizen who filed the report, when known.
+  final String? reporterId;
+
+  /// Display name of the citizen who filed the report, when stored.
+  final String? authorName;
+
+  /// `@username` of the citizen who filed the report, when stored.
+  final String? authorUsername;
+
+  /// Avatar URL of the citizen who filed the report, when stored.
+  final String? authorPhotoUrl;
+
+  /// Chosen [CitizenAvatarColor] key of the author, when stored.
+  final String? authorAvatarColor;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -368,6 +388,11 @@ class SubmittedReport {
     int? revision,
     String? cancellationReason,
     bool clearCancellationReason = false,
+    String? reporterId,
+    String? authorName,
+    String? authorUsername,
+    String? authorPhotoUrl,
+    String? authorAvatarColor,
   }) {
     return SubmittedReport(
       id: id,
@@ -389,6 +414,11 @@ class SubmittedReport {
       cancellationReason: clearCancellationReason
           ? null
           : (cancellationReason ?? this.cancellationReason),
+      reporterId: reporterId ?? this.reporterId,
+      authorName: authorName ?? this.authorName,
+      authorUsername: authorUsername ?? this.authorUsername,
+      authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
+      authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
     );
   }
 
@@ -412,6 +442,11 @@ class SubmittedReport {
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
     'revision': revision,
     'cancellationReason': cancellationReason,
+    'reporterId': reporterId,
+    'authorName': authorName,
+    'authorUsername': authorUsername,
+    'authorPhotoUrl': authorPhotoUrl,
+    'authorAvatarColor': authorAvatarColor,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -466,6 +501,21 @@ class SubmittedReport {
       revision: revision is num ? revision.toInt() : 0,
       cancellationReason: raw['cancellationReason'] is String
           ? raw['cancellationReason'] as String
+          : null,
+      reporterId: raw['reporterId'] is String
+          ? raw['reporterId'] as String
+          : null,
+      authorName: raw['authorName'] is String
+          ? raw['authorName'] as String
+          : null,
+      authorUsername: raw['authorUsername'] is String
+          ? raw['authorUsername'] as String
+          : null,
+      authorPhotoUrl: raw['authorPhotoUrl'] is String
+          ? raw['authorPhotoUrl'] as String
+          : null,
+      authorAvatarColor: raw['authorAvatarColor'] is String
+          ? raw['authorAvatarColor'] as String
           : null,
     );
   }

@@ -28,6 +28,7 @@ import '../widgets/ns_ward_picker.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'edit_profile_screen.dart';
 import 'edit_report_screen.dart';
+import 'feed_screen.dart';
 import 'map_screen.dart';
 import 'offline_reports_screen.dart';
 
@@ -43,6 +44,7 @@ class CitizenProfileScreen extends StatefulWidget {
     this.authService = const AuthService(),
     this.initialName,
     this.onOpenAccountMenu,
+    this.onOpenFeed,
     this.onProfileChanged,
   });
 
@@ -53,6 +55,9 @@ class CitizenProfileScreen extends StatefulWidget {
 
   /// Opens the account actions sheet (settings, sign out, delete profile).
   final VoidCallback? onOpenAccountMenu;
+
+  /// Opens the community feed after this screen pops.
+  final VoidCallback? onOpenFeed;
 
   /// Called with the new display name after a successful edit.
   final ValueChanged<String>? onProfileChanged;
@@ -177,18 +182,15 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     }
   }
 
-  /// Withdraws a report, asking for the optional reason first.
+  /// Withdraws (deletes) a report after the citizen confirms.
   Future<void> _withdrawReport(SubmittedReport report) async {
     HapticFeedback.selectionClick();
-    final result = await showReportWithdrawSheet(context, report);
-    if (result == null || !mounted) return;
+    final confirmed = await showReportWithdrawSheet(context, report);
+    if (confirmed != true || !mounted) return;
 
     setState(() => _busyReportId = report.id);
     try {
-      await ReportService.instance.withdrawReport(
-        report.id,
-        reason: result.reason,
-      );
+      await ReportService.instance.withdrawReport(report.id);
       if (!mounted) return;
       _showReportMessage(context.l10n.reportWithdrawn);
       await _loadReports();
@@ -332,24 +334,26 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     }
   }
 
-  void _comingSoon() {
+  Future<void> _openFeed() async {
     HapticFeedback.selectionClick();
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.comingSoon),
-          duration: const Duration(milliseconds: 1600),
-        ),
-      );
+    if (widget.onOpenFeed != null) {
+      final openFeed = widget.onOpenFeed!;
+      Navigator.of(context).pop();
+      openFeed();
+      return;
+    }
+    await Navigator.of(
+      context,
+    ).pushReplacement(NsPageRoute<void>(builder: (_) => const FeedScreen()));
   }
 
   Future<void> _openMap() async {
     HapticFeedback.selectionClick();
-    await Navigator.of(
-      context,
-    ).push(NsPageRoute<void>(builder: (_) => const MapScreen()));
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => MapScreen(onOpenFeed: _openFeed),
+      ),
+    );
   }
 
   /// Shows what is still unsent on this phone, then refreshes the count.
@@ -365,13 +369,13 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   void _onNavSelected(int index) {
     switch (index) {
       case 0:
-        Navigator.of(context).maybePop();
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      case 1:
+        _openFeed();
       case 2:
         _openMap();
       case 3:
         break;
-      default:
-        _comingSoon();
     }
   }
 
@@ -1256,7 +1260,7 @@ class _ReportActivityCard extends StatelessWidget {
                   child: NsOutlineButton(
                     key: Key('report-withdraw-${report.id}'),
                     label: strings.reportWithdraw,
-                    icon: Icons.undo_rounded,
+                    icon: Icons.delete_outline_rounded,
                     height: 40,
                     tone: NsOutlineTone.danger,
                     onPressed: busy ? null : onWithdraw,
