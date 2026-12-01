@@ -9,31 +9,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/wards_catalog.dart';
 import '../l10n/app_strings.dart';
+import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
+import '../models/civic_report.dart';
+import '../models/issue_category.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
 import '../services/profile_service.dart';
+import '../services/report_service.dart';
 import '../services/session_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
+import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_pressable.dart';
+import '../widgets/ns_profile_setup_dialog.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
+import '../widgets/ns_ward_picker.dart';
 import '../widgets/update_dialog.dart';
-import 'delete_profile_screen.dart';
+import 'citizen_profile_screen.dart';
+import 'feed_screen.dart';
 import 'login_screen.dart';
-import 'profile_screen.dart';
+import 'map_screen.dart';
+import 'report_issue_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -67,24 +76,103 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _email;
   String? _version;
   CitizenLocation? _location;
+  CitizenAvatarColor _avatarColor = CitizenAvatarColor.fallback;
+  bool _avatarLoaded = false;
   bool _locating = false;
   bool _locationAsked = false;
   bool _checkingForUpdate = false;
 
+  /// Set once the profile dialog has answered the remember-me question, so the
+  /// standalone remember-me popup is not shown a second time.
+  bool _rememberAnsweredInProfile = false;
+  bool _rememberFromProfile = false;
+
   @override
   void initState() {
     super.initState();
+    // Send anything filed while offline as soon as the app is back.
+    unawaited(ReportService.instance.flushPending());
     _name = widget.initialName;
     _email = widget.initialEmail;
     _loadProfile();
     ProfileService.instance.loadProfile(fallbackName: widget.initialName);
     _loadVersion();
-    _restoreLocation();
-    if (widget.showRememberMePrompt) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _maybePromptRememberMe();
-      });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _maybeCompleteProfile();
+      if (!mounted) return;
+
+      // Citizens who did not see the profile dialog are asked about remembering
+      // right away; waiting behind the ward prompt made the notification feel
+      // like it arrived late.
+      if (widget.showRememberMePrompt && !_rememberAnsweredInProfile) {
+        await _maybePromptRememberMe();
+        if (!mounted) return;
+      }
+
+      // Ask for the ward only once the profile is done, so the system location
+      // prompt never appears behind a dialog.
+      await _restoreLocation();
+      if (!mounted || !widget.showRememberMePrompt) return;
+      if (_rememberAnsweredInProfile && _rememberFromProfile) {
+        await _offerAppLock();
+      }
+    });
+  }
+
+  /// Asks brand-new citizens (and anyone who signed in before the profile
+  /// step existed) for the name, unique username and optional phone that the
+  /// shortened sign-up no longer collects.
+  Future<void> _maybeCompleteProfile() async {
+    if (!AuthService.isConfigured) return;
+
+    User? user;
+    try {
+      user = FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return;
     }
+    if (user == null) return;
+
+    final Map<String, dynamic>? profile;
+    try {
+      profile = await const AuthService().loadCitizenProfile();
+    } catch (_) {
+      // Network or rules failure: do not block the citizen behind a form we
+      // cannot save.
+      return;
+    }
+    if (!mounted) return;
+
+    final name = (profile?['name'] as String?)?.trim() ?? '';
+    final username = (profile?['username'] as String?)?.trim() ?? '';
+    if (name.isNotEmpty && username.isNotEmpty) return;
+
+    final result = await showProfileSetupDialog(
+      context: context,
+      profile: profile,
+      onSignOut: _signOut,
+    );
+    if (!mounted || result == null || result.name.isEmpty) return;
+
+    // First-time citizens choose "Remember me" inside this same dialog, so
+    // persist it here and keep the separate popup from appearing.
+    _rememberAnsweredInProfile = true;
+    _rememberFromProfile = result.rememberMe;
+    await const SessionService().saveRememberMe(result.rememberMe);
+    if (!result.rememberMe) {
+      await const SessionService().saveAppLock(false);
+    }
+
+    if (!mounted) return;
+    setState(() => _name = result.name);
+  }
+
+  /// Offers to protect the remembered session with the device lock once the
+  /// profile dialog (or the remember-me popup) has enabled remembering.
+  Future<void> _offerAppLock() async {
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    await showAppLockOffer(context: context);
   }
 
   Future<void> _maybePromptRememberMe() async {
@@ -98,9 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Remember me is now on. Offer the device-lock layer while the choice is
     // still fresh, but never insist: a user can enable it later in Settings.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    if (!mounted) return;
-    await showAppLockOffer(context: context);
+    await _offerAppLock();
   }
 
   @override
@@ -109,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile({bool force = false}) async {
     if (!AuthService.isConfigured && widget.initialName == null) return;
     try {
       String? cachedName;
@@ -156,6 +242,24 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
 
+      if (user != null && (!_avatarLoaded || force)) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get();
+          final stored = CitizenAvatarColor.fromKey(doc.data()?['avatarColor']);
+          if (mounted) {
+            setState(() {
+              _avatarColor = stored;
+              _avatarLoaded = true;
+            });
+          }
+        } catch (_) {
+          // Keep the default colour when the profile cannot be read.
+        }
+      }
+
       if (!mounted) return;
       if (name != null && name.isNotEmpty) {
         setState(() {
@@ -194,9 +298,14 @@ class _HomeScreenState extends State<HomeScreen> {
     // have no location plugins), so leave the pill as "Set your location".
     if (!AuthService.isConfigured) return;
 
-    // First visit on this account: ask for permission, then confirm the ward.
+    // Ask once per install: after a decline or a failed read the citizen starts
+    // detection from the location pill instead of being prompted every launch.
     if (_locationAsked) return;
+    if (await const SessionService().loadLocationPrompted()) return;
+    if (!mounted) return;
     _locationAsked = true;
+    await const SessionService().saveLocationPrompted();
+    if (!mounted) return;
     await _detectLocation();
   }
 
@@ -218,6 +327,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() => _locating = false);
       _showMessage(error.message);
+      // Never leave the citizen stuck: let them pick the ward by hand.
+      await _offerWardPicker();
       return;
     } catch (_) {
       // No platform plugin (widget tests) or an unexpected platform error.
@@ -240,9 +351,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     if (confirmed != true) {
       _showMessage(context.l10n.wardNotConfirmed);
+      await _offerWardPicker(
+        initialMunicipality: location.municipality,
+        fix: (latitude: location.latitude, longitude: location.longitude),
+      );
       return;
     }
 
+    await _applyLocation(location);
+  }
+
+  /// Saves a confirmed or hand-picked ward and reports the outcome.
+  Future<void> _applyLocation(CitizenLocation location) async {
     setState(() => _location = location);
     final saved = await const AuthService().saveLocation(location);
     if (!mounted) return;
@@ -255,6 +375,24 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       _showMessage(strings.wardSyncFailed);
     }
+  }
+
+  /// Manual fallback for reverse geocoders that omit the ward name, which is
+  /// common on Nepali addresses. The citizen picks their ward and it is saved
+  /// exactly like a detected one.
+  Future<void> _offerWardPicker({
+    String? initialMunicipality,
+    ({double latitude, double longitude})? fix,
+  }) async {
+    final lastFix = fix ?? await widget.locationService.lastKnownFix();
+    if (!mounted) return;
+    final picked = await showWardPicker(
+      context,
+      initialMunicipality: initialMunicipality ?? _location?.municipality,
+      fix: lastFix,
+    );
+    if (picked == null || !mounted) return;
+    await _applyLocation(picked);
   }
 
   void _showMessage(String message) {
@@ -311,6 +449,21 @@ class _HomeScreenState extends State<HomeScreen> {
         .toUpperCase();
   }
 
+  void _onNavSelected(int index) {
+    switch (index) {
+      case 0:
+        break;
+      case 1:
+        _openFeed();
+      case 2:
+        _openMap();
+      case 3:
+        _openProfile();
+      default:
+        _comingSoon();
+    }
+  }
+
   void _comingSoon() {
     HapticFeedback.selectionClick();
     final messenger = ScaffoldMessenger.of(context);
@@ -323,11 +476,46 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openProfileScreen() {
+  Future<void> _openFeed() async {
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => FeedScreen(
+          onOpenMap: _openMap,
+          onOpenProfile: _openProfile,
+        ),
+      ),
     );
+  }
+
+  Future<void> _openMap() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => MapScreen(
+          onOpenFeed: _openFeed,
+          onOpenProfile: _openProfile,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openProfile() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => CitizenProfileScreen(
+          initialName: _name,
+          onOpenAccountMenu: _showAccountSheet,
+          onOpenFeed: _openFeed,
+          onProfileChanged: (name) {
+            if (mounted) setState(() => _name = name);
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _loadProfile(force: true);
   }
 
   Future<void> _showAccountSheet() async {
@@ -368,34 +556,24 @@ class _HomeScreenState extends State<HomeScreen> {
         name: displayName,
         email: context.l10n.citizenAccount,
         initials: _initials,
+        avatarColor: _avatarColor,
         profile: liveProfile,
         version: _version,
         onSignOut: () {
           Navigator.of(sheetContext).pop();
           _signOut();
         },
-        onDeleteProfile: () {
-          Navigator.of(sheetContext).pop();
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  DeleteProfileScreen(authService: widget.authService),
-            ),
-          );
-        },
         checkingForUpdate: _checkingForUpdate,
         onCheckForUpdates: () {
           Navigator.of(sheetContext).pop();
           _checkForUpdates();
         },
-        onOpenProfile: () {
-          Navigator.of(sheetContext).pop();
-          _openProfileScreen();
-        },
         onOpenSettings: () {
           Navigator.of(sheetContext).pop();
           Navigator.of(context).push(
-            NsPageRoute<void>(builder: (_) => const SettingsScreen()),
+            NsPageRoute<void>(
+              builder: (_) => SettingsScreen(authService: widget.authService),
+            ),
           );
         },
       ),
@@ -431,10 +609,9 @@ class _HomeScreenState extends State<HomeScreen> {
             _location?.label ?? wardLabel ?? strings.setYourLocation;
 
         return Scaffold(
-          bottomNavigationBar: _BottomNavBar(
-            onHome: () {},
-            onComingSoon: _comingSoon,
-            onProfile: _showAccountSheet,
+          bottomNavigationBar: NsBottomNav(
+            activeIndex: 0,
+            onSelect: _onNavSelected,
           ),
           body: NsBackground(
             ambientGlow: true,
@@ -465,18 +642,21 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: 20),
-                          _ReportHero(onTap: _comingSoon),
+                          _ReportHero(onTap: () => _openReportWizard()),
                           const SizedBox(height: 26),
                           _SectionTitle(strings.reportInOneTap),
                           const SizedBox(height: 12),
-                          _CategoryRow(onTap: _comingSoon),
+                          _CategoryRow(
+                            onSelect: (category) =>
+                                _openReportWizard(category: category),
+                          ),
                           const SizedBox(height: 26),
                           _SectionTitle(
                             savedHomeWard == null
                                 ? strings.aroundYou
                                 : '${strings.aroundYou} · Ward $savedHomeWard',
                             action: strings.seeAll,
-                            onAction: _comingSoon,
+                            onAction: _openFeed,
                           ),
                           const SizedBox(height: 12),
                           _ReportList(
@@ -507,6 +687,27 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// Opens the guided report wizard, optionally with a category already picked
+  /// from the home feed. The ward comes from the confirmed location or profile,
+  /// so the report is routed without asking again.
+  Future<void> _openReportWizard({ReportCategory? category}) async {
+    HapticFeedback.selectionClick();
+    final profile = ProfileService.instance.notifier.value;
+    await Navigator.of(context).push<bool>(
+      NsPageRoute<bool>(
+        builder: (_) => ReportIssueScreen(
+          initialCategory: category == null
+              ? null
+              : IssueCategory.fromReportCategory(category),
+          ward: _location?.ward ?? profile?.homeWard,
+          municipality: _location?.municipality,
+          latitude: _location?.latitude,
+          longitude: _location?.longitude,
+        ),
+      ),
     );
   }
 
@@ -548,13 +749,13 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(width: 8),
         _RoundIconButton(
           icon: Icons.notifications_none_rounded,
-          showDot: true,
           onTap: _comingSoon,
         ),
         const SizedBox(width: 8),
         _AvatarButton(
           key: const Key('home-avatar'),
           initials: _initials,
+          color: _avatarColor,
           profile: profile,
           onTap: _showAccountSheet,
         ),
@@ -928,22 +1129,30 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({required this.onTap});
+  const _CategoryRow({required this.onSelect});
 
-  final VoidCallback onTap;
+  final ValueChanged<ReportCategory> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final categories = [
-      (Icons.construction_rounded, strings.categoryRoads, AppColors.sun),
+      (ReportCategory.pothole, strings.categoryRoads, AppColors.sun),
       (
-        Icons.delete_outline_rounded,
+        ReportCategory.waste,
         strings.categoryGarbage,
         AppColors.primary,
       ),
-      (Icons.lightbulb_outline_rounded, strings.categoryLights, AppColors.sky),
-      (Icons.water_drop_outlined, strings.categoryWaterHero, AppColors.sky),
+      (
+        ReportCategory.streetlight,
+        strings.categoryLights,
+        AppColors.sky,
+      ),
+      (
+        ReportCategory.water,
+        strings.categoryWaterHero,
+        AppColors.sky,
+      ),
     ];
 
     return Row(
@@ -952,10 +1161,10 @@ class _CategoryRow extends StatelessWidget {
           if (index > 0) const SizedBox(width: 9),
           Expanded(
             child: _CategoryTile(
-              icon: categories[index].$1,
+              icon: categories[index].$1.icon,
               label: categories[index].$2,
               tint: categories[index].$3,
-              onTap: onTap,
+              onTap: () => onSelect(categories[index].$1),
             ),
           ),
         ],
@@ -1131,7 +1340,8 @@ class _ReportList extends StatelessWidget {
           _ReportRow(
             icon: filtered[index].icon,
             title: filtered[index].title,
-            subtitle: filtered[index].isCurrentUserAuthor &&
+            subtitle:
+                filtered[index].isCurrentUserAuthor &&
                     profile != null &&
                     profile!.displayName.trim().isNotEmpty
                 ? '${profile!.displayName.trim()} · ${filtered[index].subtitle}'
@@ -1242,15 +1452,10 @@ class _ReportRow extends StatelessWidget {
 }
 
 class _RoundIconButton extends StatelessWidget {
-  const _RoundIconButton({
-    required this.icon,
-    required this.onTap,
-    this.showDot = false,
-  });
+  const _RoundIconButton({required this.icon, required this.onTap});
 
   final IconData icon;
   final VoidCallback onTap;
-  final bool showDot;
 
   @override
   Widget build(BuildContext context) {
@@ -1264,31 +1469,13 @@ class _RoundIconButton extends StatelessWidget {
         child: Container(
           width: 40,
           height: 40,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: tokens.surface,
             shape: BoxShape.circle,
             border: Border.all(color: tokens.border, width: 1.5),
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(icon, size: 19, color: tokens.heading),
-              if (showDot)
-                Positioned(
-                  top: 9,
-                  right: 10,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: tokens.errorBorder,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: tokens.surface, width: 1.4),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          child: Icon(icon, size: 19, color: tokens.heading),
         ),
       ),
     );
@@ -1299,11 +1486,13 @@ class _AvatarButton extends StatelessWidget {
   const _AvatarButton({
     super.key,
     required this.initials,
+    required this.color,
     required this.onTap,
     this.profile,
   });
 
   final String initials;
+  final CitizenAvatarColor color;
   final VoidCallback onTap;
   final UserProfile? profile;
 
@@ -1315,168 +1504,10 @@ class _AvatarButton extends StatelessWidget {
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: NsUserAvatar(
+          initials: initials,
+          color: color,
           profile: profile,
           size: 40,
-          fallbackInitials: initials,
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomNavBar extends StatelessWidget {
-  const _BottomNavBar({
-    required this.onHome,
-    required this.onComingSoon,
-    required this.onProfile,
-  });
-
-  final VoidCallback onHome;
-  final VoidCallback onComingSoon;
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // Floating plate instead of a flat edge-to-edge strip: it picks up the
-    // login screen's rounded, chunky surfaces and lifts off the dark page.
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.85),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.08),
-                offset: const Offset(0, 8),
-                blurRadius: 22,
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(6),
-          child: Row(
-            children: [
-              _NavItem(
-                icon: Icons.home_rounded,
-                label: strings.navHome,
-                active: true,
-                onTap: onHome,
-              ),
-              _NavItem(
-                icon: Icons.assignment_outlined,
-                activeIcon: Icons.assignment_rounded,
-                label: strings.navReports,
-                active: false,
-                onTap: onComingSoon,
-              ),
-              _NavItem(
-                icon: Icons.map_outlined,
-                activeIcon: Icons.map_rounded,
-                label: strings.navMap,
-                active: false,
-                onTap: onComingSoon,
-              ),
-              _NavItem(
-                icon: Icons.person_outline_rounded,
-                activeIcon: Icons.person_rounded,
-                label: strings.navProfile,
-                active: false,
-                onTap: onProfile,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.activeIcon,
-  });
-
-  final IconData icon;
-  final IconData? activeIcon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = active ? tokens.accentText : tokens.muted;
-
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: active,
-        label: label,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOut,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 17,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: active ? tokens.mint : Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: active
-                            ? AppColors.primary.withValues(
-                                alpha: isDark ? 0.65 : 0.4,
-                              )
-                            : Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Icon(
-                      active ? (activeIcon ?? icon) : icon,
-                      size: 21,
-                      color: color,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: active ? FontWeight.w900 : FontWeight.w700,
-                      color: color,
-                      letterSpacing: 0.1,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -1488,10 +1519,9 @@ class _AccountSheet extends StatelessWidget {
     required this.name,
     required this.email,
     required this.initials,
+    required this.avatarColor,
     required this.onSignOut,
-    required this.onDeleteProfile,
     required this.onCheckForUpdates,
-    required this.onOpenProfile,
     required this.onOpenSettings,
     required this.checkingForUpdate,
     this.profile,
@@ -1501,12 +1531,11 @@ class _AccountSheet extends StatelessWidget {
   final String name;
   final String email;
   final String initials;
+  final CitizenAvatarColor avatarColor;
   final UserProfile? profile;
   final String? version;
   final VoidCallback onSignOut;
-  final VoidCallback onDeleteProfile;
   final VoidCallback onCheckForUpdates;
-  final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
 
@@ -1527,6 +1556,7 @@ class _AccountSheet extends StatelessWidget {
               children: [
                 NsUserAvatar(
                   profile: profile,
+                  color: avatarColor,
                   size: 50,
                   fallbackInitials: initials,
                 ),
@@ -1566,13 +1596,6 @@ class _AccountSheet extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             NsOutlineButton(
-              key: const Key('open-profile-settings'),
-              label: 'Edit profile',
-              icon: Icons.person_outline_rounded,
-              onPressed: onOpenProfile,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
               label: checkingForUpdate
                   ? '${strings.checkForUpdates}…'
                   : strings.checkForUpdates,
@@ -1592,14 +1615,6 @@ class _AccountSheet extends StatelessWidget {
               icon: Icons.logout_rounded,
               tone: NsOutlineTone.danger,
               onPressed: onSignOut,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
-              key: const Key('delete-my-profile'),
-              label: 'Delete my profile',
-              icon: Icons.person_remove_outlined,
-              tone: NsOutlineTone.danger,
-              onPressed: onDeleteProfile,
             ),
             if (version != null) ...[
               const SizedBox(height: 12),

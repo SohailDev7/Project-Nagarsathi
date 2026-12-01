@@ -1,6 +1,3 @@
-import 'dart:typed_data';
-
-import 'package:crop_your_image/crop_your_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +6,7 @@ import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
+import '../widgets/ns_avatar_photo.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_outline_button.dart';
@@ -17,10 +15,10 @@ import '../widgets/ns_text_field.dart';
 import '../widgets/ns_user_avatar.dart';
 
 /// Citizen profile & preferences screen covering:
-/// - US-09: Display name (3–40 chars, profanity-checked), JPEG/PNG <= 5MB
+/// - US-09: Display name (3–40 chars, profanity-checked), JPEG/PNG/WebP <= 5MB
 ///   circular-cropped avatar, and reset to default icon.
 /// - US-10: Home ward dropdown with landmarks and multi-select notification
-///   channels (Push, SMS, Email).
+///   channels (Push, Email).
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
@@ -41,8 +39,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _nameFormKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
 
-  ProfileService get _service => widget.profileService ?? ProfileService.instance;
-  ImagePicker get _picker => widget.imagePicker ?? ImagePicker();
+  ProfileService get _service =>
+      widget.profileService ?? ProfileService.instance;
 
   int? _selectedWard;
   Set<NotificationChannel> _selectedChannels = {NotificationChannel.push};
@@ -91,62 +89,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _pickAndCropPhoto() async {
     if (_savingPhoto) return;
 
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: NsColors.of(context).surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_rounded),
-              title: const Text('Choose from gallery'),
-              subtitle: const Text('JPEG or PNG up to 5 MB'),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_rounded),
-              title: const Text('Take a photo'),
-              subtitle: const Text('JPEG or PNG up to 5 MB'),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-            ),
-          ],
-        ),
-      ),
+    final croppedBytes = await pickAvatarPhoto(
+      context,
+      picker: widget.imagePicker,
     );
-    if (source == null || !mounted) return;
+    if (croppedBytes == null || !mounted) return;
 
+    setState(() => _savingPhoto = true);
     try {
-      final picked = await _picker.pickImage(source: source);
-      if (picked == null || !mounted) return;
-
-      final bytes = await picked.readAsBytes();
-      final fileError = Validators.validateAvatarFile(
-        fileName: picked.name.isNotEmpty ? picked.name : picked.path,
-        byteLength: bytes.length,
-      );
-      if (fileError != null) {
-        _showSnack(fileError);
-        return;
-      }
-
-      if (!mounted) return;
-      final croppedBytes = await Navigator.of(context).push<Uint8List>(
-        MaterialPageRoute<Uint8List>(
-          fullscreenDialog: true,
-          builder: (_) => _AvatarCropPage(imageBytes: bytes),
-        ),
-      );
-      if (croppedBytes == null || !mounted) return;
-
-      setState(() => _savingPhoto = true);
       await _service.saveAvatarBytes(croppedBytes);
-      if (!mounted) return;
       _showSnack('Profile photo updated.');
+    } on AvatarUploadException {
+      _showSnack(
+        'Photo saved on this device, but the cloud upload failed. '
+        'Check your connection and try again.',
+      );
     } catch (_) {
       _showSnack('Could not update profile photo. Please try again.');
     } finally {
@@ -175,7 +132,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _savingName = true);
     try {
       await _service.updateDisplayName(_nameController.text);
-      _showSnack('Display name updated across your profile, posts, and comments.');
+      _showSnack(
+        'Display name updated across your profile, posts, and comments.',
+      );
     } on ArgumentError catch (e) {
       _showSnack('${e.message}');
     } catch (_) {
@@ -197,8 +156,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final ward = WardsCatalog.byNumber(_selectedWard);
       await _service.updatePreferences(
         homeWard: _selectedWard,
-        homeMunicipality:
-            ward?.municipality ?? 'Kathmandu Metropolitan City',
+        homeMunicipality: ward?.municipality ?? 'Kathmandu Metropolitan City',
         notificationChannels: _selectedChannels,
       );
       _showSnack('Home ward and notification preferences saved.');
@@ -269,8 +227,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   NsOutlineButton(
                                     label: 'Reset avatar',
                                     icon: Icons.refresh_rounded,
-                                    onPressed:
-                                        hasCustomAvatar && !_savingPhoto
+                                    onPressed: hasCustomAvatar && !_savingPhoto
                                         ? _resetAvatar
                                         : null,
                                   ),
@@ -375,7 +332,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               child: CheckboxListTile(
                                 key: Key('channel-checkbox-${channel.key}'),
                                 contentPadding: EdgeInsets.zero,
-                                controlAffinity: ListTileControlAffinity.leading,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
                                 title: Text(
                                   channel.label,
                                   style: TextStyle(
@@ -413,67 +371,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             },
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AvatarCropPage extends StatefulWidget {
-  const _AvatarCropPage({required this.imageBytes});
-
-  final Uint8List imageBytes;
-
-  @override
-  State<_AvatarCropPage> createState() => _AvatarCropPageState();
-}
-
-class _AvatarCropPageState extends State<_AvatarCropPage> {
-  final _cropController = CropController();
-  bool _cropping = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Crop Profile Photo'),
-        actions: [
-          TextButton(
-            onPressed: _cropping
-                ? null
-                : () {
-                    setState(() => _cropping = true);
-                    _cropController.crop();
-                  },
-            child: _cropping
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text(
-                    'Done',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-          ),
-        ],
-      ),
-      body: Crop(
-        controller: _cropController,
-        image: widget.imageBytes,
-        withCircleUi: true,
-        aspectRatio: 1,
-        onCropped: (result) {
-          if (!mounted) return;
-          switch (result) {
-            case CropSuccess(:final croppedImage):
-              Navigator.of(context).pop(croppedImage);
-            case CropFailure():
-              setState(() => _cropping = false);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Could not crop this image.')),
-              );
-          }
-        },
       ),
     );
   }
