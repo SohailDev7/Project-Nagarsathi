@@ -270,6 +270,13 @@ abstract class AppStrings {
 
   // ── Map ───────────────────────────────────────────────────────────────────
   String get mapUnavailable;
+  String get mapMyWard;
+  String get mapCurrentWard;
+  String get mapFindingYou;
+  String get mapNoWardHere;
+  String get mapWardUnknown;
+  String get mapLocateMe;
+  String mapWardValue(int ward);
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
@@ -387,6 +394,9 @@ abstract class AppStrings {
   String get reportLocationChange;
   String get reportLocationPickerTitle;
   String get reportLocationPickerHelp;
+  String get reportLandmarkSearchHint;
+  String get reportLandmarkSearchEmpty;
+  String get reportLandmarkSearchFailed;
   String get reportLocationCurrent;
   String get reportLocationConfirm;
   String get reportLocationLocating;
@@ -1111,6 +1121,20 @@ class EnglishStrings extends AppStrings {
   String get mapUnavailable =>
       'The map needs a connection right now. Check your network and open the Map tab again.';
   @override
+  String get mapMyWard => 'My ward';
+  @override
+  String get mapCurrentWard => 'Current ward';
+  @override
+  String get mapFindingYou => 'Finding you…';
+  @override
+  String get mapNoWardHere => 'No ward here';
+  @override
+  String get mapWardUnknown => 'Not set yet';
+  @override
+  String get mapLocateMe => 'Show my location';
+  @override
+  String mapWardValue(int ward) => 'Ward $ward';
+  @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
   String get communityReporting => 'COMMUNITY REPORTING';
@@ -1324,6 +1348,14 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportLocationPickerHelp =>
       'Drag the map so the pin sits on the problem, then use this spot.';
+  @override
+  String get reportLandmarkSearchHint => 'Search a landmark or area';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'No place found. Try a nearby landmark, or move the pin.';
+  @override
+  String get reportLandmarkSearchFailed =>
+      "Search isn't available right now. Move the pin to the spot instead.";
   @override
   String get reportLocationCurrent => 'Use my current location';
   @override
@@ -2486,6 +2518,20 @@ class NepaliStrings extends AppStrings {
   String get mapUnavailable =>
       'नक्सा अहिले इन्टरनेट बिना देखिँदैन। सञ्जाल जाँच गरेर नक्सा ट्याब फेरि खोल्नुहोस्।';
   @override
+  String get mapMyWard => 'मेरो वडा';
+  @override
+  String get mapCurrentWard => 'हालको वडा';
+  @override
+  String get mapFindingYou => 'तपाईंको स्थान खोजिँदै…';
+  @override
+  String get mapNoWardHere => 'वडा भेटिएन';
+  @override
+  String get mapWardUnknown => 'अझै तोकिएको छैन';
+  @override
+  String get mapLocateMe => 'मेरो स्थान देखाउनुहोस्';
+  @override
+  String mapWardValue(int ward) => 'वडा ${AppLocale.ne.formatDigits(ward)}';
+  @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override
   String get communityReporting => 'सामुदायिक रिपोर्टिङ';
@@ -2534,8 +2580,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportTimeBadge => '२ मिनेटभित्र';
   @override
-  String reportStepOf(int step) =>
-      'चरण ${AppLocale.ne.formatDigits(step)} / ४';
+  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ४';
   @override
   String get reportStepCategory => 'वर्ग';
   @override
@@ -2703,6 +2748,14 @@ class NepaliStrings extends AppStrings {
   String get reportLocationPickerHelp =>
       'नक्सा सारेर पिन समस्यामा राख्नुहोस्, त्यसपछि यही स्थान प्रयोग गर्नुहोस्।';
   @override
+  String get reportLandmarkSearchHint => 'चिनारी वा क्षेत्र खोज्नुहोस्';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'कुनै स्थान भेटिएन। नजिकैको चिनारी खोज्नुहोस् वा पिन सार्नुहोस्।';
+  @override
+  String get reportLandmarkSearchFailed =>
+      'अहिले खोजी उपलब्ध छैन। पिन सारेर स्थान राख्नुहोस्।';
+  @override
   String get reportLocationCurrent => 'मेरो हालको स्थान प्रयोग गर्नुहोस्';
   @override
   String get reportLocationConfirm => 'यही स्थान प्रयोग गर्नुहोस्';
@@ -2730,8 +2783,7 @@ class NepaliStrings extends AppStrings {
   String get offlineReportsEmpty =>
       'पठाउन बाँकी केही छैन। इन्टरनेट बिना पठाएका रिपोर्टहरू यहाँ देखिन्छन्।';
   @override
-  String offlineReportsWaiting(int count) =>
-      '$count रिपोर्ट पठाउन बाँकी';
+  String offlineReportsWaiting(int count) => '$count रिपोर्ट पठाउन बाँकी';
   @override
   String get offlineReportsSendNow => 'अहिले पठाउनुहोस्';
   @override
@@ -2805,7 +2857,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get feedCitizen => 'नागरिक';
   @override
-  String get feedLoadFailed => 'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
+  String get feedLoadFailed =>
+      'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
   @override
   String get feedJustNow => 'अहिले भर्खर';
   @override

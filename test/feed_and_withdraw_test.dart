@@ -8,10 +8,10 @@ import 'package:projectnagarsathi/theme/app_theme.dart';
 import 'package:projectnagarsathi/widgets/ns_user_avatar.dart';
 
 class _FakeFeedReportService extends ReportService {
-  _FakeFeedReportService(this.items, {this.uid = 'user_a'});
+  _FakeFeedReportService(this.items);
 
   final List<SubmittedReport> items;
-  final String uid;
+  final String uid = 'user_a';
   final List<String> deletedIds = [];
 
   @override
@@ -25,8 +25,13 @@ class _FakeFeedReportService extends ReportService {
   Future<SubmittedReport> withdrawReport(String id, {String? reason}) async {
     deletedIds.add(id);
     final index = items.indexWhere((item) => item.id == id);
-    final report = items.removeAt(index);
-    return report.copyWith(status: SubmittedReport.statusCancelled);
+    final withdrawn = index == -1 ? items.first : items[index];
+    items.removeWhere((item) => item.id == id);
+    return withdrawn.copyWith(
+      status: SubmittedReport.statusCancelled,
+      cancellationReason: reason,
+      clearCancellationReason: reason == null,
+    );
   }
 }
 
