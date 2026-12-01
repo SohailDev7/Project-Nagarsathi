@@ -15,10 +15,23 @@ Firebase custom token so the app can call `signInWithCustomToken`.
 | `POST /cancel-citizen-deletion` | `{ "confirm": true }` | `{ status: "active" }` |
 | `POST /request-data-export` | `Authorization: Bearer <firebaseIdToken>`, `{ "locale": "en\|ne" }` | `{ exportId, status, email, formats, reportCount, commentCount, requestedAt, expiresAt, deliverySlaMinutes: 15 }`. `status` is `sent` when the email went out, or `processing` when it was queued for the 5-minute delivery retry. |
 | `GET /data-export/download?token=...` | Encrypted AES-256-GCM token (`&format=zip\|json\|pdf`) | Encrypted-at-rest ZIP (JSON + PDF), JSON, or PDF download; expires in 48 hours |
+| `POST /reports/edit` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "category", "description", "photos": [{ "url", "thumbnailUrl" }] }` | `{ report: { id, status, revision, updatedAt, photoUrls, photoThumbnails } }` |
+| `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
 
 The two `/admin/*` endpoints require an `Authorization: Bearer <Firebase ID token>`
 header from a verified super-admin (or an active staff manager) and are used by
 the Ward Officer Management screen.
+
+`/reports/edit` and `/reports/withdraw` implement US-19. Firestore rules refuse
+every client update of `reports`, so these endpoints are the only way an author
+can revise or withdraw a filing. Each one derives the citizen from a verified
+ID token, reads the stored report, and refuses the change unless the caller is
+the reporter and the status is still `reported` (the ward has not accepted it).
+The write is committed with the document's `updateTime` as a precondition, so a
+ward transition that lands mid-request answers `409` instead of being
+overwritten; the revision is incremented and `updatedAt` is a server timestamp.
+Category and desk are resolved on the server, and photos must be HTTPS
+Cloudinary delivery URLs (at most five).
 
 `/request-data-export` builds the JSON + PDF bundle, encrypts it at rest in
 `data_exports`, and emails the download link to the citizen's registered
