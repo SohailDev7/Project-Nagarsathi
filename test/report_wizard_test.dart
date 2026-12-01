@@ -31,7 +31,6 @@ ReportMedia _video(String path) => ReportMedia(
 Future<void> _pumpWizard(
   WidgetTester tester, {
   ReportService? service,
-  ReportCategory? initialCategory,
   Brightness brightness = Brightness.light,
   IssueCategory? initialCategory,
 }) async {
@@ -227,7 +226,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.streetlight,
+          category: IssueCategory.streetlight,
           description: 'Street light outside the ward office stays off',
           media: [_photo('a.png')],
           ward: 10,
@@ -257,7 +256,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         ReportService.draftKey: jsonEncode(
           ReportDraft(
-            category: ReportCategory.sewer,
+            category: IssueCategory.sewer,
             description: 'Drain is blocked and spilling onto the lane',
             media: [
               _photo('a.png'),
@@ -281,11 +280,13 @@ void main() {
     });
   }
 
-  testWidgets('editing the ward returns straight to the review', (tester) async {
+  testWidgets('the location step is a map with one landmark search', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.streetlight,
+          category: IssueCategory.streetlight,
           description: 'Street light outside the ward office stays off',
           media: [_photo('a.png')],
           ward: 10,
@@ -297,15 +298,16 @@ void main() {
     await tester.tap(find.byKey(const Key('report-edit-location')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('report-ward')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('report-ward')), '12');
-    await tester.pumpAndSettle();
+    // The ward and municipality boxes are gone; one search bar holds the map.
+    expect(find.byKey(const Key('report-location-search')), findsOneWidget);
+    expect(find.byKey(const Key('report-ward')), findsNothing);
+    expect(find.byKey(const Key('report-municipality')), findsNothing);
 
     expect(find.text('Back to review'), findsOneWidget);
     await tester.tap(find.byKey(const Key('report-continue')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ward 12'), findsOneWidget);
+    expect(find.text('Ward 10'), findsOneWidget);
   });
 
   testWidgets('the success screen shows the tracking id and privacy note', (
@@ -315,7 +317,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
-          category: ReportCategory.waste,
+          category: IssueCategory.waste,
           description: 'Overflowing bin outside the tea shop on the corner',
           media: [_photo('bin.png')],
           ward: 10,
