@@ -1,36 +1,44 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/citizen_location.dart';
+import '../models/civic_report.dart';
 import '../models/municipality.dart';
 import '../models/ward_zone.dart';
 import '../services/auth_service.dart';
+import '../services/report_service.dart';
 import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/map_styles.dart';
 import '../utils/map_support.dart';
 import '../widgets/ns_bottom_nav.dart';
-import '../widgets/ns_route.dart';
-import 'feed_screen.dart';
+import '../widgets/ns_chip.dart';
 
 /// The citizen Map tab: a MapLibre map centred on the ward the citizen
-/// confirmed, so they can see the area their reports are routed to.
+/// confirmed, with a pin for every report they filed that carries a location.
 ///
-/// The basemap follows the app theme: OpenFreeMap's colorful Bright style in
-/// light mode and its Dark style in dark mode. MapLibre swaps the style when
-/// the citizen changes theme, and the camera stays where it was, so the
-/// ward's position is never lost.
+/// Tapping a pin opens the report, so the map doubles as a way to revisit a
+/// filing. The basemap follows the app theme: OpenFreeMap's colorful Bright
+/// style in light mode and MapToolkit's Dark style in dark mode. MapLibre swaps
+/// the style when the citizen changes theme, and the camera stays where it was,
+/// so nothing on screen is lost.
 class MapScreen extends StatefulWidget {
   const MapScreen({
     super.key,
     this.authService = const AuthService(),
+    this.reportService,
     this.onOpenFeed,
     this.onOpenProfile,
   });
 
   final AuthService authService;
+
+  /// Overridable for tests; the shared service is used by default.
+  final ReportService? reportService;
 
   /// Opens the community feed after this screen pops.
   final VoidCallback? onOpenFeed;
@@ -44,33 +52,37 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const _lightStyleUrl = 'https://tiles.openfreemap.org/styles/bright';
-  static const _darkStyleUrl = 'https://styles.maptoolkit.org/dark.json';
-
   /// Kathmandu, painted first so the map appears immediately; the saved ward
   /// replaces it as soon as Firestore replies.
   static const _fallbackCenter = Geographic(lon: 85.3240, lat: 27.7172);
   static const _wardZoom = 16.0;
+  static const _reportZoom = 13.5;
   static const _fallbackZoom = 12.0;
+
+  /// Enough pins to show what is around the citizen without loading the whole
+  /// report history.
+  static const _reportLimit = 50;
 
   MapController? _controller;
   CitizenLocation? _location;
   List<WardZone> _zones = const [];
+  List<SubmittedReport> _reports = const [];
   bool _styleLoaded = false;
   bool _styleFailed = false;
-  bool _centredOnWard = false;
+  bool _centred = false;
 
   @override
   void initState() {
     super.initState();
     _loadLocation();
+    unawaited(_loadReports());
   }
 
   Future<void> _loadLocation() async {
     final saved = await widget.authService.loadLocation();
     if (!mounted) return;
     setState(() => _location = saved);
-    _centreOnWard();
+    _centreOnStart();
     unawaited(_loadZones());
   }
 
@@ -81,6 +93,21 @@ class _MapScreenState extends State<MapScreen> {
     final zones = await WardZoneService.instance.loadActive(municipality);
     if (!mounted) return;
     setState(() => _zones = zones);
+  }
+
+  /// The citizen's own reports that carry coordinates. Reading follows the
+  /// Firestore rules, so the map shows the filings this citizen may see.
+  Future<void> _loadReports() async {
+    final service = widget.reportService ?? ReportService.instance;
+    final reports = await service.myReports(limit: _reportLimit);
+    if (!mounted) return;
+    setState(() {
+      _reports = [
+        for (final report in reports)
+          if (report.hasLocation) report,
+      ];
+    });
+    _centreOnStart();
   }
 
   void _onMapCreated(MapController controller) {
@@ -94,7 +121,7 @@ class _MapScreenState extends State<MapScreen> {
         _styleFailed = false;
       });
     }
-    _centreOnWard();
+    _centreOnStart();
   }
 
   void _onMapError(MapEventError error) {
@@ -108,23 +135,94 @@ class _MapScreenState extends State<MapScreen> {
     setState(() => _styleFailed = true);
   }
 
-  /// Moves the camera to the saved ward once the map is ready, without ever
-  /// showing a loading state over the tiles.
-  void _centreOnWard() {
+  /// Where the camera should open: the confirmed ward, otherwise the newest
+  /// report that carries a location.
+  ({double latitude, double longitude, double zoom})? get _startPoint {
     final location = _location;
+    if (location != null) {
+      return (
+        latitude: location.latitude,
+        longitude: location.longitude,
+        zoom: _wardZoom,
+      );
+    }
+    if (_reports.isNotEmpty) {
+      final first = _reports.first;
+      return (
+        latitude: first.latitude!,
+        longitude: first.longitude!,
+        zoom: _reportZoom,
+      );
+    }
+    return null;
+  }
+
+  /// Moves the camera to the starting point once the map is ready, without ever
+  /// showing a loading state over the tiles.
+  void _centreOnStart() {
     final controller = _controller;
-    if (!_styleLoaded ||
-        controller == null ||
-        location == null ||
-        _centredOnWard) {
+    final point = _startPoint;
+    if (!_styleLoaded || controller == null || point == null || _centred) {
       return;
     }
-    _centredOnWard = true;
+    _centred = true;
     controller.moveCamera(
       CameraUpdate.position(
-        center: Geographic(lon: location.longitude, lat: location.latitude),
-        zoom: _wardZoom,
+        center: Geographic(lat: point.latitude, lon: point.longitude),
+        zoom: point.zoom,
       ),
+    );
+  }
+
+  /// One marker layer per category, so every pin wears the icon of the issue it
+  /// reports. Tapping a pin opens that report.
+  List<Layer> _reportLayers(bool isDark) {
+    if (_reports.isEmpty || !mapRenderingSupported) return const [];
+
+    final groups = <String, List<SubmittedReport>>{};
+    for (final report in _reports) {
+      groups.putIfAbsent(report.category.key, () => []).add(report);
+    }
+
+    final color = isDark ? AppColors.primary : AppColors.primaryDark;
+    return [
+      for (final entry in groups.entries)
+        MarkerLayer(
+          id: 'report-markers-${entry.key}',
+          points: [
+            for (final report in entry.value)
+              Feature(
+                geometry: Point(
+                  Geographic(lat: report.latitude!, lon: report.longitude!),
+                ),
+              ),
+          ],
+          icon: .iconData(entry.value.first.category.icon, color: color, size: 38),
+          iconAnchor: const .literal(IconAnchor.bottom),
+          // Every report the citizen filed stays visible, even where pins
+          // overlap.
+          iconAllowOverlap: const .literal(true),
+          iconIgnorePlacement: const .literal(true),
+          onClick: (event) {
+            final reports = entry.value;
+            if (event.index < 0 || event.index >= reports.length) return;
+            _openReport(reports[event.index]);
+          },
+        ),
+    ];
+  }
+
+  void _openReport(SubmittedReport report) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: NsColors.of(context).surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _ReportSheet(report: report),
     );
   }
 
@@ -136,9 +234,7 @@ class _MapScreenState extends State<MapScreen> {
           Navigator.of(context).pop();
           openFeed();
         } else {
-          Navigator.of(context).pushReplacement(
-            NsPageRoute<void>(builder: (_) => const FeedScreen()),
-          );
+          Navigator.of(context).maybePop();
         }
       case 2:
         break;
@@ -151,7 +247,7 @@ class _MapScreenState extends State<MapScreen> {
           Navigator.of(context).maybePop();
         }
       default:
-        Navigator.of(context).popUntil((route) => route.isFirst);
+        Navigator.of(context).maybePop();
     }
   }
 
@@ -161,6 +257,7 @@ class _MapScreenState extends State<MapScreen> {
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final layers = _reportLayers(isDark);
 
     return Scaffold(
       // The floating nav sits over the map, so it runs to the edges.
@@ -177,7 +274,9 @@ class _MapScreenState extends State<MapScreen> {
                 : MapLibreMap(
                     options: MapOptions(
                       style: MapStyle.url(
-                        isDark ? _darkStyleUrl : _lightStyleUrl,
+                        MapStyles.forBrightness(
+                          Theme.of(context).brightness,
+                        ),
                       ),
                       initCamera: const CameraUpdate.position(
                         center: _fallbackCenter,
@@ -219,6 +318,7 @@ class _MapScreenState extends State<MapScreen> {
                           opacity: const .literal(0.16),
                           outlineColor: const .literal(AppColors.primaryDark),
                         ),
+                      ...layers,
                     ],
                     children: [
                       SourceAttribution(
@@ -256,8 +356,186 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
+          if (_reports.isNotEmpty && mapRenderingSupported)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 96,
+              child: IgnorePointer(
+                child: Center(
+                  child: NsChip(
+                    key: const Key('map-report-count'),
+                    label: strings.myReportsTitle,
+                    tone: NsChipTone.forest,
+                    icon: Icons.pin_drop_rounded,
+                    compact: true,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// The card that opens when a report pin is tapped.
+class _ReportSheet extends StatelessWidget {
+  const _ReportSheet({required this.report});
+
+  final SubmittedReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+    final (statusLabel, statusTone) = _status(strings, report.status);
+    final address = report.locationLabel?.trim() ?? '';
+    final ward = report.ward;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: tokens.mint,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    report.category.icon,
+                    size: 21,
+                    color: tokens.accentText,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        report.category.label(strings),
+                        key: const Key('map-report-category'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: tokens.heading,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${strings.reportTrackingLabel} ${report.trackingCode}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                NsChip(label: statusLabel, tone: statusTone, compact: true),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              report.description,
+              key: const Key('map-report-description'),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
+            ),
+            const SizedBox(height: 14),
+            _DetailRow(
+              icon: Icons.place_rounded,
+              label: ward == null
+                  ? (address.isEmpty
+                        ? strings.reportReviewNoLocation
+                        : address)
+                  : (address.isEmpty
+                        ? strings.wardLabel('$ward')
+                        : '${strings.wardLabel('$ward')} · $address'),
+            ),
+            const SizedBox(height: 8),
+            _DetailRow(
+              key: const Key('map-report-coordinates'),
+              icon: Icons.my_location_rounded,
+              label: report.coordinates,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static (String, NsChipTone) _status(AppStrings strings, String status) {
+    return switch (status) {
+      SubmittedReport.statusPending => (
+        strings.reportStatusPending,
+        NsChipTone.sun,
+      ),
+      SubmittedReport.statusUnderReview => (
+        strings.reportStatusUnderReview,
+        NsChipTone.sky,
+      ),
+      SubmittedReport.statusAssigned => (
+        strings.reportStatusAssigned,
+        NsChipTone.sky,
+      ),
+      SubmittedReport.statusResolved => (
+        strings.reportStatusResolved,
+        NsChipTone.green,
+      ),
+      SubmittedReport.statusCancelled => (
+        strings.reportStatusCancelled,
+        NsChipTone.muted,
+      ),
+      _ => (strings.reportStatusReported, NsChipTone.green),
+    };
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({super.key, required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 14, color: tokens.muted),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              fontWeight: FontWeight.w700,
+              color: tokens.ink,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

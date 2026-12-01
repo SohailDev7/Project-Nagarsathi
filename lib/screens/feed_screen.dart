@@ -194,7 +194,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final place = report.locationLabel ?? report.coordinates;
     final text = [
       report.category.label(strings),
-      if (ward != null) ward,
+      ?ward,
       if (place.isNotEmpty) place,
       report.description,
     ].join(' · ');
@@ -874,7 +874,7 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
     final wardBadge = _wardBadge(report);
     final place = report.locationLabel ?? report.coordinates;
     final subLocation = [
-      if (wardBadge != null) wardBadge,
+      ?wardBadge,
       if (place.isNotEmpty) place,
     ].join(' · ');
 
@@ -1337,7 +1337,7 @@ class _FeedDetailSheet extends StatelessWidget {
                           if (author.handle != null &&
                               author.handle != author.displayName)
                             author.handle!,
-                          if (wardBadge != null) wardBadge,
+                          ?wardBadge,
                           _relativeTime(report.createdAt, strings),
                         ].join(' · '),
                         style: TextStyle(
