@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../models/citizen_location.dart';
 import '../utils/ward_lookup.dart';
+import 'ward_zone_service.dart';
 
 /// Thrown when the ward cannot be detected. The message is citizen-friendly.
 class LocationFailure implements Exception {
@@ -14,10 +15,20 @@ class LocationFailure implements Exception {
   String toString() => message;
 }
 
-/// Asks for the device location once, reverse geocodes it and turns it into a
-/// municipality + ward the citizen can confirm.
+/// Asks for the device location once, then works out which municipality and
+/// ward it falls in.
+///
+/// Activated ward boundaries are the authority: a fix inside a published
+/// polygon gives both the municipality and the ward exactly, without trusting
+/// the device geocoder (which rarely reports a Nepali ward). The geocoder is
+/// only a fallback for a point outside every published boundary.
 class LocationService {
-  const LocationService();
+  const LocationService({this.wardZones});
+
+  /// Overridable for tests; defaults to the shared Firestore-backed service.
+  final WardZoneService? wardZones;
+
+  WardZoneService get _zones => wardZones ?? WardZoneService.instance;
 
   /// Returns the detected ward, or `null` when the citizen dismisses the
   /// system permission prompt.
@@ -44,6 +55,9 @@ class LocationService {
         "We couldn't get a location fix. Move somewhere open and try again.",
       );
     }
+
+    final boundary = await _wardFromBoundaries(position);
+    if (boundary != null) return boundary;
 
     final placemarks = await _placemarks(position);
     if (placemarks.isEmpty) {
@@ -88,6 +102,27 @@ class LocationService {
       municipality: municipality,
       ward: ward,
     );
+  }
+
+  /// The ward whose activated boundary contains [position], if any. Returns
+  /// `null` while no boundaries are published or when the fix is outside them,
+  /// so detection can fall back to the geocoder.
+  Future<CitizenLocation?> _wardFromBoundaries(Position position) async {
+    try {
+      final zone = await _zones.resolve(
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      if (zone == null) return null;
+      return CitizenLocation(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        municipality: zone.municipality.name,
+        ward: zone.ward,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Where the device is right now, or `null` when permission is missing, the
@@ -135,7 +170,8 @@ class LocationService {
       final label = _addressLabel(mark);
       return (
         label: label,
-        ward: WardLookup.wardFrom([
+        ward:
+            WardLookup.wardFrom([
               mark.subLocality,
               mark.locality,
               mark.subAdministrativeArea,
