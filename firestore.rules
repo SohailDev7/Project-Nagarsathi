@@ -105,37 +105,13 @@ service cloud.firestore {
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.status == 'reported';
-      // While the report is still `reported` (not yet accepted by a ward) its
-      // author may revise the category, description and photo, or withdraw it
-      // by setting the status to `cancelled`. Everything else, including the
-      // owner, ward and creation time, stays untouched, and a withdrawn or
-      // accepted report cannot be edited again.
-      allow update: if request.auth != null
-        && resource.data.status == 'reported'
-        && (resource.data.userId == request.auth.uid
-          || resource.data.authorId == request.auth.uid
-          || resource.data.reporterId == request.auth.uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'category',
-            'desk',
-            'description',
-            'photoUrl',
-            'thumbnailUrl',
-            'photoUrls',
-            'photoThumbnails',
-            'photoCount',
-            'status',
-            'revision',
-            'editedAt',
-            'cancelledAt',
-            'cancellationReason',
-            'updatedAt'
-          ])
-        && (request.resource.data.status == 'reported'
-          || request.resource.data.status == 'cancelled')
-        && request.resource.data.reporterId == resource.data.reporterId
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.ward == resource.data.ward;
+      // Author edits and withdrawals go through the trusted backend
+      // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
+      // re-reads the document and verifies ownership and the ward's
+      // acceptance before writing. Clients cannot update a report at all, so
+      // a modified app can never change or withdraw a report a ward has
+      // already accepted.
+      allow update: if false;
       allow delete: if false;
     }
 

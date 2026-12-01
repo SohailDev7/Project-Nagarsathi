@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { createReportEditHandlers } from "../src/report_edits.js";
+
+const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
+const PHOTO = "https://res.cloudinary.com/demo/image/upload/v1/report_1.jpg";
+const THUMB = "https://res.cloudinary.com/demo/image/upload/v1/report_1_thumb.jpg";
+const COMMITTED_AT = "2026-11-30T10:00:05.000Z";
+
+function reportFields(overrides = {}) {
+  const base = {
+    reporterId: { stringValue: "citizen-1" },
+    userId: { stringValue: "citizen-1" },
+    authorId: { stringValue: "citizen-1" },
+    category: { stringValue: "waste" },
+    desk: { stringValue: "sanitation" },
+    description: {
+      stringValue: "A pile of garbage has been sitting here for a week.",
+    },
+    photoUrl: { stringValue: PHOTO },
+    thumbnailUrl: { stringValue: THUMB },
+    photoUrls: { arrayValue: { values: [{ stringValue: PHOTO }] } },
+    photoThumbnails: { arrayValue: { values: [{ stringValue: THUMB }] } },
+    photoCount: { integerValue: "1" },
+    status: { stringValue: "reported" },
+    revision: { integerValue: "0" },
+    createdAt: { timestampValue: "2026-11-29T10:00:00.000Z" },
+  };
+  return { ...base, ...overrides };
+}
+
+function fixture({ fields, documentStatus = 200, commitStatus = 200 } = {}) {
+  const commits = [];
+  const calls = [];
+  const documentFields = fields || reportFields();
+
+  const fetchImpl = (url, init = {}) => {
+    const method = init.method || "GET";
+    calls.push(`${method} ${url}`);
+    if (url.includes("accounts:lookup")) {
+      return Promise.resolve(
+        Response.json({ users: [{ localId: "citizen-1" }] }),
+      );
+    }
+    if (url.includes(":commit")) {
+      commits.push(JSON.parse(init.body));
+      if (commitStatus !== 200) {
+        return Promise.resolve(
+          Response.json(
+            { error: { status: "FAILED_PRECONDITION" } },
+            { status: commitStatus },
+          ),
+        );
+      }
+      return Promise.resolve(
+        Response.json({ writeResults: [{ updateTime: COMMITTED_AT }] }),
+      );
+    }
+    if (url.includes("/documents/reports/")) {
+      if (documentStatus !== 200) {
+        return Promise.resolve(new Response("", { status: documentStatus }));
+      }
+      return Promise.resolve(
+        Response.json({
+          name: "projects/project/databases/(default)/documents/reports/rep_1",
+          fields: documentFields,
+          updateTime: "2026-11-30T09:00:00.000Z",
+        }),
+      );
+    }
+    return Promise.resolve(new Response("", { status: 404 }));
+  };
+
+  const handlers = createReportEditHandlers({
+    projectId: () => "project",
+    accessToken: async () => "access-token",
+    fetch: fetchImpl,
+    now: () => NOW,
+    logger: { error() {} },
+  });
+
+  return { ...handlers, commits, calls };
+}
+
+function request(path, body, { authorized = true } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (authorized) headers.Authorization = "Bearer id-token";
+  return new Request(`https://worker.test${path}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+const editBody = {
+  reportId: "rep_1",
+  category: "pothole",
+  description: "The pothole has grown and now blocks half of the lane.",
+  photos: [{ url: PHOTO, thumbnailUrl: THUMB }],
+};
+
+test("the author can revise a submitted report", async () => {
+  const f = fixture();
+  const response = await f.editReport(request("/reports/edit", editBody), {});
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.report.status, "reported");
+  assert.equal(payload.report.revision, 1);
+  assert.equal(payload.report.updatedAt, COMMITTED_AT);
+
+  assert.equal(f.commits.length, 1);
+  const write = f.commits[0].writes[0];
+  assert.equal(write.update.fields.category.stringValue, "pothole");
+  assert.equal(write.update.fields.desk.stringValue, "roads");
+  assert.equal(
+    write.update.fields.description.stringValue,
+    editBody.description,
+  );
+  assert.equal(write.update.fields.revision.integerValue, "1");
+  assert.equal(write.update.fields.status.stringValue, "reported");
+  assert.equal(write.updateMask.fieldPaths.includes("editedAt"), true);
+  assert.equal(write.updateMask.fieldPaths.includes("updatedAt"), false);
+  assert.deepEqual(write.updateTransforms, [
+    { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+  ]);
+  assert.equal(
+    write.currentDocument.updateTime,
+    "2026-11-30T09:00:00.000Z",
+  );
+});
+
+test("a report that is not the caller's is refused", async () => {
+  const f = fixture({
+    fields: reportFields({
+      reporterId: { stringValue: "citizen-2" },
+      userId: { stringValue: "citizen-2" },
+      authorId: { stringValue: "citizen-2" },
+    }),
+  });
+  const response = await f.editReport(request("/reports/edit", editBody), {});
+  assert.equal(response.status, 403);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a report the ward has accepted can no longer be changed or withdrawn", async () => {
+  for (const status of ["under_review", "assigned", "resolved", "cancelled"]) {
+    const f = fixture({
+      fields: reportFields({ status: { stringValue: status } }),
+    });
+    const edit = await f.editReport(request("/reports/edit", editBody), {});
+    assert.equal(edit.status, 409);
+    assert.equal((await edit.json()).code, "locked");
+
+    const withdraw = await f.withdrawReport(
+      request("/reports/withdraw", { reportId: "rep_1" }),
+      {},
+    );
+    assert.equal(withdraw.status, 409);
+    assert.equal(f.commits.length, 0);
+  }
+});
+
+test("withdrawing cancels the report and records the optional reason", async () => {
+  const f = fixture();
+  const response = await f.withdrawReport(
+    request("/reports/withdraw", {
+      reportId: "rep_1",
+      reason: "  Duplicate of another report  ",
+    }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.report.status, "cancelled");
+  assert.equal(payload.report.revision, 1);
+  assert.equal(payload.report.cancellationReason, "Duplicate of another report");
+
+  const fields = f.commits[0].writes[0].update.fields;
+  assert.equal(fields.status.stringValue, "cancelled");
+  assert.equal(
+    fields.cancellationReason.stringValue,
+    "Duplicate of another report",
+  );
+  assert.equal(fields.revision.integerValue, "1");
+});
+
+test("withdrawing without a reason clears any stored reason", async () => {
+  const f = fixture();
+  await f.withdrawReport(request("/reports/withdraw", { reportId: "rep_1" }), {});
+  const fields = f.commits[0].writes[0].update.fields;
+  assert.deepEqual(fields.cancellationReason, { nullValue: null });
+});
+
+test("invalid edits are refused before anything is written", async () => {
+  const cases = [
+    [{ ...editBody, description: "Too short" }, 400],
+    [{ ...editBody, category: "volcano" }, 400],
+    [{ ...editBody, category: undefined }, 400],
+    [
+      {
+        ...editBody,
+        photos: Array.from({ length: 6 }, () => ({
+          url: PHOTO,
+          thumbnailUrl: THUMB,
+        })),
+      },
+      400,
+    ],
+    [
+      {
+        ...editBody,
+        photos: [{ url: "https://example.com/photo.jpg" }],
+      },
+      400,
+    ],
+    [{ ...editBody, reportId: "bad id/with/slash" }, 400],
+  ];
+
+  for (const [body, expected] of cases) {
+    const f = fixture();
+    const response = await f.editReport(request("/reports/edit", body), {});
+    assert.equal(response.status, expected);
+    assert.equal(f.commits.length, 0);
+  }
+
+  const f = fixture();
+  const response = await f.withdrawReport(
+    request("/reports/withdraw", {
+      reportId: "rep_1",
+      reason: "x".repeat(301),
+    }),
+    {},
+  );
+  assert.equal(response.status, 400);
+  assert.equal(f.commits.length, 0);
+});
+
+test("requests without a Firebase session are refused", async () => {
+  const f = fixture();
+  const response = await f.editReport(
+    request("/reports/edit", editBody, { authorized: false }),
+    {},
+  );
+  assert.equal(response.status, 401);
+  assert.equal(f.calls.some((call) => call.includes("accounts:lookup")), false);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a missing report answers not found", async () => {
+  const f = fixture({ documentStatus: 404 });
+  const response = await f.editReport(request("/reports/edit", editBody), {});
+  assert.equal(response.status, 404);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a concurrent change is reported as a conflict instead of overwriting", async () => {
+  const f = fixture({ commitStatus: 400 });
+  const response = await f.editReport(request("/reports/edit", editBody), {});
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "conflict");
+});
