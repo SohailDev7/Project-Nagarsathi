@@ -1,0 +1,10 @@
+name = "nagarsathi-releases"
+main = "src/index.js"
+compatibility_date = "2026-11-24"
+
+[vars]
+GITHUB_REPO = "SohailDev7/Project-Nagarsathi"
+
+# Set the token once with:
+#   npx wrangler secret put GITHUB_TOKEN
+# It stays on Cloudflare and is never shipped in the APK.

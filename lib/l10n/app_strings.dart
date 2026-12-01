@@ -30,6 +30,55 @@ abstract class AppStrings {
   String get optional;
   String get success;
 
+  /// ISO 639-1 code of this string set ('en' or 'ne').
+  String get languageCode;
+
+  // ── Ward zones & categories (super admin) ────────────────────────────────
+  String get wardZoneManagement;
+  String get wardZoneManagementDesc;
+  String get wardZonesTitle;
+  String get wardZonesSubtitle;
+  String get wardZoneUpload;
+  String get wardZoneClear;
+  String get wardZoneClearConfirm;
+  String get wardZoneActivate;
+  String get wardZoneNone;
+  String get wardZoneIssues;
+  String get wardZoneReady;
+  String get wardZoneMapTitle;
+  String get wardZoneListTitle;
+  String get wardZoneValidationFailed;
+  String get wardZoneFileError;
+  String get wardZoneCleared;
+  String wardZoneReadyBody(int count);
+  String wardZoneActiveSummary(int version, int count);
+  String wardZoneActivated(int version);
+  String wardZoneArea(String area);
+  String wardZonePoints(int points);
+  String get wardZoneAllWards;
+  String get wardZoneFitAll;
+  String get wardZoneFullscreen;
+  String get wardZoneInspectHint;
+  String get wardZoneInspecting;
+  String wardZoneRings(int count);
+  String get categoryManagement;
+  String get categoryManagementDesc;
+  String get categoryManagementTitle;
+  String get categoryManagementSubtitle;
+  String get categoryAdd;
+  String get categoryRename;
+  String get categoryNameEn;
+  String get categoryNameNe;
+  String get categoryDesk;
+  String get categoryIcon;
+  String get categoryInactive;
+  String get categoryBuiltIn;
+  String get categoryReset;
+  String get categoryResetConfirm;
+  String get categorySaved;
+  String get categorySaveFailed;
+  String get categoryNoItems;
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   String get signIn;
   String get signUp;
@@ -109,6 +158,44 @@ abstract class AppStrings {
   String get andLabel;
   String get privacyPolicyLabel;
 
+  // ── Post sign-up profile setup ────────────────────────────────────────────
+  String get profileSetupTitle;
+  String get profileSetupSubtitle;
+  String get username;
+  String get usernameHint;
+  String get usernameHelper;
+  String get profileSetupSave;
+  String get profileSetupSignOut;
+  String get rememberMeHelper;
+  String get errUsername;
+  String get errUsernameLength;
+  String get errUsernameFormat;
+  String get usernameTaken;
+
+  // ── Citizen profile & edit profile ────────────────────────────────────────
+  String get editProfile;
+  String get shareProfile;
+  String get avatarColor;
+  String get verifyEmailTitle;
+  String get verifyEmailBody;
+  String get verifyEmailAction;
+  String get verifyEmailDone;
+  String get profileReports;
+  String get profileWard;
+  String get profileSince;
+  String get profileActivity;
+  String get profileActivityEmptyTitle;
+  String get profileActivityEmptyBody;
+  String profileCitizenSince(String year);
+  String get profileEditTitle;
+  String get profileSaved;
+  String get profileLinkCopied;
+  String usernameLocked(String days);
+  String get usernameChangeReady;
+  String get chooseWardTitle;
+  String get chooseWardSubtitle;
+  String get saveWard;
+
   // ── Mascot Speeches & Guidance ────────────────────────────────────────────
   String get mascotDefaultLogin;
   String get mascotDefaultSignUp;
@@ -158,11 +245,38 @@ abstract class AppStrings {
   String get categorySewer;
   String get categoryTree;
   String get navHome;
+  String get navFeed;
   String get navReports;
   String get navNotifications;
   String get navProfile;
   String get navMap;
   String get navProgress;
+
+  // ── Community Feed ────────────────────────────────────────────────────────
+  String get feedTitle;
+  String get feedSubtitle;
+  String get feedEmptyTitle;
+  String get feedEmptyBody;
+  String get feedFilterAll;
+  String get feedFilterMyWard;
+  String get feedYou;
+  String get feedCitizen;
+  String get feedLoadFailed;
+  String get feedJustNow;
+  String feedMinutesAgo(int minutes);
+  String feedHoursAgo(int hours);
+  String feedDaysAgo(int days);
+  String get feedShareReport;
+
+  // ── Map ───────────────────────────────────────────────────────────────────
+  String get mapUnavailable;
+  String get mapMyWard;
+  String get mapCurrentWard;
+  String get mapFindingYou;
+  String get mapNoWardHere;
+  String get mapWardUnknown;
+  String get mapLocateMe;
+  String mapWardValue(int ward);
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
@@ -203,6 +317,135 @@ abstract class AppStrings {
   String wardConfirmSubtitle(String ward, String municipality);
   String get changeWard;
 
+  // ── Report wizard ─────────────────────────────────────────────────────────
+  String get reportWizardTitle;
+  String get reportTimeBadge;
+  String reportStepOf(int step);
+  String get reportStepCategory;
+  String get reportStepDetails;
+  String get reportStepLocation;
+  String get reportStepReview;
+  String get reportSelectCategoryTitle;
+  String get reportSelectCategoryHelp;
+  String get reportCategoryOther;
+  String get reportPhotoLabel;
+  String get reportAddPhoto;
+  String get reportChangePhoto;
+  String get reportRemovePhoto;
+  String get reportPhotoHint;
+  String get reportPhotoMissing;
+  String get reportPhotoTooLarge;
+  String get reportPhotoFailed;
+  String get reportPhotoCamera;
+  String get reportPhotoGallery;
+  String get reportMediaLabel;
+  String get reportAddMedia;
+  String get reportChoosePhotos;
+  String get reportRecordVideo;
+  String get reportChooseVideo;
+  String get reportMediaHint;
+  String get reportMediaMissing;
+  String get reportPhotoLimit;
+  String get reportVideoLimit;
+  String get reportVideoTooLarge;
+  String get reportVideoBadge;
+  String get reportMediaFailed;
+  String reportMediaCounter(int photos, int maxPhotos, int videos);
+  String get reportDetailsLabel;
+  String get reportDetailsHint;
+  String get reportDetailsTooShort;
+  String get reportMandatoryHint;
+  String get reportReviewTitle;
+  String get reportReviewHelp;
+  String get reportReviewDescription;
+  String get reportReviewNoLocation;
+  String get reportReviewNoAddress;
+  String get reportReviewLocation;
+  String get reportReviewEditHint;
+  String get reportWardLabel;
+  String get reportWardHint;
+  String get reportWardInvalid;
+  String get reportLocationMissing;
+  String get reportMunicipalityLabel;
+  String get reportMunicipalityHint;
+  String get reportAddressLabel;
+  String get reportAddressHint;
+  String get reportReviewPrivacyTitle;
+  String get reportReviewPrivacyNote;
+  String get reportTrackingLabel;
+  String get reportTrackingHint;
+  String get reportTrackingCopy;
+  String get reportTrackingCopied;
+  String get reportBackToReview;
+  String get reportDraftSaved;
+  String get reportDraftRestored;
+  String get reportNext;
+  String get reportSend;
+  String get reportSubmitFailed;
+  String get reportSubmittedTitle;
+  String reportSubmittedBody(String ward);
+  String get reportSubmittedNoWard;
+  String get reportQueuedTitle;
+  String get reportQueuedBody;
+  String get reportDone;
+  String get reportLocationTitle;
+  String get reportLocationHelp;
+  String get reportLocationAdd;
+  String get reportLocationChange;
+  String get reportLocationPickerTitle;
+  String get reportLocationPickerHelp;
+  String get reportLandmarkSearchHint;
+  String get reportLandmarkSearchEmpty;
+  String get reportLandmarkSearchFailed;
+  String get reportLocationCurrent;
+  String get reportLocationConfirm;
+  String get reportLocationLocating;
+  String get reportLocationFailed;
+  String get reportLocationResolving;
+  String get reportLocationPinned;
+  String reportLocationCoordinates(String coordinates);
+  String get reportStatusReported;
+  String get reportStatusPending;
+  String get reportRejected;
+  String get offlineReportsTitle;
+  String get offlineReportsEmpty;
+  String offlineReportsWaiting(int count);
+  String get offlineReportsSendNow;
+  String get offlineReportsSentNothing;
+  String offlineReportsSentMessage(int count);
+  String get offlineReportsRemove;
+  String get offlineReportsRemoveTitle;
+  String get offlineReportsRemoveBody;
+
+  // ── My reports: edit & withdraw ───────────────────────────────────────────
+  String get myReportsTitle;
+  String get myReportsSubtitle;
+  String get myReportsEmptyTitle;
+  String get myReportsEmptyBody;
+  String get myReportsLoadFailed;
+  String get reportStatusSubmitted;
+  String get reportStatusUnderReview;
+  String get reportStatusAssigned;
+  String get reportStatusResolved;
+  String get reportStatusCancelled;
+  String get reportEdit;
+  String get reportWithdraw;
+  String get reportLockedHint;
+  String get reportEditTitle;
+  String get reportEditHelp;
+  String get reportEditSaved;
+  String get reportEditFailed;
+  String get reportWithdrawTitle;
+  String get reportWithdrawBody;
+  String get reportWithdrawReasonLabel;
+  String get reportWithdrawReasonHint;
+  String get reportWithdrawConfirm;
+  String get reportWithdrawn;
+  String get reportWithdrawFailed;
+  String reportEditedNote(String when);
+  String get profileActivityOpen;
+  String get profileActivityHint;
+
   // ── Settings & Appearance ─────────────────────────────────────────────────
   String get appearanceTitle;
   String get settingsTitle;
@@ -224,6 +467,23 @@ abstract class AppStrings {
   String versionText(String version);
   String get checkForUpdates;
   String get upToDate;
+  String get privacyTitle;
+  String get privacySubtitle;
+  String get dataExportCardTitle;
+  String get dataExportCardDesc;
+  String get downloadMyData;
+  String get dataExportFormatsLine;
+  String get dataExportDeliveryLine;
+  String get dataExportExpiryLine;
+  String get dataExportFootnote;
+  String get dataExportEmailSentBadge;
+  String get dataExportRequestedBadge;
+  String get dataExportExpiredBadge;
+  String dataExportSuccessMessage(String email);
+  String dataExportSentTo(String email);
+  String dataExportExpiresIn(int hours, int minutes);
+  String get dataExportExpiredNotice;
+  String dataExportCounts(int reports, int comments);
 
   // ── Dashboard & Quick Settings ────────────────────────────────────────────
   String get settings;
@@ -628,6 +888,81 @@ class EnglishStrings extends AppStrings {
   String get andLabel => ' and ';
   @override
   String get privacyPolicyLabel => 'Privacy Policy';
+  @override
+  String get profileSetupTitle => 'Complete your profile';
+  @override
+  String get profileSetupSubtitle =>
+      'Your name and a unique username are all that is left.';
+  @override
+  String get username => 'Username';
+  @override
+  String get usernameHint => 'e.g. sita_sharma';
+  @override
+  String get usernameHelper => 'Other citizens see this. It must be unique.';
+  @override
+  String get profileSetupSave => 'Save and continue';
+  @override
+  String get profileSetupSignOut => 'Sign out';
+  @override
+  String get rememberMeHelper =>
+      'Stay signed in so you do not type your password next time.';
+  @override
+  String get errUsername => 'Enter a username.';
+  @override
+  String get errUsernameLength => 'Use 3–20 characters.';
+  @override
+  String get errUsernameFormat =>
+      'Start with a letter; use letters, numbers, dots or underscores.';
+  @override
+  String get usernameTaken => 'That username is already taken. Try another.';
+  @override
+  String get editProfile => 'Edit profile';
+  @override
+  String get shareProfile => 'Share profile';
+  @override
+  String get avatarColor => 'Avatar colour';
+  @override
+  String get verifyEmailTitle => 'Verify your email';
+  @override
+  String get verifyEmailBody =>
+      'Confirm this email address before you continue. We will send a 6-digit code to the email on your account.';
+  @override
+  String get verifyEmailAction => 'Verify and continue';
+  @override
+  String get verifyEmailDone => 'Email verified. Welcome!';
+  @override
+  String get profileReports => 'Reports';
+  @override
+  String get profileWard => 'Ward';
+  @override
+  String get profileSince => 'Since';
+  @override
+  String get profileActivity => 'Civic activity';
+  @override
+  String get profileActivityEmptyTitle => 'No reports yet';
+  @override
+  String get profileActivityEmptyBody =>
+      'Issues you report will show up here with their live status.';
+  @override
+  String profileCitizenSince(String year) => 'Citizen since $year';
+  @override
+  String get profileEditTitle => 'Edit profile';
+  @override
+  String get profileSaved => 'Profile updated.';
+  @override
+  String get profileLinkCopied => 'Profile link copied.';
+  @override
+  String usernameLocked(String days) =>
+      'You can change your username again in $days ${days == '1' ? 'day' : 'days'}.';
+  @override
+  String get usernameChangeReady => 'You can change your username now.';
+  @override
+  String get chooseWardTitle => 'Choose your ward';
+  @override
+  String get chooseWardSubtitle =>
+      "We couldn't read the ward from this spot. Pick it below and we'll save it.";
+  @override
+  String get saveWard => 'Save ward';
 
   @override
   String get mascotDefaultLogin =>
@@ -646,7 +981,7 @@ class EnglishStrings extends AppStrings {
   String get mascotForgotFocused => 'Email or phone — either one works.';
   @override
   String get mascotStepYourDetails =>
-      'Tell me who you are and where to reach you.';
+      'Start with your email and a password only you know.';
   @override
   String get mascotStepSecure => 'Set a strong password for your account.';
   @override
@@ -730,6 +1065,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get navHome => 'Home';
   @override
+  String get navFeed => 'Feed';
+  @override
   String get navReports => 'Reports';
   @override
   String get navNotifications => 'Notifications';
@@ -781,6 +1118,23 @@ class EnglishStrings extends AppStrings {
   @override
   String get navMap => 'Map';
   @override
+  String get mapUnavailable =>
+      'The map needs a connection right now. Check your network and open the Map tab again.';
+  @override
+  String get mapMyWard => 'My ward';
+  @override
+  String get mapCurrentWard => 'Current ward';
+  @override
+  String get mapFindingYou => 'Finding you…';
+  @override
+  String get mapNoWardHere => 'No ward here';
+  @override
+  String get mapWardUnknown => 'Not set yet';
+  @override
+  String get mapLocateMe => 'Show my location';
+  @override
+  String mapWardValue(int ward) => 'Ward $ward';
+  @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
   String get communityReporting => 'COMMUNITY REPORTING';
@@ -824,6 +1178,326 @@ class EnglishStrings extends AppStrings {
   String get changeWard => 'Change ward';
 
   @override
+  String get reportWizardTitle => 'Report an issue';
+  @override
+  String get reportTimeBadge => 'Under 2 min';
+  @override
+  String reportStepOf(int step) => 'Step $step of 4';
+  @override
+  String get reportStepCategory => 'Category';
+  @override
+  String get reportStepDetails => 'Photo & details';
+  @override
+  String get reportStepReview => 'Review';
+  @override
+  String get reportSelectCategoryTitle => 'What is the problem?';
+  @override
+  String get reportSelectCategoryHelp =>
+      'Pick the closest match. It decides which ward desk handles it.';
+  @override
+  String get reportCategoryOther => 'Something else';
+  @override
+  String get reportPhotoLabel => 'Photo';
+  @override
+  String get reportAddPhoto => 'Add a photo';
+  @override
+  String get reportChangePhoto => 'Change photo';
+  @override
+  String get reportRemovePhoto => 'Remove';
+  @override
+  String get reportPhotoHint =>
+      'A clear photo helps the ward team find it fast.';
+  @override
+  String get reportPhotoMissing => 'Add a photo of the problem to continue.';
+  @override
+  String get reportPhotoTooLarge => 'That photo is too large. Try another one.';
+  @override
+  String get reportPhotoFailed => "Couldn't read that photo. Try another.";
+  @override
+  String get reportPhotoCamera => 'Take a photo';
+  @override
+  String get reportPhotoGallery => 'Choose from gallery';
+  @override
+  String get reportMediaLabel => 'Photos & video';
+  @override
+  String get reportAddMedia => 'Add photos or video';
+  @override
+  String get reportChoosePhotos => 'Choose photos';
+  @override
+  String get reportRecordVideo => 'Record a video';
+  @override
+  String get reportChooseVideo => 'Choose a video';
+  @override
+  String get reportMediaHint =>
+      'Up to 5 photos and one video of 15 seconds or less. Large photos are compressed for you.';
+  @override
+  String get reportMediaMissing =>
+      'Add at least one photo of the problem to continue.';
+  @override
+  String get reportPhotoLimit => 'You can add up to 5 photos.';
+  @override
+  String get reportVideoLimit => 'One video per report.';
+  @override
+  String get reportVideoTooLarge =>
+      'That video is too large. Keep it under 20 MB.';
+  @override
+  String get reportVideoBadge => 'VIDEO';
+  @override
+  String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos photos${videos > 0 ? ' · $videos video' : ''}';
+  @override
+  String get reportDetailsLabel => 'What is wrong?';
+  @override
+  String get reportDetailsHint =>
+      'For example: open manhole by the school gate since yesterday.';
+  @override
+  String get reportDetailsTooShort =>
+      'Use at least 15 characters so the ward team understands.';
+  @override
+  String get reportMandatoryHint => 'Fields marked * are required.';
+  @override
+  String get reportReviewTitle => 'Check before sending';
+  @override
+  String get reportReviewHelp =>
+      'This goes to your ward office together with your account name.';
+  @override
+  String get reportReviewDescription => 'Description';
+  @override
+  String get reportReviewNoLocation => 'No ward set yet';
+  @override
+  String get reportReviewNoAddress => 'No address added';
+  @override
+  String get reportReviewLocation => 'Location & ward';
+  @override
+  String get reportReviewEditHint =>
+      'Tap Edit on any section to change it before sending.';
+  @override
+  String get reportStepLocation => 'Location';
+  @override
+  String get reportWardLabel => 'Ward number';
+  @override
+  String get reportWardHint => 'e.g. 10';
+  @override
+  String get reportWardInvalid => 'Enter a ward number between 1 and 99.';
+  @override
+  String get reportLocationMissing =>
+      'Add a ward so the report reaches the right office.';
+  @override
+  String get reportMunicipalityLabel => 'Municipality';
+  @override
+  String get reportMunicipalityHint => 'e.g. Kathmandu Metropolitan City';
+  @override
+  String get reportAddressLabel => 'Address or landmark';
+  @override
+  String get reportAddressHint => 'e.g. Near the school gate, Baneshwor';
+  @override
+  String get reportReviewPrivacyTitle => 'Your privacy';
+  @override
+  String get reportReviewPrivacyNote =>
+      'Your name, photos, video and location go only to the ward office handling this report. Media is kept in our secure cloud and is not posted publicly. You can cancel the report until the ward starts working on it.';
+  @override
+  String get reportTrackingLabel => 'Tracking ID';
+  @override
+  String get reportTrackingHint =>
+      'Keep this code. Quote it when you call the ward office or follow up.';
+  @override
+  String get reportTrackingCopy => 'Copy ID';
+  @override
+  String get reportTrackingCopied => 'Tracking ID copied';
+  @override
+  String get reportBackToReview => 'Back to review';
+  @override
+  String get reportDraftSaved => 'Draft saved on this phone';
+  @override
+  String get reportDraftRestored => 'Draft restored';
+  @override
+  String get reportNext => 'Continue';
+  @override
+  String get reportSend => 'Send report';
+  @override
+  String get reportSubmitFailed =>
+      "Couldn't send the report. Please try again.";
+  @override
+  String get reportSubmittedTitle => 'Report sent';
+  @override
+  String reportSubmittedBody(String ward) =>
+      'Sent to $ward. The ward team will review it shortly.';
+  @override
+  String get reportSubmittedNoWard =>
+      'Saved with your account. Your ward team will review it shortly.';
+  @override
+  String get reportQueuedTitle => 'Saved on this phone';
+  @override
+  String get reportQueuedBody =>
+      "You're offline. This report is saved and will be sent automatically when you're back online.";
+  @override
+  String get reportDone => 'Done';
+  @override
+  String get reportLocationTitle => 'Location';
+  @override
+  String get reportLocationHelp =>
+      'Pin the exact spot so the ward team can find it.';
+  @override
+  String get reportLocationAdd => 'Add location';
+  @override
+  String get reportLocationChange => 'Change';
+  @override
+  String get reportLocationPickerTitle => 'Pin the exact spot';
+  @override
+  String get reportLocationPickerHelp =>
+      'Drag the map so the pin sits on the problem, then use this spot.';
+  @override
+  String get reportLandmarkSearchHint => 'Search a landmark or area';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'No place found. Try a nearby landmark, or move the pin.';
+  @override
+  String get reportLandmarkSearchFailed =>
+      "Search isn't available right now. Move the pin to the spot instead.";
+  @override
+  String get reportLocationCurrent => 'Use my current location';
+  @override
+  String get reportLocationConfirm => 'Use this spot';
+  @override
+  String get reportLocationLocating => 'Finding your location…';
+  @override
+  String get reportLocationFailed =>
+      "Couldn't get your location. Pin it on the map instead.";
+  @override
+  String get reportLocationResolving => 'Reading the address…';
+  @override
+  String get reportLocationPinned => 'Pinned spot';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'With the ward';
+  @override
+  String get reportStatusPending => 'Waiting to send';
+  @override
+  String get reportRejected =>
+      'The ward office rejected this report. It was not sent — please try again later.';
+  @override
+  String get offlineReportsTitle => 'Offline reports';
+  @override
+  String get offlineReportsEmpty =>
+      'Nothing is waiting to send. Reports you file without a connection appear here.';
+  @override
+  String offlineReportsWaiting(int count) => count == 1
+      ? '1 report waiting to send'
+      : '$count reports waiting to send';
+  @override
+  String get offlineReportsSendNow => 'Send now';
+  @override
+  String get offlineReportsSentNothing =>
+      "Couldn't send them yet. Check your connection and try again.";
+  @override
+  String offlineReportsSentMessage(int count) =>
+      count == 1 ? 'Sent 1 report.' : 'Sent $count reports.';
+  @override
+  String get offlineReportsRemove => 'Remove';
+  @override
+  String get offlineReportsRemoveTitle => 'Remove this report?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'It will be deleted from this phone and never sent to the ward office.';
+
+  @override
+  String get myReportsTitle => 'My reports';
+  @override
+  String get myReportsSubtitle =>
+      'Edit or withdraw a report until a ward accepts it.';
+  @override
+  String get myReportsEmptyTitle => 'No reports yet';
+  @override
+  String get myReportsEmptyBody =>
+      'Issues you report will show up here with their live status.';
+  @override
+  String get myReportsLoadFailed =>
+      "Couldn't load your reports. Pull down to try again.";
+  @override
+  String get reportStatusSubmitted => 'Submitted';
+  @override
+  String get reportStatusUnderReview => 'Under Review';
+  @override
+  String get reportStatusAssigned => 'Assigned';
+  @override
+  String get reportStatusResolved => 'Resolved';
+  @override
+  String get reportStatusCancelled => 'Cancelled';
+  @override
+  String get reportEdit => 'Edit';
+  @override
+  String get reportWithdraw => 'Withdraw';
+  @override
+  String get reportLockedHint =>
+      'This report can no longer be changed because a ward has accepted it.';
+  @override
+  String get reportEditTitle => 'Edit report';
+  @override
+  String get reportEditHelp =>
+      'Update the category, photo or details before the ward accepts it.';
+  @override
+  String get reportEditSaved => 'Report updated.';
+  @override
+  String get reportEditFailed =>
+      "Couldn't update the report. Please try again.";
+  @override
+  String get feedTitle => 'Community feed';
+  @override
+  String get feedSubtitle => 'Live reports submitted across your city.';
+  @override
+  String get feedEmptyTitle => 'No reports yet';
+  @override
+  String get feedEmptyBody =>
+      'Reports submitted by citizens will appear here as soon as they are filed.';
+  @override
+  String get feedFilterAll => 'All';
+  @override
+  String get feedFilterMyWard => 'My ward';
+  @override
+  String get feedYou => 'You';
+  @override
+  String get feedCitizen => 'Citizen';
+  @override
+  String get feedLoadFailed => "Couldn't load the feed. Pull down to retry.";
+  @override
+  String get feedJustNow => 'Just now';
+  @override
+  String feedMinutesAgo(int minutes) => '${minutes}m ago';
+  @override
+  String feedHoursAgo(int hours) => '${hours}h ago';
+  @override
+  String feedDaysAgo(int days) => '${days}d ago';
+  @override
+  String get feedShareReport => 'Share report';
+
+  @override
+  String get reportWithdrawTitle => 'Withdraw this report?';
+  @override
+  String get reportWithdrawBody =>
+      'This permanently deletes the report. You can only withdraw before the ward accepts it.';
+  @override
+  String get reportWithdrawReasonLabel => 'Reason (optional)';
+  @override
+  String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
+  @override
+  String get reportWithdrawConfirm => 'Withdraw & delete';
+  @override
+  String get reportWithdrawn => 'Report withdrawn and deleted.';
+  @override
+  String get reportWithdrawFailed =>
+      "Couldn't withdraw the report. Please try again.";
+  @override
+  String reportEditedNote(String when) => 'Edited $when';
+  @override
+  String get profileActivityOpen => 'Open my reports';
+  @override
+  String get profileActivityHint =>
+      'Edit or withdraw a report until a ward accepts it.';
+
+  @override
   String get appearanceTitle => 'Appearance';
   @override
   String get settingsTitle => 'Settings';
@@ -865,6 +1539,52 @@ class EnglishStrings extends AppStrings {
   String get checkForUpdates => 'Check for updates';
   @override
   String get upToDate => 'NagarSathi is up to date.';
+  @override
+  String get privacyTitle => 'Privacy';
+  @override
+  String get privacySubtitle =>
+      'Download an archive of your profile, reports, and comments.';
+  @override
+  String get dataExportCardTitle => 'Personal data archive';
+  @override
+  String get dataExportCardDesc =>
+      'Generates machine-readable JSON and human-readable PDF of all your '
+      'reports and comments.';
+  @override
+  String get downloadMyData => 'Download My Data';
+  @override
+  String get dataExportFormatsLine => 'Formats: JSON & PDF archive';
+  @override
+  String get dataExportDeliveryLine =>
+      'Encrypted link sent to email within 15 minutes';
+  @override
+  String get dataExportExpiryLine =>
+      'Download link expires automatically after 48 hours';
+  @override
+  String get dataExportFootnote =>
+      'Your export package is encrypted and sent only to your registered '
+      'email address. Download links expire automatically after 48 hours.';
+  @override
+  String get dataExportEmailSentBadge => 'EMAIL SENT';
+  @override
+  String get dataExportRequestedBadge => 'REQUESTED';
+  @override
+  String get dataExportExpiredBadge => 'EXPIRED';
+  @override
+  String dataExportSuccessMessage(String email) =>
+      'Export requested! Your encrypted JSON & PDF download link will arrive '
+      'at $email within 15 minutes (expires in 48 hours).';
+  @override
+  String dataExportSentTo(String email) => 'Sent to $email';
+  @override
+  String dataExportExpiresIn(int hours, int minutes) =>
+      'Expires in ${hours}h ${minutes}m';
+  @override
+  String get dataExportExpiredNotice =>
+      'Link expired after 48 hours. Request a new export anytime.';
+  @override
+  String dataExportCounts(int reports, int comments) =>
+      '$reports report(s) · $comments comment(s)';
 
   @override
   String get settings => 'Settings';
@@ -1235,6 +1955,122 @@ class EnglishStrings extends AppStrings {
   String get keepAppOpen => 'Keep NagarSathi open';
   @override
   String get useWifi => 'Use Wi-Fi if you can';
+
+  @override
+  String get languageCode => 'en';
+
+  @override
+  String get wardZoneManagement => 'Ward zones';
+  @override
+  String get wardZoneManagementDesc =>
+      'Upload KMC or LMC ward boundaries and validate them before activation.';
+  @override
+  String get wardZonesTitle => 'Ward zones';
+  @override
+  String get wardZonesSubtitle =>
+      'Upload a GeoJSON or KML file for one municipality. Boundaries are '
+      'checked for malformed rings, overlaps and gaps before activation, and '
+      'citizens pick up the new wards immediately.';
+  @override
+  String get wardZoneUpload => 'Upload GeoJSON / KML';
+  @override
+  String get wardZoneClear => 'Deactivate boundaries';
+  @override
+  String get wardZoneClearConfirm =>
+      'Citizens will no longer resolve a ward from the map until new '
+      'boundaries are activated. Existing reports are not changed.';
+  @override
+  String get wardZoneActivate => 'Activate boundaries';
+  @override
+  String get wardZoneNone =>
+      'No boundaries are active for this municipality yet. Upload a file to '
+      'start routing reports by ward polygon.';
+  @override
+  String get wardZoneIssues => 'Fix these before activating';
+  @override
+  String get wardZoneReady => 'Ready to activate';
+  @override
+  String get wardZoneMapTitle => 'Boundary preview';
+  @override
+  String get wardZoneListTitle => 'Wards in this set';
+  @override
+  String get wardZoneValidationFailed =>
+      'Could not update the ward boundaries. Check your connection and '
+      'try again.';
+  @override
+  String get wardZoneFileError =>
+      'Could not read that file. Choose a GeoJSON or KML file and try again.';
+  @override
+  String get wardZoneCleared => 'Ward boundaries deactivated.';
+  @override
+  String wardZoneReadyBody(int count) =>
+      '$count ward boundaries passed validation.';
+  @override
+  String wardZoneActiveSummary(int version, int count) =>
+      'v$version · $count active';
+  @override
+  String wardZoneActivated(int version) =>
+      'Ward boundaries activated (version $version). Citizens now use them.';
+  @override
+  String wardZoneArea(String area) => '$area km²';
+  @override
+  String wardZonePoints(int points) => '$points points';
+  @override
+  String get wardZoneAllWards => 'All wards';
+  @override
+  String get wardZoneFitAll => 'Fit all';
+  @override
+  String get wardZoneFullscreen => 'Expand map';
+  @override
+  String get wardZoneInspectHint =>
+      'Tap a ward below or on the map to zoom to its boundary.';
+  @override
+  String get wardZoneInspecting => 'Focused';
+  @override
+  String wardZoneRings(int count) =>
+      count == 1 ? '$count polygon' : '$count polygons';
+
+  @override
+  String get categoryManagement => 'Issue categories';
+  @override
+  String get categoryManagementDesc =>
+      'Add, rename or deactivate the categories citizens can report under.';
+  @override
+  String get categoryManagementTitle => 'Issue categories';
+  @override
+  String get categoryManagementSubtitle =>
+      'Changes are saved to the shared catalogue and reach open citizen apps '
+      'immediately. Each category routes to a ward desk.';
+  @override
+  String get categoryAdd => 'Add category';
+  @override
+  String get categoryRename => 'Rename category';
+  @override
+  String get categoryNameEn => 'English name';
+  @override
+  String get categoryNameNe => 'Nepali name';
+  @override
+  String get categoryDesk => 'Ward desk';
+  @override
+  String get categoryIcon => 'Icon';
+  @override
+  String get categoryInactive => 'Inactive';
+  @override
+  String get categoryBuiltIn => 'Built-in';
+  @override
+  String get categoryReset => 'Restore built-in categories';
+  @override
+  String get categoryResetConfirm =>
+      'The seven built-in categories become active again and any added '
+      'categories are removed from the catalogue. Reports already filed keep '
+      'their category.';
+  @override
+  String get categorySaved => 'Category catalogue saved.';
+  @override
+  String get categorySaveFailed =>
+      'Could not save the catalogue. Check your connection and try again.';
+  @override
+  String get categoryNoItems => 'No categories yet. Add the first one.';
 }
 
 /// Nepali (देवनागरी) implementation of [AppStrings].
@@ -1443,6 +2279,85 @@ class NepaliStrings extends AppStrings {
   String get andLabel => ' र ';
   @override
   String get privacyPolicyLabel => 'गोपनीयता नीति';
+  @override
+  String get profileSetupTitle => 'आफ्नो प्रोफाइल पूरा गर्नुहोस्';
+  @override
+  String get profileSetupSubtitle =>
+      'अब नाम र एउटा अद्वितीय प्रयोगकर्ता नाम मात्र बाँकी छ।';
+  @override
+  String get username => 'प्रयोगकर्ता नाम';
+  @override
+  String get usernameHint => 'जस्तै: sita_sharma';
+  @override
+  String get usernameHelper =>
+      'अरू नागरिकले यही देख्छन्। यो अद्वितीय हुनुपर्छ।';
+  @override
+  String get profileSetupSave => 'सुरक्षित गरी अगाडि बढ्नुहोस्';
+  @override
+  String get profileSetupSignOut => 'साइन आउट';
+  @override
+  String get rememberMeHelper =>
+      'साइन इन रहिरहनुहोस्, अर्को पटक पासवर्ड लेख्नु पर्दैन।';
+  @override
+  String get errUsername => 'प्रयोगकर्ता नाम लेख्नुहोस्।';
+  @override
+  String get errUsernameLength =>
+      '${AppLocale.ne.formatDigits('3')}–${AppLocale.ne.formatDigits('20')} अक्षर प्रयोग गर्नुहोस्।';
+  @override
+  String get errUsernameFormat =>
+      'पहिलो अक्षर अंग्रेजी अक्षर हुनुपर्छ; अक्षर, अंक, बिन्दु वा अन्डरस्कोर मात्र।';
+  @override
+  String get usernameTaken =>
+      'यो प्रयोगकर्ता नाम पहिले नै लिइसकिएको छ। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get editProfile => 'प्रोफाइल सम्पादन';
+  @override
+  String get shareProfile => 'प्रोफाइल साझा गर्नुहोस्';
+  @override
+  String get avatarColor => 'अवतार रंग';
+  @override
+  String get verifyEmailTitle => 'आफ्नो इमेल प्रमाणित गर्नुहोस्';
+  @override
+  String get verifyEmailBody =>
+      'अगाडि बढ्नुअघि यो इमेल ठेगाना प्रमाणित गर्नुहोस्। तपाईंको खाताको इमेलमा ६-अंकको कोड पठाइनेछ।';
+  @override
+  String get verifyEmailAction => 'प्रमाणित गरी जारी राख्नुहोस्';
+  @override
+  String get verifyEmailDone => 'इमेल प्रमाणित भयो। स्वागत छ!';
+  @override
+  String get profileReports => 'रिपोर्टहरू';
+  @override
+  String get profileWard => 'वडा';
+  @override
+  String get profileSince => 'देखि';
+  @override
+  String get profileActivity => 'नागरिक गतिविधि';
+  @override
+  String get profileActivityEmptyTitle => 'अहिलेसम्म कुनै रिपोर्ट छैन';
+  @override
+  String get profileActivityEmptyBody =>
+      'तपाईंले दर्ता गर्नुभएका समस्या र तिनको अवस्था यहाँ देखिनेछ।';
+  @override
+  String profileCitizenSince(String year) => '$year देखि नागरिक';
+  @override
+  String get profileEditTitle => 'प्रोफाइल सम्पादन';
+  @override
+  String get profileSaved => 'प्रोफाइल अद्यावधिक भयो।';
+  @override
+  String get profileLinkCopied => 'प्रोफाइल लिंक कपी भयो।';
+  @override
+  String usernameLocked(String days) =>
+      '$days दिनपछि प्रयोगकर्ता नाम फेरि परिवर्तन गर्न सक्नुहुन्छ।';
+  @override
+  String get usernameChangeReady =>
+      'अब प्रयोगकर्ता नाम परिवर्तन गर्न सक्नुहुन्छ।';
+  @override
+  String get chooseWardTitle => 'आफ्नो वडा छान्नुहोस्';
+  @override
+  String get chooseWardSubtitle =>
+      'यो स्थानबाट वडा पढ्न सकिएन। तलबाट छान्नुहोस्, हामी सुरक्षित गर्नेछौं।';
+  @override
+  String get saveWard => 'वडा सुरक्षित गर्नुहोस्';
 
   @override
   String get mascotDefaultLogin =>
@@ -1462,7 +2377,7 @@ class NepaliStrings extends AppStrings {
   String get mascotForgotFocused => 'इमेल वा फोन — जे भए पनि हुन्छ।';
   @override
   String get mascotStepYourDetails =>
-      'तपाईं को हुनुहुन्छ र कसरी सम्पर्क गर्ने बताउनुहोस्।';
+      'इमेल र तपाईंलाई मात्र थाहा हुने पासवर्डबाट सुरु गर्नुहोस्।';
   @override
   String get mascotStepSecure =>
       'आफ्नो खाता सुरक्षित गर्न बलियो पासवर्ड राख्नुहोस्।';
@@ -1547,6 +2462,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get navHome => 'गृहपृष्ठ';
   @override
+  String get navFeed => 'फिड';
+  @override
   String get navReports => 'मेरो रिपोर्ट';
   @override
   String get navNotifications => 'सूचनाहरू';
@@ -1598,6 +2515,23 @@ class NepaliStrings extends AppStrings {
   @override
   String get navMap => 'नक्सा';
   @override
+  String get mapUnavailable =>
+      'नक्सा अहिले इन्टरनेट बिना देखिँदैन। सञ्जाल जाँच गरेर नक्सा ट्याब फेरि खोल्नुहोस्।';
+  @override
+  String get mapMyWard => 'मेरो वडा';
+  @override
+  String get mapCurrentWard => 'हालको वडा';
+  @override
+  String get mapFindingYou => 'तपाईंको स्थान खोजिँदै…';
+  @override
+  String get mapNoWardHere => 'वडा भेटिएन';
+  @override
+  String get mapWardUnknown => 'अझै तोकिएको छैन';
+  @override
+  String get mapLocateMe => 'मेरो स्थान देखाउनुहोस्';
+  @override
+  String mapWardValue(int ward) => 'वडा ${AppLocale.ne.formatDigits(ward)}';
+  @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override
   String get communityReporting => 'सामुदायिक रिपोर्टिङ';
@@ -1642,6 +2576,325 @@ class NepaliStrings extends AppStrings {
   String get changeWard => 'वडा बदल्नुहोस्';
 
   @override
+  String get reportWizardTitle => 'समस्या रिपोर्ट गर्नुहोस्';
+  @override
+  String get reportTimeBadge => '२ मिनेटभित्र';
+  @override
+  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ४';
+  @override
+  String get reportStepCategory => 'वर्ग';
+  @override
+  String get reportStepDetails => 'फोटो र विवरण';
+  @override
+  String get reportStepReview => 'समीक्षा';
+  @override
+  String get reportSelectCategoryTitle => 'समस्या के हो?';
+  @override
+  String get reportSelectCategoryHelp =>
+      'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
+  @override
+  String get reportCategoryOther => 'अन्य';
+  @override
+  String get reportPhotoLabel => 'फोटो';
+  @override
+  String get reportAddPhoto => 'फोटो थप्नुहोस्';
+  @override
+  String get reportChangePhoto => 'फोटो बदल्नुहोस्';
+  @override
+  String get reportRemovePhoto => 'हटाउनुहोस्';
+  @override
+  String get reportPhotoHint =>
+      'स्पष्ट फोटोले वडा टोलीलाई छिटो भेट्न मद्दत गर्छ।';
+  @override
+  String get reportPhotoMissing => 'अगाडि बढ्न समस्याको फोटो थप्नुहोस्।';
+  @override
+  String get reportPhotoTooLarge =>
+      'यो फोटो धेरै ठूलो छ। अर्को फोटो प्रयास गर्नुहोस्।';
+  @override
+  String get reportPhotoFailed => 'यो फोटो पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get reportPhotoCamera => 'फोटो खिच्नुहोस्';
+  @override
+  String get reportPhotoGallery => 'ग्यालरीबाट छान्नुहोस्';
+  @override
+  String get reportMediaLabel => 'फोटो र भिडियो';
+  @override
+  String get reportAddMedia => 'फोटो वा भिडियो थप्नुहोस्';
+  @override
+  String get reportChoosePhotos => 'फोटोहरू छान्नुहोस्';
+  @override
+  String get reportRecordVideo => 'भिडियो रेकर्ड गर्नुहोस्';
+  @override
+  String get reportChooseVideo => 'भिडियो छान्नुहोस्';
+  @override
+  String get reportMediaHint =>
+      '५ वटासम्म फोटो र १५ सेकेन्डसम्मको एक भिडियो। ठूला फोटो स्वतः सानो गरिन्छ।';
+  @override
+  String get reportMediaMissing =>
+      'अगाडि बढ्न समस्याको कम्तीमा एक फोटो थप्नुहोस्।';
+  @override
+  String get reportPhotoLimit => 'तपाईं ५ वटासम्म फोटो थप्न सक्नुहुन्छ।';
+  @override
+  String get reportVideoLimit => 'एक रिपोर्टमा एउटा मात्र भिडियो हुन्छ।';
+  @override
+  String get reportVideoTooLarge =>
+      'यो भिडियो धेरै ठूलो छ। २० MB भित्र राख्नुहोस्।';
+  @override
+  String get reportVideoBadge => 'भिडियो';
+  @override
+  String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String reportMediaCounter(int photos, int maxPhotos, int videos) =>
+      '$photos/$maxPhotos फोटो${videos > 0 ? ' · $videos भिडियो' : ''}';
+  @override
+  String get reportDetailsLabel => 'के समस्या छ?';
+  @override
+  String get reportDetailsHint =>
+      'उदाहरण: हिजोदेखि विद्यालयको गेटअगाडि खुला म्यानहोल।';
+  @override
+  String get reportDetailsTooShort =>
+      'वडा टोलीले बुझ्न कम्तीमा १५ अक्षर लेख्नुहोस्।';
+  @override
+  String get reportMandatoryHint => '* चिन्ह भएका फाँटहरू अनिवार्य छन्।';
+  @override
+  String get reportReviewTitle => 'पठाउनुअघि जाँच्नुहोस्';
+  @override
+  String get reportReviewHelp =>
+      'यो तपाईंको खाताको नामसहित वडा कार्यालयमा जान्छ।';
+  @override
+  String get reportReviewDescription => 'विवरण';
+  @override
+  String get reportReviewNoLocation => 'वडा सेट गरिएको छैन';
+  @override
+  String get reportReviewNoAddress => 'ठेगाना लेखिएको छैन';
+  @override
+  String get reportReviewLocation => 'स्थान र वडा';
+  @override
+  String get reportReviewEditHint =>
+      'पठाउनुअघि कुनै पनि भाग बदल्न "सम्पादन" थिच्नुहोस्।';
+  @override
+  String get reportStepLocation => 'स्थान';
+  @override
+  String get reportWardLabel => 'वडा नम्बर';
+  @override
+  String get reportWardHint => 'जस्तै: १०';
+  @override
+  String get reportWardInvalid => '१ देखि ९९ सम्मको वडा नम्बर लेख्नुहोस्।';
+  @override
+  String get reportLocationMissing =>
+      'रिपोर्ट सही कार्यालयमा पुग्न वडा नम्बर लेख्नुहोस्।';
+  @override
+  String get reportMunicipalityLabel => 'नगरपालिका';
+  @override
+  String get reportMunicipalityHint => 'जस्तै: काठमाडौं महानगरपालिका';
+  @override
+  String get reportAddressLabel => 'ठेगाना वा चिनारी';
+  @override
+  String get reportAddressHint => 'जस्तै: विद्यालयको गेटअगाडि, बानेश्वर';
+  @override
+  String get reportReviewPrivacyTitle => 'तपाईंको गोपनीयता';
+  @override
+  String get reportReviewPrivacyNote =>
+      'तपाईंको नाम, फोटो, भिडियो र स्थान यो रिपोर्ट हेर्ने वडा कार्यालयलाई मात्र देखाइन्छ। मिडिया हाम्रो सुरक्षित क्लाउडमा राखिन्छ, सार्वजनिक गरिँदैन। वडाले काम सुरु नगरेसम्म तपाईं रिपोर्ट रद्द गर्न सक्नुहुन्छ।';
+  @override
+  String get reportTrackingLabel => 'ट्र्याकिङ आईडी';
+  @override
+  String get reportTrackingHint =>
+      'यो कोड सुरक्षित राख्नुहोस्। वडा कार्यालयमा फोन गर्दा वा पछि सोधपुछ गर्दा यही कोड भन्नुहोस्।';
+  @override
+  String get reportTrackingCopy => 'आईडी कपी';
+  @override
+  String get reportTrackingCopied => 'ट्र्याकिङ आईडी कपी भयो';
+  @override
+  String get reportBackToReview => 'समीक्षामा फर्कनुहोस्';
+  @override
+  String get reportDraftSaved => 'मस्यौदा यो फोनमा सुरक्षित छ';
+  @override
+  String get reportDraftRestored => 'मस्यौदा पुनःस्थापित भयो';
+  @override
+  String get reportNext => 'अगाडि बढ्नुहोस्';
+  @override
+  String get reportSend => 'रिपोर्ट पठाउनुहोस्';
+  @override
+  String get reportSubmitFailed =>
+      'रिपोर्ट पठाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportSubmittedTitle => 'रिपोर्ट पठाइयो';
+  @override
+  String reportSubmittedBody(String ward) =>
+      '$ward मा पठाइयो। वडा टोलीले चाँडै समीक्षा गर्नेछ।';
+  @override
+  String get reportSubmittedNoWard =>
+      'तपाईंको खातामा सुरक्षित भयो। वडा टोलीले चाँडै समीक्षा गर्नेछ।';
+  @override
+  String get reportQueuedTitle => 'यो फोनमा सुरक्षित भयो';
+  @override
+  String get reportQueuedBody =>
+      'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
+  @override
+  String get reportDone => 'भयो';
+  @override
+  String get reportLocationTitle => 'स्थान';
+  @override
+  String get reportLocationHelp =>
+      'वडा टोलीले भेट्न सक्ने ठ्याक्कै स्थान देखाउनुहोस्।';
+  @override
+  String get reportLocationAdd => 'स्थान थप्नुहोस्';
+  @override
+  String get reportLocationChange => 'बदल्नुहोस्';
+  @override
+  String get reportLocationPickerTitle => 'ठ्याक्कै स्थान देखाउनुहोस्';
+  @override
+  String get reportLocationPickerHelp =>
+      'नक्सा सारेर पिन समस्यामा राख्नुहोस्, त्यसपछि यही स्थान प्रयोग गर्नुहोस्।';
+  @override
+  String get reportLandmarkSearchHint => 'चिनारी वा क्षेत्र खोज्नुहोस्';
+  @override
+  String get reportLandmarkSearchEmpty =>
+      'कुनै स्थान भेटिएन। नजिकैको चिनारी खोज्नुहोस् वा पिन सार्नुहोस्।';
+  @override
+  String get reportLandmarkSearchFailed =>
+      'अहिले खोजी उपलब्ध छैन। पिन सारेर स्थान राख्नुहोस्।';
+  @override
+  String get reportLocationCurrent => 'मेरो हालको स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationConfirm => 'यही स्थान प्रयोग गर्नुहोस्';
+  @override
+  String get reportLocationLocating => 'तपाईंको स्थान खोज्दै…';
+  @override
+  String get reportLocationFailed =>
+      'तपाईंको स्थान भेटिएन। नक्सामा पिन राख्नुहोस्।';
+  @override
+  String get reportLocationResolving => 'ठेगाना पढ्दै…';
+  @override
+  String get reportLocationPinned => 'पिन गरिएको स्थान';
+  @override
+  String reportLocationCoordinates(String coordinates) => coordinates;
+  @override
+  String get reportStatusReported => 'वडामा पठाइयो';
+  @override
+  String get reportStatusPending => 'पठाउन बाँकी';
+  @override
+  String get reportRejected =>
+      'वडा कार्यालयले यो रिपोर्ट अस्वीकार गर्‍यो। यो पठाइएन — कृपया पछि पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get offlineReportsTitle => 'अफलाइन रिपोर्टहरू';
+  @override
+  String get offlineReportsEmpty =>
+      'पठाउन बाँकी केही छैन। इन्टरनेट बिना पठाएका रिपोर्टहरू यहाँ देखिन्छन्।';
+  @override
+  String offlineReportsWaiting(int count) => '$count रिपोर्ट पठाउन बाँकी';
+  @override
+  String get offlineReportsSendNow => 'अहिले पठाउनुहोस्';
+  @override
+  String get offlineReportsSentNothing =>
+      'अझै पठाउन सकिएन। इन्टरनेट जाँच गरेर पुनः प्रयास गर्नुहोस्।';
+  @override
+  String offlineReportsSentMessage(int count) => '$count रिपोर्ट पठाइयो।';
+  @override
+  String get offlineReportsRemove => 'हटाउनुहोस्';
+  @override
+  String get offlineReportsRemoveTitle => 'यो रिपोर्ट हटाउने?';
+  @override
+  String get offlineReportsRemoveBody =>
+      'यो फोनबाट मेटिनेछ र वडा कार्यालयमा कहिल्यै पठाइने छैन।';
+
+  @override
+  String get myReportsTitle => 'मेरा रिपोर्टहरू';
+  @override
+  String get myReportsSubtitle =>
+      'वडाले स्वीकार नगरेसम्म रिपोर्ट सम्पादन वा फिर्ता गर्न सक्नुहुन्छ।';
+  @override
+  String get myReportsEmptyTitle => 'अहिलेसम्म कुनै रिपोर्ट छैन';
+  @override
+  String get myReportsEmptyBody =>
+      'तपाईंले पठाएका समस्या यहाँ तिनको पछिल्लो स्थितिसहित देखिनेछन्।';
+  @override
+  String get myReportsLoadFailed =>
+      'तपाईंका रिपोर्टहरू लोड गर्न सकिएन। तल तानेर पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportStatusSubmitted => 'पेश गरिएको';
+  @override
+  String get reportStatusUnderReview => 'समीक्षामा';
+  @override
+  String get reportStatusAssigned => 'जिम्मा दिइएको';
+  @override
+  String get reportStatusResolved => 'समाधान भएको';
+  @override
+  String get reportStatusCancelled => 'रद्द गरिएको';
+  @override
+  String get reportEdit => 'सम्पादन';
+  @override
+  String get reportWithdraw => 'फिर्ता लिनुहोस्';
+  @override
+  String get reportLockedHint =>
+      'वडाले यो रिपोर्ट स्वीकार गरिसकेकाले अब परिवर्तन गर्न सकिँदैन।';
+  @override
+  String get reportEditTitle => 'रिपोर्ट सम्पादन';
+  @override
+  String get reportEditHelp =>
+      'वडाले स्वीकार गर्नुअघि श्रेणी, फोटो वा विवरण अद्यावधिक गर्नुहोस्।';
+  @override
+  String get reportEditSaved => 'रिपोर्ट अद्यावधिक भयो।';
+  @override
+  String get reportEditFailed =>
+      'रिपोर्ट अद्यावधिक गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get feedTitle => 'सामुदायिक फिड';
+  @override
+  String get feedSubtitle => 'तपाईंको शहरभरिबाट पेश गरिएका रिपोर्टहरू।';
+  @override
+  String get feedEmptyTitle => 'अझै रिपोर्ट छैन';
+  @override
+  String get feedEmptyBody =>
+      'नागरिकहरूले पेश गरेका रिपोर्टहरू यहाँ देखिनेछन्।';
+  @override
+  String get feedFilterAll => 'सबै';
+  @override
+  String get feedFilterMyWard => 'मेरो वडा';
+  @override
+  String get feedYou => 'तपाईं';
+  @override
+  String get feedCitizen => 'नागरिक';
+  @override
+  String get feedLoadFailed =>
+      'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
+  @override
+  String get feedJustNow => 'अहिले भर्खर';
+  @override
+  String feedMinutesAgo(int minutes) => '$minutes मिनेट अघि';
+  @override
+  String feedHoursAgo(int hours) => '$hours घण्टा अघि';
+  @override
+  String feedDaysAgo(int days) => '$days दिन अघि';
+  @override
+  String get feedShareReport => 'रिपोर्ट साझा गर्नुहोस्';
+
+  @override
+  String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
+  @override
+  String get reportWithdrawBody =>
+      'यसले रिपोर्ट स्थायी रूपमा मेटाउनेछ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
+  @override
+  String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
+  @override
+  String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
+  @override
+  String get reportWithdrawConfirm => 'फिर्ता लिनुहोस् र मेटाउनुहोस्';
+  @override
+  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिई मेटाइयो।';
+  @override
+  String get reportWithdrawFailed =>
+      'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String reportEditedNote(String when) => '$when मा सम्पादित';
+  @override
+  String get profileActivityOpen => 'मेरा रिपोर्ट खोल्नुहोस्';
+  @override
+  String get profileActivityHint =>
+      'वडाले स्वीकार नगरेसम्म रिपोर्ट सम्पादन वा फिर्ता गर्न सक्नुहुन्छ।';
+
+  @override
   String get appearanceTitle => 'स्वरूप';
   @override
   String get settingsTitle => 'सेटिङहरू';
@@ -1684,6 +2937,54 @@ class NepaliStrings extends AppStrings {
   String get checkForUpdates => 'अपडेट जाँच गर्नुहोस्';
   @override
   String get upToDate => 'नगरसाथी अद्यावधिक छ।';
+  @override
+  String get privacyTitle => 'गोपनीयता';
+  @override
+  String get privacySubtitle =>
+      'तपाईंको प्रोफाइल, रिपोर्ट र टिप्पणीहरूको सुरक्षित संग्रह डाउनलोड गर्नुहोस्।';
+  @override
+  String get dataExportCardTitle => 'व्यक्तिगत डाटा संग्रह';
+  @override
+  String get dataExportCardDesc =>
+      'तपाईंको सबै रिपोर्ट र टिप्पणीहरूको मेसिनले पढ्ने JSON र मानिसले पढ्ने '
+      'PDF फाइल तयार गर्छ।';
+  @override
+  String get downloadMyData => 'मेरो डाटा डाउनलोड गर्नुहोस्';
+  @override
+  String get dataExportFormatsLine => 'ढाँचाहरू: JSON र PDF संग्रह';
+  @override
+  String get dataExportDeliveryLine =>
+      '१५ मिनेटभित्र इमेलमा इन्क्रिप्ट गरिएको लिङ्क पठाइन्छ';
+  @override
+  String get dataExportExpiryLine =>
+      'डाउनलोड लिङ्क ४८ घण्टापछि स्वतः निष्क्रिय हुन्छ';
+  @override
+  String get dataExportFootnote =>
+      'तपाईंको निर्यात प्याकेज इन्क्रिप्ट गरी दर्ता भएको इमेलमा मात्र पठाइन्छ। '
+      'डाउनलोड लिङ्कहरू ४८ घण्टापछि स्वतः निष्क्रिय हुन्छन्।';
+  @override
+  String get dataExportEmailSentBadge => 'इमेल पठाइयो';
+  @override
+  String get dataExportRequestedBadge => 'अनुरोध गरियो';
+  @override
+  String get dataExportExpiredBadge => 'म्याद सकियो';
+  @override
+  String dataExportSuccessMessage(String email) =>
+      'निर्यात अनुरोध पठाइयो! तपाईंको इन्क्रिप्ट गरिएको JSON र PDF लिङ्क १५ '
+      'मिनेटभित्र $email मा पुग्नेछ (४८ घण्टामा निष्क्रिय हुनेछ)।';
+  @override
+  String dataExportSentTo(String email) => '$email मा पठाइयो';
+  @override
+  String dataExportExpiresIn(int hours, int minutes) =>
+      '${AppLocale.ne.formatDigits(hours)} घण्टा '
+      '${AppLocale.ne.formatDigits(minutes)} मिनेटमा निष्क्रिय';
+  @override
+  String get dataExportExpiredNotice =>
+      '४८ घण्टापछि लिङ्क निष्क्रिय भयो। जतिबेला पनि नयाँ प्रति माग्न सक्नुहुन्छ।';
+  @override
+  String dataExportCounts(int reports, int comments) =>
+      '${AppLocale.ne.formatDigits(reports)} रिपोर्ट · '
+      '${AppLocale.ne.formatDigits(comments)} टिप्पणी';
 
   @override
   String get settings => 'सेटिङहरू';
@@ -2054,4 +3355,118 @@ class NepaliStrings extends AppStrings {
   String get keepAppOpen => 'नगरसाथी एप खुला राख्नुहोस्';
   @override
   String get useWifi => 'सकेसम्म Wi-Fi प्रयोग गर्नुहोस्';
+
+  @override
+  String get languageCode => 'ne';
+
+  @override
+  String get wardZoneManagement => 'वडा क्षेत्रहरू';
+  @override
+  String get wardZoneManagementDesc =>
+      'KMC वा LMC का वडा सीमाहरू अपलोड गरी सक्रिय गर्नु अघि प्रमाणित गर्नुहोस्।';
+  @override
+  String get wardZonesTitle => 'वडा क्षेत्रहरू';
+  @override
+  String get wardZonesSubtitle =>
+      'एक नगरपालिकाका लागि GeoJSON वा KML फाइल अपलोड गर्नुहोस्। सक्रिय गर्नु '
+      'अघि गलत रिङ, ओभरल्याप र खाली ठाउँ जाँचिन्छ, र नागरिकले नयाँ वडा '
+      'तुरुन्तै पाउँछन्।';
+  @override
+  String get wardZoneUpload => 'GeoJSON / KML अपलोड गर्नुहोस्';
+  @override
+  String get wardZoneClear => 'सीमाहरू निष्क्रिय गर्नुहोस्';
+  @override
+  String get wardZoneClearConfirm =>
+      'नयाँ सीमा सक्रिय नभएसम्म नागरिकले नक्साबाट वडा पहिचान गर्न पाउने '
+      'छैनन्। पहिले पेश भएका रिपोर्टमा कुनै परिवर्तन हुँदैन।';
+  @override
+  String get wardZoneActivate => 'सीमाहरू सक्रिय गर्नुहोस्';
+  @override
+  String get wardZoneNone =>
+      'यो नगरपालिकाका लागि अझै कुनै सीमा सक्रिय छैन। वडा बहुभुजअनुसार '
+      'रिपोर्ट रुट गर्न फाइल अपलोड गर्नुहोस्।';
+  @override
+  String get wardZoneIssues => 'सक्रिय गर्नु अघि यी सच्याउनुहोस्';
+  @override
+  String get wardZoneReady => 'सक्रिय गर्न तयार';
+  @override
+  String get wardZoneMapTitle => 'सीमा पूर्वावलोकन';
+  @override
+  String get wardZoneListTitle => 'यस सेटका वडाहरू';
+  @override
+  String get wardZoneValidationFailed =>
+      'वडा सीमा अद्यावधिक गर्न सकिएन। जडान जाँच गरी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get wardZoneFileError =>
+      'फाइल पढ्न सकिएन। GeoJSON वा KML फाइल छानी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get wardZoneCleared => 'वडा सीमाहरू निष्क्रिय गरियो।';
+  @override
+  String wardZoneReadyBody(int count) =>
+      '$count वडा सीमा प्रमाणीकरणमा उत्तीर्ण भए।';
+  @override
+  String wardZoneActiveSummary(int version, int count) =>
+      'v$version · $count सक्रिय';
+  @override
+  String wardZoneActivated(int version) =>
+      'वडा सीमाहरू सक्रिय भए (संस्करण $version)। नागरिकले अब यिनै प्रयोग गर्छन्।';
+  @override
+  String wardZoneArea(String area) => '$area वर्ग किमी';
+  @override
+  String wardZonePoints(int points) => '$points बिन्दु';
+  @override
+  String get wardZoneAllWards => 'सबै वडा';
+  @override
+  String get wardZoneFitAll => 'सबै देखाउनुहोस्';
+  @override
+  String get wardZoneFullscreen => 'नक्सा ठूलो पार्नुहोस्';
+  @override
+  String get wardZoneInspectHint =>
+      'सीमा हेर्न तलको वा नक्साको वडामा ट्याप गर्नुहोस्।';
+  @override
+  String get wardZoneInspecting => 'केन्द्रित';
+  @override
+  String wardZoneRings(int count) => '$count बहुभुज';
+
+  @override
+  String get categoryManagement => 'समस्या श्रेणीहरू';
+  @override
+  String get categoryManagementDesc =>
+      'नागरिकले रिपोर्ट गर्न सक्ने श्रेणी थप्नुहोस्, नाम बदल्नुहोस् वा '
+      'निष्क्रिय गर्नुहोस्।';
+  @override
+  String get categoryManagementTitle => 'समस्या श्रेणीहरू';
+  @override
+  String get categoryManagementSubtitle =>
+      'परिवर्तन साझा सूचीमा सुरक्षित हुन्छ र खुला नागरिक एपहरूमा तुरुन्तै '
+      'पुग्छ। प्रत्येक श्रेणी एक वडा डेस्कमा पठाइन्छ।';
+  @override
+  String get categoryAdd => 'श्रेणी थप्नुहोस्';
+  @override
+  String get categoryRename => 'श्रेणीको नाम बदल्नुहोस्';
+  @override
+  String get categoryNameEn => 'अंग्रेजी नाम';
+  @override
+  String get categoryNameNe => 'नेपाली नाम';
+  @override
+  String get categoryDesk => 'वडा डेस्क';
+  @override
+  String get categoryIcon => 'आइकन';
+  @override
+  String get categoryInactive => 'निष्क्रिय';
+  @override
+  String get categoryBuiltIn => 'पूर्वनिर्धारित';
+  @override
+  String get categoryReset => 'पूर्वनिर्धारित श्रेणी पुनर्स्थापना';
+  @override
+  String get categoryResetConfirm =>
+      'सात पूर्वनिर्धारित श्रेणी फेरि सक्रिय हुनेछन् र थपिएका श्रेणी सूचीबाट '
+      'हट्नेछन्। पहिले पेश भएका रिपोर्टको श्रेणी यथावत् रहन्छ।';
+  @override
+  String get categorySaved => 'श्रेणी सूची सुरक्षित भयो।';
+  @override
+  String get categorySaveFailed =>
+      'सूची सुरक्षित गर्न सकिएन। जडान जाँच गरी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get categoryNoItems => 'अझै कुनै श्रेणी छैन। पहिलो थप्नुहोस्।';
 }

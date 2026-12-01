@@ -58,6 +58,10 @@ skills-lock.json
 # Cloudflare Worker local state
 otp-worker/.wrangler/
 otp-worker/node_modules/
+release-proxy-worker/.wrangler/
+release-proxy-worker/node_modules/
+release-proxy-worker/dist/
+release-proxy-worker/.github-token
 
 # Test failures
 test/failures/

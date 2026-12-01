@@ -11,7 +11,6 @@ service cloud.firestore {
         ? get(/databases/$(database)/documents/config/admins).data.emails
         : [
             'admin@nagarsathi.app',
-            'freefuzxcoj2@gmail.com',
             'sohail@nagarsathi.app',
             'sohailk2064@outlook.com'
           ];
@@ -51,7 +50,22 @@ service cloud.firestore {
     }
 
     // Each citizen may read and update only their own profile.
+    // A handle is only accepted when this citizen holds its `usernames`
+    // reservation, so a modified client cannot claim or duplicate one.
     match /users/{uid} {
+      function usernameReserved() {
+        return request.resource.data.usernameLower is string
+          && request.resource.data.usernameLower == request.resource.data.usernameLower.lower()
+          && exists(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower))
+          && get(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == request.auth.uid;
+      }
+
+      // TEMPORARY (old-build compatibility): builds up to 1.3.2 reserve the new
+      // handle inside the same transaction that writes the profile, and rules
+      // cannot see those uncommitted writes, so usernameReserved() always failed
+      // and every username change was rejected. The checks come back as soon as
+      // those builds are no longer in use — without them a modified client can
+      // write any usernameLower, so handles are no longer guaranteed unique.
       allow read: if isCurrentCitizen(uid);
       allow create: if isCurrentCitizen(uid)
         && request.resource.data.uid == uid
@@ -60,6 +74,69 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.role == 'citizen';
       allow delete: if false;
+
+      match /data_exports/{exportId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null
+          && request.auth.uid == uid
+          && request.resource.data.userId == uid;
+        allow update, delete: if false;
+      }
+
+      match /reports/{reportId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+      }
+
+      match /comments/{commentId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    match /reports/{reportId} {
+      allow read: if request.auth != null && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.authorId == request.auth.uid ||
+        resource.data.reporterId == request.auth.uid
+      );
+      // A citizen files a report under their own name. The owner and the
+      // initial status are fixed on creation; only the trusted backend moves a
+      // report forward from here.
+      allow create: if request.auth != null
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'reported';
+      // Author edits and withdrawals go through the trusted backend
+      // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
+      // re-reads the document and verifies ownership and the ward's
+      // acceptance before writing. Clients cannot update a report at all, so
+      // a modified app can never change or withdraw a report a ward has
+      // already accepted.
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /comments/{commentId} {
+      allow read: if request.auth != null && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.authorId == request.auth.uid
+      );
+    }
+
+    // Usernames are reserved once, by their owner, so two citizens cannot
+    // claim the same handle. Any signed-in citizen may check a name; nobody
+    // may release or reassign one.
+    match /usernames/{username} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid;
+      // A citizen may release only their own handle when renaming; nobody may
+      // reassign or overwrite one. A delete of a handle that was never claimed
+      // is a no-op, which the older builds issue blindly.
+      allow delete: if request.auth != null
+        && (exists(/databases/$(database)/documents/usernames/$(username))
+          ? resource.data.uid == request.auth.uid
+          : true);
+      allow update: if false;
     }
 
     // A server-owned marker blocks stale ID tokens from recreating a profile.

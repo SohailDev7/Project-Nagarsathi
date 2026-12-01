@@ -112,6 +112,61 @@ void main() {
       }
     });
 
+    test('all privacy and data export strings are localized in Nepali', () {
+      final pairs = <(String, String)>[
+        (en.privacyTitle, ne.privacyTitle),
+        (en.privacySubtitle, ne.privacySubtitle),
+        (en.dataExportCardTitle, ne.dataExportCardTitle),
+        (en.dataExportCardDesc, ne.dataExportCardDesc),
+        (en.downloadMyData, ne.downloadMyData),
+        (en.dataExportFormatsLine, ne.dataExportFormatsLine),
+        (en.dataExportDeliveryLine, ne.dataExportDeliveryLine),
+        (en.dataExportExpiryLine, ne.dataExportExpiryLine),
+        (en.dataExportFootnote, ne.dataExportFootnote),
+        (en.dataExportEmailSentBadge, ne.dataExportEmailSentBadge),
+        (en.dataExportRequestedBadge, ne.dataExportRequestedBadge),
+        (en.dataExportExpiredBadge, ne.dataExportExpiredBadge),
+        (
+          en.dataExportSuccessMessage('user@example.com'),
+          ne.dataExportSuccessMessage('user@example.com'),
+        ),
+        (
+          en.dataExportSentTo('user@example.com'),
+          ne.dataExportSentTo('user@example.com'),
+        ),
+        (en.dataExportExpiresIn(47, 59), ne.dataExportExpiresIn(47, 59)),
+        (en.dataExportExpiredNotice, ne.dataExportExpiredNotice),
+        (en.dataExportCounts(2, 3), ne.dataExportCounts(2, 3)),
+        (en.wardZoneAllWards, ne.wardZoneAllWards),
+        (en.wardZoneFitAll, ne.wardZoneFitAll),
+        (en.wardZoneFullscreen, ne.wardZoneFullscreen),
+        (en.wardZoneInspectHint, ne.wardZoneInspectHint),
+        (en.wardZoneInspecting, ne.wardZoneInspecting),
+        (en.wardZoneRings(2), ne.wardZoneRings(2)),
+        (en.navFeed, ne.navFeed),
+        (en.feedTitle, ne.feedTitle),
+        (en.feedSubtitle, ne.feedSubtitle),
+        (en.feedEmptyTitle, ne.feedEmptyTitle),
+        (en.feedEmptyBody, ne.feedEmptyBody),
+        (en.feedFilterAll, ne.feedFilterAll),
+        (en.feedFilterMyWard, ne.feedFilterMyWard),
+        (en.feedYou, ne.feedYou),
+        (en.feedCitizen, ne.feedCitizen),
+        (en.feedLoadFailed, ne.feedLoadFailed),
+        (en.feedJustNow, ne.feedJustNow),
+        (en.feedMinutesAgo(5), ne.feedMinutesAgo(5)),
+        (en.feedHoursAgo(2), ne.feedHoursAgo(2)),
+        (en.feedDaysAgo(3), ne.feedDaysAgo(3)),
+        (en.feedShareReport, ne.feedShareReport),
+      ];
+
+      for (final (e, n) in pairs) {
+        expect(e.isNotEmpty, isTrue);
+        expect(n.isNotEmpty, isTrue);
+        expect(e != n, isTrue);
+      }
+    });
+
     test('forLocale correctly resolves matching dictionary instance', () {
       expect(AppStrings.forLocale(AppLocale.en), isA<EnglishStrings>());
       expect(AppStrings.forLocale(AppLocale.ne), isA<NepaliStrings>());

@@ -12,6 +12,7 @@ abstract final class Validators {
   static final _devanagariDigits = RegExp(r'[०-९]');
   static final _nepaliMobilePattern = RegExp(r'^9[6-8]\d{8}$');
   static final _otpPattern = RegExp(r'^\d{6}$');
+  static final _usernamePattern = RegExp(r'^[a-zA-Z][a-zA-Z0-9._]{2,19}$');
 
   static AppStrings _resolveStrings([AppStrings? strings]) =>
       strings ?? AppStrings.forLocale(LanguageController.instance.value);
@@ -62,6 +63,17 @@ abstract final class Validators {
     if (digits.length < 7 || digits.length > 15) {
       return s.errInvalidPhone;
     }
+    return null;
+  }
+
+  /// Public handle: 3–20 characters, starting with a letter, then letters,
+  /// digits, dots or underscores.
+  static String? username(String? value, {AppStrings? strings}) {
+    final s = _resolveStrings(strings);
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return s.errUsername;
+    if (trimmed.length < 3 || trimmed.length > 20) return s.errUsernameLength;
+    if (!_usernamePattern.hasMatch(trimmed)) return s.errUsernameFormat;
     return null;
   }
 
@@ -156,18 +168,33 @@ abstract final class Validators {
     return null;
   }
 
-  /// Validates that an avatar upload is JPEG/PNG and at most 5 MB.
+  /// Image extensions the avatar picker accepts.
+  static const avatarImageExtensions = {'.jpg', '.jpeg', '.png', '.webp'};
+
+  static const _avatarMimeTypes = {
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+  };
+
+  /// Validates that an avatar upload is JPEG/PNG/WebP and at most 5 MB.
+  ///
+  /// Some Android gallery providers hand back a cached file with no extension,
+  /// so [mimeType] is used as a fallback when the name has none.
   static String? validateAvatarFile({
     required String fileName,
     required int byteLength,
+    String? mimeType,
   }) {
     final lower = fileName.trim().toLowerCase();
-    final validExt =
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png');
-    if (!validExt) {
-      return 'Only JPEG and PNG images are supported';
+    final dot = lower.lastIndexOf('.');
+    final extension = dot > 0 ? lower.substring(dot) : '';
+    final mime = mimeType?.trim().toLowerCase() ?? '';
+    final hasKnownExtension = avatarImageExtensions.contains(extension);
+    final hasKnownMime = _avatarMimeTypes.contains(mime);
+    if (!hasKnownExtension && !(extension.isEmpty && hasKnownMime)) {
+      return 'Only JPEG, PNG and WebP images are supported';
     }
     if (byteLength <= 0) {
       return 'Selected image file is empty';
