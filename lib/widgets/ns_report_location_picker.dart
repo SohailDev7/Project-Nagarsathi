@@ -209,22 +209,26 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
         ),
         if (mapRenderingSupported) ...[
           // The pin sits fixed; the map slides underneath it.
-          const Positioned.fill(
+          Positioned.fill(
             child: IgnorePointer(
               child: Center(
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: 24),
-                  child: Icon(
-                    Icons.location_on_rounded,
-                    size: 46,
-                    color: AppColors.primaryDark,
-                    shadows: [
-                      Shadow(
-                        color: Colors.black38,
-                        blurRadius: 8,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
+                  padding: const EdgeInsets.only(bottom: 24),
+                  // A hair narrower than the stock glyph, keeping height and colour.
+                  child: Transform.scale(
+                    scaleX: 0.95,
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      size: 46,
+                      color: AppColors.primaryDark,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black38,
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
