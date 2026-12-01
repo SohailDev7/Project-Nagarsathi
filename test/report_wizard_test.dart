@@ -31,8 +31,8 @@ ReportMedia _video(String path) => ReportMedia(
 Future<void> _pumpWizard(
   WidgetTester tester, {
   ReportService? service,
-  IssueCategory? initialCategory,
   Brightness brightness = Brightness.light,
+  IssueCategory? initialCategory,
 }) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
@@ -252,15 +252,17 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets('the review renders in ${brightness.name} mode', (
-      tester,
-    ) async {
+    testWidgets('the review renders in ${brightness.name} mode', (tester) async {
       SharedPreferences.setMockInitialValues({
         ReportService.draftKey: jsonEncode(
           ReportDraft(
             category: IssueCategory.sewer,
             description: 'Drain is blocked and spilling onto the lane',
-            media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
+            media: [
+              _photo('a.png'),
+              _photo('b.png'),
+              _video('/tmp/clip.mp4'),
+            ],
             ward: 10,
             municipality: 'Kathmandu Metropolitan City',
             locationLabel: 'Behind the ward office',
@@ -272,16 +274,13 @@ void main() {
 
       expect(find.byKey(const Key('report-review-privacy')), findsOneWidget);
       expect(find.byKey(const Key('report-edit-location')), findsOneWidget);
-      expect(
-        find.byKey(const Key('report-review-description')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('report-review-description')), findsOneWidget);
       // Overflow or a failed colour lookup would surface as an exception.
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('editing the ward returns straight to the review', (
+  testWidgets('the location step is a map with one landmark search', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -299,15 +298,16 @@ void main() {
     await tester.tap(find.byKey(const Key('report-edit-location')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('report-ward')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('report-ward')), '12');
-    await tester.pumpAndSettle();
+    // The ward and municipality boxes are gone; one search bar holds the map.
+    expect(find.byKey(const Key('report-location-search')), findsOneWidget);
+    expect(find.byKey(const Key('report-ward')), findsNothing);
+    expect(find.byKey(const Key('report-municipality')), findsNothing);
 
     expect(find.text('Back to review'), findsOneWidget);
     await tester.tap(find.byKey(const Key('report-continue')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ward 12'), findsOneWidget);
+    expect(find.text('Ward 10'), findsOneWidget);
   });
 
   testWidgets('the success screen shows the tracking id and privacy note', (
@@ -343,7 +343,10 @@ void main() {
 
     expect(code, matches(RegExp(r'^NS-[0-9A-HJKMNP-TV-Z]{6}$')));
     expect(ReportTrackingCode.fromId('rep_1795869339123_42'), code);
-    expect(ReportTrackingCode.fromId('rep_1795869339124_43'), isNot(code));
+    expect(
+      ReportTrackingCode.fromId('rep_1795869339124_43'),
+      isNot(code),
+    );
   });
 
   test('the draft round-trips every attachment through the device', () async {
