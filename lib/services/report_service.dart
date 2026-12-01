@@ -43,6 +43,17 @@ class ReportRejectedException implements Exception {
   String toString() => 'ReportRejectedException($code)';
 }
 
+/// Thrown when a report can no longer be changed because the ward has already
+/// started working on it.
+class ReportLockedException implements Exception {
+  const ReportLockedException(this.id);
+
+  final String id;
+
+  @override
+  String toString() => 'ReportLockedException($id)';
+}
+
 /// One report waiting in the on-device queue, with its photo when it has one.
 class QueuedReport {
   const QueuedReport({required this.report, this.photo});
@@ -197,6 +208,95 @@ class ReportService {
     return ReportOutcome(report: report, queued: true);
   }
 
+  /// Rewrites the parts of a report its author may still change.
+  ///
+  /// Only a report the ward has not accepted yet can be edited; the revision
+  /// counter and `updatedAt` record that it was changed after filing.
+  Future<void> editReport({
+    required String id,
+    required ReportCategory category,
+    required String description,
+    Uint8List? newPhotoBytes,
+  }) async {
+    final doc = _firestore().collection('reports').doc(id);
+    final snapshot = await doc.get();
+    final data = snapshot.data();
+    if (data == null) throw ReportLockedException(id);
+    if (SubmittedReport.statusFrom(data['status']) !=
+        SubmittedReport.statusReported) {
+      throw ReportLockedException(id);
+    }
+
+    String? photoUrl;
+    String? thumbnailUrl;
+    if (newPhotoBytes != null && newPhotoBytes.isNotEmpty) {
+      final uploaded = await _cloudinary.uploadReportPhoto(
+        newPhotoBytes,
+        reportId: id,
+      );
+      photoUrl = uploaded.url;
+      thumbnailUrl = uploaded.thumbnailUrl;
+    }
+
+    // A replacement photo takes the place of the first one; the rest of the
+    // attachments stay untouched.
+    final urls = _stringList(data['photoUrls']);
+    final thumbnails = _stringList(data['photoThumbnails']);
+    if (photoUrl != null && thumbnailUrl != null) {
+      if (urls.isEmpty) {
+        urls.add(photoUrl);
+        thumbnails.add(thumbnailUrl);
+      } else {
+        urls[0] = photoUrl;
+        if (thumbnails.isEmpty) {
+          thumbnails.add(thumbnailUrl);
+        } else {
+          thumbnails[0] = thumbnailUrl;
+        }
+      }
+    }
+
+    final revision = data['revision'] is num
+        ? (data['revision'] as num).toInt()
+        : 0;
+    final now = DateTime.now();
+    await doc.update({
+      'category': category.key,
+      'desk': category.desk,
+      'description': description.trim(),
+      'photoUrl': urls.isEmpty ? null : urls.first,
+      'thumbnailUrl': thumbnails.isEmpty ? null : thumbnails.first,
+      'photoUrls': urls,
+      'photoThumbnails': thumbnails,
+      'photoCount': urls.length,
+      'revision': revision + 1,
+      'updatedAt': Timestamp.fromDate(now),
+      'clientUpdatedAt': now.toUtc().toIso8601String(),
+    });
+  }
+
+  /// Withdraws a report before the ward accepts it.
+  Future<void> withdrawReport(String id, {String? reason}) async {
+    final doc = _firestore().collection('reports').doc(id);
+    final snapshot = await doc.get();
+    final data = snapshot.data();
+    if (data == null) throw ReportLockedException(id);
+    if (SubmittedReport.statusFrom(data['status']) !=
+        SubmittedReport.statusReported) {
+      throw ReportLockedException(id);
+    }
+
+    final now = DateTime.now();
+    await doc.update({
+      'status': SubmittedReport.statusCancelled,
+      'cancellationReason': reason == null || reason.trim().isEmpty
+          ? null
+          : reason.trim(),
+      'updatedAt': Timestamp.fromDate(now),
+      'clientUpdatedAt': now.toUtc().toIso8601String(),
+    });
+  }
+
   /// The signed-in citizen's own reports, newest first.
   ///
   /// Reads from `reports` where this citizen is the reporter, which is what the
@@ -328,9 +428,18 @@ class ReportService {
       locationSource: data['locationSource'] is String
           ? data['locationSource'] as String
           : null,
-      status: data['status'] == SubmittedReport.statusPending
-          ? SubmittedReport.statusPending
-          : SubmittedReport.statusReported,
+      status: SubmittedReport.statusFrom(data['status']),
+      updatedAt: switch (data['updatedAt']) {
+        final Timestamp value => value.toDate(),
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
+      revision: data['revision'] is num
+          ? (data['revision'] as num).toInt()
+          : 0,
+      cancellationReason: data['cancellationReason'] is String
+          ? data['cancellationReason'] as String
+          : null,
     );
   }
 
@@ -503,6 +612,7 @@ class ReportService {
     'authorId': uid,
     'category': report.category.key,
     'desk': report.category.desk,
+    'trackingCode': report.trackingCode,
     'description': report.description,
     'photoUrl': report.photoUrl,
     'thumbnailUrl': report.thumbnailUrl,

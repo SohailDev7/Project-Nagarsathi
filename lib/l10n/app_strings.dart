@@ -299,6 +299,7 @@ abstract class AppStrings {
   String reportStepOf(int step);
   String get reportStepCategory;
   String get reportStepDetails;
+  String get reportStepLocation;
   String get reportStepReview;
   String get reportSelectCategoryTitle;
   String get reportSelectCategoryHelp;
@@ -334,6 +335,24 @@ abstract class AppStrings {
   String get reportReviewHelp;
   String get reportReviewDescription;
   String get reportReviewNoLocation;
+  String get reportReviewNoAddress;
+  String get reportReviewLocation;
+  String get reportReviewEditHint;
+  String get reportWardLabel;
+  String get reportWardHint;
+  String get reportWardInvalid;
+  String get reportLocationMissing;
+  String get reportMunicipalityLabel;
+  String get reportMunicipalityHint;
+  String get reportAddressLabel;
+  String get reportAddressHint;
+  String get reportReviewPrivacyTitle;
+  String get reportReviewPrivacyNote;
+  String get reportTrackingLabel;
+  String get reportTrackingHint;
+  String get reportTrackingCopy;
+  String get reportTrackingCopied;
+  String get reportBackToReview;
   String get reportDraftSaved;
   String get reportDraftRestored;
   String get reportNext;
@@ -1120,7 +1139,7 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportTimeBadge => 'Under 2 min';
   @override
-  String reportStepOf(int step) => 'Step $step of 3';
+  String reportStepOf(int step) => 'Step $step of 4';
   @override
   String get reportStepCategory => 'Category';
   @override
@@ -1201,9 +1220,51 @@ class EnglishStrings extends AppStrings {
   String get reportReviewHelp =>
       'This goes to your ward office together with your account name.';
   @override
-  String get reportReviewDescription => 'DETAILS';
+  String get reportReviewDescription => 'Description';
   @override
   String get reportReviewNoLocation => 'No ward set yet';
+  @override
+  String get reportReviewNoAddress => 'No address added';
+  @override
+  String get reportReviewLocation => 'Location & ward';
+  @override
+  String get reportReviewEditHint =>
+      'Tap Edit on any section to change it before sending.';
+  @override
+  String get reportStepLocation => 'Location';
+  @override
+  String get reportWardLabel => 'Ward number';
+  @override
+  String get reportWardHint => 'e.g. 10';
+  @override
+  String get reportWardInvalid => 'Enter a ward number between 1 and 99.';
+  @override
+  String get reportLocationMissing =>
+      'Add a ward so the report reaches the right office.';
+  @override
+  String get reportMunicipalityLabel => 'Municipality';
+  @override
+  String get reportMunicipalityHint => 'e.g. Kathmandu Metropolitan City';
+  @override
+  String get reportAddressLabel => 'Address or landmark';
+  @override
+  String get reportAddressHint => 'e.g. Near the school gate, Baneshwor';
+  @override
+  String get reportReviewPrivacyTitle => 'Your privacy';
+  @override
+  String get reportReviewPrivacyNote =>
+      'Your name, photos, video and location go only to the ward office handling this report. Media is kept in our secure cloud and is not posted publicly. You can cancel the report until the ward starts working on it.';
+  @override
+  String get reportTrackingLabel => 'Tracking ID';
+  @override
+  String get reportTrackingHint =>
+      'Keep this code. Quote it when you call the ward office or follow up.';
+  @override
+  String get reportTrackingCopy => 'Copy ID';
+  @override
+  String get reportTrackingCopied => 'Tracking ID copied';
+  @override
+  String get reportBackToReview => 'Back to review';
   @override
   String get reportDraftSaved => 'Draft saved on this phone';
   @override
@@ -2422,7 +2483,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportTimeBadge => '२ मिनेटभित्र';
   @override
-  String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ३';
+  String reportStepOf(int step) =>
+      'चरण ${AppLocale.ne.formatDigits(step)} / ४';
   @override
   String get reportStepCategory => 'वर्ग';
   @override
@@ -2507,6 +2569,48 @@ class NepaliStrings extends AppStrings {
   String get reportReviewDescription => 'विवरण';
   @override
   String get reportReviewNoLocation => 'वडा सेट गरिएको छैन';
+  @override
+  String get reportReviewNoAddress => 'ठेगाना लेखिएको छैन';
+  @override
+  String get reportReviewLocation => 'स्थान र वडा';
+  @override
+  String get reportReviewEditHint =>
+      'पठाउनुअघि कुनै पनि भाग बदल्न "सम्पादन" थिच्नुहोस्।';
+  @override
+  String get reportStepLocation => 'स्थान';
+  @override
+  String get reportWardLabel => 'वडा नम्बर';
+  @override
+  String get reportWardHint => 'जस्तै: १०';
+  @override
+  String get reportWardInvalid => '१ देखि ९९ सम्मको वडा नम्बर लेख्नुहोस्।';
+  @override
+  String get reportLocationMissing =>
+      'रिपोर्ट सही कार्यालयमा पुग्न वडा नम्बर लेख्नुहोस्।';
+  @override
+  String get reportMunicipalityLabel => 'नगरपालिका';
+  @override
+  String get reportMunicipalityHint => 'जस्तै: काठमाडौं महानगरपालिका';
+  @override
+  String get reportAddressLabel => 'ठेगाना वा चिनारी';
+  @override
+  String get reportAddressHint => 'जस्तै: विद्यालयको गेटअगाडि, बानेश्वर';
+  @override
+  String get reportReviewPrivacyTitle => 'तपाईंको गोपनीयता';
+  @override
+  String get reportReviewPrivacyNote =>
+      'तपाईंको नाम, फोटो, भिडियो र स्थान यो रिपोर्ट हेर्ने वडा कार्यालयलाई मात्र देखाइन्छ। मिडिया हाम्रो सुरक्षित क्लाउडमा राखिन्छ, सार्वजनिक गरिँदैन। वडाले काम सुरु नगरेसम्म तपाईं रिपोर्ट रद्द गर्न सक्नुहुन्छ।';
+  @override
+  String get reportTrackingLabel => 'ट्र्याकिङ आईडी';
+  @override
+  String get reportTrackingHint =>
+      'यो कोड सुरक्षित राख्नुहोस्। वडा कार्यालयमा फोन गर्दा वा पछि सोधपुछ गर्दा यही कोड भन्नुहोस्।';
+  @override
+  String get reportTrackingCopy => 'आईडी कपी';
+  @override
+  String get reportTrackingCopied => 'ट्र्याकिङ आईडी कपी भयो';
+  @override
+  String get reportBackToReview => 'समीक्षामा फर्कनुहोस्';
   @override
   String get reportDraftSaved => 'मस्यौदा यो फोनमा सुरक्षित छ';
   @override
