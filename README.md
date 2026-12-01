@@ -44,8 +44,11 @@ properly (Android Studio SDK Manager), that block can be removed.
 - Compact single-viewport layout: brand and the always-visible **Staff portal**
   entry sit in a pinned top bar, so no auth action needs scrolling on a small phone
 - Forgot-password flow that sends a reset link to an email or phone number
-- Four-step sign-up: name → email → optional phone → password, confirm password
-  and terms (phone can be skipped without skipping the password step)
+- Two-step sign-up: email, password and confirm password (plus terms), then the
+  6-digit email OTP
+- After the first sign-in the app asks for the full name, a unique username and
+  an optional phone number (only the phone can be skipped); the same form appears
+  for anyone whose profile is still missing them
 - Separate staff sign-in with a work-email/password portal, staff badge and staff
   workspace; staff sign-out returns to the staff login screen
 - Shared green theme: vivid lime actions, forest ink and cream paper, bundled
@@ -61,7 +64,8 @@ Citizen sign-up, sign-in and password resets are wired to Firebase:
   demo mode** and the UI behaves exactly as before.
 - `lib/services/auth_service.dart` creates accounts with Firebase Authentication
   and writes a `users/{uid}` profile (`name`, `email`, `phone`, `role: citizen`,
-  timestamps) to Cloud Firestore.
+  timestamps) to Cloud Firestore. The post-login profile form adds `username`,
+  reserving it in `usernames/{lowercase}` so two citizens cannot share one.
 - Sign-in refreshes that profile document; password resets use
   `sendPasswordResetEmail`.
 - Citizen passwordless sign-in ("Try another way" → **Sign in with an email
@@ -127,8 +131,9 @@ The email accounts `admin@nagarsathi.app`, `freefuzxcoj2@gmail.com`, `sohail@nag
 
 ### Citizen profile deletion
 
-The citizen's top-right avatar menu includes **Delete my profile**. Deletion
-requires explicit confirmation and fresh password or SMS verification. Citizens
+The citizen account's **Settings → Account → Delete my profile** action starts
+deletion (staff and super admins do not see it). Deletion requires explicit
+confirmation and fresh password or SMS verification. Citizens
 who signed in with Google or Facebook verify with that same linked account.
 The server removes the private profile and credentials, anonymizes public
 contributions, revokes sessions, and sends a final email when an email address
@@ -173,12 +178,80 @@ users/{uid}
 ```
 
 The label uses the municipality initials (`Kathmandu Metropolitan City` →
-`KMC`), and the saved value is reused on every later launch. If the geocoder
-cannot read a ward, the app keeps the pill on "Set your location", explains why
-and retries when the citizen taps it. Android needs the
+`KMC`), and the saved value is reused on every later launch. Detection runs
+once per install; afterwards the pill only detects when tapped, so a citizen who
+declined is not prompted on every launch.
+
+If the geocoder cannot read a ward (common for Nepali addresses), a **Choose your
+ward** sheet opens: pick KMC (1–32) or LMC (1–29), tap the ward and save. The
+same sheet opens from "Not quite" in the confirmation dialog and by tapping the
+ward line on the profile screen. A hand-picked ward is stored with
+`source: 'manual'`; it keeps a real GPS fix when one exists and otherwise uses
+the municipality centre as a placeholder. Android needs the
 `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` permissions declared in
 `android/app/src/main/AndroidManifest.xml`; the system prompt is shown at
 runtime.
+
+
+### Avatar, profile sharing & email verification
+
+Citizens can use a photo or an avatar colour. A cropped photo is saved on the
+device (so it shows instantly and offline) and uploaded to Cloudinary; the
+returned CDN URL is stored as `users/{uid}.photoUrl` and cached in
+SharedPreferences, so the photo follows the account to other devices.
+`lib/services/cloudinary_service.dart` uploads through an **unsigned upload
+preset** — an API secret must never ship in the app. Configure it with:
+
+```text
+flutter run --dart-define=CLOUDINARY_CLOUD_NAME=your-cloud \
+            --dart-define=CLOUDINARY_UPLOAD_PRESET=nagarsathi-avatars \
+            --dart-define=CLOUDINARY_REPORTS_UPLOAD_PRESET=nagarsathi-reports
+```
+
+Create the preset as unsigned in Cloudinary and allow the `nagarsathi/avatars`
+folder. Without those values photos stay on the device. Removing a photo
+clears `photoUrl`; the CDN asset itself is left in place.
+
+### Report photos
+
+Report photos use their own unsigned preset, `nagarsathi-reports` (asset folder
+`nagarsathi/reports`), so the two upload paths can be limited and revoked
+independently. `CloudinaryService.uploadReportPhoto` returns a
+`CloudinaryPhoto` containing:
+
+- `url` — the photo capped at 1600 px wide (`c_limit,w_1600,q_auto,f_auto`)
+- `thumbnailUrl` — a `480×320` crop for feed cards
+- `publicId` — used by the trusted backend to delete the asset
+
+Store the URLs on the report (`photos: [url, …]`) instead of uploading the bytes
+to Firestore, and keep `publicId` alongside them when the report form is built.
+Unsigned presets can only create assets; deletes belong in `otp-worker` with
+the API key/secret, never in the app.
+
+The avatar colour (`avatarColor`, one of `forest`, `lime`, `teal`, `sky`, `sun`,
+`rose`, `plum`, `slate`) is only offered while there is no photo, and renders
+the initials preview through `lib/widgets/ns_citizen_avatar.dart` on the home
+header, profile header and account sheet.
+
+**Share profile** opens the native share sheet (`share_plus`) with a public
+link:
+
+```text
+https://nagarsathi-otp.sohailk2064.workers.dev/u/{username}
+```
+
+The OTP worker serves that page from `users/{usernameLower}` and shows only the
+display name, handle and confirmed ward. Existing links keep working without
+the app installed.
+
+Email verification is enforced before a citizen reaches the app. After an OTP
+sign-in the app asks the worker to stamp `emailVerified` on the Firebase
+account (`POST /mark-email-verified`, authenticated with the ID token). Anyone
+who signed in with a password but never verified sees
+`NsEmailVerificationGate`: it sends a 6-digit code to the account email, checks
+it with the same OTP worker, then refreshes the gate. Google and Facebook
+sign-ins and phone-only accounts are not gated. The worker mirrors the flag to
+`users/{uid}.emailVerified`.
 
 
 ## Updates
@@ -242,6 +315,15 @@ The app validates a downloaded file (size and ZIP/APK signature) before opening
 the installer. A corrupted or partial download is rejected with a retry prompt
 instead of Android's "There was a problem parsing the package" error.
 
+#### Background download
+
+`lib/services/background_update_service.dart` registers a WorkManager periodic
+task (every six hours, on any connection with the battery not low) that checks
+GitHub and downloads the APK while the app is closed. The next time the app
+opens, the update dialog finds the finished file and shows **Install update**
+instead of a download. Android's Doze mode and OEM battery savers make the
+timing best-effort, so the in-app download stays as the fallback.
+
 #### Signing
 
 Android only installs an APK signed with the same key as the installed build. The
@@ -250,17 +332,27 @@ block updates for users who installed a release-signed build (and vice versa).
 Configure a stable release keystore in `android/app/build.gradle.kts` before
 shipping.
 
+#### Release feed proxy
+
+By default the app reads releases through the Cloudflare Worker in
+`release-proxy-worker/`, which keeps the GitHub token server-side and caches the
+list at the edge, so phones never hit GitHub's 60-requests-per-hour-per-IP limit
+(see that folder's README for deploy steps). Override the feed with
+`--dart-define=UPDATE_PROXY_URL=https://.../releases`.
+
 #### Optional overrides
 
 ```sh
 flutter build apk --release \
   --dart-define=GITHUB_REPO_OWNER=your-user \
   --dart-define=GITHUB_REPO_NAME=your-repo \
-  --dart-define=GITHUB_TOKEN=ghp_xxx
+  --dart-define=UPDATE_PROXY_URL=https://nagarsathi-releases.example.workers.dev/releases \
+  --dart-define=GITHUB_TOKEN=github_pat_xxx
 ```
 
-`GITHUB_TOKEN` is only needed for private repositories or to avoid API rate
-limits. Never commit a token; pass it at build time.
+`GITHUB_TOKEN` is only for private repositories. Don't ship a token in the APK:
+GitHub's Terms of Service forbid sharing a token to exceed rate limits. Put it
+on the Worker instead with `npx wrangler secret put GITHUB_TOKEN`.
 
 ### 2. Shorebird over-the-air patches
 

@@ -35,10 +35,46 @@ class CitizenDeletionResult {
   const CitizenDeletionResult({
     required this.completed,
     required this.emailStatus,
+    this.scheduled = false,
+    this.deleteAt,
   });
 
+  /// True only when the profile is already gone.
   final bool completed;
+
+  /// True when the account is deactivated and awaiting its scheduled purge.
+  final bool scheduled;
+
+  /// When the scheduled purge removes the account, if known.
+  final DateTime? deleteAt;
+
   final DeletionEmailStatus emailStatus;
+}
+
+/// The deletion stage stored on the citizen's profile.
+class CitizenDeletionState {
+  const CitizenDeletionState({required this.deactivated, this.deleteAt});
+
+  static const active = CitizenDeletionState(deactivated: false);
+
+  final bool deactivated;
+
+  /// When the account is permanently removed, if the server reported it.
+  final DateTime? deleteAt;
+}
+
+/// Thrown when a citizen tries to claim a username that already belongs to
+/// someone else.
+class UsernameUnavailable implements Exception {
+  const UsernameUnavailable();
+}
+
+/// Thrown when a citizen renames their username before the seven-day window
+/// has passed. [availableAt] is the moment the next change unlocks.
+class UsernameCooldown implements Exception {
+  const UsernameCooldown(this.availableAt);
+
+  final DateTime availableAt;
 }
 
 /// Thrown when an auth request cannot be completed. The message is already
@@ -125,6 +161,11 @@ class AuthService {
   }
 
   Future<void> requestEmailOtp(String email, {String? locale}) async {
+    if (!isConfigured) {
+      throw const AuthFailure(
+        'Firebase is not connected. Account creation is unavailable.',
+      );
+    }
     await _postOtp('/request-email-otp', {
       'email': email.trim(),
       'locale': locale ?? LanguageController.instance.value.code,
@@ -225,6 +266,70 @@ class AuthService {
     });
   }
 
+  /// The public page shared from a citizen's profile.
+  static String profileLink(String username) =>
+      '$_otpWorkerUrl/u/${username.trim().toLowerCase()}';
+
+  /// Asks the worker to stamp `emailVerified` on the signed-in account.
+  ///
+  /// Only called after the OTP worker verified a code for that address, so the
+  /// account really owns the email. Reloads the Firebase user so
+  /// [User.emailVerified] reflects the new flag.
+  Future<bool> markEmailVerified() async {
+    if (!isConfigured) return false;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+
+    final token = await user.getIdToken();
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$_otpWorkerUrl/mark-email-verified'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: '{}',
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const AuthFailure(
+        'Email verification timed out. Check your connection and try again.',
+      );
+    } catch (_) {
+      throw const AuthFailure(
+        'Could not reach the verification service. Try again.',
+      );
+    }
+
+    if (response.statusCode != 200) {
+      String message = 'We could not verify this email. Try again.';
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['error'] is String) {
+          message = decoded['error'] as String;
+        }
+      } catch (_) {}
+      throw AuthFailure(message);
+    }
+
+    try {
+      await FirebaseAuth.instance.currentUser?.reload();
+    } catch (_) {}
+    return FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+  }
+
+  /// Best-effort stamping after an OTP sign-in that already proved the email.
+  Future<void> _markVerifiedQuietly() async {
+    try {
+      await markEmailVerified().timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // The verification gate can retry later; never block sign-in here.
+    }
+  }
+
   /// Verifies an OTP and establishes a Firebase Auth session using the custom
   /// token returned by the backend, or by signing in/creating the verified account.
   Future<void> signInWithEmailOtp({
@@ -256,6 +361,7 @@ class AuthService {
             user,
             provider: 'email-otp',
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
+          await _markVerifiedQuietly();
         }
         return;
       } on FirebaseAuthException catch (error) {
@@ -276,6 +382,7 @@ class AuthService {
             user,
             provider: 'password',
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
+          await _markVerifiedQuietly();
         }
         return;
       } on FirebaseAuthException catch (e) {
@@ -305,6 +412,7 @@ class AuthService {
             name: defaultName,
             email: cleanEmail,
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
+          await _markVerifiedQuietly();
         }
         return;
       } on FirebaseAuthException catch (e) {
@@ -566,13 +674,18 @@ class AuthService {
       final data = firebaseFunctions != null
           ? await _deleteViaCallable()
           : await _deleteViaWorker(user);
-      if (data['status'] != 'deleted' && data['status'] != 'pending') {
+      final status = data['status'];
+      if (status != 'deleted' &&
+          status != 'deactivated' &&
+          status != 'pending') {
         throw const AuthFailure(
           'We could not confirm deletion. Please sign in again to check.',
         );
       }
       final result = CitizenDeletionResult(
-        completed: data['status'] == 'deleted',
+        completed: status == 'deleted',
+        scheduled: status == 'deactivated' || status == 'pending',
+        deleteAt: _readTimestamp(data['deleteAt']),
         emailStatus: switch (data['emailStatus']) {
           'sent' => DeletionEmailStatus.sent,
           'pending' => DeletionEmailStatus.pending,
@@ -646,7 +759,10 @@ class AuthService {
   /// Asks the OTP worker to delete the profile. The worker holds the Firebase
   /// service account and derives the account from the ID token, so the app
   /// never sends a user id or an email.
-  Future<Map<String, dynamic>> _deleteViaWorker(User user) async {
+  Future<Map<String, dynamic>> _deleteViaWorker(
+    User user, {
+    bool immediate = false,
+  }) async {
     final token = await user.getIdToken();
     final http.Response response;
     try {
@@ -658,7 +774,10 @@ class AuthService {
               if (token != null && token.isNotEmpty)
                 'Authorization': 'Bearer $token',
             },
-            body: jsonEncode({'confirm': true}),
+            body: jsonEncode({
+              'confirm': true,
+              if (immediate) 'immediate': true,
+            }),
           )
           .timeout(const Duration(seconds: 90));
     } on TimeoutException {
@@ -707,6 +826,140 @@ class AuthService {
     }
   }
 
+  /// Finishes a deactivated account's deletion right away instead of waiting
+  /// for its 30-day deadline. The worker accepts this only while the current
+  /// sign-in is recent, so the caller may need to verify again.
+  Future<CitizenDeletionResult> finishDeletionNow() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (!isConfigured || user == null) {
+      throw const AuthFailure('Sign in to manage your account.');
+    }
+    final Map<String, dynamic> data;
+    try {
+      data = await _deleteViaWorker(user, immediate: true);
+    } on AuthFailure catch (error) {
+      // The worker only deletes on demand while the sign-in is recent.
+      if (error.message.toLowerCase().contains('verify')) {
+        throw const AuthFailure(
+          'Sign in again to delete immediately. Otherwise the deletion '
+          'finishes on its own within 30 days.',
+        );
+      }
+      rethrow;
+    }
+    final status = data['status'];
+    if (status != 'deleted' && status != 'deactivated') {
+      throw const AuthFailure(
+        'We could not confirm deletion. Please sign in again to check.',
+      );
+    }
+    if (status == 'deleted') {
+      await signOut();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(SessionService.rememberKey);
+      } catch (_) {}
+    }
+    return CitizenDeletionResult(
+      completed: status == 'deleted',
+      scheduled: status == 'deactivated',
+      deleteAt: _readTimestamp(data['deleteAt']),
+      emailStatus: switch (data['emailStatus']) {
+        'sent' => DeletionEmailStatus.sent,
+        'pending' => DeletionEmailStatus.pending,
+        _ => DeletionEmailStatus.unavailable,
+      },
+    );
+  }
+
+  /// Cancels a scheduled deletion and restores the deactivated account.
+  Future<void> cancelProfileDeletion() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (!isConfigured || user == null) {
+      throw const AuthFailure('Sign in to manage your account.');
+    }
+    final token = await user.getIdToken();
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$_otpWorkerUrl/cancel-citizen-deletion'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'confirm': true}),
+          )
+          .timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      throw const AuthFailure(
+        'The request timed out. Check your connection and try again.',
+      );
+    } catch (_) {
+      throw const AuthFailure(
+        'Could not reach the account service. Check your connection and try again.',
+      );
+    }
+
+    var payload = const <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // The status code still tells us whether the request worked.
+      }
+    }
+    if (response.statusCode == 200) return;
+
+    final message = payload['error'];
+    if (response.statusCode == 401) {
+      throw const AuthFailure('Your session has expired. Sign in again.');
+    }
+    throw AuthFailure(
+      message is String && message.trim().isNotEmpty
+          ? message
+          : 'We could not restore your account. Please try again.',
+    );
+  }
+
+  /// Reads the account's deletion stage from its Firestore profile.
+  ///
+  /// Returns [CitizenDeletionState.active] for a normal account, an
+  /// unconfigured app or a read failure, so callers never block sign-in.
+  Future<CitizenDeletionState> loadDeletionState() async {
+    if (!isConfigured) return CitizenDeletionState.active;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return CitizenDeletionState.active;
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(_users)
+          .doc(user.uid)
+          .get();
+      final data = snapshot.data();
+      if (data == null) return CitizenDeletionState.active;
+      if (data['deletionStatus'] != 'deactivated') {
+        return CitizenDeletionState.active;
+      }
+      return CitizenDeletionState(
+        deactivated: true,
+        deleteAt: _readTimestamp(data['deletionScheduledFor']),
+      );
+    } catch (_) {
+      return CitizenDeletionState.active;
+    }
+  }
+
+  static DateTime? _readTimestamp(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is num) {
+      return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+    }
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
   /// Reads the confirmed ward from the citizen's Firestore profile.
   Future<CitizenLocation?> loadLocation() async {
     if (!isConfigured) return null;
@@ -744,7 +997,7 @@ class AuthService {
   }
 
   Future<void> createCitizenAccount({
-    required String name,
+    String? name,
     required String email,
     required String password,
     String? phone,
@@ -756,8 +1009,8 @@ class AuthService {
     }
 
     final cleanEmail = email.trim().toLowerCase();
-    final cleanName = name.trim().isNotEmpty
-        ? name.trim()
+    final cleanName = (name ?? '').trim().isNotEmpty
+        ? name!.trim()
         : cleanEmail.split('@').first;
 
     try {
@@ -793,6 +1046,192 @@ class AuthService {
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(friendlyMessage(error));
     }
+  }
+
+  /// Reads the signed-in citizen's own profile document.
+  ///
+  /// Returns `null` when nobody is signed in; read failures are rethrown so a
+  /// caller never mistakes them for a missing profile.
+  Future<Map<String, dynamic>?> loadCitizenProfile() async {
+    if (!isConfigured) return null;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    final snapshot = await FirebaseFirestore.instance
+        .collection(_users)
+        .doc(user.uid)
+        .get();
+    return snapshot.data();
+  }
+
+  /// Usernames are compared and reserved in lowercase.
+  static String normalizeUsername(String value) => value.trim().toLowerCase();
+
+  /// How long a citizen must keep a username before they may rename it.
+  static const usernameChangeInterval = Duration(days: 7);
+
+  /// Saves the details the short sign-up no longer asks for, and later edits.
+  ///
+  /// The username is reserved in `usernames/{lowercase}` inside the same
+  /// transaction that writes the profile, so two citizens cannot claim the
+  /// same one. Throws [UsernameUnavailable] when it is already taken and
+  /// [UsernameCooldown] when a rename comes before [usernameChangeInterval].
+  /// The first username a citizen sets never starts a cooldown.
+  Future<void> saveCitizenProfile({
+    required String name,
+    required String username,
+    String? phone,
+    String? avatarColor,
+  }) async {
+    if (!isConfigured) {
+      throw const AuthFailure(
+        'Firebase is not connected. Profile saving is unavailable.',
+      );
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw const AuthFailure('Please sign in again to save your profile.');
+    }
+
+    final cleanName = name.trim();
+    final cleanUsername = username.trim();
+    final usernameKey = normalizeUsername(cleanUsername);
+    final cleanPhone = phone?.trim() ?? '';
+    final db = FirebaseFirestore.instance;
+    final userRef = db.collection(_users).doc(user.uid);
+    final usernameRef = db.collection('usernames').doc(usernameKey);
+
+    var claimedHandle = false;
+    var saved = false;
+    try {
+      // The rules only accept a profile whose `usernameLower` already has a
+      // reservation owned by this citizen, and a transaction cannot see the
+      // documents it writes. So the handle is claimed first, on its own, and
+      // released again if the profile write does not go through.
+      claimedHandle = await _claimUsername(db, usernameRef, user.uid, cleanUsername);
+
+      await db.runTransaction((transaction) async {
+        final profileSnapshot = await transaction.get(userRef);
+        final existing = profileSnapshot.data();
+        final previousKey =
+            (existing?['usernameLower'] as String?)?.trim().toLowerCase() ?? '';
+        final renaming = previousKey.isNotEmpty && previousKey != usernameKey;
+
+        // A rename is allowed once every seven days. Not having a username yet
+        // (first-time setup) never starts a cooldown.
+        if (renaming) {
+          final lastChange = _readTimestamp(existing?['usernameChangedAt']);
+          if (lastChange != null) {
+            final nextAllowed = lastChange.add(usernameChangeInterval);
+            if (DateTime.now().isBefore(nextAllowed)) {
+              throw UsernameCooldown(nextAllowed);
+            }
+          }
+        }
+
+        if (renaming) {
+          // Release the old handle so another citizen can claim it. The delete
+          // rule reads the stored owner, so only an existing reservation may be
+          // removed.
+          final oldHandleRef = db.collection('usernames').doc(previousKey);
+          final oldHandle = await transaction.get(oldHandleRef);
+          if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
+            transaction.delete(oldHandleRef);
+          }
+        }
+        transaction.set(userRef, {
+          'uid': user.uid,
+          'name': cleanName,
+          'username': cleanUsername,
+          'usernameLower': usernameKey,
+          'phone': cleanPhone.isEmpty ? null : cleanPhone,
+          if (avatarColor != null && avatarColor.trim().isNotEmpty)
+            'avatarColor': avatarColor.trim().toLowerCase(),
+          'role': 'citizen',
+          'profileComplete': true,
+          if (renaming) 'usernameChangedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      });
+      saved = true;
+    } on UsernameUnavailable {
+      rethrow;
+    } on UsernameCooldown {
+      rethrow;
+    } catch (error) {
+      // Keep the cause visible in logcat; the message stays generic because the
+      // raw Firestore failure means nothing to a citizen.
+      debugPrint('saveCitizenProfile failed: ${error.runtimeType} $error');
+      throw const AuthFailure(
+        'We could not save your profile. Check your connection and try again.',
+      );
+    } finally {
+      if (claimedHandle && !saved) {
+        try {
+          await usernameRef.delete();
+        } catch (_) {
+          // A leftover reservation is invisible until the citizen retries.
+        }
+      }
+    }
+
+    try {
+      await db.collection('public_profiles').doc(user.uid).set({
+        'name': cleanName,
+        'username': cleanUsername,
+        if (avatarColor != null && avatarColor.trim().isNotEmpty)
+          'avatarColor': avatarColor.trim().toLowerCase(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+
+    try {
+      await user.updateDisplayName(cleanName);
+    } catch (_) {
+      // The Firestore copy is the source of truth for the profile.
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('cached_display_name', cleanName);
+      if (cleanUsername.isNotEmpty) {
+        await prefs.setString('cached_username_${user.uid}', cleanUsername);
+      }
+      if (avatarColor != null && avatarColor.trim().isNotEmpty) {
+        await prefs.setString(
+          'cached_avatar_color_${user.uid}',
+          avatarColor.trim().toLowerCase(),
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Reserves `usernames/{key}` for [uid] when it is free.
+  ///
+  /// Returns true when this call created the reservation, so the caller can
+  /// release it again if the profile write that follows fails. Throws
+  /// [UsernameUnavailable] when another citizen already holds the handle.
+  Future<bool> _claimUsername(
+    FirebaseFirestore db,
+    DocumentReference<Map<String, dynamic>> usernameRef,
+    String uid,
+    String username,
+  ) async {
+    var created = false;
+    await db.runTransaction((transaction) async {
+      final reservation = await transaction.get(usernameRef);
+      if (reservation.exists) {
+        if (reservation.data()?['uid'] != uid) {
+          throw const UsernameUnavailable();
+        }
+        return;
+      }
+      transaction.set(usernameRef, {
+        'uid': uid,
+        'username': username,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      created = true;
+    });
+    return created;
   }
 
   Future<void> signIn({

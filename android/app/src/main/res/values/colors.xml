@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Matches NsColors.light.background so the native launch window and the
+         Flutter launch animation hand over without a flash. -->
+    <color name="ns_splash_background">#F8F0DE</color>
 </resources>
