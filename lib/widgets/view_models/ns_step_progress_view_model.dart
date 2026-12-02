@@ -7,7 +7,6 @@ class NsStepProgressViewModel {
 
   double get startFraction => total <= 0 ? 0.0 : 1 / total;
 
-  double get fraction => total <= 0
-      ? 0.0
-      : ((step + 1) / total).clamp(0.0, 1.0);
+  double get fraction =>
+      total <= 0 ? 0.0 : ((step + 1) / total).clamp(0.0, 1.0);
 }

@@ -156,11 +156,7 @@ class _CityPainter extends CustomPainter {
       _paintWindows(canvas, rect, index, windowPaint);
     }
 
-    canvas.drawLine(
-      Offset(0, baseY),
-      Offset(width, baseY),
-      buildingLine,
-    );
+    canvas.drawLine(Offset(0, baseY), Offset(width, baseY), buildingLine);
   }
 
   void _paintWindows(

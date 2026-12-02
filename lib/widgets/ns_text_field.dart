@@ -234,9 +234,7 @@ class _NsTextFieldState extends State<NsTextField> {
                             size: 19,
                             color: tokens.muted,
                           ),
-                          tooltip: obscured
-                              ? 'Show password'
-                              : 'Hide password',
+                          tooltip: obscured ? 'Show password' : 'Hide password',
                           splashRadius: 18,
                         )
                       : null),

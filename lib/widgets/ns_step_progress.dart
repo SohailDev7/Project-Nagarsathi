@@ -53,10 +53,7 @@ class NsStepProgress extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
-                              colors: [
-                                scheme.primary,
-                                tokens.accentBright,
-                              ],
+                              colors: [scheme.primary, tokens.accentBright],
                             ),
                             borderRadius: BorderRadius.circular(999),
                           ),
