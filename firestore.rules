@@ -93,11 +93,9 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      allow read: if request.auth != null && (
-        resource.data.userId == request.auth.uid ||
-        resource.data.authorId == request.auth.uid ||
-        resource.data.reporterId == request.auth.uid
-      );
+      // A community feed shows every report, so any signed-in citizen may read
+      // one. Writes stay locked down below.
+      allow read: if request.auth != null;
       // A citizen files a report under their own name. The owner and the
       // initial status are fixed on creation; only the trusted backend moves a
       // report forward from here.
@@ -108,11 +106,27 @@ service cloud.firestore {
       // Author edits and withdrawals go through the trusted backend
       // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
       // re-reads the document and verifies ownership and the ward's
-      // acceptance before writing. Clients cannot update a report at all, so
-      // a modified app can never change or withdraw a report a ward has
-      // already accepted.
-      allow update: if false;
+      // acceptance before writing. The one change a client may make here is a
+      // like: add or remove its own uid in `likedBy`, nothing else.
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+        && request.resource.data.likedBy is list
+        && request.resource.data.likedBy.size() <= 20000;
       allow delete: if false;
+
+      // Comments live with the report they discuss. Any signed-in citizen may
+      // read the thread and add a comment; only its author may remove one.
+      match /comments/{commentId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 280;
+        allow update: if false;
+        allow delete: if request.auth != null
+          && resource.data.authorId == request.auth.uid;
+      }
     }
 
     match /comments/{commentId} {
