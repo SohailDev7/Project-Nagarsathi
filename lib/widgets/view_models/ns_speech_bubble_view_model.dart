@@ -30,9 +30,8 @@ class NsSpeechBubbleViewModel extends ChangeNotifier {
 
   bool get started => _started;
 
-  String get currentMessage => _messages.isEmpty
-      ? ''
-      : _messages[_index % _messages.length];
+  String get currentMessage =>
+      _messages.isEmpty ? '' : _messages[_index % _messages.length];
 
   void start({required bool reduceMotion}) {
     if (_started) {
@@ -50,8 +49,7 @@ class NsSpeechBubbleViewModel extends ChangeNotifier {
     required Duration cycleInterval,
   }) {
     final messagesChanged = !listEquals(_messages, messages);
-    final optionsChanged =
-        cycle != _cycle || cycleInterval != _cycleInterval;
+    final optionsChanged = cycle != _cycle || cycleInterval != _cycleInterval;
     if (!messagesChanged && !optionsChanged) return;
 
     _messages = List<String>.of(messages);

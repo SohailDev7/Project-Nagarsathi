@@ -17,10 +17,8 @@ class NsBottomNavItem {
 
 /// Builds the Home / Feed / Map / Profile navigation data.
 class NsBottomNavViewModel {
-  NsBottomNavViewModel({
-    required AppStrings strings,
-    required this.activeIndex,
-  }) : _strings = strings;
+  NsBottomNavViewModel({required AppStrings strings, required this.activeIndex})
+    : _strings = strings;
 
   final AppStrings _strings;
   final int activeIndex;

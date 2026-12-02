@@ -36,14 +36,13 @@ class NsPrimaryButton extends StatefulWidget {
 }
 
 class _NsPrimaryButtonState extends State<NsPrimaryButton> {
-  late final NsPrimaryButtonViewModel _viewModel =
-      NsPrimaryButtonViewModel(
-        isLoading: widget.isLoading,
-        onPressed: widget.onPressed,
-        color: widget.color,
-        gradientColors: widget.gradientColors,
-        foregroundColor: widget.foregroundColor,
-      );
+  late final NsPrimaryButtonViewModel _viewModel = NsPrimaryButtonViewModel(
+    isLoading: widget.isLoading,
+    onPressed: widget.onPressed,
+    color: widget.color,
+    gradientColors: widget.gradientColors,
+    foregroundColor: widget.foregroundColor,
+  );
 
   @override
   void didUpdateWidget(covariant NsPrimaryButton oldWidget) {

@@ -49,19 +49,12 @@ class NsSplitHeroScaffoldViewModel {
   double sheetMinHeight(double availableHeight) =>
       math.max(0, availableHeight - 230);
 
-  NsSplitHeroPalette resolve({
-    required NsColors tokens,
-    required bool isDark,
-  }) {
+  NsSplitHeroPalette resolve({required NsColors tokens, required bool isDark}) {
     final heroGradient = staff
         ? const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color(0xFF061F15),
-              Color(0xFF0D3322),
-              Color(0xFF164C34),
-            ],
+            colors: [Color(0xFF061F15), Color(0xFF0D3322), Color(0xFF164C34)],
           )
         : (isDark
               ? const LinearGradient(

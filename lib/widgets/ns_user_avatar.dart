@@ -72,17 +72,17 @@ class NsUserAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.mint,
         shape: BoxShape.circle,
-        border: Border.all(color: AppColors.primary, width: size >= 64 ? 2.5 : 1.5),
+        border: Border.all(
+          color: AppColors.primary,
+          width: size >= 64 ? 2.5 : 1.5,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: image ?? _defaultContent(tokens, viewModel),
     );
   }
 
-  Widget _defaultContent(
-    NsColors tokens,
-    NsUserAvatarViewModel viewModel,
-  ) {
+  Widget _defaultContent(NsColors tokens, NsUserAvatarViewModel viewModel) {
     final initials = viewModel.computedInitials;
     if (initials != null) {
       return Center(

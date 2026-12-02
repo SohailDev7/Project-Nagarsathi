@@ -4,10 +4,7 @@ import '../../models/citizen_avatar.dart';
 
 /// Computes the avatar's proportional geometry and gradient.
 class NsCitizenAvatarViewModel {
-  const NsCitizenAvatarViewModel({
-    required this.size,
-    required this.color,
-  });
+  const NsCitizenAvatarViewModel({required this.size, required this.color});
 
   final double size;
   final CitizenAvatarColor color;

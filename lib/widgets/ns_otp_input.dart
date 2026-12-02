@@ -143,10 +143,7 @@ class _OtpDigitBox extends StatelessWidget {
       decoration: BoxDecoration(
         color: fillColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: borderColor,
-          width: focused ? 2.4 : 1.8,
-        ),
+        border: Border.all(color: borderColor, width: focused ? 2.4 : 1.8),
       ),
       child: Center(
         child: TextField(
@@ -158,9 +155,7 @@ class _OtpDigitBox extends StatelessWidget {
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.oneTimeCode],
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-          ],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           style: TextStyle(
             fontSize: 22,
             height: 1.1,

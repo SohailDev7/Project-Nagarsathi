@@ -12,11 +12,7 @@ import 'view_models/ns_language_toggle_view_model.dart';
 /// Styled like the dark-mode switcher: a single chunky pill with an icon and
 /// the current language name. Tapping flips to the other language.
 class NsLanguageToggle extends StatelessWidget {
-  const NsLanguageToggle({
-    super.key,
-    this.controller,
-    this.compact = false,
-  });
+  const NsLanguageToggle({super.key, this.controller, this.compact = false});
 
   /// Optional injected controller for testing. Defaults to [LanguageController.instance].
   final LanguageController? controller;

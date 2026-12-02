@@ -30,6 +30,5 @@ class NsEntranceViewModel {
       (delayFraction + (1.0 - delayFraction) * 0.65).clamp(0.0, 1.0);
 
   /// The tiny starting nudge: 2% horizontally and 0.2% vertically.
-  Offset get slideBegin =>
-      Offset(offset.dx * 0.02, offset.dy * 0.002);
+  Offset get slideBegin => Offset(offset.dx * 0.02, offset.dy * 0.002);
 }

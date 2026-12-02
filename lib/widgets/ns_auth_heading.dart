@@ -13,10 +13,7 @@ Widget nsHeroShuttle(
   BuildContext fromHeroContext,
   BuildContext toHeroContext,
 ) {
-  return Material(
-    type: MaterialType.transparency,
-    child: toHeroContext.widget,
-  );
+  return Material(type: MaterialType.transparency, child: toHeroContext.widget);
 }
 
 /// Compact hero header with Sathi the yeti and a stable floating speech pill.

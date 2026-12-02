@@ -119,10 +119,7 @@ class _NsPressableState extends State<NsPressable>
               ),
             Transform.translate(
               offset: Offset(0, translateY),
-              child: Transform.scale(
-                scale: 1.0 - 0.012 * t,
-                child: child,
-              ),
+              child: Transform.scale(scale: 1.0 - 0.012 * t, child: child),
             ),
           ],
         );

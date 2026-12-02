@@ -14,9 +14,8 @@ class NsOtpInputViewModel extends ChangeNotifier {
     _boxControllers = List.generate(length, (_) => TextEditingController());
     _focusNodes = List.generate(
       length,
-      (index) => FocusNode(
-        onKeyEvent: (node, event) => _handleKeyEvent(index, event),
-      ),
+      (index) =>
+          FocusNode(onKeyEvent: (node, event) => _handleKeyEvent(index, event)),
     );
 
     _syncFromParent();
@@ -68,10 +67,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
 
     if (digits.length > 1) {
       // Handle pasting an entire code into any box.
-      final clipped = digits.substring(
-        0,
-        digits.length.clamp(0, length),
-      );
+      final clipped = digits.substring(0, digits.length.clamp(0, length));
       for (var i = 0; i < length; i++) {
         _boxControllers[i].text = i < clipped.length ? clipped[i] : '';
       }

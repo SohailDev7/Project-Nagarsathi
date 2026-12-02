@@ -30,11 +30,10 @@ class NsOutlineButton extends StatefulWidget {
 }
 
 class _NsOutlineButtonState extends State<NsOutlineButton> {
-  late final NsOutlineButtonViewModel _viewModel =
-      NsOutlineButtonViewModel(
-        onPressed: widget.onPressed,
-        tone: widget.tone,
-      );
+  late final NsOutlineButtonViewModel _viewModel = NsOutlineButtonViewModel(
+    onPressed: widget.onPressed,
+    tone: widget.tone,
+  );
 
   @override
   void didUpdateWidget(covariant NsOutlineButton oldWidget) {
@@ -127,7 +126,9 @@ class _NsOutlineButtonState extends State<NsOutlineButton> {
             scale: _viewModel.pressed && enabled ? 0.985 : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
-            child: widget.expand ? SizedBox(width: double.infinity, child: box) : box,
+            child: widget.expand
+                ? SizedBox(width: double.infinity, child: box)
+                : box,
           ),
         ),
       ),
