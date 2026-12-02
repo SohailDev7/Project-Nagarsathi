@@ -13,10 +13,12 @@ class StaffHomeViewModel extends ChangeNotifier {
   final bool isPhone;
 
   int _tab = 0;
+  int? _assignedWard;
   String? _wardLabel;
   bool _disposed = false;
 
   int get tab => _tab;
+  int? get assignedWard => _assignedWard;
 
   /// The officer's real ward, e.g. `LMC · Ward 5`, read from their record.
   String? get wardLabel => _wardLabel;
@@ -29,7 +31,8 @@ class StaffHomeViewModel extends ChangeNotifier {
   Future<void> loadProfile() async {
     try {
       final profile = await const StaffAuthService().loadStaffProfile();
-      if (_disposed || profile.wardLabel == null) return;
+      if (_disposed) return;
+      _assignedWard = profile.assignedWard;
       _wardLabel = profile.wardLabel;
       notifyListeners();
     } catch (_) {

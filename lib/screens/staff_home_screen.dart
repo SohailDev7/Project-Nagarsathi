@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../features/staff/view_models/staff_home_view_model.dart';
+import '../features/staff/view_models/ward_triage_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
@@ -21,6 +22,7 @@ import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ward_triage_dashboard.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'staff_login_screen.dart';
@@ -33,23 +35,39 @@ class StaffHomeScreen extends StatelessWidget {
     required this.staffIdentifier,
     this.isPhone = false,
     this.showRememberMePrompt = false,
+    this.triageViewModel,
   });
 
   final String staffIdentifier;
   final bool isPhone;
   final bool showRememberMePrompt;
+  final WardTriageViewModel? triageViewModel;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<StaffHomeViewModel>(
-      create: (_) => StaffHomeViewModel(
-        staffIdentifier: staffIdentifier,
-        isPhone: isPhone,
-      )..start(),
-      child: _StaffHomeView(
-        staffIdentifier: staffIdentifier,
-        isPhone: isPhone,
-        showRememberMePrompt: showRememberMePrompt,
+      create: (_) =>
+          StaffHomeViewModel(staffIdentifier: staffIdentifier, isPhone: isPhone)
+            ..start(),
+      child: Builder(
+        builder: (context) =>
+            ChangeNotifierProxyProvider<
+              StaffHomeViewModel,
+              WardTriageViewModel
+            >(
+              create: (_) => triageViewModel ?? WardTriageViewModel(),
+              update: (_, staffViewModel, triageViewModel) {
+                final viewModel = triageViewModel!;
+                final wardNumber = staffViewModel.assignedWard;
+                if (wardNumber != null) viewModel.bindToWard(wardNumber);
+                return viewModel;
+              },
+              child: _StaffHomeView(
+                staffIdentifier: staffIdentifier,
+                isPhone: isPhone,
+                showRememberMePrompt: showRememberMePrompt,
+              ),
+            ),
       ),
     );
   }
@@ -128,9 +146,8 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   }
 
   void _openSettings() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const SettingsScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
   void _openProfile() {
@@ -172,9 +189,11 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<StaffHomeViewModel>();
+    final triageViewModel = context.watch<WardTriageViewModel>();
     return Scaffold(
       bottomNavigationBar: _StaffNavBar(
         index: vm.tab,
+        unreadCount: triageViewModel.unreadCount,
         onSelected: (index) => _selectTab(vm, index),
       ),
       body: NsBackground(
@@ -184,7 +203,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           bottom: false,
           child: NsEntrance(
             child: switch (vm.tab) {
-              1 => _buildReports(context),
+              1 => _buildReports(context, vm),
               2 => _buildProgress(context),
               3 => _buildProfile(context, vm),
               _ => _buildHome(context, vm),
@@ -309,12 +328,12 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
     ]);
   }
 
-  Widget _buildReports(BuildContext context) {
-    final tokens = NsColors.of(context);
+  Widget _buildReports(BuildContext context, StaffHomeViewModel vm) {
     final strings = context.l10n;
+    final triageViewModel = context.watch<WardTriageViewModel>();
 
     return _page([
-      const _StaffTopBar(),
+      _StaffTopBar(onProfile: () => _showAccountSheet(vm)),
       const SizedBox(height: 24),
       _TabHeading(
         title: strings.staffWardReports,
@@ -322,28 +341,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
         icon: Icons.assignment_rounded,
       ),
       const SizedBox(height: 18),
-      _FilterRow(onSelected: (_) => _comingSoon()),
-      const SizedBox(height: 16),
-      _ReportList(onTap: _comingSoon, showHeaders: true),
-      const SizedBox(height: 20),
-      NsOutlineButton(
-        label: strings.staffUpdateQueue,
-        icon: Icons.sync_rounded,
-        onPressed: _comingSoon,
-      ),
-      const SizedBox(height: 10),
-      Center(
-        child: Text(
-          strings.staffClearedBody,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.4,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
-        ),
-      ),
+      WardTriageDashboard(viewModel: triageViewModel, wardLabel: vm.wardLabel),
     ]);
   }
 
@@ -438,6 +436,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
     ]);
   }
 }
+
 class _StaffTopBar extends StatelessWidget {
   const _StaffTopBar({this.onProfile});
 
@@ -1269,10 +1268,9 @@ class _ProfileRow extends StatelessWidget {
 }
 
 class _ReportList extends StatelessWidget {
-  const _ReportList({required this.onTap, this.showHeaders = false});
+  const _ReportList({required this.onTap});
 
   final VoidCallback onTap;
-  final bool showHeaders;
 
   @override
   Widget build(BuildContext context) {
@@ -1311,17 +1309,6 @@ class _ReportList extends StatelessWidget {
             subtitle: reports[index].$3,
             status: reports[index].$4,
             tone: reports[index].$5,
-            onTap: onTap,
-          ),
-        ],
-        if (showHeaders) ...[
-          const SizedBox(height: 10),
-          _ReportRow(
-            icon: Icons.water_drop_outlined,
-            title: strings.categoryWaterHero,
-            subtitle: strings.queueWasteMeta,
-            status: strings.statusInProgress,
-            tone: NsChipTone.sky,
             onTap: onTap,
           ),
         ],
@@ -1425,10 +1412,15 @@ class _ReportRow extends StatelessWidget {
 }
 
 class _StaffNavBar extends StatelessWidget {
-  const _StaffNavBar({required this.index, required this.onSelected});
+  const _StaffNavBar({
+    required this.index,
+    required this.onSelected,
+    this.unreadCount = 0,
+  });
 
   final int index;
   final ValueChanged<int> onSelected;
+  final int unreadCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1471,6 +1463,7 @@ class _StaffNavBar extends StatelessWidget {
                 activeIcon: Icons.assignment_rounded,
                 label: strings.navReports,
                 active: index == 1,
+                badgeCount: unreadCount,
                 onTap: () => onSelected(1),
               ),
               _NavItem(
@@ -1502,6 +1495,7 @@ class _NavItem extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.activeIcon,
+    this.badgeCount = 0,
   });
 
   final IconData icon;
@@ -1509,6 +1503,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1550,10 +1545,39 @@ class _NavItem extends StatelessWidget {
                         width: 1.5,
                       ),
                     ),
-                    child: Icon(
-                      active ? (activeIcon ?? icon) : icon,
-                      size: 21,
-                      color: color,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          active ? (activeIcon ?? icon) : icon,
+                          size: 21,
+                          color: color,
+                        ),
+                        if (badgeCount > 0)
+                          Positioned(
+                            top: -5,
+                            right: -9,
+                            child: Container(
+                              key: const Key('staff-reports-unread-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.error,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                badgeCount > 99 ? '99+' : '$badgeCount',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -1598,10 +1622,9 @@ class _StaffAccountSheet extends StatelessWidget {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     final profile = ProfileService.instance.notifier.value;
-    final displayTitle =
-        (profile?.displayName.trim().isNotEmpty == true)
-            ? profile!.displayName.trim()
-            : strings.staffWorkspace;
+    final displayTitle = (profile?.displayName.trim().isNotEmpty == true)
+        ? profile!.displayName.trim()
+        : strings.staffWorkspace;
 
     return SafeArea(
       top: false,
@@ -1622,8 +1645,10 @@ class _StaffAccountSheet extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: tokens.mint,
                           shape: BoxShape.circle,
-                          border:
-                              Border.all(color: AppColors.primary, width: 2),
+                          border: Border.all(
+                            color: AppColors.primary,
+                            width: 2,
+                          ),
                         ),
                         child: Icon(
                           isPhone
