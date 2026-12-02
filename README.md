@@ -162,6 +162,34 @@ OAuth client (`client_type: 3`) next to the Android client. If you keep the JSON
 outside the app, pass the Web client ID with
 `--dart-define=GOOGLE_SERVER_CLIENT_ID=...` instead.
 
+### Facebook sign-in
+
+The citizen login uses `flutter_facebook_auth` (native Facebook SDK) and then
+`FacebookAuthProvider` in Firebase Auth, so the **Facebook** provider must be
+enabled under Authentication → Sign-in method with this app's ID
+(`1195903589782570`) and token.
+
+Facebook authenticates the app by the hash of the certificate that signed the
+APK, and only the *native* flow checks it — which is why a login can pass in an
+emulator (no Facebook app installed, so the SDK falls back to the web dialog)
+and fail on phones that have the Facebook app. For this machine's debug keystore:
+
+- Key hash: `h3ZEzGxpLkghUCZMqpOiBZfzVrY=`
+
+Regenerate it (and add a release/Play App Signing hash before shipping) with:
+
+```bash
+keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore \
+  -storepass android -keypass android | openssl sha1 -binary | openssl base64
+```
+
+Add the values in the Meta app dashboard under Settings → Basic → Android
+platform, then confirm the app is **Live** (or the Facebook account is on the
+app's developer team): a Development-mode app only lets admins, developers and
+testers sign in, on any device. `AndroidManifest.xml` also declares the
+`com.facebook.katana.provider.PlatformProvider` visibility entry required by
+Android 11+ before the app may hand off to the installed Facebook app.
+
 ### Location & ward
 
 The citizen home asks for location permission once, reverse geocodes the fix
