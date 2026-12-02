@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,11 +5,11 @@ import 'package:material_ui/material_ui.dart';
 /// synchronisation. Rendering, tokens and error styling stay in the view.
 class NsOtpInputViewModel extends ChangeNotifier {
   NsOtpInputViewModel({
-    required TextEditingController controller,
+    required this.controller,
     required this.length,
     this.onCompleted,
     this.onChanged,
-  }) : _controller = controller {
+  }) {
     _boxControllers = List.generate(length, (_) => TextEditingController());
     _focusNodes = List.generate(
       length,
@@ -19,7 +18,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
     );
 
     _syncFromParent();
-    _controller.addListener(_syncFromParent);
+    controller.addListener(_syncFromParent);
     for (var i = 0; i < length; i++) {
       final index = i;
       _focusNodes[index].addListener(() {
@@ -40,7 +39,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
 
   late final List<TextEditingController> _boxControllers;
   late final List<FocusNode> _focusNodes;
-  late TextEditingController _controller;
+  TextEditingController controller;
 
   bool _syncing = false;
   bool _disposed = false;
@@ -54,11 +53,11 @@ class NsOtpInputViewModel extends ChangeNotifier {
 
   bool isFilled(int index) => _boxControllers[index].text.isNotEmpty;
 
-  void attachController(TextEditingController controller) {
-    if (identical(_controller, controller)) return;
-    _controller.removeListener(_syncFromParent);
-    _controller = controller;
-    _controller.addListener(_syncFromParent);
+  void attachController(TextEditingController next) {
+    if (identical(controller, next)) return;
+    controller.removeListener(_syncFromParent);
+    controller = next;
+    controller.addListener(_syncFromParent);
     _syncFromParent();
   }
 
@@ -106,7 +105,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
 
   void _syncFromParent() {
     if (_syncing || _disposed) return;
-    final digits = _controller.text.replaceAll(RegExp(r'\D'), '');
+    final digits = controller.text.replaceAll(RegExp(r'\D'), '');
     var changed = false;
     for (var i = 0; i < length; i++) {
       final ch = i < digits.length ? digits[i] : '';
@@ -121,7 +120,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
   void _commitToParent() {
     _syncing = true;
     final combined = _boxControllers.map((c) => c.text).join();
-    _controller.value = TextEditingValue(
+    controller.value = TextEditingValue(
       text: combined,
       selection: TextSelection.collapsed(offset: combined.length),
     );
@@ -147,7 +146,7 @@ class NsOtpInputViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _controller.removeListener(_syncFromParent);
+    controller.removeListener(_syncFromParent);
     for (final controller in _boxControllers) {
       controller.dispose();
     }
