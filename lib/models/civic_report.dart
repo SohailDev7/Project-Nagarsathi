@@ -48,6 +48,35 @@ enum ReportCategory {
   }
 }
 
+/// Urgency / severity level used for ward officer triage (US-21).
+enum ReportPriority {
+  low('low', 'Low', 1),
+  medium('medium', 'Medium', 2),
+  high('high', 'High', 3),
+  critical('critical', 'Critical', 4);
+
+  const ReportPriority(this.key, this.label, this.rank);
+
+  final String key;
+  final String label;
+  final int rank;
+
+  static ReportPriority fromValue(Object? raw) {
+    if (raw is String) {
+      final normalized = raw.trim().toLowerCase();
+      for (final p in values) {
+        if (p.key == normalized) return p;
+      }
+    } else if (raw is num) {
+      final r = raw.toInt();
+      for (final p in values) {
+        if (p.rank == r) return p;
+      }
+    }
+    return ReportPriority.medium;
+  }
+}
+
 /// How a report's location was established.
 abstract final class ReportLocationSource {
   /// The device reported where the citizen was standing.
@@ -262,6 +291,8 @@ class SubmittedReport {
     this.authorPhotoUrl,
     this.authorAvatarColor,
     this.likedBy = const [],
+    this.priority = ReportPriority.medium,
+    this.upvoteCount = 0,
   });
 
   static const statusReported = 'reported';
@@ -356,6 +387,12 @@ class SubmittedReport {
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
 
+  /// Triage urgency / severity level for ward officers.
+  final ReportPriority priority;
+
+  /// Number of citizen upvotes supporting this report.
+  final int upvoteCount;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -406,6 +443,8 @@ class SubmittedReport {
     String? authorPhotoUrl,
     String? authorAvatarColor,
     List<String>? likedBy,
+    ReportPriority? priority,
+    int? upvoteCount,
   }) {
     return SubmittedReport(
       id: id,
@@ -433,6 +472,8 @@ class SubmittedReport {
       authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
       likedBy: likedBy ?? this.likedBy,
+      priority: priority ?? this.priority,
+      upvoteCount: upvoteCount ?? this.upvoteCount,
     );
   }
 
@@ -462,6 +503,8 @@ class SubmittedReport {
     'authorPhotoUrl': authorPhotoUrl,
     'authorAvatarColor': authorAvatarColor,
     'likedBy': likedBy,
+    'priority': priority.key,
+    'upvoteCount': upvoteCount,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -533,6 +576,12 @@ class SubmittedReport {
           ? raw['authorAvatarColor'] as String
           : null,
       likedBy: _stringList(raw['likedBy']),
+      priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
+      upvoteCount: raw['upvoteCount'] is num
+          ? (raw['upvoteCount'] as num).toInt()
+          : raw['upvotes'] is num
+          ? (raw['upvotes'] as num).toInt()
+          : _stringList(raw['likedBy']).length,
     );
   }
 
