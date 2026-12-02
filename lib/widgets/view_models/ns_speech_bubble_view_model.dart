@@ -9,16 +9,14 @@ enum NsSpeechTone { neutral, success, info, error }
 class NsSpeechBubbleViewModel extends ChangeNotifier {
   NsSpeechBubbleViewModel({
     required List<String> messages,
-    required bool cycle,
-    required Duration cycleInterval,
-  }) : _messages = List<String>.of(messages),
-       _cycle = cycle,
-       _cycleInterval = cycleInterval;
+    required this.cycle,
+    required this.cycleInterval,
+  }) : _messages = List<String>.of(messages);
 
   Timer? _timer;
   List<String> _messages;
-  bool _cycle;
-  Duration _cycleInterval;
+  bool cycle;
+  Duration cycleInterval;
   int _index = 0;
   bool _reduceMotion = false;
   bool _started = false;
@@ -49,12 +47,13 @@ class NsSpeechBubbleViewModel extends ChangeNotifier {
     required Duration cycleInterval,
   }) {
     final messagesChanged = !listEquals(_messages, messages);
-    final optionsChanged = cycle != _cycle || cycleInterval != _cycleInterval;
+    final optionsChanged =
+        cycle != this.cycle || cycleInterval != this.cycleInterval;
     if (!messagesChanged && !optionsChanged) return;
 
     _messages = List<String>.of(messages);
-    _cycle = cycle;
-    _cycleInterval = cycleInterval;
+    this.cycle = cycle;
+    this.cycleInterval = cycleInterval;
     if (messagesChanged) _index = 0;
     _restartCycle();
   }
@@ -67,9 +66,9 @@ class NsSpeechBubbleViewModel extends ChangeNotifier {
 
   void _restartCycle() {
     _timer?.cancel();
-    if (_disposed || _reduceMotion || !_cycle || _messages.length < 2) return;
+    if (_disposed || _reduceMotion || !cycle || _messages.length < 2) return;
 
-    _timer = Timer.periodic(_cycleInterval, (_) {
+    _timer = Timer.periodic(cycleInterval, (_) {
       if (_disposed) return;
       _index = (_index + 1) % _messages.length;
       notifyListeners();
