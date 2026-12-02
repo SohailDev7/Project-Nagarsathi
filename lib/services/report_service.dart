@@ -11,6 +11,7 @@ import '../models/civic_report.dart';
 import '../models/issue_category.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
+import 'profile_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
 /// the device for a connection.
@@ -245,13 +246,73 @@ class ReportService {
   /// Firebase UID of the citizen using the app, when signed in.
   String? get currentUserId => _currentUid();
 
-  /// The reports the citizen may read, newest first.
+  /// The community feed: every report this citizen may read, newest first.
   ///
-  /// The community feed asks for every report, but the Firestore rules only
-  /// hand a citizen their own, so this reads exactly what [myReports] reads
-  /// instead of issuing a collection query the rules can never satisfy.
-  Future<List<SubmittedReport>> allReports({int limit = 50}) =>
-      myReports(limit: limit);
+  /// Signed-in citizens may read the whole collection (see `firestore.rules`),
+  /// which is what makes the feed a community feed rather than a personal
+  /// history.
+  Future<List<SubmittedReport>> allReports({int limit = 50}) async {
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report != null) reports.add(report);
+      }
+      return reports;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Sets or clears this citizen's like on a report.
+  ///
+  /// [liked] is the state the citizen is leaving: true removes their like.
+  Future<void> setLiked(String reportId, {required bool liked}) async {
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to like a report.');
+    }
+    await _firestore().collection('reports').doc(reportId).update({
+      'likedBy': liked
+          ? FieldValue.arrayRemove([uid])
+          : FieldValue.arrayUnion([uid]),
+    });
+  }
+
+  /// A page of the community feed.
+  ///
+  /// [startAfter] is the last document of the previous page; pass null for the
+  /// first page. Returns the reports plus the cursor for the next page.
+  Future<({List<SubmittedReport> reports, DocumentSnapshot<Map<String, dynamic>>? lastDocument, bool hasMore})>
+      allReportsPage({int limit = 20, DocumentSnapshot<Map<String, dynamic>>? startAfter}) async {
+    try {
+      var query = _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          .limit(limit + 1);
+      if (startAfter != null) {
+        query = query.startAfterDocument(startAfter);
+      }
+      final snapshot = await query.get();
+      final docs = snapshot.docs;
+      final hasMore = docs.length > limit;
+      final pageDocs = hasMore ? docs.take(limit).toList() : docs;
+      final reports = <SubmittedReport>[];
+      for (final doc in pageDocs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report != null) reports.add(report);
+      }
+      final last = pageDocs.isEmpty ? null : pageDocs.last;
+      return (reports: reports, lastDocument: last, hasMore: hasMore);
+    } catch (_) {
+      return (reports: const <SubmittedReport>[], lastDocument: null, hasMore: false);
+    }
+  }
 
   /// How many reports the citizen has filed, for the profile stat.
   Future<int> countMyReports() async {
@@ -363,6 +424,19 @@ class ReportService {
       reporterId: data['reporterId'] is String
           ? data['reporterId'] as String
           : null,
+      authorName: data['authorName'] is String
+          ? data['authorName'] as String
+          : null,
+      authorUsername: data['authorUsername'] is String
+          ? data['authorUsername'] as String
+          : null,
+      authorPhotoUrl: data['authorPhotoUrl'] is String
+          ? data['authorPhotoUrl'] as String
+          : null,
+      authorAvatarColor: data['authorAvatarColor'] is String
+          ? data['authorAvatarColor'] as String
+          : null,
+      likedBy: _stringList(data['likedBy']),
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -652,10 +726,16 @@ class ReportService {
     return report;
   }
 
-  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) => {
+  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {
+    final profile = ProfileService.instance.notifier.value;
+    return {
     'reporterId': uid,
     'userId': uid,
     'authorId': uid,
+    'authorName': profile?.displayName.trim() ?? report.authorName ?? '',
+    'authorUsername': profile?.username,
+    'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
+    'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
     'category': report.category.key,
     'desk': report.category.desk,
     'trackingCode': report.trackingCode,
@@ -677,6 +757,7 @@ class ReportService {
     'createdAt': Timestamp.fromDate(report.createdAt),
     'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
   };
+  }
 
   /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB
   /// video has no business being base64-encoded into preferences.
