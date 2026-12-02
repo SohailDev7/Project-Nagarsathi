@@ -7,10 +7,7 @@ enum NsOutlineTone { neutral, green, danger }
 
 /// Owns the press feedback and tone palette for the secondary action.
 class NsOutlineButtonViewModel extends ChangeNotifier {
-  NsOutlineButtonViewModel({
-    required this.onPressed,
-    required this.tone,
-  });
+  NsOutlineButtonViewModel({required this.onPressed, required this.tone});
 
   VoidCallback? onPressed;
   NsOutlineTone tone;
@@ -42,10 +39,7 @@ class NsOutlineButtonViewModel extends ChangeNotifier {
     ),
   };
 
-  void update({
-    required VoidCallback? onPressed,
-    required NsOutlineTone tone,
-  }) {
+  void update({required VoidCallback? onPressed, required NsOutlineTone tone}) {
     if (this.onPressed == onPressed && this.tone == tone) return;
     this.onPressed = onPressed;
     this.tone = tone;

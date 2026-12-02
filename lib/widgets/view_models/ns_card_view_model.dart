@@ -18,8 +18,7 @@ class NsCardViewModel {
 
   Color resolveColor(NsColors tokens) => color ?? tokens.surface;
 
-  Color resolveBorderColor(NsColors tokens) =>
-      borderColor ?? tokens.border;
+  Color resolveBorderColor(NsColors tokens) => borderColor ?? tokens.border;
 
   List<BoxShadow> resolveShadows(NsColors tokens) => [
     if (depth > 0)

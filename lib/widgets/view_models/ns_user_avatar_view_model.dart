@@ -6,11 +6,7 @@ import '../../models/user_profile.dart';
 
 /// Chooses the avatar source and derives the fallback initials.
 class NsUserAvatarViewModel {
-  NsUserAvatarViewModel({
-    this.profile,
-    this.fallbackInitials,
-    this.initials,
-  });
+  NsUserAvatarViewModel({this.profile, this.fallbackInitials, this.initials});
 
   final UserProfile? profile;
   final String? fallbackInitials;
@@ -22,9 +18,7 @@ class NsUserAvatarViewModel {
 
   bool get hasLocalFile {
     final path = localPath;
-    return path != null &&
-        path.trim().isNotEmpty &&
-        File(path).existsSync();
+    return path != null && path.trim().isNotEmpty && File(path).existsSync();
   }
 
   bool get hasRemoteUrl {

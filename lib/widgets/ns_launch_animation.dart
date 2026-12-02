@@ -46,24 +46,20 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
     parent: _controller,
     curve: const Interval(0.0, 0.2, curve: Curves.easeOut),
   );
-  late final Animation<double> _logoScale = Tween<double>(
-    begin: 0.5,
-    end: 1,
-  ).animate(
-    CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.02, 0.56, curve: Curves.elasticOut),
-    ),
-  );
-  late final Animation<double> _logoTilt = Tween<double>(
-    begin: -0.12,
-    end: 0,
-  ).animate(
-    CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.02, 0.5, curve: Curves.easeOutBack),
-    ),
-  );
+  late final Animation<double> _logoScale = Tween<double>(begin: 0.5, end: 1)
+      .animate(
+        CurvedAnimation(
+          parent: _controller,
+          curve: const Interval(0.02, 0.56, curve: Curves.elasticOut),
+        ),
+      );
+  late final Animation<double> _logoTilt = Tween<double>(begin: -0.12, end: 0)
+      .animate(
+        CurvedAnimation(
+          parent: _controller,
+          curve: const Interval(0.02, 0.5, curve: Curves.easeOutBack),
+        ),
+      );
   late final Animation<double> _innerRing = CurvedAnimation(
     parent: _controller,
     curve: const Interval(0.1, 0.72, curve: Curves.easeOutCubic),
@@ -85,8 +81,7 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
     curve: const Interval(0.12, 0.96, curve: Curves.easeInOutCubic),
   );
 
-  final NsLaunchAnimationViewModel _viewModel =
-      NsLaunchAnimationViewModel();
+  final NsLaunchAnimationViewModel _viewModel = NsLaunchAnimationViewModel();
   bool _started = false;
 
   @override
@@ -142,28 +137,28 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
       child: Stack(
         fit: StackFit.expand,
         children: [
-        widget.child,
-        Positioned.fill(
-          child: AbsorbPointer(
-            child: AnimatedOpacity(
-              opacity: _viewModel.exiting ? 0 : 1,
-              duration: _fadeDuration,
-              curve: Curves.easeInOutCubic,
-              onEnd: _viewModel.finishExit,
-              child: _LaunchCurtain(
-                controller: _controller,
-                logoOpacity: _logoOpacity,
-                logoScale: _logoScale,
-                logoTilt: _logoTilt,
-                innerRing: _innerRing,
-                outerRing: _outerRing,
-                wordmark: _wordmark,
-                tagline: _tagline,
-                progress: _progress,
+          widget.child,
+          Positioned.fill(
+            child: AbsorbPointer(
+              child: AnimatedOpacity(
+                opacity: _viewModel.exiting ? 0 : 1,
+                duration: _fadeDuration,
+                curve: Curves.easeInOutCubic,
+                onEnd: _viewModel.finishExit,
+                child: _LaunchCurtain(
+                  controller: _controller,
+                  logoOpacity: _logoOpacity,
+                  logoScale: _logoScale,
+                  logoTilt: _logoTilt,
+                  innerRing: _innerRing,
+                  outerRing: _outerRing,
+                  wordmark: _wordmark,
+                  tagline: _tagline,
+                  progress: _progress,
+                ),
               ),
             ),
           ),
-        ),
         ],
       ),
     );

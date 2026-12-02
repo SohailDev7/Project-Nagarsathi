@@ -82,25 +82,16 @@ class NsMascotViewModel extends ChangeNotifier {
 
   void resumeIdle({required VoidCallback onIdle}) {
     if (_reduceMotion) return;
-    scheduleIdle(
-      onIdle: onIdle,
-      delay: const Duration(milliseconds: 600),
-    );
+    scheduleIdle(onIdle: onIdle, delay: const Duration(milliseconds: 600));
   }
 
   void onIntroCompleted({required VoidCallback onIdle}) {
-    scheduleIdle(
-      onIdle: onIdle,
-      delay: const Duration(milliseconds: 1400),
-    );
+    scheduleIdle(onIdle: onIdle, delay: const Duration(milliseconds: 1400));
   }
 
   void onIdleCompleted({required VoidCallback onIdle}) {
     if (_idleCycles < 1) {
-      scheduleIdle(
-        onIdle: onIdle,
-        delay: const Duration(milliseconds: 2200),
-      );
+      scheduleIdle(onIdle: onIdle, delay: const Duration(milliseconds: 2200));
     }
   }
 
@@ -133,9 +124,7 @@ class NsMascotViewModel extends ChangeNotifier {
     final phase = idle * math.pi * 2;
     final reduce = _reduceMotion;
 
-    final breathe = reduce
-        ? 0.0
-        : math.sin(phase) * (sleepy ? 1.5 : 1.0);
+    final breathe = reduce ? 0.0 : math.sin(phase) * (sleepy ? 1.5 : 1.0);
     final sway = reduce ? 0.0 : math.sin(phase) * (sleepy ? 0.016 : 0.024);
     final scarfSway = reduce ? 0.0 : math.sin(phase + 0.9);
     final blink = reduce || sleepy
@@ -157,9 +146,7 @@ class NsMascotViewModel extends ChangeNotifier {
         : (celebrationMood ? math.max(reaction, idleWave * 0.7) : 0.0);
     final bounce = reaction * (excited ? 4.5 : 3) + celebrate * 1.5;
     final tremble = (!reduce && angry)
-        ? math.sin(react * math.pi * 18) *
-              math.sin(react * math.pi) *
-              0.012
+        ? math.sin(react * math.pi * 18) * math.sin(react * math.pi) * 0.012
         : 0.0;
     final scale = (0.82 + 0.18 * entrance) * (1 + reaction * 0.02);
 

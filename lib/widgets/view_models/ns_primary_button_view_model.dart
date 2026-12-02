@@ -25,11 +25,7 @@ class NsPrimaryButtonViewModel extends ChangeNotifier {
 
   /// Defaults to a subtle top-left highlight over the accent colour.
   List<Color> get colors =>
-      gradientColors ??
-      [
-        Color.lerp(color, Colors.white, 0.08)!,
-        color,
-      ];
+      gradientColors ?? [Color.lerp(color, Colors.white, 0.08)!, color];
 
   void update({
     required bool isLoading,

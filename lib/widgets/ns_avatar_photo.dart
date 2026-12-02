@@ -233,9 +233,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
           _CircleIconButton(
             icon: Icons.close_rounded,
             label: 'Cancel cropping',
-            onTap: _viewModel.saving
-                ? null
-                : () => Navigator.of(context).pop(),
+            onTap: _viewModel.saving ? null : () => Navigator.of(context).pop(),
           ),
           const SizedBox(width: 12),
           Expanded(

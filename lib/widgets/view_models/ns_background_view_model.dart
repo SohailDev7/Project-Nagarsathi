@@ -17,10 +17,7 @@ class NsBackgroundPalette {
 
 /// Resolves the calm civic backdrop for citizen and staff headers.
 class NsBackgroundViewModel {
-  const NsBackgroundViewModel({
-    required this.staff,
-    required this.ambientGlow,
-  });
+  const NsBackgroundViewModel({required this.staff, required this.ambientGlow});
 
   final bool staff;
   final bool ambientGlow;

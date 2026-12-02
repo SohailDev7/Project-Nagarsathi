@@ -56,18 +56,14 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
     super.initState();
     _intro.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
-        _viewModel.onIntroCompleted(
-          onIdle: () => _idle.forward(from: 0),
-        );
+        _viewModel.onIntroCompleted(onIdle: () => _idle.forward(from: 0));
       }
     });
     _idle.addStatusListener((status) {
       // Run one gentle breath settle after intro/interaction instead of a
       // continuous background repaint loop.
       if (status == AnimationStatus.completed && mounted) {
-        _viewModel.onIdleCompleted(
-          onIdle: () => _idle.forward(from: 0),
-        );
+        _viewModel.onIdleCompleted(onIdle: () => _idle.forward(from: 0));
       }
     });
   }
@@ -142,8 +138,7 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
             angry: mood == NsMascotMood.angry,
             sleepy: mood == NsMascotMood.sleepy,
             excited: excited,
-            celebrationMood:
-                mood == NsMascotMood.celebrate || excited,
+            celebrationMood: mood == NsMascotMood.celebrate || excited,
             waveRequested: widget.wave,
           );
 
@@ -311,9 +306,7 @@ class _MascotPainter extends CustomPainter {
       canvas.save();
       canvas.translate(x * s, 0.205 * s);
       canvas.rotate(
-        angle -
-            droop * (left ? 1 : -1) +
-            (left ? 1 : -1) * earTwitch * 0.18,
+        angle - droop * (left ? 1 : -1) + (left ? 1 : -1) * earTwitch * 0.18,
       );
       canvas.drawOval(
         Rect.fromCenter(center: Offset.zero, width: 0.18 * s, height: 0.2 * s),
@@ -335,18 +328,8 @@ class _MascotPainter extends CustomPainter {
     // Cross moods tuck both arms in; celebration throws the free arm higher.
     final hunch = _angry ? 0.22 : 0.0;
     final lift = _angry || _sleepy ? 0.0 : celebrate * 0.35;
-    _paintArm(
-      canvas,
-      s,
-      left: true,
-      angle: 0.12 + scarfSway * 0.02 + hunch,
-    );
-    _paintArm(
-      canvas,
-      s,
-      left: false,
-      angle: -0.12 - wave * 0.9 - hunch - lift,
-    );
+    _paintArm(canvas, s, left: true, angle: 0.12 + scarfSway * 0.02 + hunch);
+    _paintArm(canvas, s, left: false, angle: -0.12 - wave * 0.9 - hunch - lift);
   }
 
   void _paintArm(
@@ -697,10 +680,7 @@ class _MascotPainter extends CustomPainter {
 
       canvas.save();
       canvas.translate(center.dx, center.dy);
-      canvas.scale(
-        1,
-        ((1 - blink * 0.92) * lidScale).clamp(0.08, 1.0),
-      );
+      canvas.scale(1, ((1 - blink * 0.92) * lidScale).clamp(0.08, 1.0));
 
       final eyeRect = Rect.fromCenter(
         center: Offset.zero,
@@ -948,8 +928,14 @@ class _MascotPainter extends CustomPainter {
             ..close(),
           Paint()..color = AppColors.forest,
         );
-        _paintTongue(canvas, s, 0.5, 0.575 + depth * 0.78, 0.06,
-            _excited ? 0.014 : 0.0);
+        _paintTongue(
+          canvas,
+          s,
+          0.5,
+          0.575 + depth * 0.78,
+          0.06,
+          _excited ? 0.014 : 0.0,
+        );
         _paintFang(canvas, s, 0.5 - width + 0.012, 0.577, 0.017);
         _paintFang(canvas, s, 0.5 + width - 0.012, 0.577, 0.017);
         break;
@@ -1030,7 +1016,10 @@ class _MascotPainter extends CustomPainter {
             (0.205 - t * 0.07 - pulse * 0.018) * s,
           ),
           (0.019 - t * 0.005) * s,
-          Paint()..color = steam.withValues(alpha: (0.08 + pulse * 0.4) * (1 - t * 0.35)),
+          Paint()
+            ..color = steam.withValues(
+              alpha: (0.08 + pulse * 0.4) * (1 - t * 0.35),
+            ),
         );
       }
     }
@@ -1047,7 +1036,11 @@ class _MascotPainter extends CustomPainter {
       canvas.translate(base.dx, base.dy);
       canvas.rotate(angle);
       canvas.drawArc(
-        Rect.fromCenter(center: Offset.zero, width: 0.048 * s, height: 0.048 * s),
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: 0.048 * s,
+          height: 0.048 * s,
+        ),
         math.pi * 0.9,
         math.pi * 0.9,
         false,
@@ -1076,7 +1069,11 @@ class _MascotPainter extends CustomPainter {
 
   void _paintSleepZs(Canvas canvas, double s) {
     final float = math.sin(idlePhase * math.pi * 2);
-    final specs = [(0.73, 0.24, 0.055), (0.805, 0.18, 0.043), (0.862, 0.124, 0.033)];
+    final specs = [
+      (0.73, 0.24, 0.055),
+      (0.805, 0.18, 0.043),
+      (0.862, 0.124, 0.033),
+    ];
     final color = AppColors.forestSoft.withValues(alpha: 0.5);
 
     for (var i = 0; i < specs.length; i++) {
@@ -1131,8 +1128,8 @@ class _MascotPainter extends CustomPainter {
   }
 
   void _paintSparkles(Canvas canvas, double s) {
-    final strength = mood == NsMascotMood.celebrate ||
-            mood == NsMascotMood.excited
+    final strength =
+        mood == NsMascotMood.celebrate || mood == NsMascotMood.excited
         ? math.max(celebrate, 0.35)
         : celebrate;
     if (strength <= 0.02) return;
@@ -1244,7 +1241,11 @@ class _MascotCache {
       ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [_MascotPainter._furLight, _MascotPainter._furBase, _MascotPainter._furShade],
+        colors: [
+          _MascotPainter._furLight,
+          _MascotPainter._furBase,
+          _MascotPainter._furShade,
+        ],
         stops: [0, 0.55, 1],
       ).createShader(rect);
 
