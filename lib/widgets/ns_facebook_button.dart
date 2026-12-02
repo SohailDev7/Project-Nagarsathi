@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 import 'ns_pressable.dart';
+import 'view_models/ns_facebook_button_view_model.dart';
 
 /// Facebook-blue "Continue with Facebook" button matching the chunky Duolingo
 /// style of [NsGoogleButton].
@@ -17,19 +18,19 @@ class NsFacebookButton extends StatelessWidget {
   final bool isLoading;
   final String label;
 
-  static const _fbBlue = Color(0xFF1877F2);
-  static const _fbBlueDark = Color(0xFF0D5BBF);
-  static const _fbBlueBorder = Color(0xFF1467D2);
-
   @override
   Widget build(BuildContext context) {
-    final canTap = !isLoading && onPressed != null;
+    final viewModel = NsFacebookButtonViewModel(
+      onPressed: onPressed,
+      isLoading: isLoading,
+    );
+    final canTap = viewModel.canTap;
 
     return NsPressable(
       onTap: canTap ? onPressed : null,
-      color: _fbBlue,
-      shadowColor: _fbBlueDark,
-      borderColor: _fbBlueBorder,
+      color: NsFacebookButtonViewModel.fbBlue,
+      shadowColor: NsFacebookButtonViewModel.fbBlueDark,
+      borderColor: NsFacebookButtonViewModel.fbBlueBorder,
       radius: NsTokens.radius,
       depth: NsTokens.buttonDepth,
       semanticLabel: label,

@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/staff/view_models/staff_home_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
-import '../services/session_service.dart';
-import '../services/staff_auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
@@ -13,21 +13,21 @@ import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_logo.dart';
+import '../widgets/ns_pressable.dart';
+import '../widgets/ns_settings_sheet.dart';
+import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
-import '../widgets/ns_pressable.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
-import '../widgets/ns_settings_sheet.dart';
-import '../widgets/ns_user_avatar.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'staff_login_screen.dart';
 
 /// Ward staff dashboard: the citizen home's layout and navigation, with ward
 /// work instead of citizen reporting.
-class StaffHomeScreen extends StatefulWidget {
+class StaffHomeScreen extends StatelessWidget {
   const StaffHomeScreen({
     super.key,
     required this.staffIdentifier,
@@ -40,38 +40,46 @@ class StaffHomeScreen extends StatefulWidget {
   final bool showRememberMePrompt;
 
   @override
-  State<StaffHomeScreen> createState() => _StaffHomeScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<StaffHomeViewModel>(
+      create: (_) => StaffHomeViewModel(
+        staffIdentifier: staffIdentifier,
+        isPhone: isPhone,
+      )..start(),
+      child: _StaffHomeView(
+        staffIdentifier: staffIdentifier,
+        isPhone: isPhone,
+        showRememberMePrompt: showRememberMePrompt,
+      ),
+    );
+  }
 }
 
-class _StaffHomeScreenState extends State<StaffHomeScreen> {
-  int _tab = 0;
+class _StaffHomeView extends StatefulWidget {
+  const _StaffHomeView({
+    required this.staffIdentifier,
+    required this.isPhone,
+    required this.showRememberMePrompt,
+  });
 
-  /// The officer's real ward, e.g. `LMC · Ward 5`, read from their own record.
-  String? _wardLabel;
+  final String staffIdentifier;
+  final bool isPhone;
+  final bool showRememberMePrompt;
 
+  @override
+  State<_StaffHomeView> createState() => _StaffHomeViewState();
+}
+
+class _StaffHomeViewState extends State<_StaffHomeView> {
   @override
   void initState() {
     super.initState();
-    _loadProfile();
-    ProfileService.instance.loadProfile();
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
       });
     }
   }
-
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await const StaffAuthService().loadStaffProfile();
-      if (!mounted || profile.wardLabel == null) return;
-      setState(() => _wardLabel = profile.wardLabel);
-    } catch (_) {
-      // Keep the placeholder label when the record cannot be read.
-    }
-  }
-
-  String _wardText(AppStrings strings) => _wardLabel ?? strings.staffWardLabel;
 
   Future<void> _maybePromptRememberMe() async {
     await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -89,10 +97,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     await showAppLockOffer(context: context, isStaff: true);
   }
 
-  void _selectTab(int index) {
-    if (index == _tab) return;
+  void _selectTab(StaffHomeViewModel vm, int index) {
+    if (index == vm.tab) return;
     HapticFeedback.selectionClick();
-    setState(() => _tab = index);
+    vm.selectTab(index);
   }
 
   void _comingSoon() {
@@ -107,11 +115,8 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     );
   }
 
-  Future<void> _signOut() async {
-    await StaffAuthService.signOut();
-    await const SessionService().clearStaffSession();
-    await const SessionService().saveRememberMe(false);
-    await const SessionService().saveAppLock(false);
+  Future<void> _signOut(StaffHomeViewModel vm) async {
+    await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
@@ -123,8 +128,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   }
 
   void _openSettings() {
-    Navigator.of(context)
-        .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const SettingsScreen()),
+    );
   }
 
   void _openProfile() {
@@ -135,7 +141,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     );
   }
 
-  Future<void> _showAccountSheet() async {
+  Future<void> _showAccountSheet(StaffHomeViewModel vm) async {
     HapticFeedback.selectionClick();
     await showModalBottomSheet<void>(
       context: context,
@@ -157,7 +163,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         },
         onSignOut: () {
           Navigator.of(sheetContext).pop();
-          _signOut();
+          _signOut(vm);
         },
       ),
     );
@@ -165,19 +171,23 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<StaffHomeViewModel>();
     return Scaffold(
-      bottomNavigationBar: _StaffNavBar(index: _tab, onSelected: _selectTab),
+      bottomNavigationBar: _StaffNavBar(
+        index: vm.tab,
+        onSelected: (index) => _selectTab(vm, index),
+      ),
       body: NsBackground(
         staff: true,
         ambientGlow: true,
         child: SafeArea(
           bottom: false,
           child: NsEntrance(
-            child: switch (_tab) {
+            child: switch (vm.tab) {
               1 => _buildReports(context),
               2 => _buildProgress(context),
-              3 => _buildProfile(context),
-              _ => _buildHome(context),
+              3 => _buildProfile(context, vm),
+              _ => _buildHome(context, vm),
             },
           ),
         ),
@@ -203,12 +213,15 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     );
   }
 
-  Widget _buildHome(BuildContext context) {
+  String _wardText(StaffHomeViewModel vm, AppStrings strings) =>
+      vm.wardLabel ?? strings.staffWardLabel;
+
+  Widget _buildHome(BuildContext context, StaffHomeViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
     return _page([
-      _StaffTopBar(onProfile: _showAccountSheet),
+      _StaffTopBar(onProfile: () => _showAccountSheet(vm)),
       const SizedBox(height: 26),
       Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -268,10 +281,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       const SizedBox(height: 14),
       Align(
         alignment: Alignment.centerLeft,
-        child: _WardPill(label: _wardText(strings)),
+        child: _WardPill(label: _wardText(vm, strings)),
       ),
       const SizedBox(height: 20),
-      _WardHeroCard(onOpenQueue: () => _selectTab(1)),
+      _WardHeroCard(onOpenQueue: () => _selectTab(vm, 1)),
       const SizedBox(height: 26),
       _SectionTitle(strings.staffWardSnapshot),
       const SizedBox(height: 12),
@@ -280,19 +293,19 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       _SectionTitle(strings.quickActions),
       const SizedBox(height: 12),
       _QuickActionRow(
-        onReports: () => _selectTab(1),
-        onProgress: () => _selectTab(2),
-        onQueue: () => _selectTab(1),
+        onReports: () => _selectTab(vm, 1),
+        onProgress: () => _selectTab(vm, 2),
+        onQueue: () => _selectTab(vm, 1),
         onSettings: _openSettings,
       ),
       const SizedBox(height: 26),
       _SectionTitle(
         strings.aroundYou,
         action: strings.seeAll,
-        onAction: () => _selectTab(1),
+        onAction: () => _selectTab(vm, 1),
       ),
       const SizedBox(height: 12),
-      _ReportList(onTap: () => _selectTab(1)),
+      _ReportList(onTap: () => _selectTab(vm, 1)),
     ]);
   }
 
@@ -356,7 +369,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     ]);
   }
 
-  Widget _buildProfile(BuildContext context) {
+  Widget _buildProfile(BuildContext context, StaffHomeViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
@@ -374,7 +387,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         ),
       ),
       const SizedBox(height: 16),
-      _WardHeroCard(onOpenQueue: () => _selectTab(1)),
+      _WardHeroCard(onOpenQueue: () => _selectTab(vm, 1)),
       const SizedBox(height: 18),
       NsCard(
         padding: const EdgeInsets.all(16),
@@ -393,7 +406,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
             _ProfileRow(
               icon: Icons.location_on_rounded,
               label: strings.staffAssignedWard,
-              value: _wardText(strings),
+              value: _wardText(vm, strings),
             ),
             const SizedBox(height: 12),
             Divider(height: 1, thickness: 1.2, color: tokens.hairline),
@@ -420,12 +433,11 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         label: strings.signOutOfStaff,
         icon: Icons.logout_rounded,
         tone: NsOutlineTone.danger,
-        onPressed: _signOut,
+        onPressed: () => _signOut(vm),
       ),
     ]);
   }
 }
-
 class _StaffTopBar extends StatelessWidget {
   const _StaffTopBar({this.onProfile});
 

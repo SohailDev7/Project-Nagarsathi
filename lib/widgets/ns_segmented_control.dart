@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_segmented_control_view_model.dart';
 
 /// Minimal segmented control: text tabs with a thin sliding underline.
 class NsSegmentedControl extends StatelessWidget {
@@ -19,6 +20,10 @@ class NsSegmentedControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
+    final viewModel = NsSegmentedControlViewModel(
+      segments: segments,
+      selectedIndex: selectedIndex,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -41,10 +46,8 @@ class NsSegmentedControl extends StatelessWidget {
                         duration: const Duration(milliseconds: 180),
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: index == selectedIndex
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: index == selectedIndex
+                          fontWeight: viewModel.weightFor(index),
+                          color: viewModel.isSelected(index)
                               ? tokens.ink
                               : tokens.muted,
                           letterSpacing: -0.1,
@@ -56,7 +59,7 @@ class NsSegmentedControl extends StatelessWidget {
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeOut,
                         height: 2,
-                        color: index == selectedIndex
+                        color: viewModel.isSelected(index)
                             ? scheme.primary
                             : Colors.transparent,
                       ),

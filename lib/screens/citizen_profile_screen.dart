@@ -1,19 +1,16 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../features/profile/view_models/citizen_profile_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
-import '../models/citizen_location.dart';
 import '../models/civic_report.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
-import '../services/profile_service.dart';
-import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
@@ -38,7 +35,7 @@ import 'offline_reports_screen.dart';
 ///
 /// The bottom navigation stays visible, so leaving is a tab tap rather than a
 /// back arrow.
-class CitizenProfileScreen extends StatefulWidget {
+class CitizenProfileScreen extends StatelessWidget {
   const CitizenProfileScreen({
     super.key,
     this.authService = const AuthService(),
@@ -63,205 +60,106 @@ class CitizenProfileScreen extends StatefulWidget {
   final ValueChanged<String>? onProfileChanged;
 
   @override
-  State<CitizenProfileScreen> createState() => _CitizenProfileScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<CitizenProfileViewModel>(
+      create: (_) => CitizenProfileViewModel(
+        authService: authService,
+        initialName: initialName,
+      )..start(),
+      child: _CitizenProfileView(
+        authService: authService,
+        onOpenAccountMenu: onOpenAccountMenu,
+        onOpenFeed: onOpenFeed,
+        onProfileChanged: onProfileChanged,
+      ),
+    );
+  }
 }
 
-class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
-  bool _loading = true;
-  String? _name;
-  String? _username;
-  String? _phone;
-  DateTime? _joinedAt;
-  DateTime? _usernameChangedAt;
-  CitizenLocation? _location;
-  CitizenAvatarColor _avatarColor = CitizenAvatarColor.fallback;
-  UserProfile? _profile;
-  List<SubmittedReport> _reports = const [];
-  int _reportCount = 0;
-  int _pendingCount = 0;
-  bool _reportsLoading = true;
-  String? _busyReportId;
+class _CitizenProfileView extends StatelessWidget {
+  const _CitizenProfileView({
+    required this.authService,
+    this.onOpenAccountMenu,
+    this.onOpenFeed,
+    this.onProfileChanged,
+  });
 
-  @override
-  void initState() {
-    super.initState();
-    _name = widget.initialName;
-    _load();
-  }
-
-  Future<void> _load() async {
-    var name = widget.initialName;
-    String? username;
-    String? phone;
-    DateTime? joinedAt;
-    DateTime? usernameChangedAt;
-    CitizenLocation? location;
-    var avatarColor = CitizenAvatarColor.fallback;
-
-    if (AuthService.isConfigured) {
-      try {
-        final user = FirebaseAuth.instance.currentUser;
-        final userName = user?.displayName?.trim();
-        if (name == null || name.isEmpty) name = userName;
-
-        final profile = await widget.authService.loadCitizenProfile();
-        if (profile != null) {
-          final docName = (profile['name'] as String?)?.trim();
-          if (docName != null && docName.isNotEmpty) name = docName;
-          username = (profile['username'] as String?)?.trim();
-          phone = (profile['phone'] as String?)?.trim();
-          joinedAt = _readTimestamp(profile['createdAt']);
-          usernameChangedAt = _readTimestamp(profile['usernameChangedAt']);
-          location = CitizenLocation.tryFromMap(profile['location']);
-          avatarColor = CitizenAvatarColor.fromKey(profile['avatarColor']);
-        }
-      } catch (_) {
-        // Keep whatever the home screen already knew.
-      }
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _name = name;
-      _username = username;
-      _phone = phone;
-      _joinedAt = joinedAt;
-      _usernameChangedAt = usernameChangedAt;
-      _location = location;
-      _avatarColor = avatarColor;
-      _loading = false;
-    });
-
-    // The citizen's own reports come from Firestore, so they are loaded after
-    // the identity card is already on screen.
-    unawaited(_loadReports());
-
-    // Photo, home ward and notification channels live on the shared profile.
-    // Loaded after the first paint so the screen never waits behind a spinner.
-    UserProfile? profile;
-    try {
-      profile = await ProfileService.instance.loadProfile(fallbackName: name);
-    } catch (_) {
-      profile = ProfileService.instance.notifier.value;
-    }
-    if (!mounted || profile == null) return;
-
-    final liveName = profile.displayName.trim();
-    setState(() {
-      _profile = profile;
-      if (liveName.isNotEmpty) _name = liveName;
-    });
-  }
-
-  Future<void> _loadReports() async {
-    final service = ReportService.instance;
-    final reports = await service.myReports();
-    final count = await service.countMyReports();
-    if (!mounted) return;
-    setState(() {
-      _reports = reports;
-      _reportCount = count > reports.length ? count : reports.length;
-      _reportsLoading = false;
-    });
-
-    // The on-device queue is read from disk, so it lands after the feed.
-    final pending = await service.pendingCount();
-    if (!mounted) return;
-    setState(() => _pendingCount = pending);
-  }
+  final AuthService authService;
+  final VoidCallback? onOpenAccountMenu;
+  final VoidCallback? onOpenFeed;
+  final ValueChanged<String>? onProfileChanged;
 
   /// Opens the edit form for a report the ward has not accepted yet.
-  Future<void> _editReport(SubmittedReport report) async {
+  Future<void> _editReport(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => EditReportScreen(report: report)),
     );
-    if (saved == true && mounted) {
-      _showReportMessage(context.l10n.reportEditSaved);
-      await _loadReports();
+    if (saved == true && context.mounted) {
+      _showReportMessage(context, context.l10n.reportEditSaved);
+      await vm.loadReports();
     }
   }
 
   /// Withdraws (deletes) a report after the citizen confirms.
-  Future<void> _withdrawReport(SubmittedReport report) async {
+  Future<void> _withdrawReport(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
     final confirmed = await showReportWithdrawSheet(context, report);
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !context.mounted) return;
 
-    setState(() => _busyReportId = report.id);
-    try {
-      await ReportService.instance.withdrawReport(report.id);
-      if (!mounted) return;
-      _showReportMessage(context.l10n.reportWithdrawn);
-      await _loadReports();
-    } on ReportLockedException {
-      if (!mounted) return;
-      _showReportMessage(context.l10n.reportLockedHint);
-      await _loadReports();
-    } catch (_) {
-      if (mounted) _showReportMessage(context.l10n.reportWithdrawFailed);
-    } finally {
-      if (mounted) setState(() => _busyReportId = null);
-    }
+    final status = await vm.withdraw(report);
+    if (!context.mounted) return;
+    _showReportMessage(
+      context,
+      switch (status) {
+        ProfileWithdrawStatus.withdrew => context.l10n.reportWithdrawn,
+        ProfileWithdrawStatus.locked => context.l10n.reportLockedHint,
+        ProfileWithdrawStatus.failed => context.l10n.reportWithdrawFailed,
+      },
+    );
   }
 
-  void _showReportMessage(String message) {
+  void _showReportMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  static DateTime? _readTimestamp(Object? value) {
-    if (value is Timestamp) return value.toDate();
-    if (value is String) return DateTime.tryParse(value);
-    return null;
-  }
-
-  String get _displayName {
-    final name = _name?.trim();
-    return (name == null || name.isEmpty) ? 'NagarSathi citizen' : name;
-  }
-
-  String get _handle {
-    final username = _username?.trim();
-    if (username == null || username.isEmpty) return '@citizen';
-    return '@$username';
-  }
-
-  String get _initials {
-    final parts = _displayName
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'NS';
-    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return (parts.first.substring(0, 1) + parts.last.substring(0, 1))
-        .toUpperCase();
-  }
-
-  Future<void> _openEditProfile() async {
+  Future<void> _openEditProfile(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+  ) async {
     HapticFeedback.selectionClick();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => EditProfileScreen(
-          authService: widget.authService,
-          initialName: _name ?? '',
-          initialUsername: _username ?? '',
-          initialPhone: _phone ?? '',
-          usernameChangedAt: _usernameChangedAt,
-          initialAvatarColor: _avatarColor,
-          initialLocation: _location,
+          authService: authService,
+          initialName: vm.name ?? '',
+          initialUsername: vm.username ?? '',
+          initialPhone: vm.phone ?? '',
+          usernameChangedAt: vm.usernameChangedAt,
+          initialAvatarColor: vm.avatarColor,
+          initialLocation: vm.location,
           initialChannels:
-              _profile?.notificationChannels ?? const {NotificationChannel.push},
+              vm.profile?.notificationChannels ??
+              const {NotificationChannel.push},
         ),
       ),
     );
-    if (saved != true || !mounted) return;
+    if (saved != true || !context.mounted) return;
 
-    await _load();
-    if (!mounted) return;
-    widget.onProfileChanged?.call(_displayName);
+    await vm.load();
+    if (!context.mounted) return;
+    onProfileChanged?.call(vm.displayName);
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..clearSnackBars()
@@ -270,27 +168,20 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
 
   /// Lets the citizen correct their ward straight from the profile, instead of
   /// having to go back to the home screen first.
-  Future<void> _changeWard() async {
+  Future<void> _changeWard(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+  ) async {
     HapticFeedback.selectionClick();
     final picked = await showWardPicker(
       context,
       initialMunicipality:
-          _location?.municipality ?? _profile?.homeMunicipality,
+          vm.location?.municipality ?? vm.profile?.homeMunicipality,
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !context.mounted) return;
 
-    final saved = await widget.authService.saveLocation(picked);
-    await ProfileService.instance.updatePreferences(
-      homeWard: picked.ward,
-      homeMunicipality: picked.municipality,
-      notificationChannels:
-          _profile?.notificationChannels ?? const {NotificationChannel.push},
-    );
-    if (!mounted) return;
-    setState(() {
-      _location = picked;
-      _profile = ProfileService.instance.notifier.value ?? _profile;
-    });
+    final saved = await vm.changeWard(picked);
+    if (!context.mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
     messenger
@@ -298,7 +189,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            !AuthService.isConfigured || saved
+            !AuthService.isConfigured || saved == true
                 ? context.l10n.wardSavedProfile
                 : context.l10n.wardSyncFailed,
           ),
@@ -307,17 +198,12 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   }
 
   /// Opens the native share sheet with a public link anyone can open.
-  Future<void> _shareProfile() async {
+  Future<void> _shareProfile(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+  ) async {
     HapticFeedback.selectionClick();
-
-    final username = _username?.trim() ?? '';
-    final link = username.isEmpty ? '' : AuthService.profileLink(username);
-    final ward = _location == null
-        ? ''
-        : ' · ${_location!.municipality} Ward ${_location!.ward}';
-    final message = username.isEmpty
-        ? '$_displayName · NagarSathi'
-        : '$_displayName (@$username) on NagarSathi$ward\n$link';
+    final message = vm.shareText();
 
     try {
       await SharePlus.instance.share(
@@ -326,7 +212,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     } catch (_) {
       // No share sheet (or a test harness): copying still works.
       await Clipboard.setData(ClipboardData(text: message));
-      if (!mounted) return;
+      if (!context.mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       messenger
         ..clearSnackBars()
@@ -334,10 +220,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     }
   }
 
-  Future<void> _openFeed() async {
+  Future<void> _openFeed(BuildContext context) async {
     HapticFeedback.selectionClick();
-    if (widget.onOpenFeed != null) {
-      final openFeed = widget.onOpenFeed!;
+    if (onOpenFeed != null) {
+      final openFeed = onOpenFeed!;
       Navigator.of(context).pop();
       openFeed();
       return;
@@ -347,33 +233,36 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     ).pushReplacement(NsPageRoute<void>(builder: (_) => const FeedScreen()));
   }
 
-  Future<void> _openMap() async {
+  Future<void> _openMap(BuildContext context) async {
     HapticFeedback.selectionClick();
     await Navigator.of(context).push(
       NsPageRoute<void>(
-        builder: (_) => MapScreen(onOpenFeed: _openFeed),
+        builder: (_) => MapScreen(onOpenFeed: () => _openFeed(context)),
       ),
     );
   }
 
   /// Shows what is still unsent on this phone, then refreshes the count.
-  Future<void> _openOfflineReports() async {
+  Future<void> _openOfflineReports(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+  ) async {
     HapticFeedback.selectionClick();
     await Navigator.of(
       context,
     ).push(NsPageRoute<void>(builder: (_) => const OfflineReportsScreen()));
-    if (!mounted) return;
-    unawaited(_loadReports());
+    if (!context.mounted) return;
+    unawaited(vm.loadReports());
   }
 
-  void _onNavSelected(int index) {
+  void _onNavSelected(BuildContext context, int index) {
     switch (index) {
       case 0:
         Navigator.of(context).popUntil((route) => route.isFirst);
       case 1:
-        _openFeed();
+        _openFeed(context);
       case 2:
-        _openMap();
+        _openMap(context);
       case 3:
         break;
     }
@@ -382,18 +271,19 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
+    final vm = context.watch<CitizenProfileViewModel>();
 
     return Scaffold(
       bottomNavigationBar: NsBottomNav(
         activeIndex: 3,
-        onSelect: _onNavSelected,
+        onSelect: (index) => _onNavSelected(context, index),
       ),
       body: NsBackground(
         ambientGlow: true,
         child: SafeArea(
           bottom: false,
           child: ValueListenableBuilder<UserProfile?>(
-            valueListenable: ProfileService.instance.notifier,
+            valueListenable: vm.profileListenable,
             builder: (context, live, _) {
               return SingleChildScrollView(
                 physics: const BouncingScrollPhysics(
@@ -407,11 +297,11 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _ProfileBar(
-                          title: _handle,
-                          onMenu: widget.onOpenAccountMenu,
+                          title: vm.handle,
+                          onMenu: onOpenAccountMenu,
                         ),
                         const SizedBox(height: 18),
-                        _buildIdentityCard(live, strings),
+                        _buildIdentityCard(context, vm, live, strings),
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -421,7 +311,8 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                                 label: strings.editProfile,
                                 icon: Icons.edit_rounded,
                                 height: 46,
-                                onPressed: _openEditProfile,
+                                onPressed: () =>
+                                    _openEditProfile(context, vm),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -431,13 +322,13 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                                 label: strings.shareProfile,
                                 icon: Icons.ios_share_rounded,
                                 height: 46,
-                                onPressed: _shareProfile,
+                                onPressed: () => _shareProfile(context, vm),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 24),
-                        _buildPreferencesCard(live),
+                        _buildPreferencesCard(context, vm, live),
                         const SizedBox(height: 24),
                         Row(
                           children: [
@@ -460,24 +351,25 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        if (_pendingCount > 0) ...[
+                        if (vm.pendingCount > 0) ...[
                           _PendingReportsTile(
-                            count: _pendingCount,
-                            onTap: _openOfflineReports,
+                            count: vm.pendingCount,
+                            onTap: () => _openOfflineReports(context, vm),
                           ),
                           const SizedBox(height: 10),
                         ],
-                        if (_reports.isEmpty)
+                        if (vm.reports.isEmpty)
                           _ActivityEmptyState(
-                            loading: _reportsLoading || _loading,
+                            loading: vm.reportsLoading || vm.loading,
                           )
                         else
-                          for (final report in _reports) ...[
+                          for (final report in vm.reports) ...[
                             _ReportActivityCard(
                               report: report,
-                              busy: _busyReportId == report.id,
-                              onEdit: () => _editReport(report),
-                              onWithdraw: () => _withdrawReport(report),
+                              busy: vm.busyReportId == report.id,
+                              onEdit: () => _editReport(context, vm, report),
+                              onWithdraw: () =>
+                                  _withdrawReport(context, vm, report),
                             ),
                             const SizedBox(height: 10),
                           ],
@@ -493,15 +385,20 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     );
   }
 
-  Widget _buildIdentityCard(UserProfile? live, AppStrings strings) {
+  Widget _buildIdentityCard(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    UserProfile? live,
+    AppStrings strings,
+  ) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final name = live?.displayName.trim().isNotEmpty == true
         ? live!.displayName.trim()
-        : _displayName;
-    final ward = _location?.ward ?? live?.homeWard;
+        : vm.displayName;
+    final ward = vm.location?.ward ?? live?.homeWard;
     final municipality =
-        _location?.municipality ??
+        vm.location?.municipality ??
         live?.homeMunicipality ??
         'Kathmandu Metropolitan City';
     final wardLabel = ward == null
@@ -552,9 +449,9 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                   children: [
                     _AvatarButton(
                       profile: live,
-                      color: _avatarColor,
-                      initials: _initials,
-                      onTap: _openEditProfile,
+                      color: vm.avatarColor,
+                      initials: vm.initials,
+                      onTap: () => _openEditProfile(context, vm),
                     ),
                     const SizedBox(width: 15),
                     Expanded(
@@ -575,7 +472,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            _handle,
+                            vm.handle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -589,7 +486,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                             color: Colors.transparent,
                             child: InkWell(
                               key: const Key('profile-ward'),
-                              onTap: _changeWard,
+                              onTap: () => _changeWard(context, vm),
                               borderRadius: BorderRadius.circular(999),
                               child: Container(
                                 padding: const EdgeInsets.fromLTRB(8, 5, 9, 5),
@@ -642,7 +539,10 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                 ),
                 const SizedBox(height: 16),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: tokens.surface,
                     borderRadius: BorderRadius.circular(16),
@@ -654,7 +554,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                   child: Row(
                     children: [
                       _StatTile(
-                        value: '$_reportCount',
+                        value: '${vm.reportCount}',
                         label: strings.profileReports,
                       ),
                       _StatDivider(),
@@ -664,7 +564,9 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
                       ),
                       _StatDivider(),
                       _StatTile(
-                        value: _joinedAt == null ? '—' : '${_joinedAt!.year}',
+                        value: vm.joinedAt == null
+                            ? '—'
+                            : '${vm.joinedAt!.year}',
                         label: strings.profileSince,
                       ),
                     ],
@@ -678,14 +580,19 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
     );
   }
 
-  Widget _buildPreferencesCard(UserProfile? live) {
+  Widget _buildPreferencesCard(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    UserProfile? live,
+  ) {
     final tokens = NsColors.of(context);
-    final ward = _location?.ward ?? live?.homeWard;
+    final ward = vm.location?.ward ?? live?.homeWard;
     final municipality =
-        _location?.municipality ??
+        vm.location?.municipality ??
         live?.homeMunicipality ??
         'Kathmandu Metropolitan City';
-    final channels = live?.notificationChannels ?? const <NotificationChannel>{};
+    final channels =
+        live?.notificationChannels ?? const <NotificationChannel>{};
 
     return NsCard(
       key: const Key('profile-preferences'),
@@ -708,7 +615,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
               ),
               TextButton(
                 key: const Key('profile-preferences-edit'),
-                onPressed: _openEditProfile,
+                onPressed: () => _openEditProfile(context, vm),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: Size.zero,
@@ -732,7 +639,7 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
             value: ward == null
                 ? 'Not set yet'
                 : '$municipality · Ward $ward',
-            onTap: _changeWard,
+            onTap: () => _changeWard(context, vm),
           ),
           Divider(height: 1, color: tokens.hairline),
           _PreferenceTile(
@@ -741,14 +648,13 @@ class _CitizenProfileScreenState extends State<CitizenProfileScreen> {
             value: channels.isEmpty
                 ? 'None selected'
                 : channels.map((channel) => channel.label).join(' · '),
-            onTap: _openEditProfile,
+            onTap: () => _openEditProfile(context, vm),
           ),
         ],
       ),
     );
   }
 }
-
 class _AvatarButton extends StatelessWidget {
   const _AvatarButton({
     required this.profile,

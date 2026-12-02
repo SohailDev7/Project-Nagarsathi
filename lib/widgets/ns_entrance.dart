@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'view_models/ns_entrance_view_model.dart';
+
 /// GPU-composited springy fade-up used as screens enter.
 ///
 /// Uses [FadeTransition], [SlideTransition], and [ScaleTransition] instead of
@@ -30,6 +32,12 @@ class _NsEntranceState extends State<NsEntrance>
     vsync: this,
     duration: widget.delay + widget.duration,
   );
+  late final NsEntranceViewModel _viewModel = NsEntranceViewModel(
+    delay: widget.delay,
+    duration: widget.duration,
+    offset: widget.offset,
+    scale: widget.scale,
+  );
   late final Animation<double> _opacity;
   late final Animation<Offset> _slide;
   late final Animation<double> _scale;
@@ -38,11 +46,7 @@ class _NsEntranceState extends State<NsEntrance>
   @override
   void initState() {
     super.initState();
-    final totalMs = mathMax(1, (widget.delay + widget.duration).inMilliseconds);
-    final delayFraction = (widget.delay.inMilliseconds / totalMs).clamp(
-      0.0,
-      0.95,
-    );
+    final delayFraction = _viewModel.delayFraction;
 
     final curved = CurvedAnimation(
       parent: _controller,
@@ -52,18 +56,16 @@ class _NsEntranceState extends State<NsEntrance>
       parent: _controller,
       curve: Interval(
         delayFraction,
-        (delayFraction + (1.0 - delayFraction) * 0.65).clamp(0.0, 1.0),
+        _viewModel.opacityEnd,
         curve: Curves.easeOut,
       ),
     );
     _slide = Tween<Offset>(
-      begin: Offset(widget.offset.dx * 0.02, widget.offset.dy * 0.002),
+      begin: _viewModel.slideBegin,
       end: Offset.zero,
     ).animate(curved);
     _scale = Tween<double>(begin: widget.scale, end: 1.0).animate(curved);
   }
-
-  static int mathMax(int a, int b) => a > b ? a : b;
 
   @override
   void didChangeDependencies() {

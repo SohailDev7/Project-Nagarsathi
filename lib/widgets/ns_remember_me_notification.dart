@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/session_service.dart';
 import '../theme/app_theme.dart';
 import 'ns_pressable.dart';
+import 'view_models/remember_me_view_model.dart';
 
 /// Interactive notification popup that prompts the user to activate "Remember me"
 /// right after signing in.
@@ -238,6 +239,13 @@ Future<bool?> showRememberMeNotification({
   bool isSuperAdmin = false,
   SessionService sessionService = const SessionService(),
 }) async {
+  final viewModel = RememberMeViewModel(
+    isStaff: isStaff,
+    staffIdentifier: staffIdentifier,
+    isPhone: isPhone,
+    isSuperAdmin: isSuperAdmin,
+    sessionService: sessionService,
+  );
   final result = await showGeneralDialog<bool>(
     context: context,
     barrierDismissible: true,
@@ -258,11 +266,7 @@ Future<bool?> showRememberMeNotification({
                 child: NsRememberMeNotification(
                   isStaff: isStaff,
                   onDismiss: () async {
-                    await sessionService.saveRememberMe(false);
-                    await sessionService.saveAppLock(false);
-                    if (isStaff) {
-                      await sessionService.clearStaffSession();
-                    }
+                    await viewModel.dismiss();
                     if (dialogContext.mounted) {
                       Navigator.of(
                         dialogContext,
@@ -271,14 +275,7 @@ Future<bool?> showRememberMeNotification({
                     }
                   },
                   onRemember: () async {
-                    await sessionService.saveRememberMe(true);
-                    if (isStaff && staffIdentifier != null) {
-                      await sessionService.saveStaffSession(
-                        identifier: staffIdentifier,
-                        isPhone: isPhone,
-                        isSuperAdmin: isSuperAdmin,
-                      );
-                    }
+                    await viewModel.remember();
                     if (dialogContext.mounted) {
                       Navigator.of(
                         dialogContext,
@@ -317,11 +314,7 @@ Future<bool?> showRememberMeNotification({
   if (result != true) {
     // If the notification was dismissed by tapping outside or swiping up,
     // do not keep the session remembered.
-    await sessionService.saveRememberMe(false);
-    await sessionService.saveAppLock(false);
-    if (isStaff) {
-      await sessionService.clearStaffSession();
-    }
+    await viewModel.dismiss();
   }
 
   return result;

@@ -1,10 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/citizen_location.dart';
 import '../theme/app_theme.dart';
 import 'ns_primary_button.dart';
+import 'view_models/ward_picker_view_model.dart';
 
 /// Asks the citizen to choose their municipality and ward by hand.
 ///
@@ -26,58 +28,40 @@ Future<CitizenLocation?> showWardPicker(
   );
 }
 
-class _WardPickerSheet extends StatefulWidget {
+class _WardPickerSheet extends StatelessWidget {
   const _WardPickerSheet({this.initialMunicipality, this.fix});
 
   final String? initialMunicipality;
   final ({double latitude, double longitude})? fix;
 
   @override
-  State<_WardPickerSheet> createState() => _WardPickerSheetState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<WardPickerViewModel>(
+      create: (_) => WardPickerViewModel(
+        initialMunicipality: initialMunicipality,
+        fix: fix,
+      ),
+      child: const _WardPickerSheetView(),
+    );
+  }
 }
 
-class _WardPickerSheetState extends State<_WardPickerSheet> {
-  late _MunicipalityOption _municipality;
-  int? _ward;
+class _WardPickerSheetView extends StatelessWidget {
+  const _WardPickerSheetView();
 
-  @override
-  void initState() {
-    super.initState();
-    final hint = widget.initialMunicipality?.toLowerCase() ?? '';
-    _municipality = _municipalities.firstWhere(
-      (option) => hint.contains(option.name.toLowerCase().split(' ').first),
-      orElse: () => _municipalities.first,
-    );
-  }
-
-  void _selectMunicipality(_MunicipalityOption option) {
-    if (option.code == _municipality.code) return;
-    HapticFeedback.selectionClick();
-    setState(() {
-      _municipality = option;
-      _ward = null;
-    });
-  }
-
-  void _save() {
-    final ward = _ward;
-    if (ward == null) return;
-    final fix = widget.fix;
-    Navigator.of(context).pop(
-      CitizenLocation(
-        latitude: fix?.latitude ?? _municipality.latitude,
-        longitude: fix?.longitude ?? _municipality.longitude,
-        municipality: _municipality.name,
-        ward: ward,
-        source: CitizenLocation.sourceManual,
-      ),
-    );
+  void _save(BuildContext context, WardPickerViewModel viewModel) {
+    final location = viewModel.buildLocation();
+    if (location == null) return;
+    Navigator.of(context).pop(location);
   }
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = context.watch<WardPickerViewModel>();
     final tokens = NsColors.of(context);
     final strings = context.l10n;
+    final municipalities = viewModel.municipalities;
+    final selected = viewModel.selectedMunicipality;
 
     return Container(
       decoration: BoxDecoration(
@@ -128,7 +112,7 @@ class _WardPickerSheetState extends State<_WardPickerSheet> {
                 children: [
                   for (
                     var index = 0;
-                    index < _municipalities.length;
+                    index < municipalities.length;
                     index++
                   ) ...[
                     if (index > 0) const SizedBox(width: 8),
@@ -136,13 +120,14 @@ class _WardPickerSheetState extends State<_WardPickerSheet> {
                       child: _MunicipalityChoice(
                         key: Key(
                           'ward-picker-'
-                          '${_municipalities[index].code.toLowerCase()}',
+                          '${municipalities[index].code.toLowerCase()}',
                         ),
-                        option: _municipalities[index],
-                        selected:
-                            _municipalities[index].code == _municipality.code,
-                        onTap: () =>
-                            _selectMunicipality(_municipalities[index]),
+                        option: municipalities[index],
+                        selected: municipalities[index].code == selected.code,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          viewModel.selectMunicipality(municipalities[index]);
+                        },
                       ),
                     ),
                   ],
@@ -165,20 +150,16 @@ class _WardPickerSheetState extends State<_WardPickerSheet> {
                         spacing: spacing,
                         runSpacing: spacing,
                         children: [
-                          for (
-                            var ward = 1;
-                            ward <= _municipality.wardCount;
-                            ward++
-                          )
+                          for (var ward = 1; ward <= selected.wardCount; ward++)
                             SizedBox(
                               width: width,
                               child: _WardChoice(
                                 key: Key('ward-choice-$ward'),
                                 ward: ward,
-                                selected: ward == _ward,
+                                selected: ward == viewModel.ward,
                                 onTap: () {
                                   HapticFeedback.selectionClick();
-                                  setState(() => _ward = ward);
+                                  viewModel.selectWard(ward);
                                 },
                               ),
                             ),
@@ -193,7 +174,9 @@ class _WardPickerSheetState extends State<_WardPickerSheet> {
                 key: const Key('ward-picker-save'),
                 label: strings.saveWard,
                 icon: Icons.check_rounded,
-                onPressed: _ward == null ? null : _save,
+                onPressed: viewModel.canSave
+                    ? () => _save(context, viewModel)
+                    : null,
               ),
             ],
           ),
@@ -203,39 +186,6 @@ class _WardPickerSheetState extends State<_WardPickerSheet> {
   }
 }
 
-class _MunicipalityOption {
-  const _MunicipalityOption({
-    required this.name,
-    required this.code,
-    required this.wardCount,
-    required this.latitude,
-    required this.longitude,
-  });
-
-  final String name;
-  final String code;
-  final int wardCount;
-  final double latitude;
-  final double longitude;
-}
-
-const _municipalities = [
-  _MunicipalityOption(
-    name: 'Kathmandu Metropolitan City',
-    code: 'KMC',
-    wardCount: 32,
-    latitude: 27.7172,
-    longitude: 85.3240,
-  ),
-  _MunicipalityOption(
-    name: 'Lalitpur Metropolitan City',
-    code: 'LMC',
-    wardCount: 29,
-    latitude: 27.6667,
-    longitude: 85.3167,
-  ),
-];
-
 class _MunicipalityChoice extends StatelessWidget {
   const _MunicipalityChoice({
     super.key,
@@ -244,7 +194,7 @@ class _MunicipalityChoice extends StatelessWidget {
     required this.onTap,
   });
 
-  final _MunicipalityOption option;
+  final WardMunicipality option;
   final bool selected;
   final VoidCallback onTap;
 

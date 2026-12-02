@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_city_art_view_model.dart';
 
 /// Gently animated line-art skyline used to fill empty space in the wizard.
 ///
@@ -19,6 +20,8 @@ class NsCityArt extends StatefulWidget {
 
 class _NsCityArtState extends State<NsCityArt>
     with SingleTickerProviderStateMixin {
+  static const _viewModel = NsCityArtViewModel();
+
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 7),
@@ -49,21 +52,11 @@ class _NsCityArtState extends State<NsCityArt>
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final palette = isDark
-        ? _CityPalette(
-            fill: const Color(0xFF20332A),
-            line: const Color(0xFF3A5745),
-            sun: scheme.primary,
-            mote: tokens.accentBright,
-            window: tokens.accentBright,
-          )
-        : _CityPalette(
-            fill: const Color(0xFFEDF3EF),
-            line: const Color(0xFFD9E4DD),
-            sun: scheme.primary,
-            mote: scheme.primary,
-            window: scheme.primary,
-          );
+    final palette = _viewModel.paletteFor(
+      tokens: tokens,
+      scheme: scheme,
+      isDark: isDark,
+    );
 
     return ExcludeSemantics(
       child: RepaintBoundary(
@@ -87,42 +80,11 @@ class _NsCityArtState extends State<NsCityArt>
   }
 }
 
-/// Skyline colours for one theme.
-@immutable
-class _CityPalette {
-  const _CityPalette({
-    required this.fill,
-    required this.line,
-    required this.sun,
-    required this.mote,
-    required this.window,
-  });
-
-  final Color fill;
-  final Color line;
-  final Color sun;
-  final Color mote;
-  final Color window;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _CityPalette &&
-        other.fill == fill &&
-        other.line == line &&
-        other.sun == sun &&
-        other.mote == mote &&
-        other.window == window;
-  }
-
-  @override
-  int get hashCode => Object.hash(fill, line, sun, mote, window);
-}
-
 class _CityPainter extends CustomPainter {
   const _CityPainter({required this.progress, required this.palette});
 
   final double progress;
-  final _CityPalette palette;
+  final NsCityPalette palette;
 
   static const _buildings = <(double, double, double)>[
     (0.04, 0.15, 0.42),

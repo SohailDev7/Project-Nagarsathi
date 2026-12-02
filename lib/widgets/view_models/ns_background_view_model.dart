@@ -1,0 +1,52 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/app_theme.dart';
+
+/// The resolved backdrop colours for one theme.
+class NsBackgroundPalette {
+  const NsBackgroundPalette({
+    required this.baseColor,
+    required this.glowColor,
+    required this.secondaryGlow,
+  });
+
+  final Color baseColor;
+  final Color glowColor;
+  final Color secondaryGlow;
+}
+
+/// Resolves the calm civic backdrop for citizen and staff headers.
+class NsBackgroundViewModel {
+  const NsBackgroundViewModel({
+    required this.staff,
+    required this.ambientGlow,
+  });
+
+  final bool staff;
+  final bool ambientGlow;
+
+  NsBackgroundPalette resolve({
+    required NsColors tokens,
+    required bool isDark,
+  }) {
+    final baseColor = staff ? tokens.staffBackground : tokens.background;
+
+    final glowColor = staff
+        ? (isDark
+              ? const Color(0xFF1DB954).withValues(alpha: 0.14)
+              : const Color(0xFF1B8A5A).withValues(alpha: 0.18))
+        : (isDark
+              ? AppColors.primary.withValues(alpha: 0.14)
+              : const Color(0xFF74D654).withValues(alpha: 0.28));
+
+    final secondaryGlow = isDark
+        ? AppColors.sky.withValues(alpha: 0.06)
+        : AppColors.sun.withValues(alpha: 0.16);
+
+    return NsBackgroundPalette(
+      baseColor: baseColor,
+      glowColor: glowColor,
+      secondaryGlow: secondaryGlow,
+    );
+  }
+}

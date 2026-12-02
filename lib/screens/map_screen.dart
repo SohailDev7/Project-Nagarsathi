@@ -1,10 +1,11 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/map/view_models/map_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../models/municipality.dart';
@@ -12,7 +13,6 @@ import '../models/ward_zone.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
 import '../services/report_service.dart';
-import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/geo_polygon.dart';
 import '../utils/map_styles.dart';
@@ -29,9 +29,9 @@ import '../widgets/ns_chip.dart';
 /// frames it.
 ///
 /// Report pins are only drawn once the camera is close enough
-/// ([_ReportPins.pinZoom]) that the pins mean something, and nearby
-/// reports collapse into a count bubble until the citizen zooms further in.
-class MapScreen extends StatefulWidget {
+/// ([_ReportPins.pinZoom]) that the pins mean something, and nearby reports
+/// collapse into a count bubble until the citizen zooms further in.
+class MapScreen extends StatelessWidget {
   const MapScreen({
     super.key,
     this.authService = const AuthService(),
@@ -58,17 +58,35 @@ class MapScreen extends StatefulWidget {
   final VoidCallback? onOpenProfile;
 
   @override
-  State<MapScreen> createState() => _MapScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<MapViewModel>(
+      create: (_) => MapViewModel(
+        authService: authService,
+        reportService: reportService,
+        locationService: locationService,
+      )..start(),
+      child: _MapView(
+        onOpenFeed: onOpenFeed,
+        onOpenProfile: onOpenProfile,
+      ),
+    );
+  }
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapView extends StatefulWidget {
+  const _MapView({this.onOpenFeed, this.onOpenProfile});
+
+  final VoidCallback? onOpenFeed;
+  final VoidCallback? onOpenProfile;
+
+  @override
+  State<_MapView> createState() => _MapViewState();
+}
+
+class _MapViewState extends State<_MapView> {
   /// Kathmandu, painted first so the map appears immediately; the activated
   /// wards replace it as soon as Firestore replies.
   static const _fallbackCenter = Geographic(lon: 85.3240, lat: 27.7172);
-
-  /// Enough pins to show what is around the citizen without loading the whole
-  /// report history.
-  static const _reportLimit = 50;
 
   /// Lalitpur's wards are purple so they never read as Kathmandu's green.
   static const _lmcFill = Color(0xFF8E5BD9);
@@ -78,118 +96,24 @@ class _MapScreenState extends State<MapScreen> {
   static const _currentLine = Color(0xFF0B7FB5);
 
   MapController? _controller;
-  String? _savedMunicipality;
-  int? _savedWard;
-  ({double latitude, double longitude})? _fix;
-  List<WardZone> _zones = const [];
-  List<SubmittedReport> _reports = const [];
-  bool _styleLoaded = false;
-  bool _styleFailed = false;
-  bool _wardsLoaded = false;
   bool _fit = false;
-  bool _locating = true;
-  bool _refreshingWards = false;
-  bool _highlightMyWard = true;
-  bool _highlightCurrentWard = true;
+  MapViewModel? _vm;
 
   @override
-  void initState() {
-    super.initState();
-    _loadWards();
-    unawaited(_loadFix());
-    unawaited(_loadReports());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final vm = context.read<MapViewModel>();
+    _vm = vm;
+    vm.onFitRequested = _fitCameraIfReady;
   }
 
-  /// Reads the saved ward and every municipality's activated boundaries, so
-  /// Kathmandu and Lalitpur are both on the map.
-  Future<void> _loadWards() async {
-    final saved = await widget.authService.loadLocation();
-    if (!mounted) return;
-    setState(() {
-      _savedMunicipality = saved?.municipality;
-      _savedWard = saved?.ward;
-    });
-
-    final zones = <WardZone>[];
-    for (final municipality in Municipality.values) {
-      zones.addAll(await WardZoneService.instance.loadActive(municipality));
+  @override
+  void dispose() {
+    final vm = _vm;
+    if (vm != null && vm.onFitRequested == _fitCameraIfReady) {
+      vm.onFitRequested = null;
     }
-    if (!mounted) return;
-    setState(() {
-      _zones = zones;
-      _wardsLoaded = true;
-    });
-    _fitCameraIfReady();
-  }
-
-  /// Drops the cached boundaries and reads them again, for when a ward office
-  /// has just activated a new boundary set.
-  Future<void> _refreshWards() async {
-    if (_refreshingWards) return;
-    setState(() => _refreshingWards = true);
-    HapticFeedback.selectionClick();
-    WardZoneService.instance.invalidate();
-    await _loadWards();
-    if (!mounted) return;
-    setState(() => _refreshingWards = false);
-  }
-
-  /// Asks the device where it is for the "you are here" pin. Never throws, so a
-  /// denied permission or a missing fix just leaves the pin off the map.
-  Future<void> _loadFix() async {
-    final fix = await widget.locationService.currentFix();
-    if (!mounted) return;
-    setState(() {
-      _fix = fix;
-      _locating = false;
-    });
-  }
-
-  /// The citizen's own reports that carry coordinates. Reading follows the
-  /// Firestore rules, so the map shows the filings this citizen may see.
-  Future<void> _loadReports() async {
-    final service = widget.reportService ?? ReportService.instance;
-    final reports = await service.myReports(limit: _reportLimit);
-    if (!mounted) return;
-    setState(() {
-      _reports = [
-        for (final report in reports)
-          if (report.hasLocation) report,
-      ];
-    });
-    _fitCameraIfReady();
-  }
-
-  /// The zone the saved ward belongs to, used for the amber highlight.
-  WardZone? get _myWardZone {
-    final ward = _savedWard;
-    if (ward == null) return null;
-    final municipality = Municipality.fromValue(_savedMunicipality);
-    for (final zone in _zones) {
-      if (zone.municipality == municipality && zone.ward == ward) return zone;
-    }
-    return null;
-  }
-
-  /// The zone that contains the live fix, used for the sky highlight.
-  WardZone? get _currentZone {
-    final fix = _fix;
-    if (fix == null) return null;
-    for (final zone in _zones) {
-      if (zone.contains(fix.latitude, fix.longitude)) return zone;
-    }
-    return null;
-  }
-
-  /// How many of the citizen's reports sit inside the ward they are standing in.
-  int get _reportsInCurrentZone {
-    final zone = _currentZone;
-    if (zone == null) return 0;
-    var count = 0;
-    for (final report in _reports) {
-      if (zone.contains(report.latitude!, report.longitude!)) count++;
-    }
-    return count;
+    super.dispose();
   }
 
   void _onMapCreated(MapController controller) {
@@ -197,12 +121,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onStyleLoaded(StyleController style) {
-    if (!_styleLoaded) {
-      setState(() {
-        _styleLoaded = true;
-        _styleFailed = false;
-      });
-    }
+    context.read<MapViewModel>().markStyleLoaded();
     _fitCameraIfReady();
   }
 
@@ -210,22 +129,22 @@ class _MapScreenState extends State<MapScreen> {
     debugPrint('map ${error.kind.name} error: ${error.message}');
     // A failed tile or glyph keeps the map usable; only a style the map never
     // managed to load leaves nothing on screen to look at.
-    if (error.kind != MapErrorKind.style || _styleLoaded || _styleFailed) {
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _styleFailed = true);
+    if (error.kind != MapErrorKind.style) return;
+    context.read<MapViewModel>().markStyleFailed();
   }
 
   /// Opens on both municipalities, so the citizen can see Lalitpur beside
   /// Kathmandu instead of only their own city.
   void _fitCameraIfReady() {
+    final vm = context.read<MapViewModel>();
     final controller = _controller;
-    if (_fit || !_styleLoaded || !_wardsLoaded || controller == null) return;
+    if (_fit || !vm.styleLoaded || !vm.wardsLoaded || controller == null) {
+      return;
+    }
     _fit = true;
 
-    if (_zones.isEmpty) {
-      final first = _reports.isNotEmpty ? _reports.first : null;
+    if (vm.zones.isEmpty) {
+      final first = vm.reports.isNotEmpty ? vm.reports.first : null;
       controller.moveCamera(
         CameraUpdate.position(
           center: first == null
@@ -237,7 +156,9 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    final box = bboxOfPolygons([for (final zone in _zones) ...zone.polygons]);
+    final box = bboxOfPolygons([
+      for (final zone in vm.zones) ...zone.polygons,
+    ]);
     controller.moveCamera(
       _cameraForBounds(
         box,
@@ -274,7 +195,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _focusZone(WardZone zone) async {
     final controller = _controller;
-    if (controller == null || !_styleLoaded) return;
+    if (controller == null || !context.read<MapViewModel>().styleLoaded) return;
     await controller.animateCamera(
       _cameraForBounds(
         zone.bbox,
@@ -293,34 +214,37 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Lights up the saved ward's boundary and zooms to it.
   void _showMyWard() {
-    final zone = _myWardZone;
+    final vm = context.read<MapViewModel>();
+    final zone = vm.myWardZone;
     if (zone == null) return;
     HapticFeedback.selectionClick();
-    if (!_highlightMyWard) setState(() => _highlightMyWard = true);
-    unawaited(_focusZone(zone));
+    vm.showMyWardHighlight();
+    _focusZone(zone);
   }
 
   /// Lights up the boundary the phone is standing in and zooms to it.
   void _showCurrentWard() {
-    final zone = _currentZone;
+    final vm = context.read<MapViewModel>();
+    final zone = vm.currentZone;
     if (zone == null) return;
     HapticFeedback.selectionClick();
-    if (!_highlightCurrentWard) setState(() => _highlightCurrentWard = true);
-    unawaited(_focusZone(zone));
+    vm.showCurrentWardHighlight();
+    _focusZone(zone);
   }
 
   /// Recentres on the phone, re-reading the fix when there was none yet.
   Future<void> _locate() async {
-    final fix = _fix;
+    final vm = context.read<MapViewModel>();
+    final fix = vm.fix;
     if (fix == null) {
-      if (!_locating) {
-        setState(() => _locating = true);
-        await _loadFix();
+      if (!vm.locating) {
+        setState(() {});
+        await vm.loadFix();
       }
       return;
     }
     final controller = _controller;
-    if (controller == null || !_styleLoaded) return;
+    if (controller == null || !vm.styleLoaded) return;
     HapticFeedback.selectionClick();
     await controller.animateCamera(
       CameraUpdate.position(
@@ -362,15 +286,13 @@ class _MapScreenState extends State<MapScreen> {
     final controller = _controller;
     if (controller == null) return;
     HapticFeedback.selectionClick();
-    unawaited(
-      controller.animateCamera(
-        CameraUpdate.position(
-          center: Geographic(lon: cluster.longitude, lat: cluster.latitude),
-          zoom: math.min(17.5, zoom + 2),
-        ),
-        animation: const CameraAnimation.ease(
-          duration: Duration(milliseconds: 380),
-        ),
+    controller.animateCamera(
+      CameraUpdate.position(
+        center: Geographic(lon: cluster.longitude, lat: cluster.latitude),
+        zoom: math.min(17.5, zoom + 2),
+      ),
+      animation: const CameraAnimation.ease(
+        duration: Duration(milliseconds: 380),
       ),
     );
   }
@@ -439,32 +361,34 @@ class _MapScreenState extends State<MapScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final strings = context.l10n;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final vm = context.watch<MapViewModel>();
 
-    final myZone = _myWardZone;
-    final currentZone = _currentZone;
-    final here = _fix;
+    final myZone = vm.myWardZone;
+    final currentZone = vm.currentZone;
+    final here = vm.fix;
     final kmc = [
-      for (final zone in _zones)
+      for (final zone in vm.zones)
         if (zone.municipality == Municipality.kmc) zone,
     ];
     final lmc = [
-      for (final zone in _zones)
+      for (final zone in vm.zones)
         if (zone.municipality == Municipality.lmc) zone,
     ];
 
-    final myWardLabel = _savedWard == null
+    final savedWard = vm.savedWard;
+    final myWardLabel = savedWard == null
         ? strings.mapWardUnknown
-        : '${Municipality.fromValue(_savedMunicipality).code} · '
-              '${strings.mapWardValue(_savedWard!)}';
+        : '${Municipality.fromValue(vm.savedMunicipality).code} · '
+              '${strings.mapWardValue(savedWard)}';
     final currentWardLabel = currentZone == null
-        ? (_locating ? strings.mapFindingYou : strings.mapNoWardHere)
+        ? (vm.locating ? strings.mapFindingYou : strings.mapNoWardHere)
         : '${currentZone.municipality.code} · '
               '${strings.mapWardValue(currentZone.ward)}';
     final currentWardDetail = currentZone == null
         ? strings.mapNoReportsInWard
-        : (_reportsInCurrentZone == 0
+        : (vm.reportsInCurrentZone == 0
               ? strings.mapNoReportsInWard
-              : strings.mapReportsInWard(_reportsInCurrentZone));
+              : strings.mapReportsInWard(vm.reportsInCurrentZone));
 
     final pinColor = isDark ? AppColors.primary : AppColors.primaryDark;
 
@@ -518,7 +442,7 @@ class _MapScreenState extends State<MapScreen> {
                           opacity: const .literal(0.14),
                           outlineColor: const .literal(_lmcLine),
                         ),
-                      if (_highlightCurrentWard && currentZone != null) ...[
+                      if (vm.highlightCurrentWard && currentZone != null) ...[
                         PolygonLayer(
                           id: 'map-current-ward',
                           polygons: _polygons([currentZone]),
@@ -533,7 +457,7 @@ class _MapScreenState extends State<MapScreen> {
                           width: const .literal(3),
                         ),
                       ],
-                      if (_highlightMyWard && myZone != null) ...[
+                      if (vm.highlightMyWard && myZone != null) ...[
                         PolygonLayer(
                           id: 'map-my-ward',
                           polygons: _polygons([myZone]),
@@ -552,7 +476,7 @@ class _MapScreenState extends State<MapScreen> {
                     children: [
                       if (mapRenderingSupported)
                         _ReportPins(
-                          reports: _reports,
+                          reports: vm.reports,
                           color: pinColor,
                           onOpenReport: _openReport,
                           onOpenCluster: _openCluster,
@@ -605,7 +529,7 @@ class _MapScreenState extends State<MapScreen> {
                         icon: Icons.home_rounded,
                         tint: AppColors.sun,
                         edge: AppColors.primaryDeep,
-                        active: _highlightMyWard && myZone != null,
+                        active: vm.highlightMyWard && myZone != null,
                         onTap: myZone == null ? null : _showMyWard,
                       ),
                     ),
@@ -617,7 +541,7 @@ class _MapScreenState extends State<MapScreen> {
                         icon: Icons.near_me_rounded,
                         tint: AppColors.sky,
                         edge: _currentLine,
-                        active: _highlightCurrentWard && currentZone != null,
+                        active: vm.highlightCurrentWard && currentZone != null,
                         onTap: currentZone == null ? null : _showCurrentWard,
                       ),
                     ),
@@ -640,15 +564,15 @@ class _MapScreenState extends State<MapScreen> {
                     _RoundButton(
                       icon: Icons.refresh_rounded,
                       tooltip: strings.mapRefreshWards,
-                      busy: _refreshingWards,
-                      onTap: _refreshWards,
+                      busy: vm.refreshingWards,
+                      onTap: () => vm.refreshWards(),
                     ),
                     const SizedBox(width: 10),
                     _RoundButton(
                       icon: Icons.my_location_rounded,
                       tooltip: strings.mapLocateMe,
                       primary: true,
-                      busy: _locating && here == null,
+                      busy: vm.locating && here == null,
                       onTap: _locate,
                     ),
                   ],
@@ -659,13 +583,13 @@ class _MapScreenState extends State<MapScreen> {
                   detail: currentWardDetail,
                   tint: AppColors.sky,
                   edge: _currentLine,
-                  loading: _locating,
+                  loading: vm.locating,
                   onTap: currentZone == null ? null : _showCurrentWard,
                 ),
               ],
             ),
           ),
-          if (_styleFailed && !_styleLoaded)
+          if (vm.styleFailed && !vm.styleLoaded)
             Positioned.fill(
               child: ColoredBox(
                 color: scheme.surface,
@@ -689,11 +613,7 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
-
 }
-
-/// One ward, collapsed into a pill: a tinted icon, the small caption and the
-/// ward itself. It lights up in its own colour while its boundary is drawn.
 class _WardPill extends StatelessWidget {
   const _WardPill({
     required this.label,

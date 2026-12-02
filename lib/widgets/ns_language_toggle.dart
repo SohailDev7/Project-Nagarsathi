@@ -5,6 +5,7 @@ import '../l10n/app_locale.dart';
 import '../l10n/language_controller.dart';
 import '../theme/app_theme.dart';
 import 'ns_pressable.dart';
+import 'view_models/ns_language_toggle_view_model.dart';
 
 /// Tactile, one-tap global language switch (Nepali / English) for top headers.
 ///
@@ -23,13 +24,11 @@ class NsLanguageToggle extends StatelessWidget {
   /// Slightly tighter padding for constrained headers.
   final bool compact;
 
-  LanguageController get _controller =>
-      controller ?? LanguageController.instance;
-
   @override
   Widget build(BuildContext context) {
+    final viewModel = NsLanguageToggleViewModel(controller: controller);
     return ValueListenableBuilder<AppLocale>(
-      valueListenable: _controller,
+      valueListenable: viewModel.localeListenable,
       builder: (context, locale, _) {
         final tokens = NsColors.of(context);
         final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -39,7 +38,7 @@ class NsLanguageToggle extends StatelessWidget {
           key: const Key('global-language-toggle'),
           onTap: () {
             HapticFeedback.selectionClick();
-            _controller.toggle();
+            viewModel.toggle();
           },
           color: isDark ? tokens.mint : AppColors.mint,
           borderColor: isDark ? tokens.border : AppColors.primary,
