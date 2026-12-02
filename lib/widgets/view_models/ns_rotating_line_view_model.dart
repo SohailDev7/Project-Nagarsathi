@@ -7,15 +7,12 @@ import 'package:flutter/foundation.dart';
 /// The timer and index live here; the view only renders [currentLine] and
 /// decides whether to animate the switch.
 class NsRotatingLineViewModel extends ChangeNotifier {
-  NsRotatingLineViewModel({
-    required List<String> lines,
-    required Duration interval,
-  }) : _lines = List<String>.of(lines),
-       _interval = interval;
+  NsRotatingLineViewModel({required List<String> lines, required this.interval})
+    : _lines = List<String>.of(lines);
 
   Timer? _timer;
   List<String> _lines;
-  Duration _interval;
+  Duration interval;
   int _index = 0;
   bool _reduceMotion = false;
   bool _started = false;
@@ -46,10 +43,10 @@ class NsRotatingLineViewModel extends ChangeNotifier {
 
   void update({required List<String> lines, required Duration interval}) {
     final linesChanged = !listEquals(_lines, lines);
-    if (!linesChanged && interval == _interval) return;
+    if (!linesChanged && interval == this.interval) return;
 
     _lines = List<String>.of(lines);
-    _interval = interval;
+    this.interval = interval;
     if (linesChanged) _index = 0;
     _restart();
   }
@@ -64,7 +61,7 @@ class NsRotatingLineViewModel extends ChangeNotifier {
     _timer?.cancel();
     if (_disposed || !canAnimate) return;
 
-    _timer = Timer.periodic(_interval, (_) {
+    _timer = Timer.periodic(interval, (_) {
       if (_disposed) return;
       _index = (_index + 1) % _lines.length;
       notifyListeners();

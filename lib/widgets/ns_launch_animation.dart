@@ -128,39 +128,44 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
 
   @override
   Widget build(BuildContext context) {
-    if (!_viewModel.visible) return widget.child;
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) {
+        if (!_viewModel.visible) return widget.child;
 
-    // The curtain can be the very root of the app, before any MaterialApp
-    // exists, so it brings its own directionality.
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          Positioned.fill(
-            child: AbsorbPointer(
-              child: AnimatedOpacity(
-                opacity: _viewModel.exiting ? 0 : 1,
-                duration: _fadeDuration,
-                curve: Curves.easeInOutCubic,
-                onEnd: _viewModel.finishExit,
-                child: _LaunchCurtain(
-                  controller: _controller,
-                  logoOpacity: _logoOpacity,
-                  logoScale: _logoScale,
-                  logoTilt: _logoTilt,
-                  innerRing: _innerRing,
-                  outerRing: _outerRing,
-                  wordmark: _wordmark,
-                  tagline: _tagline,
-                  progress: _progress,
+        // The curtain can be the very root of the app, before any MaterialApp
+        // exists, so it brings its own directionality.
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              Positioned.fill(
+                child: AbsorbPointer(
+                  child: AnimatedOpacity(
+                    opacity: _viewModel.exiting ? 0 : 1,
+                    duration: _fadeDuration,
+                    curve: Curves.easeInOutCubic,
+                    onEnd: _viewModel.finishExit,
+                    child: _LaunchCurtain(
+                      controller: _controller,
+                      logoOpacity: _logoOpacity,
+                      logoScale: _logoScale,
+                      logoTilt: _logoTilt,
+                      innerRing: _innerRing,
+                      outerRing: _outerRing,
+                      wordmark: _wordmark,
+                      tagline: _tagline,
+                      progress: _progress,
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -4,6 +4,7 @@ import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../theme/app_theme.dart';
 import 'ns_primary_button.dart';
+import 'view_models/report_withdraw_sheet_view_model.dart';
 
 /// Asks the author to confirm withdrawing (deleting) a report before a ward
 /// accepts it.
@@ -30,7 +31,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strings = context.l10n;
+    final viewModel = ReportWithdrawSheetViewModel(strings: context.l10n);
     final tokens = NsColors.of(context);
 
     return SafeArea(
@@ -42,7 +43,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              strings.reportWithdrawTitle,
+              viewModel.title,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
@@ -51,7 +52,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              strings.reportWithdrawBody,
+              viewModel.body,
               style: TextStyle(
                 fontSize: 13,
                 height: 1.4,
@@ -62,13 +63,13 @@ class _ReportWithdrawSheet extends StatelessWidget {
             const SizedBox(height: 18),
             NsPrimaryButton(
               key: const Key('report-withdraw-confirm'),
-              label: strings.reportWithdrawConfirm,
+              label: viewModel.confirmLabel,
               icon: Icons.delete_outline_rounded,
               onPressed: () => Navigator.of(context).pop(true),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: Text(strings.cancel),
+              child: Text(viewModel.cancelLabel),
             ),
           ],
         ),
