@@ -6,6 +6,7 @@ import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../services/session_service.dart';
 import '../services/staff_auth_service.dart';
+import '../services/ward_triage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
@@ -21,6 +22,7 @@ import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import '../widgets/ns_user_avatar.dart';
+import '../widgets/ward_triage_dashboard.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'staff_login_screen.dart';
@@ -33,11 +35,13 @@ class StaffHomeScreen extends StatefulWidget {
     required this.staffIdentifier,
     this.isPhone = false,
     this.showRememberMePrompt = false,
+    this.triageController,
   });
 
   final String staffIdentifier;
   final bool isPhone;
   final bool showRememberMePrompt;
+  final WardTriageController? triageController;
 
   @override
   State<StaffHomeScreen> createState() => _StaffHomeScreenState();
@@ -49,9 +53,14 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   /// The officer's real ward, e.g. `LMC · Ward 5`, read from their own record.
   String? _wardLabel;
 
+  late final WardTriageController _triageController;
+  late final bool _ownsTriageController;
+
   @override
   void initState() {
     super.initState();
+    _ownsTriageController = widget.triageController == null;
+    _triageController = widget.triageController ?? WardTriageController();
     _loadProfile();
     ProfileService.instance.loadProfile();
     if (widget.showRememberMePrompt) {
@@ -61,11 +70,22 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    if (_ownsTriageController) _triageController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadProfile() async {
     try {
       final profile = await const StaffAuthService().loadStaffProfile();
-      if (!mounted || profile.wardLabel == null) return;
-      setState(() => _wardLabel = profile.wardLabel);
+      if (!mounted) return;
+      if (profile.assignedWard != null) {
+        _triageController.bindToWard(profile.assignedWard);
+      }
+      if (profile.wardLabel != null) {
+        setState(() => _wardLabel = profile.wardLabel);
+      }
     } catch (_) {
       // Keep the placeholder label when the record cannot be read.
     }
@@ -166,7 +186,14 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      bottomNavigationBar: _StaffNavBar(index: _tab, onSelected: _selectTab),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: _triageController,
+        builder: (context, _) => _StaffNavBar(
+          index: _tab,
+          unreadCount: _triageController.unreadCount,
+          onSelected: _selectTab,
+        ),
+      ),
       body: NsBackground(
         staff: true,
         ambientGlow: true,
@@ -297,11 +324,10 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   }
 
   Widget _buildReports(BuildContext context) {
-    final tokens = NsColors.of(context);
     final strings = context.l10n;
 
     return _page([
-      const _StaffTopBar(),
+      _StaffTopBar(onProfile: _showAccountSheet),
       const SizedBox(height: 24),
       _TabHeading(
         title: strings.staffWardReports,
@@ -309,27 +335,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
         icon: Icons.assignment_rounded,
       ),
       const SizedBox(height: 18),
-      _FilterRow(onSelected: (_) => _comingSoon()),
-      const SizedBox(height: 16),
-      _ReportList(onTap: _comingSoon, showHeaders: true),
-      const SizedBox(height: 20),
-      NsOutlineButton(
-        label: strings.staffUpdateQueue,
-        icon: Icons.sync_rounded,
-        onPressed: _comingSoon,
-      ),
-      const SizedBox(height: 10),
-      Center(
-        child: Text(
-          strings.staffClearedBody,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11.5,
-            height: 1.4,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
-        ),
+      WardTriageDashboard(
+        controller: _triageController,
+        wardLabel: _wardLabel,
       ),
     ]);
   }
@@ -1257,10 +1265,9 @@ class _ProfileRow extends StatelessWidget {
 }
 
 class _ReportList extends StatelessWidget {
-  const _ReportList({required this.onTap, this.showHeaders = false});
+  const _ReportList({required this.onTap});
 
   final VoidCallback onTap;
-  final bool showHeaders;
 
   @override
   Widget build(BuildContext context) {
@@ -1299,17 +1306,6 @@ class _ReportList extends StatelessWidget {
             subtitle: reports[index].$3,
             status: reports[index].$4,
             tone: reports[index].$5,
-            onTap: onTap,
-          ),
-        ],
-        if (showHeaders) ...[
-          const SizedBox(height: 10),
-          _ReportRow(
-            icon: Icons.water_drop_outlined,
-            title: strings.categoryWaterHero,
-            subtitle: strings.queueWasteMeta,
-            status: strings.statusInProgress,
-            tone: NsChipTone.sky,
             onTap: onTap,
           ),
         ],
@@ -1413,10 +1409,15 @@ class _ReportRow extends StatelessWidget {
 }
 
 class _StaffNavBar extends StatelessWidget {
-  const _StaffNavBar({required this.index, required this.onSelected});
+  const _StaffNavBar({
+    required this.index,
+    required this.onSelected,
+    this.unreadCount = 0,
+  });
 
   final int index;
   final ValueChanged<int> onSelected;
+  final int unreadCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1459,6 +1460,7 @@ class _StaffNavBar extends StatelessWidget {
                 activeIcon: Icons.assignment_rounded,
                 label: strings.navReports,
                 active: index == 1,
+                badgeCount: unreadCount,
                 onTap: () => onSelected(1),
               ),
               _NavItem(
@@ -1490,6 +1492,7 @@ class _NavItem extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.activeIcon,
+    this.badgeCount = 0,
   });
 
   final IconData icon;
@@ -1497,6 +1500,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1538,10 +1542,39 @@ class _NavItem extends StatelessWidget {
                         width: 1.5,
                       ),
                     ),
-                    child: Icon(
-                      active ? (activeIcon ?? icon) : icon,
-                      size: 21,
-                      color: color,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          active ? (activeIcon ?? icon) : icon,
+                          size: 21,
+                          color: color,
+                        ),
+                        if (badgeCount > 0)
+                          Positioned(
+                            top: -5,
+                            right: -9,
+                            child: Container(
+                              key: const Key('staff-reports-unread-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.error,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                badgeCount > 99 ? '99+' : '$badgeCount',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 3),
