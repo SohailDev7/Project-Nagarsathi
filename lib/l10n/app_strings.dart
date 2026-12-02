@@ -268,6 +268,21 @@ abstract class AppStrings {
   String feedDaysAgo(int days);
   String get feedShareReport;
 
+  // ── Feed likes & comments ─────────────────────────────────────────────────
+  String get feedLike;
+  String get feedUnlike;
+  String get feedLikeFailed;
+  String feedLikesCount(int count);
+  String get feedComments;
+  String get feedComment;
+  String get feedCommentHint;
+  String get feedCommentSend;
+  String get feedCommentFailed;
+  String get feedCommentDeleted;
+  String get feedDeleteComment;
+  String get feedNoCommentsYet;
+  String feedViewAllComments(int count);
+
   // ── Map ───────────────────────────────────────────────────────────────────
   String get mapUnavailable;
   String get mapMyWard;
@@ -276,7 +291,12 @@ abstract class AppStrings {
   String get mapNoWardHere;
   String get mapWardUnknown;
   String get mapLocateMe;
+  String get mapRefreshWards;
   String mapWardValue(int ward);
+
+  /// "3 reports in this ward" under the map's ward panel.
+  String mapReportsInWard(int count);
+  String get mapNoReportsInWard;
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
@@ -1135,6 +1155,13 @@ class EnglishStrings extends AppStrings {
   @override
   String mapWardValue(int ward) => 'Ward $ward';
   @override
+  String get mapRefreshWards => 'Reload ward boundaries';
+  @override
+  String mapReportsInWard(int count) =>
+      count == 1 ? '1 report in this ward' : '$count reports in this ward';
+  @override
+  String get mapNoReportsInWard => 'No reports in this ward yet';
+  @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
   String get communityReporting => 'COMMUNITY REPORTING';
@@ -1472,6 +1499,34 @@ class EnglishStrings extends AppStrings {
   String feedDaysAgo(int days) => '${days}d ago';
   @override
   String get feedShareReport => 'Share report';
+  @override
+  String get feedLike => 'Like';
+  @override
+  String get feedUnlike => 'Unlike';
+  @override
+  String get feedLikeFailed => "Couldn't update that like. Try again.";
+  @override
+  String feedLikesCount(int count) => count == 1 ? '1 like' : '$count likes';
+  @override
+  String get feedComments => 'Comments';
+  @override
+  String get feedComment => 'Comment';
+  @override
+  String get feedCommentHint => 'Add a comment…';
+  @override
+  String get feedCommentSend => 'Post';
+  @override
+  String get feedCommentFailed => "Couldn't post that comment. Try again.";
+  @override
+  String get feedCommentDeleted => 'Comment deleted';
+  @override
+  String get feedDeleteComment => 'Delete';
+  @override
+  String get feedNoCommentsYet =>
+      'No comments yet. Be the first to say something.';
+  @override
+  String feedViewAllComments(int count) =>
+      count == 1 ? 'View 1 comment' : 'View all $count comments';
 
   @override
   String get reportWithdrawTitle => 'Withdraw this report?';
@@ -2532,6 +2587,13 @@ class NepaliStrings extends AppStrings {
   @override
   String mapWardValue(int ward) => 'वडा ${AppLocale.ne.formatDigits(ward)}';
   @override
+  String get mapRefreshWards => 'वडा सीमा पुनः लोड गर्नुहोस्';
+  @override
+  String mapReportsInWard(int count) =>
+      'यो वडामा ${AppLocale.ne.formatDigits(count)} रिपोर्ट';
+  @override
+  String get mapNoReportsInWard => 'यो वडामा अझै रिपोर्ट छैन';
+  @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override
   String get communityReporting => 'सामुदायिक रिपोर्टिङ';
@@ -2869,6 +2931,37 @@ class NepaliStrings extends AppStrings {
   String feedDaysAgo(int days) => '$days दिन अघि';
   @override
   String get feedShareReport => 'रिपोर्ट साझा गर्नुहोस्';
+  @override
+  String get feedLike => 'मन पर्यो';
+  @override
+  String get feedUnlike => 'मन परेन';
+  @override
+  String get feedLikeFailed =>
+      'लाइक अद्यावधिक गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String feedLikesCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} मन पर्यो';
+  @override
+  String get feedComments => 'टिप्पणीहरू';
+  @override
+  String get feedComment => 'टिप्पणी';
+  @override
+  String get feedCommentHint => 'टिप्पणी लेख्नुहोस्…';
+  @override
+  String get feedCommentSend => 'पठाउनुहोस्';
+  @override
+  String get feedCommentFailed =>
+      'टिप्पणी पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get feedCommentDeleted => 'टिप्पणी हटाइयो';
+  @override
+  String get feedDeleteComment => 'हटाउनुहोस्';
+  @override
+  String get feedNoCommentsYet =>
+      'अझै टिप्पणी छैन। पहिलो टिप्पणी तपाईंको हुन सक्छ।';
+  @override
+  String feedViewAllComments(int count) =>
+      'सबै ${AppLocale.ne.formatDigits(count)} टिप्पणी हेर्नुहोस्';
 
   @override
   String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
