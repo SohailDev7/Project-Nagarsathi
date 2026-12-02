@@ -49,6 +49,13 @@ service cloud.firestore {
           ));
     }
 
+    function isActiveStaff() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['staff', 'admin'];
+    }
+
     // Each citizen may read and update only their own profile.
     // A handle is only accepted when this citizen holds its `usernames`
     // reservation, so a modified client cannot claim or duplicate one.
@@ -93,8 +100,8 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
-      // A community feed shows every report, so any signed-in citizen may read
-      // one. Writes stay locked down below.
+      // A community feed shows every report, so any signed-in citizen or
+      // ward officer may read one. Writes stay locked down below.
       allow read: if request.auth != null;
       // A citizen files a report under their own name. The owner and the
       // initial status are fixed on creation; only the trusted backend moves a

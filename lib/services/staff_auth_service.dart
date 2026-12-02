@@ -25,12 +25,23 @@ class StaffPhoneChallenge {
 /// The signed-in staff member's own record, used to label the workspace with
 /// their real name and assigned ward instead of a placeholder.
 class StaffProfile {
-  const StaffProfile({this.fullName, this.wardLabel});
+  const StaffProfile({
+    this.fullName,
+    this.wardLabel,
+    this.assignedWard,
+    this.municipality,
+  });
 
   final String? fullName;
 
   /// e.g. `LMC · Ward 5`; null when no ward is on record.
   final String? wardLabel;
+
+  /// Numeric ward assigned to this officer, when present.
+  final int? assignedWard;
+
+  /// Canonical municipality key/name assigned to this officer, when present.
+  final String? municipality;
 }
 
 class StaffSession {
@@ -166,7 +177,23 @@ class StaffAuthService {
         ? rawName.trim()
         : null;
 
-    return StaffProfile(fullName: name, wardLabel: _wardLabel(details));
+    final rawWard = details?['assignedWard'];
+    final assignedWard = rawWard is int
+        ? rawWard
+        : int.tryParse('${rawWard ?? ''}');
+    final rawMunicipality =
+        details?['municipality'] ?? details?['municipalityName'];
+    final municipality = rawMunicipality is String &&
+            rawMunicipality.trim().isNotEmpty
+        ? rawMunicipality.trim()
+        : null;
+
+    return StaffProfile(
+      fullName: name,
+      wardLabel: _wardLabel(details),
+      assignedWard: assignedWard,
+      municipality: municipality,
+    );
   }
 
   static String? _wardLabel(Map<String, dynamic>? details) {
