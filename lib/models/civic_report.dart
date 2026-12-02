@@ -261,6 +261,7 @@ class SubmittedReport {
     this.authorUsername,
     this.authorPhotoUrl,
     this.authorAvatarColor,
+    this.likedBy = const [],
   });
 
   static const statusReported = 'reported';
@@ -344,6 +345,17 @@ class SubmittedReport {
   /// Chosen [CitizenAvatarColor] key of the author, when stored.
   final String? authorAvatarColor;
 
+  /// UIDs of the citizens who liked this report.
+  ///
+  /// A report is liked by a handful of neighbours, so the list lives on the
+  /// document: a like is one atomic `arrayUnion`/`arrayRemove`, and the count
+  /// can never disagree with the list.
+  final List<String> likedBy;
+
+  int get likeCount => likedBy.length;
+
+  bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -393,6 +405,7 @@ class SubmittedReport {
     String? authorUsername,
     String? authorPhotoUrl,
     String? authorAvatarColor,
+    List<String>? likedBy,
   }) {
     return SubmittedReport(
       id: id,
@@ -419,6 +432,7 @@ class SubmittedReport {
       authorUsername: authorUsername ?? this.authorUsername,
       authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
+      likedBy: likedBy ?? this.likedBy,
     );
   }
 
@@ -447,6 +461,7 @@ class SubmittedReport {
     'authorUsername': authorUsername,
     'authorPhotoUrl': authorPhotoUrl,
     'authorAvatarColor': authorAvatarColor,
+    'likedBy': likedBy,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -517,6 +532,7 @@ class SubmittedReport {
       authorAvatarColor: raw['authorAvatarColor'] is String
           ? raw['authorAvatarColor'] as String
           : null,
+      likedBy: _stringList(raw['likedBy']),
     );
   }
 
