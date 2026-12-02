@@ -87,7 +87,8 @@
         <activity
             android:name="com.facebook.FacebookActivity"
             android:configChanges="keyboard|keyboardHidden|screenLayout|screenSize|orientation"
-            android:label="@string/facebook_app_id" />
+            android:label="NagarSathi"
+            tools:replace="android:label" />
         <activity
             android:name="com.facebook.CustomTabActivity"
             android:exported="true">
@@ -109,5 +110,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Android 11+ (API 30+) package visibility: without these the
+             Facebook SDK cannot see the installed Facebook app, so the native
+             login hand-off is skipped even though the app is present. -->
+        <provider android:authorities="com.facebook.katana.provider.PlatformProvider" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.facebook.wakizashi" />
     </queries>
 </manifest>
