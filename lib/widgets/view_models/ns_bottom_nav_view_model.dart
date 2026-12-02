@@ -17,10 +17,9 @@ class NsBottomNavItem {
 
 /// Builds the Home / Feed / Map / Profile navigation data.
 class NsBottomNavViewModel {
-  NsBottomNavViewModel({required AppStrings strings, required this.activeIndex})
-    : _strings = strings;
+  NsBottomNavViewModel({required this.strings, required this.activeIndex});
 
-  final AppStrings _strings;
+  final AppStrings strings;
   final int activeIndex;
 
   bool isActive(int index) => index == activeIndex;
@@ -29,22 +28,22 @@ class NsBottomNavViewModel {
     NsBottomNavItem(
       icon: Icons.home_outlined,
       activeIcon: Icons.home_rounded,
-      label: _strings.navHome,
+      label: strings.navHome,
     ),
     NsBottomNavItem(
       icon: Icons.dynamic_feed_outlined,
       activeIcon: Icons.dynamic_feed_rounded,
-      label: _strings.navFeed,
+      label: strings.navFeed,
     ),
     NsBottomNavItem(
       icon: Icons.map_outlined,
       activeIcon: Icons.map_rounded,
-      label: _strings.navMap,
+      label: strings.navMap,
     ),
     NsBottomNavItem(
       icon: Icons.person_outline_rounded,
       activeIcon: Icons.person_rounded,
-      label: _strings.navProfile,
+      label: strings.navProfile,
     ),
   ];
 }
