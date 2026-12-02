@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import 'ns_pressable.dart';
+import 'view_models/ns_staff_badge_view_model.dart';
 
 /// Always-visible top-bar entry point into the staff portal.
 class NsStaffPortalLink extends StatelessWidget {
@@ -13,6 +14,7 @@ class NsStaffPortalLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    const viewModel = NsStaffPortalLinkViewModel();
 
     return NsPressable(
       onTap: onTap,
@@ -27,7 +29,11 @@ class NsStaffPortalLink extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.badge_rounded, size: 14, color: tokens.accentBright),
+          Icon(
+            Icons.badge_rounded,
+            size: 14,
+            color: viewModel.iconColor(tokens),
+          ),
           const SizedBox(width: 6),
           const Text(
             'Staff portal',
@@ -54,11 +60,12 @@ class NsStaffBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final viewModel = NsStaffBadgeViewModel(compact: compact);
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 12,
-        vertical: compact ? 5 : 7,
+        horizontal: viewModel.horizontalPadding,
+        vertical: viewModel.verticalPadding,
       ),
       decoration: BoxDecoration(
         color: AppColors.forest,
@@ -77,14 +84,14 @@ class NsStaffBadge extends StatelessWidget {
         children: [
           Icon(
             Icons.badge_rounded,
-            size: compact ? 13 : 15,
+            size: viewModel.iconSize,
             color: tokens.accentBright,
           ),
           const SizedBox(width: 6),
           Text(
             AppStrings.of(context).staffBadgeShort,
             style: TextStyle(
-              fontSize: compact ? 9.5 : 11,
+              fontSize: viewModel.fontSize,
               fontWeight: FontWeight.w900,
               color: Colors.white,
               letterSpacing: 0.8,

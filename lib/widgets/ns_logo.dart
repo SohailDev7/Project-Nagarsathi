@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_logo_view_model.dart';
 
 /// NagarSathi app mark with a chunky sticker-style frame.
 class NsLogo extends StatelessWidget {
@@ -13,12 +14,13 @@ class NsLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
+    final viewModel = NsLogoViewModel(size: size, depth: depth);
 
     return Container(
       width: size,
-      height: size + depth,
+      height: viewModel.boxHeight,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.3),
+        borderRadius: BorderRadius.circular(viewModel.radius),
         boxShadow: [
           if (depth > 0)
             BoxShadow(
@@ -29,12 +31,12 @@ class NsLogo extends StatelessWidget {
         ],
       ),
       child: Container(
-        padding: EdgeInsets.all(size * 0.035),
+        padding: EdgeInsets.all(viewModel.padding),
         decoration: BoxDecoration(
           // The mark artwork ships with a white plate, so the sticker frame
           // stays white in both themes instead of picking up the dark surface.
           color: Colors.white,
-          borderRadius: BorderRadius.circular(size * 0.3),
+          borderRadius: BorderRadius.circular(viewModel.radius),
           border: Border.all(
             color: scheme.primary.withValues(alpha: 0.55),
             width: 2,
@@ -62,6 +64,7 @@ class NsBrand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final viewModel = NsBrandViewModel(compact: compact);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -75,7 +78,7 @@ class NsBrand extends StatelessWidget {
             Text(
               'NagarSathi',
               style: TextStyle(
-                fontSize: compact ? 17 : 18,
+                fontSize: viewModel.titleSize,
                 height: 1.05,
                 fontWeight: FontWeight.w900,
                 color: tokens.heading,

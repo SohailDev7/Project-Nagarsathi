@@ -1,13 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/profile/view_models/edit_profile_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
-import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
 import '../widgets/ns_avatar_photo.dart';
@@ -25,7 +26,7 @@ import '../widgets/ns_ward_picker.dart';
 /// The username follows the seven-day rule enforced by
 /// [AuthService.saveCitizenProfile]: until that window has passed the handle is
 /// shown read-only with the date it unlocks.
-class EditProfileScreen extends StatefulWidget {
+class EditProfileScreen extends StatelessWidget {
   const EditProfileScreen({
     super.key,
     this.authService = const AuthService(),
@@ -52,83 +53,33 @@ class EditProfileScreen extends StatefulWidget {
   final ImagePicker? imagePicker;
 
   @override
-  State<EditProfileScreen> createState() => _EditProfileScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<EditProfileViewModel>(
+      create: (_) => EditProfileViewModel(
+        authService: authService,
+        initialName: initialName,
+        initialUsername: initialUsername,
+        initialPhone: initialPhone,
+        usernameChangedAt: usernameChangedAt,
+        initialAvatarColor: initialAvatarColor,
+        initialLocation: initialLocation,
+        initialChannels: initialChannels,
+        imagePicker: imagePicker,
+      ),
+      child: const _EditProfileView(),
+    );
+  }
 }
 
-class _EditProfileScreenState extends State<EditProfileScreen> {
+class _EditProfileView extends StatefulWidget {
+  const _EditProfileView();
+
+  @override
+  State<_EditProfileView> createState() => _EditProfileViewState();
+}
+
+class _EditProfileViewState extends State<_EditProfileView> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late final TextEditingController _usernameController;
-  late final TextEditingController _phoneController;
-
-  bool _saving = false;
-  bool _photoBusy = false;
-  String? _error;
-  late CitizenAvatarColor _avatarColor;
-  late CitizenLocation? _location;
-  late Set<NotificationChannel> _channels;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController(text: widget.initialName);
-    _usernameController = TextEditingController(text: widget.initialUsername);
-    _phoneController = TextEditingController(text: widget.initialPhone);
-    _avatarColor = widget.initialAvatarColor;
-    _location = widget.initialLocation;
-    _channels = Set<NotificationChannel>.from(widget.initialChannels);
-    if (_channels.isEmpty) _channels = {NotificationChannel.push};
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _usernameController.dispose();
-    _phoneController.dispose();
-    super.dispose();
-  }
-
-  /// True when any field differs from the values the screen opened with, so
-  /// the floating save bar only appears once there is something to save.
-  bool get _dirty {
-    if (_nameController.text.trim() != widget.initialName.trim()) return true;
-    if (_usernameController.text.trim() != widget.initialUsername.trim()) {
-      return true;
-    }
-    if (_phoneController.text.trim() != widget.initialPhone.trim()) return true;
-    if (_avatarColor != widget.initialAvatarColor) return true;
-    if (!_sameLocation(_location, widget.initialLocation)) return true;
-    return !_sameChannels(_channels, widget.initialChannels);
-  }
-
-  static bool _sameLocation(CitizenLocation? a, CitizenLocation? b) {
-    if (a == null || b == null) return a == b;
-    return a.ward == b.ward && a.municipality == b.municipality;
-  }
-
-  static bool _sameChannels(
-    Set<NotificationChannel> a,
-    Set<NotificationChannel> b,
-  ) {
-    final left = a.isEmpty ? {NotificationChannel.push} : a;
-    final right = b.isEmpty ? {NotificationChannel.push} : b;
-    return left.length == right.length && left.containsAll(right);
-  }
-
-  DateTime? get _unlocksAt =>
-      widget.usernameChangedAt?.add(AuthService.usernameChangeInterval);
-
-  bool get _usernameLocked {
-    final unlocksAt = _unlocksAt;
-    return unlocksAt != null && DateTime.now().isBefore(unlocksAt);
-  }
-
-  int get _daysUntilUnlock {
-    final unlocksAt = _unlocksAt;
-    if (unlocksAt == null) return 0;
-    final remaining = unlocksAt.difference(DateTime.now());
-    return (remaining.inSeconds / Duration.secondsPerDay).ceil().clamp(0, 7);
-  }
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -138,122 +89,67 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _changePhoto() async {
-    if (_photoBusy) return;
-    final bytes = await pickAvatarPhoto(context, picker: widget.imagePicker);
+  Future<void> _changePhoto(EditProfileViewModel vm) async {
+    if (vm.photoBusy) return;
+    final bytes = await pickAvatarPhoto(context, picker: vm.imagePicker);
     if (bytes == null || !mounted) return;
 
-    setState(() => _photoBusy = true);
-    try {
-      await ProfileService.instance.saveAvatarBytes(bytes);
+    final failure = await vm.saveAvatarBytes(bytes);
+    if (!mounted) return;
+    if (failure == null) {
       _showMessage('Profile photo updated.');
-    } on AvatarUploadException {
+    } else {
       _showMessage(
         'Photo saved on this device, but the cloud upload failed. '
         'Check your connection and try again.',
       );
-    } catch (_) {
-      _showMessage('Could not update your photo. Please try again.');
-    } finally {
-      if (mounted) setState(() => _photoBusy = false);
     }
   }
 
-  Future<void> _removePhoto() async {
-    if (_photoBusy) return;
-    setState(() => _photoBusy = true);
-    try {
-      await ProfileService.instance.resetAvatar();
-      _showMessage('Profile photo removed.');
-    } catch (_) {
-      _showMessage('Could not remove your photo.');
-    } finally {
-      if (mounted) setState(() => _photoBusy = false);
-    }
+  Future<void> _removePhoto(EditProfileViewModel vm) async {
+    if (vm.photoBusy) return;
+    final removed = await vm.resetAvatar();
+    if (!mounted) return;
+    _showMessage(
+      removed ? 'Profile photo removed.' : 'Could not remove your photo.',
+    );
   }
 
-  Future<void> _pickWard() async {
+  Future<void> _pickWard(EditProfileViewModel vm) async {
     HapticFeedback.selectionClick();
+    final location = vm.location;
     final picked = await showWardPicker(
       context,
-      initialMunicipality: _location?.municipality,
-      fix: _location == null
+      initialMunicipality: location?.municipality,
+      fix: location == null
           ? null
-          : (latitude: _location!.latitude, longitude: _location!.longitude),
+          : (latitude: location.latitude, longitude: location.longitude),
     );
     if (picked == null || !mounted) return;
-    setState(() => _location = picked);
+    vm.selectLocation(picked);
   }
 
-  Future<void> _save() async {
-    if (_saving) return;
+  Future<void> _save(EditProfileViewModel vm) async {
+    if (vm.saving) return;
     final form = _formKey.currentState;
     if (form == null || !form.validate()) return;
 
     FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
+    final strings = context.l10n;
+    final result = await vm.save();
+    if (!mounted) return;
 
-    try {
-      await widget.authService.saveCitizenProfile(
-        name: _nameController.text,
-        username: _usernameController.text,
-        phone: _phoneController.text,
-        avatarColor: _avatarColor.key,
-      );
-
-      // Keep the cached copy used by the home feed and the account sheet in
-      // sync, then persist the ward and channels next to the profile.
-      try {
-        await ProfileService.instance.updateDisplayName(_nameController.text);
-      } catch (_) {
-        // Name validation already passed; a cache failure must not block save.
-      }
-      final location = _location;
-      if (location != null) {
-        await widget.authService.saveLocation(location);
-      }
-      await ProfileService.instance.updatePreferences(
-        homeWard: location?.ward,
-        homeMunicipality:
-            location?.municipality ?? 'Kathmandu Metropolitan City',
-        notificationChannels: _channels,
-      );
-
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on UsernameUnavailable {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = context.l10n.usernameTaken;
-      });
-    } on UsernameCooldown catch (error) {
-      if (!mounted) return;
-      final days =
-          (error.availableAt.difference(DateTime.now()).inSeconds /
-                  Duration.secondsPerDay)
-              .ceil()
-              .clamp(1, 7)
-              .toString();
-      setState(() {
-        _saving = false;
-        _error = context.l10n.usernameLocked(days);
-      });
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = 'We could not save your profile. Please try again.';
-      });
+    switch (result) {
+      case EditProfileSaved():
+        Navigator.of(context).pop(true);
+      case EditProfileUsernameTaken():
+        vm.setError(strings.usernameTaken);
+      case EditProfileUsernameCooldown(:final days):
+        vm.setError(strings.usernameLocked('$days'));
+      case EditProfileAuthFailure(:final message):
+        vm.setError(message);
+      case EditProfileSaveFailed():
+        vm.setError('We could not save your profile. Please try again.');
     }
   }
 
@@ -261,7 +157,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final location = _location;
+    final vm = context.watch<EditProfileViewModel>();
+    final location = vm.location;
 
     return Scaffold(
       body: NsBackground(
@@ -271,7 +168,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             children: [
               Positioned.fill(
                 child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, _dirty ? 118 : 28),
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, vm.dirty ? 118 : 28),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 430),
@@ -282,7 +179,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           children: [
                             _TopBar(title: strings.profileEditTitle),
                             const SizedBox(height: 18),
-                            _buildPhotoCard(strings),
+                            _buildPhotoCard(context, vm, strings),
                             const SizedBox(height: 16),
                             NsCard(
                               padding: const EdgeInsets.all(16),
@@ -292,7 +189,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   const _SectionLabel('About you'),
                                   const SizedBox(height: 14),
                                   NsTextField(
-                                    controller: _nameController,
+                                    controller: vm.nameController,
                                     label: strings.fullName,
                                     hint: 'Sita Sharma',
                                     icon: Icons.person_rounded,
@@ -304,11 +201,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       strings: strings,
                                     ),
                                     autofillHints: const [AutofillHints.name],
-                                    onChanged: (_) => _onFieldChanged(),
                                   ),
                                   const SizedBox(height: 14),
                                   NsTextField(
-                                    controller: _usernameController,
+                                    controller: vm.usernameController,
                                     label: strings.username,
                                     hint: strings.usernameHint,
                                     icon: Icons.alternate_email_rounded,
@@ -318,22 +214,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       strings: strings,
                                     ),
                                     autocorrect: false,
-                                    enabled: !_usernameLocked,
+                                    enabled: !vm.usernameLocked,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.allow(
                                         RegExp(r'[a-zA-Z0-9._]'),
                                       ),
                                     ],
-                                    helper: _usernameLocked
+                                    helper: vm.usernameLocked
                                         ? strings.usernameLocked(
-                                            '$_daysUntilUnlock',
+                                            '${vm.daysUntilUnlock}',
                                           )
                                         : strings.usernameChangeReady,
-                                    onChanged: (_) => _onFieldChanged(),
                                   ),
                                   const SizedBox(height: 14),
                                   NsTextField(
-                                    controller: _phoneController,
+                                    controller: vm.phoneController,
                                     label:
                                         '${strings.phone} (${strings.optional})',
                                     hint: '+977 98XXXXXXXX',
@@ -354,8 +249,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       ),
                                     ],
                                     helper: strings.signUpPhoneHelper,
-                                    onChanged: (_) => _onFieldChanged(),
-                                    onFieldSubmitted: (_) => _save(),
+                                    onFieldSubmitted: (_) => _save(vm),
                                   ),
                                 ],
                               ),
@@ -372,7 +266,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     color: Colors.transparent,
                                     child: InkWell(
                                       key: const Key('edit-profile-ward'),
-                                      onTap: _pickWard,
+                                      onTap: () => _pickWard(vm),
                                       borderRadius: BorderRadius.circular(14),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
@@ -479,13 +373,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                         FilterChip(
                                           key: Key('channel-${channel.key}'),
                                           label: Text(channel.label),
-                                          selected: _channels.contains(channel),
+                                          selected: vm.channels.contains(
+                                            channel,
+                                          ),
                                           showCheckmark: true,
                                           checkmarkColor: tokens.accentText,
                                           selectedColor: tokens.mint,
                                           backgroundColor: tokens.surfaceSoft,
                                           side: BorderSide(
-                                            color: _channels.contains(channel)
+                                            color: vm.channels.contains(channel)
                                                 ? tokens.accentText
                                                 : tokens.controlBorder,
                                             width: 1.2,
@@ -497,13 +393,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                           ),
                                           onSelected: (selected) {
                                             HapticFeedback.selectionClick();
-                                            setState(() {
-                                              if (selected) {
-                                                _channels.add(channel);
-                                              } else if (_channels.length > 1) {
-                                                _channels.remove(channel);
-                                              }
-                                            });
+                                            vm.toggleChannel(channel, selected);
                                           },
                                         ),
                                     ],
@@ -511,12 +401,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                 ],
                               ),
                             ),
-                            if (_error != null) ...[
+                            if (vm.error != null) ...[
                               const SizedBox(height: 14),
                               Semantics(
                                 liveRegion: true,
                                 child: Text(
-                                  _error!,
+                                  vm.error!,
                                   key: const Key('edit-profile-error'),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
@@ -535,15 +425,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                 ),
               ),
-              if (_dirty)
+              if (vm.dirty)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   child: _SaveBar(
                     label: strings.profileSetupSave,
-                    saving: _saving,
-                    onSave: _save,
+                    saving: vm.saving,
+                    onSave: () => _save(vm),
                   ),
                 ),
             ],
@@ -553,7 +443,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  Widget _buildPhotoCard(AppStrings strings) {
+  Widget _buildPhotoCard(
+    BuildContext context,
+    EditProfileViewModel vm,
+    AppStrings strings,
+  ) {
     final tokens = NsColors.of(context);
 
     return NsCard(
@@ -564,7 +458,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           const _SectionLabel('Profile photo'),
           const SizedBox(height: 12),
           ValueListenableBuilder<UserProfile?>(
-            valueListenable: ProfileService.instance.notifier,
+            valueListenable: vm.profileListenable,
             builder: (context, live, _) {
               final hasPhoto = live?.hasCustomAvatar == true;
 
@@ -575,8 +469,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     children: [
                       NsUserAvatar(
                         profile: live,
-                        color: _avatarColor,
-                        initials: _initials,
+                        color: vm.avatarColor,
+                        initials: vm.initials,
                         size: 82,
                       ),
                       const SizedBox(width: 16),
@@ -589,14 +483,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               label: hasPhoto ? 'Change photo' : 'Add photo',
                               icon: Icons.photo_camera_rounded,
                               height: 44,
-                              isLoading: _photoBusy,
-                              onPressed: _photoBusy ? null : _changePhoto,
+                              isLoading: vm.photoBusy,
+                              onPressed: vm.photoBusy
+                                  ? null
+                                  : () => _changePhoto(vm),
                             ),
                             if (hasPhoto) ...[
                               const SizedBox(height: 4),
                               TextButton.icon(
                                 key: const Key('edit-profile-photo-remove'),
-                                onPressed: _photoBusy ? null : _removePhoto,
+                                onPressed: vm.photoBusy
+                                    ? null
+                                    : () => _removePhoto(vm),
                                 icon: const Icon(
                                   Icons.delete_outline_rounded,
                                   size: 17,
@@ -632,11 +530,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ),
                     const SizedBox(height: 10),
                     _AvatarColorPicker(
-                      selected: _avatarColor,
-                      initials: _initials,
+                      selected: vm.avatarColor,
+                      initials: vm.initials,
                       onSelected: (color) {
                         HapticFeedback.selectionClick();
-                        setState(() => _avatarColor = color);
+                        vm.selectAvatarColor(color);
                       },
                     ),
                   ],
@@ -648,28 +546,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       ),
     );
   }
-
-  void _onFieldChanged() {
-    setState(() {
-      _error = null;
-    });
-  }
-
-  String get _initials {
-    final parts = _nameController.text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'NS';
-    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return (parts.first.substring(0, 1) + parts.last.substring(0, 1))
-        .toUpperCase();
-  }
 }
-
-/// Floating save bar: it only exists while the form differs from what the
-/// screen opened with, so a clean profile has nothing to submit.
 class _SaveBar extends StatelessWidget {
   const _SaveBar({
     required this.label,

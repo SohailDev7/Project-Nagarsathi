@@ -1,9 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/reports/view_models/report_issue_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../models/issue_category.dart';
@@ -11,9 +11,7 @@ import '../models/report_media.dart';
 import '../services/category_service.dart';
 import '../services/location_service.dart';
 import '../services/report_service.dart';
-import '../services/ward_zone_service.dart';
 import '../theme/app_theme.dart';
-import '../utils/image_compress.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
@@ -30,7 +28,7 @@ import '../widgets/ns_report_location_picker.dart';
 /// interrupted filing (a call, a dead connection, closing the app) resumes
 /// exactly where it stopped. A report that cannot be sent is queued on the
 /// phone instead of being lost.
-class ReportIssueScreen extends StatefulWidget {
+class ReportIssueScreen extends StatelessWidget {
   const ReportIssueScreen({
     super.key,
     this.reportService,
@@ -63,341 +61,38 @@ class ReportIssueScreen extends StatefulWidget {
   final LocationService locationService;
 
   @override
-  State<ReportIssueScreen> createState() => _ReportIssueScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<ReportIssueViewModel>(
+      create: (_) => ReportIssueViewModel(
+        reportService: reportService,
+        imagePicker: imagePicker,
+        initialCategory: initialCategory,
+        ward: ward,
+        municipality: municipality,
+        latitude: latitude,
+        longitude: longitude,
+        locationService: locationService,
+      )..start(),
+      child: const _ReportIssueView(),
+    );
+  }
 }
 
 /// One row of the attachment sheet.
 enum _MediaAction { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
 
-class _ReportIssueScreenState extends State<ReportIssueScreen> {
-  late final ReportService _service;
-  final _description = TextEditingController();
+class _ReportIssueView extends StatelessWidget {
+  const _ReportIssueView();
 
-  IssueCategory? _category;
-  List<ReportMedia> _media = const [];
-
-  int _step = 0;
-  int? _ward;
-  String? _municipality;
-  String? _addressLabel;
-  double? _latitude;
-  double? _longitude;
-  String? _locationSource;
-  bool _returnToReview = false;
-  bool _loaded = false;
-  bool _restored = false;
-  bool _showErrors = false;
-  bool _submitting = false;
-  ReportOutcome? _outcome;
-  Timer? _saveTimer;
-
-  /// True while the address label is a landmark the citizen searched for, so
-  /// reverse geocoding does not replace the name they picked.
-  bool _labelFromSearch = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _service = widget.reportService ?? ReportService.instance;
-    _category = widget.initialCategory;
-    _ward = widget.ward;
-    _municipality = widget.municipality;
-    _latitude = widget.latitude;
-    _longitude = widget.longitude;
-    _locationSource = _latitude == null ? null : ReportLocationSource.gps;
-    _description.addListener(_onDescriptionChanged);
-    _loadDraft();
-    CategoryService.instance.ensureLoaded();
-    _resolveZone();
-  }
-
-  /// Uses the activated ward boundaries to route the report, so a report
-  /// filed from GPS is routed by the polygon it falls in. Boundaries are only
-  /// consulted while no ward is known yet.
-  Future<void> _resolveZone() async {
-    final latitude = widget.latitude;
-    final longitude = widget.longitude;
-    if (latitude == null || longitude == null || _ward != null) return;
-    try {
-      final zone = await WardZoneService.instance.resolve(
-        latitude: latitude,
-        longitude: longitude,
-      );
-      if (!mounted || zone == null) return;
-      setState(() {
-        _ward = zone.ward;
-        _municipality = zone.municipality.code;
-      });
-    } catch (_) {
-      // Zones are best-effort; the saved location still routes the report.
-    }
-  }
-
-  @override
-  void dispose() {
-    _saveTimer?.cancel();
-    _description.removeListener(_onDescriptionChanged);
-    if (_outcome == null && _loaded) {
-      unawaited(_service.saveDraft(_snapshot()));
-    }
-    _description.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadDraft() async {
-    final draft = await _service.loadDraft();
-    if (!mounted) return;
-
-    if (draft != null && !draft.isEmpty) {
-      setState(() {
-        _category = draft.category ?? widget.initialCategory;
-        _description.text = draft.description;
-        _media = List<ReportMedia>.of(draft.media);
-        _ward = draft.ward ?? widget.ward;
-        _municipality = draft.municipality ?? widget.municipality;
-        _addressLabel = draft.locationLabel;
-        _latitude = draft.latitude ?? widget.latitude;
-        _longitude = draft.longitude ?? widget.longitude;
-        _locationSource = draft.locationSource;
-        _restored = true;
-        _step = draft.resumeStep;
-        _loaded = true;
-      });
-      return;
-    }
-
-    setState(() {
-      _step = widget.initialCategory == null ? 0 : 1;
-      _loaded = true;
-    });
-  }
-
-  ReportDraft _snapshot({int? step}) => ReportDraft(
-    category: _category,
-    description: _description.text,
-    media: List<ReportMedia>.of(_media),
-    ward: _ward ?? widget.ward,
-    municipality: _municipality ?? widget.municipality,
-    latitude: _latitude,
-    longitude: _longitude,
-    locationLabel: _addressLabel,
-    locationSource: _locationSource,
-    step: step ?? _step,
-  );
-
-  void _onDescriptionChanged() {
-    if (!mounted) return;
-    setState(() {});
-    _saveDraftSoon();
-  }
-
-  void _saveDraftSoon() {
-    if (_outcome != null) return;
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 400), () {
-      if (_outcome != null) return;
-      unawaited(_service.saveDraft(_snapshot()));
-    });
-  }
-
-  void _saveDraftNow() {
-    _saveTimer?.cancel();
-    unawaited(_service.saveDraft(_snapshot()));
-  }
-
-  /// Index of the review step: the wizard always ends here.
-  static const _reviewStep = 3;
-
-  int get _photoCount => ReportMediaPolicy.photoCount(_media);
-
-  bool get _hasPhoto => _photoCount > 0;
-
-  bool get _detailsValid => _hasPhoto && _descriptionValid;
-
-  bool get _descriptionValid =>
-      _description.text.trim().length >= ReportDraft.minDescriptionLength;
-
-  bool get _canContinue => switch (_step) {
-    0 => _category != null,
-    1 => _detailsValid,
-    2 => true,
-    _ => _canSubmit,
-  };
-
-  /// The map is the location: whatever the pin sits on is saved, so filing only
-  /// needs a category and the details.
-  bool get _canSubmit => _category != null && _detailsValid;
-
-  void _selectCategory(IssueCategory category) {
-    HapticFeedback.selectionClick();
-    final returning = _returnToReview;
-    setState(() {
-      _category = category;
-      _step = returning ? _reviewStep : 1;
-      _returnToReview = false;
-      _showErrors = false;
-    });
-    _saveDraftNow();
-  }
-
-  /// Jumps straight back to the step behind an inline review "Edit" button and
-  /// remembers to come back to the review once that step is valid.
-  void _startEdit(int step) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _step = step;
-      _showErrors = false;
-      _returnToReview = true;
-    });
-    _saveDraftNow();
-  }
-
-  /// Records the spot the citizen moved the map to and reads its address, so
-  /// the report keeps the exact coordinates and a place the ward can find.
-  void _onSpotPicked(({double latitude, double longitude}) spot) {
-    if (_latitude == spot.latitude && _longitude == spot.longitude) return;
-    setState(() {
-      _latitude = spot.latitude;
-      _longitude = spot.longitude;
-      _locationSource = ReportLocationSource.pin;
-      // A new spot means a new place: the label follows the pin again.
-      _labelFromSearch = false;
-    });
-    _saveDraftSoon();
-    unawaited(_describeSpot(spot.latitude, spot.longitude));
-  }
-
-  /// Keeps the landmark the citizen searched for as the report's place, so the
-  /// ward team reads a name they know instead of only coordinates.
-  void _onLandmarkSelected(String label) {
-    final value = label.trim();
-    if (value.isEmpty) return;
-    setState(() {
-      _addressLabel = value;
-      _labelFromSearch = true;
-    });
-    _saveDraftSoon();
-  }
-
-  /// Reverse geocodes the pinned spot, falling back to the published ward
-  /// boundaries for routing. Best-effort: without a connection the coordinates
-  /// are still saved.
-  Future<void> _describeSpot(double latitude, double longitude) async {
-    int? zoneWard;
-    String? zoneMunicipality;
-    try {
-      final zone = await WardZoneService.instance.resolve(
-        latitude: latitude,
-        longitude: longitude,
-      );
-      if (zone != null) {
-        zoneWard = zone.ward;
-        zoneMunicipality = zone.municipality.code;
-      }
-    } catch (_) {
-      // Boundaries are best-effort; the geocoder below still runs.
-    }
-
-    final described = await widget.locationService.describe(
-      latitude,
-      longitude,
-    );
-    if (!mounted || _latitude != latitude || _longitude != longitude) return;
-
-    setState(() {
-      if (!_labelFromSearch &&
-          described.label != null &&
-          described.label!.isNotEmpty) {
-        _addressLabel = described.label;
-      }
-      final ward = zoneWard ?? described.ward;
-      if (ward != null && _ward == null) {
-        _ward = ward;
-      }
-      final municipality = zoneMunicipality ?? described.municipality;
-      if (municipality != null &&
-          (_municipality == null || _municipality!.trim().isEmpty)) {
-        _municipality = municipality;
-      }
-    });
-    _saveDraftSoon();
-  }
-
-  /// "27.71720, 85.32400" for the pinned spot, or null when it is not set.
-  String? get _coordinatesLabel {
-    final latitude = _latitude;
-    final longitude = _longitude;
-    if (latitude == null || longitude == null) return null;
-    return '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
-  }
-
-  void _goToStep(int step) {
-    setState(() {
-      _step = step;
-      _showErrors = false;
-    });
-    _saveDraftNow();
-  }
-
-  void _goBack() {
-    if (_step > 0) {
-      _returnToReview = false;
-      _goToStep(_step - 1);
-      return;
-    }
-    Navigator.of(context).maybePop();
-  }
-
-  void _continue() {
-    if (!_canContinue) {
-      setState(() => _showErrors = true);
-      return;
-    }
-    HapticFeedback.selectionClick();
-    if (_returnToReview && _step < _reviewStep) {
-      _returnToReview = false;
-      _goToStep(_reviewStep);
-      return;
-    }
-    _returnToReview = false;
-    _goToStep(_step + 1);
-  }
-
-  Future<void> _submit() async {
-    if (!_canSubmit || _submitting) return;
-    // A pending debounce must not write the draft back after it is cleared.
-    _saveTimer?.cancel();
-    setState(() {
-      _submitting = true;
-      _showErrors = true;
-    });
-
-    ReportOutcome? outcome;
-    try {
-      outcome = await _service.submit(_snapshot(step: _reviewStep));
-    } catch (_) {
-      outcome = null;
-    }
-    if (!mounted) return;
-
-    if (outcome == null) {
-      setState(() => _submitting = false);
-      _showMessage(context.l10n.reportSubmitFailed);
-      return;
-    }
-    setState(() {
-      _submitting = false;
-      _outcome = outcome;
-    });
-  }
-
-  /// Opens the attachment sheet, hiding the sources that are already used up.
-  Future<void> _addMedia() async {
-    final strings = context.l10n;
-    final canAddPhoto = ReportMediaPolicy.canAddPhoto(_media);
-    final canAddVideo = ReportMediaPolicy.canAddVideo(_media);
+  Future<void> _addMedia(
+    BuildContext context,
+    ReportIssueViewModel vm,
+    AppStrings strings,
+  ) async {
+    final canAddPhoto = vm.canAddPhoto;
+    final canAddVideo = vm.canAddVideo;
     if (!canAddPhoto && !canAddVideo) {
-      _showMessage(strings.reportPhotoLimit);
+      _showMessage(context, strings.reportPhotoLimit);
       return;
     }
 
@@ -426,9 +121,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
               const SizedBox(height: 4),
               Text(
                 strings.reportMediaCounter(
-                  _photoCount,
+                  vm.photoCount,
                   ReportMediaPolicy.maxPhotos,
-                  ReportMediaPolicy.videoCount(_media),
+                  ReportMediaPolicy.videoCount(vm.media),
                 ),
                 style: TextStyle(
                   fontSize: 12,
@@ -448,9 +143,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                 _PhotoSourceTile(
                   icon: Icons.photo_library_rounded,
                   label: strings.reportChoosePhotos,
-                  onTap: () =>
-                      Navigator.of(sheetContext)
-                          .pop(_MediaAction.galleryPhotos),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_MediaAction.galleryPhotos),
                 ),
                 const SizedBox(height: 10),
               ],
@@ -474,143 +169,67 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         ),
       ),
     );
-    if (action == null || !mounted) return;
+    if (action == null || !context.mounted) return;
 
-    await switch (action) {
-      _MediaAction.cameraPhoto => _pickPhotos(ImageSource.camera),
-      _MediaAction.galleryPhotos => _pickPhotos(ImageSource.gallery),
-      _MediaAction.cameraVideo => _pickVideo(ImageSource.camera),
-      _MediaAction.galleryVideo => _pickVideo(ImageSource.gallery),
+    final isVideo =
+        action == _MediaAction.cameraVideo || action == _MediaAction.galleryVideo;
+    final status = await switch (action) {
+      _MediaAction.cameraPhoto => vm.pickPhotos(ImageSource.camera),
+      _MediaAction.galleryPhotos => vm.pickPhotos(ImageSource.gallery),
+      _MediaAction.cameraVideo => vm.pickVideo(ImageSource.camera),
+      _MediaAction.galleryVideo => vm.pickVideo(ImageSource.gallery),
     };
-  }
+    if (!context.mounted) return;
 
-  Future<void> _pickPhotos(ImageSource source) async {
-    final strings = context.l10n;
-    final remaining =
-        ReportMediaPolicy.maxPhotos - ReportMediaPolicy.photoCount(_media);
-    if (remaining <= 0) {
-      _showMessage(strings.reportPhotoLimit);
-      return;
-    }
-
-    try {
-      final picker = widget.imagePicker ?? ImagePicker();
-      final List<XFile> picked;
-      if (source == ImageSource.camera) {
-        final shot = await picker.pickImage(
-          source: ImageSource.camera,
-          maxWidth: reportPhotoMaxDimension.toDouble(),
-          imageQuality: 85,
+    switch (status) {
+      case MediaPickStatus.added:
+        break;
+      case MediaPickStatus.photoLimit:
+        _showMessage(context, strings.reportPhotoLimit);
+      case MediaPickStatus.photoTooLarge:
+        _showMessage(context, strings.reportPhotoTooLarge);
+      case MediaPickStatus.videoTooLarge:
+        _showMessage(context, strings.reportVideoTooLarge);
+      case MediaPickStatus.failed:
+        _showMessage(
+          context,
+          isVideo ? strings.reportMediaFailed : strings.reportPhotoFailed,
         );
-        picked = shot == null ? const <XFile>[] : <XFile>[shot];
-      } else {
-        picked = await picker.pickMultiImage(
-          maxWidth: reportPhotoMaxDimension.toDouble(),
-          imageQuality: 85,
-          limit: remaining,
-        );
-      }
-      if (picked.isEmpty || !mounted) return;
-
-      final added = <ReportMedia>[];
-      var skipped = false;
-      for (final file in picked.take(remaining)) {
-        final raw = await file.readAsBytes();
-        if (raw.isEmpty) continue;
-        final bytes = compressReportImage(raw);
-        if (!ReportMediaPolicy.photoFits(bytes.length)) {
-          skipped = true;
-          continue;
-        }
-        added.add(
-          ReportMedia(
-            kind: ReportMediaKind.photo,
-            name: file.name.isEmpty ? file.path : file.name,
-            bytes: bytes,
-          ),
-        );
-      }
-      if (!mounted) return;
-      if (added.isEmpty) {
-        _showMessage(strings.reportPhotoFailed);
-        return;
-      }
-
-      setState(() {
-        _media = [..._media, ...added];
-        _showErrors = false;
-      });
-      _saveDraftNow();
-
-      if (skipped) {
-        _showMessage(strings.reportPhotoTooLarge);
-      } else if (picked.length > remaining) {
-        _showMessage(strings.reportPhotoLimit);
-      }
-    } catch (_) {
-      if (mounted) _showMessage(context.l10n.reportPhotoFailed);
     }
   }
 
-  Future<void> _pickVideo(ImageSource source) async {
-    final strings = context.l10n;
-    if (!ReportMediaPolicy.canAddVideo(_media)) {
-      _showMessage(strings.reportVideoLimit);
-      return;
-    }
-
-    try {
-      final picker = widget.imagePicker ?? ImagePicker();
-      final picked = await picker.pickVideo(
-        source: source,
-        maxDuration: const Duration(seconds: ReportMediaPolicy.maxVideoSeconds),
-      );
-      if (picked == null || !mounted) return;
-
-      final length = await picked.length();
-      if (!ReportMediaPolicy.videoFits(length)) {
-        if (mounted) _showMessage(strings.reportVideoTooLarge);
-        return;
-      }
-      if (!mounted) return;
-
-      setState(() {
-        _media = [
-          ..._media,
-          ReportMedia(
-            kind: ReportMediaKind.video,
-            name: picked.name.isEmpty ? picked.path : picked.name,
-            path: picked.path,
-          ),
-        ];
-        _showErrors = false;
-      });
-      _saveDraftNow();
-    } catch (_) {
-      if (mounted) _showMessage(context.l10n.reportMediaFailed);
-    }
-  }
-
-  void _removeMediaAt(int index) {
-    if (index < 0 || index >= _media.length) return;
-    setState(() {
-      _media = [..._media]..removeAt(index);
-    });
-    _saveDraftNow();
-  }
-
-  void _showMessage(String message) {
+  void _showMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _goBack(BuildContext context, ReportIssueViewModel vm) {
+    if (!vm.goBackStep()) Navigator.of(context).maybePop();
+  }
+
+  void _continue(ReportIssueViewModel vm) {
+    if (!vm.canContinue) {
+      vm.continueStep();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    vm.continueStep();
+  }
+
+  Future<void> _submit(BuildContext context, ReportIssueViewModel vm) async {
+    final filed = await vm.submit();
+    if (!context.mounted || filed) return;
+    _showMessage(context, context.l10n.reportSubmitFailed);
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
+    final vm = context.watch<ReportIssueViewModel>();
     // The location step owns the whole space left between the header and the
     // buttons, so its map can use it instead of scrolling.
-    final mapStep = _step == 2 && _outcome == null && _loaded;
+    final mapStep = vm.step == 2 && vm.outcome == null && vm.loaded;
 
     return Scaffold(
       body: NsBackground(
@@ -619,22 +238,23 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           bottom: false,
           child: Column(
             children: [
-              _buildHeader(strings),
+              _buildHeader(context, strings, vm),
               Expanded(
                 child: mapStep
-                    ? _buildMapStep(strings)
+                    ? _buildMapStep(context, strings, vm)
                     : SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 430),
-                            child: _buildBody(strings),
+                            child: _buildBody(context, strings, vm),
                           ),
                         ),
                       ),
               ),
-              if (_outcome == null && _loaded) _buildActions(strings),
+              if (vm.outcome == null && vm.loaded)
+                _buildActions(context, strings, vm),
             ],
           ),
         ),
@@ -642,15 +262,21 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildHeader(AppStrings strings) {
+  Widget _buildHeader(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
-    final done = _outcome != null;
+    final done = vm.outcome != null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
       child: Row(
         children: [
-          NsBackButton(onPressed: () => Navigator.of(context).pop(done)),
+          NsBackButton(
+            onPressed: () => Navigator.of(context).pop(done),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -671,7 +297,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                 ),
                 if (!done)
                   Text(
-                    strings.reportStepOf(_step + 1),
+                    strings.reportStepOf(vm.step + 1),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -693,19 +319,23 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildBody(AppStrings strings) {
-    if (!_loaded) {
+  Widget _buildBody(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
+    if (!vm.loaded) {
       return const SizedBox(
         height: 240,
         child: Center(child: CircularProgressIndicator()),
       );
     }
 
-    final outcome = _outcome;
+    final outcome = vm.outcome;
     if (outcome != null) {
       return _SuccessPanel(
         outcome: outcome,
-        ward: widget.ward,
+        ward: vm.requestedWard,
         onDone: () => Navigator.of(context).pop(true),
       );
     }
@@ -713,7 +343,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_restored) ...[
+        if (vm.restored) ...[
           Align(
             alignment: Alignment.centerLeft,
             child: NsChip(
@@ -725,22 +355,22 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        _buildStepRail(strings),
+        _buildStepRail(strings, vm),
         const SizedBox(height: 22),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
           switchInCurve: Curves.easeOut,
           child: KeyedSubtree(
-            key: ValueKey(_step),
-            child: switch (_step) {
-              0 => _buildCategoryStep(strings),
-              1 => _buildDetailsStep(strings),
-              2 => _buildLocationStep(strings),
-              _ => _buildReviewStep(strings),
+            key: ValueKey(vm.step),
+            child: switch (vm.step) {
+              0 => _buildCategoryStep(context, strings, vm),
+              1 => _buildDetailsStep(context, strings, vm),
+              2 => _buildLocationStep(context, strings, vm),
+              _ => _buildReviewStep(context, strings, vm),
             },
           ),
         ),
-        if (_step > 0) ...[
+        if (vm.step > 0) ...[
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -766,9 +396,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildStepRail(AppStrings strings) {
+  Widget _buildStepRail(AppStrings strings, ReportIssueViewModel vm) {
     return _StepRail(
-      current: _step,
+      current: vm.step,
       labels: [
         strings.reportStepCategory,
         strings.reportStepDetails,
@@ -781,7 +411,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   /// The location step takes the space the ward and municipality boxes used to
   /// fill: the search bar sits on the map, and the one caption under it names
   /// the spot. The ward is read from the pin, never typed.
-  Widget _buildMapStep(AppStrings strings) {
+  Widget _buildMapStep(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
       child: Center(
@@ -790,7 +424,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_restored) ...[
+              if (vm.restored) ...[
                 Align(
                   alignment: Alignment.centerLeft,
                   child: NsChip(
@@ -802,9 +436,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
-              _buildStepRail(strings),
+              _buildStepRail(strings, vm),
               const SizedBox(height: 14),
-              Expanded(child: _buildLocationStep(strings)),
+              Expanded(child: _buildLocationStep(context, strings, vm)),
             ],
           ),
         ),
@@ -812,7 +446,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildCategoryStep(AppStrings strings) {
+  Widget _buildCategoryStep(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -862,8 +500,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                   key: Key('report-category-${category.key}'),
                   category: category,
                   label: category.label(strings),
-                  selected: _category?.key == category.key,
-                  onTap: () => _selectCategory(category),
+                  selected: vm.category?.key == category.key,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    vm.selectCategory(category);
+                  },
                 );
               },
             );
@@ -873,16 +514,20 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildDetailsStep(AppStrings strings) {
+  Widget _buildDetailsStep(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
-    final photoMissing = !_hasPhoto;
-    final descriptionMissing = !_descriptionValid;
+    final photoMissing = !vm.hasPhoto;
+    final descriptionMissing = !vm.descriptionValid;
     // The CTA stays disabled until the field is valid, so surface the reason as
     // soon as the citizen starts typing instead of waiting for a tap that the
     // disabled button would swallow.
     final showDescriptionError =
         descriptionMissing &&
-        (_showErrors || _description.text.trim().isNotEmpty);
+        (vm.showErrors || vm.description.text.trim().isNotEmpty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -890,27 +535,27 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         _FieldLabel(text: strings.reportMediaLabel, required: true),
         const SizedBox(height: 8),
         _MediaEditor(
-          media: _media,
-          onAdd: _addMedia,
-          onRemove: _removeMediaAt,
+          media: vm.media,
+          onAdd: () => _addMedia(context, vm, strings),
+          onRemove: vm.removeMediaAt,
           addLabel: strings.reportAddMedia,
           videoBadge: strings.reportVideoBadge,
           counterLabel: strings.reportMediaCounter(
-            _photoCount,
+            vm.photoCount,
             ReportMediaPolicy.maxPhotos,
-            ReportMediaPolicy.videoCount(_media),
+            ReportMediaPolicy.videoCount(vm.media),
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          photoMissing && _showErrors
+          photoMissing && vm.showErrors
               ? strings.reportMediaMissing
               : strings.reportMediaHint,
           style: TextStyle(
             fontSize: 12,
             height: 1.35,
             fontWeight: FontWeight.w700,
-            color: photoMissing && _showErrors
+            color: photoMissing && vm.showErrors
                 ? Theme.of(context).colorScheme.error
                 : tokens.muted,
           ),
@@ -920,7 +565,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
         const SizedBox(height: 8),
         TextField(
           key: const Key('report-description'),
-          controller: _description,
+          controller: vm.description,
           maxLength: ReportDraft.maxDescriptionLength,
           maxLines: 5,
           minLines: 4,
@@ -956,10 +601,14 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildLocationStep(AppStrings strings) {
+  Widget _buildLocationStep(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
-    final address = _addressLabel?.trim() ?? '';
-    final coordinates = _coordinatesLabel;
+    final address = vm.addressLabel?.trim() ?? '';
+    final coordinates = vm.coordinatesLabel;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -968,11 +617,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           child: NsReportLocationPicker(
             key: const Key('report-location-map'),
             height: null,
-            latitude: _latitude,
-            longitude: _longitude,
-            locationService: widget.locationService,
-            onChanged: _onSpotPicked,
-            onPlaceSelected: _onLandmarkSelected,
+            latitude: vm.latitudeValue,
+            longitude: vm.longitudeValue,
+            locationService: vm.locationService,
+            onChanged: vm.onSpotPicked,
+            onPlaceSelected: vm.onLandmarkSelected,
           ),
         ),
         const SizedBox(height: 8),
@@ -983,7 +632,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             const SizedBox(width: 5),
             Expanded(
               child: Text(
-                address.isNotEmpty ? address : strings.reportLocationPickerHelp,
+                address.isNotEmpty
+                    ? address
+                    : strings.reportLocationPickerHelp,
                 key: const Key('report-location-address'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -1013,21 +664,26 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildReviewStep(AppStrings strings) {
+  Widget _buildReviewStep(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
-    final category = _category;
+    final category = vm.category;
     if (category == null) return const SizedBox.shrink();
 
-    final wardLabel = _ward == null
+    final ward = vm.wardNumber;
+    final wardLabel = ward == null
         ? strings.reportReviewNoLocation
-        : strings.wardLabel('$_ward');
-    final municipality = _municipality?.trim() ?? '';
-    final address = _addressLabel?.trim() ?? '';
+        : strings.wardLabel('$ward');
+    final municipality = vm.municipalityName?.trim() ?? '';
+    final address = vm.addressLabel?.trim() ?? '';
     // Without a readable address the pinned coordinates still tell the ward
     // team where to go.
     final locationLine = address.isNotEmpty
         ? address
-        : (_coordinatesLabel ?? '');
+        : (vm.coordinatesLabel ?? '');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1049,7 +705,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           title: strings.reportStepCategory,
           editKey: const Key('report-edit-category'),
           editLabel: strings.reportEdit,
-          onEdit: () => _startEdit(0),
+          onEdit: () => vm.startEdit(0),
           child: Text(
             category.label(strings),
             key: const Key('report-review-category'),
@@ -1066,20 +722,20 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           title: strings.reportMediaLabel,
           editKey: const Key('report-edit-media'),
           editLabel: strings.reportEdit,
-          onEdit: () => _startEdit(1),
+          onEdit: () => vm.startEdit(1),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ReviewMediaStrip(
-                media: _media,
+                media: vm.media,
                 videoBadge: strings.reportVideoBadge,
               ),
               const SizedBox(height: 8),
               Text(
                 strings.reportMediaCounter(
-                  _photoCount,
+                  vm.photoCount,
                   ReportMediaPolicy.maxPhotos,
-                  ReportMediaPolicy.videoCount(_media),
+                  ReportMediaPolicy.videoCount(vm.media),
                 ),
                 key: const Key('report-review-media'),
                 style: TextStyle(
@@ -1097,7 +753,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           title: strings.reportReviewLocation,
           editKey: const Key('report-edit-location'),
           editLabel: strings.reportEdit,
-          onEdit: () => _startEdit(2),
+          onEdit: () => vm.startEdit(2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1143,9 +799,9 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           title: strings.reportReviewDescription,
           editKey: const Key('report-edit-description'),
           editLabel: strings.reportEdit,
-          onEdit: () => _startEdit(1),
+          onEdit: () => vm.startEdit(1),
           child: Text(
-            _description.text.trim(),
+            vm.description.text.trim(),
             key: const Key('report-review-description'),
             style: TextStyle(
               fontSize: 13.5,
@@ -1165,8 +821,13 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 
-  Widget _buildActions(AppStrings strings) {
-    final canAct = _canContinue && !_submitting;
+  Widget _buildActions(
+    BuildContext context,
+    AppStrings strings,
+    ReportIssueViewModel vm,
+  ) {
+    final canAct = vm.canContinue && !vm.submitting;
+    final onReview = vm.step == ReportIssueViewModel.reviewStep;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
@@ -1175,33 +836,37 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
           constraints: const BoxConstraints(maxWidth: 430),
           child: Row(
             children: [
-              if (_step > 0) ...[
+              if (vm.step > 0) ...[
                 SizedBox(
                   width: 104,
                   child: NsOutlineButton(
                     label: strings.back,
                     height: 52,
-                    onPressed: _submitting ? null : _goBack,
+                    onPressed: vm.submitting
+                        ? null
+                        : () => _goBack(context, vm),
                   ),
                 ),
                 const SizedBox(width: 10),
               ],
               Expanded(
                 child: NsPrimaryButton(
-                  key: _step == _reviewStep
+                  key: onReview
                       ? const Key('report-submit')
                       : const Key('report-continue'),
-                  label: _step == _reviewStep
+                  label: onReview
                       ? strings.reportSend
-                      : (_returnToReview
+                      : (vm.returnToReview
                             ? strings.reportBackToReview
                             : strings.reportNext),
-                  icon: _step == _reviewStep
+                  icon: onReview
                       ? Icons.send_rounded
                       : Icons.arrow_forward_rounded,
-                  isLoading: _submitting,
-                  onPressed: canAct
-                      ? (_step == _reviewStep ? _submit : _continue)
+                  isLoading: vm.submitting,
+                                      onPressed: canAct
+                      ? (onReview
+                            ? () => _submit(context, vm)
+                            : () => _continue(vm))
                       : null,
                 ),
               ),
@@ -1212,7 +877,6 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     );
   }
 }
-
 class _StepRail extends StatelessWidget {
   const _StepRail({required this.current, required this.labels});
 

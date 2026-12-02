@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../features/auth/view_models/login_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/language_controller.dart';
 import '../services/auth_service.dart';
-import '../services/session_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import '../utils/validators.dart';
@@ -35,12 +35,15 @@ import 'home_screen.dart';
 import 'sign_up_screen.dart';
 import 'staff_login_screen.dart';
 
-class LoginScreen extends StatefulWidget {
+/// View for citizen sign-in. State and business rules live in
+/// [LoginViewModel]; this widget renders it and owns navigation/dialogs.
+class LoginScreen extends StatelessWidget {
   const LoginScreen({
     super.key,
     this.themeController,
     this.languageController,
     this.authService = const AuthService(),
+    this.viewModel,
   });
 
   /// Injectable for tests; defaults to the app-wide controller.
@@ -50,19 +53,38 @@ class LoginScreen extends StatefulWidget {
   /// Injectable for tests; checks the account's deletion stage on sign-in.
   final AuthService authService;
 
+  /// Injectable for tests; replaces the default ViewModel.
+  final LoginViewModel? viewModel;
+
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<LoginViewModel>(
+      create: (_) => viewModel ?? LoginViewModel(authService: authService),
+      child: _LoginView(
+        themeController: themeController,
+        languageController: languageController,
+      ),
+    );
+  }
 }
 
-class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
+class _LoginView extends StatefulWidget {
+  const _LoginView({this.themeController, this.languageController});
+
+  final ThemeController? themeController;
+  final LanguageController? languageController;
+
+  @override
+  State<_LoginView> createState() => _LoginViewState();
+}
+
+class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
   static const _authChannel = MethodChannel('com.softwarica.nagarsathi/auth');
 
-  final _formKey = GlobalKey<FormState>();
-  final _identifierController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _passwordFocusNode = FocusNode();
-  final _shakeController = NsShakeController();
+  LoginViewModel get vm => context.read<LoginViewModel>();
+
   StreamSubscription<Uri>? _emailLinkSubscription;
+  bool _wiredEmailLinks = false;
 
   ThemeController get _themeController =>
       widget.themeController ?? ThemeController.instance;
@@ -70,38 +92,28 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
   LanguageController get _languageController =>
       widget.languageController ?? LanguageController.instance;
 
-  bool _isEmailLinkMode = false;
-  bool _isLoading = false;
-  bool _celebrating = false;
-  bool _showError = false;
-  bool _googleLoading = false;
-  bool _facebookLoading = false;
-  bool _identifierFocused = false;
-  bool _passwordFocused = false;
-  String? _errorMessage;
-  IdentifierKind _kind = IdentifierKind.empty;
-  String? _pendingEmailLink;
-  String? _lastHandledEmailLink;
-  bool _handlingEmailLink = false;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (AuthService.isConfigured) {
-      _emailLinkSubscription = AppLinks().uriLinkStream.listen(
-        (uri) => _handleIncomingEmailSignInLink(uri.toString()),
-        onError: (Object error) {
-          if (error is MissingPluginException) return;
-          if (!mounted) return;
-          setState(() {
-            _showError = true;
-            _errorMessage = context.l10n.signInFailure;
-          });
-        },
-      );
-      unawaited(_handleInitialEmailSignInLink());
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_wiredEmailLinks) return;
+    _wiredEmailLinks = true;
+    if (!AuthService.isConfigured) return;
+
+    _emailLinkSubscription = AppLinks().uriLinkStream.listen(
+      (uri) => _handleIncomingEmailSignInLink(uri.toString()),
+      onError: (Object error) {
+        if (error is MissingPluginException) return;
+        if (!mounted) return;
+        vm.showSignInFailure(context.l10n.signInFailure);
+      },
+    );
+    unawaited(_handleInitialEmailSignInLink());
   }
 
   @override
@@ -111,157 +123,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     if (sub != null) {
       unawaited(sub.cancel().catchError((Object _) {}));
     }
-    _identifierController.dispose();
-    _passwordController.dispose();
-    _passwordFocusNode.dispose();
-    _shakeController.dispose();
     super.dispose();
-  }
-
-  NsMascotMood get _mood {
-    if (_celebrating) return NsMascotMood.celebrate;
-    if (_showError) {
-      return _isWrongCredentials ? NsMascotMood.angry : NsMascotMood.sad;
-    }
-    if (_passwordFocused) {
-      // Eyes shut while the password is typed, so it never peeks.
-      return NsMascotMood.sleepy;
-    }
-    if (_identifierFocused) return NsMascotMood.curious;
-    return NsMascotMood.happy;
-  }
-
-  bool get _isWrongCredentials {
-    if (!_showError || _errorMessage == null) return false;
-    final message = _errorMessage!.toLowerCase();
-    return message.contains('incorrect') || message.contains('wrong password');
-  }
-
-  Offset get _look {
-    if (_passwordFocused) return const Offset(0, 0.9);
-    if (_identifierFocused) return const Offset(0.1, 0.7);
-    return const Offset(0.2, 0.1);
-  }
-
-  String _message(AppStrings s) {
-    if (_celebrating) return s.mascotOpeningCity;
-    if (_showError) {
-      if (_errorMessage != null &&
-          (_errorMessage!.contains('No account found') ||
-              _errorMessage == s.noAccountFoundBanner)) {
-        return s.mascotAccountNotFound;
-      }
-      return _errorMessage ?? s.mascotTryAgain;
-    }
-    if (_googleLoading) return s.mascotOpeningGoogle;
-    if (_facebookLoading) return s.mascotOpeningFacebook;
-    if (_isLoading) {
-      return _isEmailLinkMode ? s.emailSignInLink : s.mascotCheckingDetails;
-    }
-    if (_isEmailLinkMode) return s.emailSignInLink;
-    if (_passwordFocused) return s.mascotPasswordPrivate;
-    switch (_kind) {
-      case IdentifierKind.email:
-        return s.mascotEmailSpotted;
-      case IdentifierKind.phone:
-        return s.mascotPhoneSpotted;
-      case IdentifierKind.unknown:
-        return s.mascotTypeEither;
-      case IdentifierKind.empty:
-        return s.mascotLoginReady;
-    }
-  }
-
-  bool get _showCredentialHelp {
-    if (!_showError || _errorMessage == null) return false;
-    final message = _errorMessage!.toLowerCase();
-    return message.contains('incorrect') ||
-        message.contains('never set a password') ||
-        message.contains('no account found') ||
-        message.contains(context.l10n.noAccountFoundBanner.toLowerCase());
-  }
-
-  bool get _isNotFoundError {
-    if (!_showError || _errorMessage == null) return false;
-    return _errorMessage!.contains('No account found') ||
-        _errorMessage == context.l10n.noAccountFoundBanner;
-  }
-
-  void _triggerValidationError([String? message]) {
-    HapticFeedback.mediumImpact();
-    _shakeController.shake();
-    setState(() {
-      _isLoading = false;
-      _showError = true;
-      if (message != null) _errorMessage = message;
-    });
-  }
-
-  void _onIdentifierChanged(String value) {
-    final kind = Validators.identifierKind(value);
-    if (kind != _kind || _showError) {
-      setState(() {
-        _kind = kind;
-        _showError = false;
-        _errorMessage = null;
-      });
-    }
-  }
-
-  Future<void> _submitPrimary() async {
-    if (_isLoading) return;
-    FocusScope.of(context).unfocus();
-
-    if (_pendingEmailLink != null) {
-      await _completePendingEmailSignInLink();
-      return;
-    }
-
-    if (_isEmailLinkMode) {
-      await _requestEmailSignInLink();
-      return;
-    }
-
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      _triggerValidationError();
-      return;
-    }
-
-    if (_kind == IdentifierKind.phone) {
-      _triggerValidationError(context.l10n.phoneOtpSoon);
-      return;
-    }
-
-    TextInput.finishAutofillContext();
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      await widget.authService
-          .signIn(
-            identifier: _identifierController.text,
-            password: _passwordController.text,
-          )
-          .timeout(const Duration(seconds: 15));
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerValidationError(error.message);
-      return;
-    } on TimeoutException {
-      if (!mounted) return;
-      _triggerValidationError(context.l10n.firebaseNoResponse);
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      _triggerValidationError(context.l10n.signInFailure);
-      return;
-    }
-
-    if (!mounted) return;
-    _finishSignIn();
   }
 
   Future<void> _handleInitialEmailSignInLink() async {
@@ -274,129 +136,89 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
       // App-link delivery is unavailable in widget tests and unsupported hosts.
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _showError = true;
-        _errorMessage = context.l10n.signInFailure;
-      });
+      vm.showSignInFailure(context.l10n.signInFailure);
     }
   }
 
   Future<void> _handleIncomingEmailSignInLink(String link) async {
-    if (_handlingEmailLink || _lastHandledEmailLink == link) return;
-    const service = AuthService();
-    if (!service.isEmailSignInLink(link)) return;
-
-    _lastHandledEmailLink = link;
-    final String? savedEmail;
-    try {
-      savedEmail = await service.pendingEmailSignInLinkEmail();
-    } catch (_) {
-      _lastHandledEmailLink = null;
-      if (!mounted) return;
-      setState(() {
-        _showError = true;
-        _errorMessage = context.l10n.signInFailure;
-      });
-      return;
-    }
     if (!mounted) return;
-    if (savedEmail == null) {
-      setState(() {
-        _pendingEmailLink = link;
-        _isEmailLinkMode = true;
-        _showError = false;
-        _errorMessage = null;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.emailSignInLinkEnterEmail)),
-      );
-      return;
+    final outcome = await vm.handleIncomingEmailLink(link, context.l10n);
+    if (!mounted) return;
+    switch (outcome) {
+      case LoginLinkNeedsEmail():
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.emailSignInLinkEnterEmail)),
+        );
+      case LoginLinkSent(:final identifier):
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.l10n.emailSignInLinkSent(identifier)),
+            duration: const Duration(seconds: 6),
+          ),
+        );
+      default:
+        await _completeSignIn(outcome);
     }
-
-    await _completeEmailSignInLink(email: savedEmail, link: link);
   }
 
-  Future<void> _completeEmailSignInLink({
-    required String email,
-    required String link,
-  }) async {
-    if (_isLoading || _handlingEmailLink) return;
-    _handlingEmailLink = true;
+  Future<void> _submitPrimary() async {
     FocusScope.of(context).unfocus();
-    TextInput.finishAutofillContext();
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      await const AuthService().signInWithEmailLink(
-        email: email,
-        emailLink: link,
+    final outcome = await vm.submitPrimary(context.l10n);
+    if (!mounted) return;
+    if (outcome is LoginLinkSent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.emailSignInLinkSent(outcome.identifier)),
+          duration: const Duration(seconds: 6),
+        ),
       );
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerValidationError(error.message);
-      _lastHandledEmailLink = null;
-      _handlingEmailLink = false;
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      _triggerValidationError(context.l10n.signInFailure);
-      _lastHandledEmailLink = null;
-      _handlingEmailLink = false;
       return;
     }
-
-    if (!mounted) return;
-    _handlingEmailLink = false;
-    _pendingEmailLink = null;
-    _finishSignIn();
+    await _completeSignIn(outcome);
   }
 
-  Future<void> _completePendingEmailSignInLink() async {
-    final email = _identifierController.text.trim();
-    final link = _pendingEmailLink;
-    if (link == null) return;
-    final emailErr = Validators.identifier(email, strings: context.l10n);
-    if (emailErr != null) {
-      _triggerValidationError(emailErr);
-      return;
-    }
-    if (_kind != IdentifierKind.email) {
-      _triggerValidationError(context.l10n.emailSignInLinkEnterEmail);
-      return;
-    }
-    await _completeEmailSignInLink(email: email, link: link);
-  }
+  /// Applies a successful sign-in: asks about a deactivated account, celebrates
+  /// and moves to the citizen home.
+  Future<void> _completeSignIn(LoginOutcome outcome) async {
+    if (outcome is! LoginSuccess && outcome is! LoginDeactivated) return;
 
-  Future<void> _finishSignIn({String? name, String? email}) async {
-    await const SessionService().clearStaffSession();
+    await vm.clearStaffSession();
     if (!mounted) return;
 
-    // A deactivated account chooses what happens before the app opens.
-    final canEnter = await _confirmActiveAccount();
-    if (!mounted) return;
-    if (!canEnter) {
-      setState(() {
-        _isLoading = false;
-        _googleLoading = false;
-        _facebookLoading = false;
-        _celebrating = false;
-      });
-      return;
+    if (outcome is LoginDeactivated) {
+      vm.stopBusy();
+      final choice = await showDeactivatedAccountDialog(
+        context: context,
+        state: outcome.state,
+        authService: vm.authService,
+      );
+      if (!mounted) return;
+      if (choice == DeactivatedAccountChoice.continueDeactivation) {
+        await vm.signOut();
+        if (!mounted) return;
+        final deleteAt = outcome.state.deleteAt;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              deleteAt == null
+                  ? 'Your account stays deactivated and will be deleted when '
+                        'the 30 days end.'
+                  : 'Your account stays deactivated and will be deleted on '
+                        '${formatDeletionDate(deleteAt)}.',
+            ),
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        return;
+      }
     }
 
-    setState(() {
-      _isLoading = false;
-      _celebrating = true;
-    });
-    HapticFeedback.mediumImpact();
-
+    vm.startCelebration();
     await Future<void>.delayed(const Duration(milliseconds: 520));
     if (!mounted) return;
 
+    final name = outcome is LoginSuccess ? outcome.name : null;
+    final email = outcome is LoginSuccess ? outcome.email : null;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
         style: NsTransitionStyle.fade,
@@ -421,82 +243,61 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Tells a citizen whose account is inside its 30-day deletion window that
-  /// it is being deleted, before they reach the app. Logging in cancels the
-  /// deletion; continuing it leaves the citizen signed out.
-  ///
-  /// Returns true when the citizen may enter the app.
-  Future<bool> _confirmActiveAccount() async {
-    final CitizenDeletionState state;
-    try {
-      state = await widget.authService.loadDeletionState();
-    } catch (_) {
-      return true;
-    }
-    if (!mounted || !state.deactivated) return true;
-
-    setState(() {
-      _isLoading = false;
-      _googleLoading = false;
-      _facebookLoading = false;
-    });
-    final choice = await showDeactivatedAccountDialog(
-      context: context,
-      state: state,
-      authService: widget.authService,
-    );
-    if (!mounted) return false;
-    if (choice != DeactivatedAccountChoice.continueDeactivation) return true;
-
-    await widget.authService.signOut();
-    if (!mounted) return false;
-    final deleteAt = state.deleteAt;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          deleteAt == null
-              ? 'Your account stays deactivated and will be deleted when the '
-                    '30 days end.'
-              : 'Your account stays deactivated and will be deleted on '
-                    '${formatDeletionDate(deleteAt)}.',
-        ),
-        duration: const Duration(seconds: 6),
-      ),
-    );
-    return false;
+  Future<void> _signInWithGoogle() async {
+    FocusScope.of(context).unfocus();
+    final outcome = await vm.signInWithGoogle();
+    if (!mounted) return;
+    await _completeSignIn(outcome);
   }
 
-  Future<void> _signInWithGoogle() async {
-    if (_isLoading || _googleLoading || _facebookLoading) return;
+  Future<void> _signInWithFacebook() async {
     FocusScope.of(context).unfocus();
-    HapticFeedback.selectionClick();
-    setState(() {
-      _googleLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    final bool signedIn;
-    try {
-      signedIn = await const AuthService().signInWithGoogle();
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      HapticFeedback.mediumImpact();
-      setState(() {
-        _googleLoading = false;
-        _showError = true;
-        _errorMessage = error.message;
-      });
-      return;
-    }
-
+    final result = await vm.signInWithFacebook(context.l10n);
     if (!mounted) return;
-    if (!signedIn) {
-      setState(() => _googleLoading = false);
+    if (result is! FacebookAccount) return;
+
+    final strings = context.l10n;
+    final confirmed = await _showFacebookConfirmationSheet(
+      name: result.name.isNotEmpty ? result.name : strings.neighbour,
+      email: result.email,
+    );
+    if (!mounted) return;
+
+    if (confirmed != true) {
+      await vm.cancelFacebookSignIn();
       return;
     }
 
-    _finishSignIn();
+    final outcome = await vm.finishFacebookSignIn();
+    if (!mounted) return;
+    await _completeSignIn(outcome);
+  }
+
+  Future<void> _requestEmailSignInLink() async {
+    final outcome = await vm.requestEmailSignInLink(
+      context.l10n,
+      locale: _languageController.value.code,
+    );
+    if (!mounted) return;
+    if (outcome is LoginLinkSent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.emailSignInLinkSent(outcome.identifier)),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendResetLink() async {
+    final identifier = vm.identifierController.text.trim();
+    final error = await vm.sendResetLink();
+    if (!mounted || error != null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(context.l10n.passwordResetLinkSent(identifier)),
+      ),
+    );
   }
 
   Future<void> _closeBrowser() async {
@@ -506,65 +307,6 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     try {
       await closeInAppWebView();
     } catch (_) {}
-  }
-
-  Future<void> _signInWithFacebook() async {
-    if (_isLoading || _googleLoading || _facebookLoading) return;
-    FocusScope.of(context).unfocus();
-    HapticFeedback.selectionClick();
-    setState(() {
-      _facebookLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      final result = await const AuthService().signInWithFacebook();
-
-      if (!mounted) return;
-
-      if (result == null) {
-        setState(() => _facebookLoading = false);
-        return;
-      }
-
-      final String resolvedName = result['name'] ?? '';
-      final String resolvedEmail = result['email'] ?? '';
-
-      final bool? confirmed = await _showFacebookConfirmationSheet(
-        name: resolvedName.isNotEmpty ? resolvedName : context.l10n.neighbour,
-        email: resolvedEmail,
-      );
-
-      if (!mounted) return;
-
-      if (confirmed != true) {
-        try {
-          await FirebaseAuth.instance.signOut();
-        } catch (_) {}
-        setState(() => _facebookLoading = false);
-        return;
-      }
-
-      _finishSignIn(
-        name: resolvedName.isNotEmpty ? resolvedName : null,
-        email: resolvedEmail.isNotEmpty ? resolvedEmail : null,
-      );
-    } on AuthFailure catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _facebookLoading = false;
-        _showError = true;
-        _errorMessage = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _facebookLoading = false;
-        _showError = true;
-        _errorMessage = context.l10n.facebookSignInFailure;
-      });
-    }
   }
 
   Future<bool?> _showFacebookConfirmationSheet({
@@ -669,51 +411,12 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _requestEmailSignInLink() async {
-    if (_isLoading) return;
-    final identifier = _identifierController.text.trim();
-    final emailErr = Validators.email(identifier, strings: context.l10n);
-    if (emailErr != null) {
-      _triggerValidationError(emailErr);
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-    try {
-      await const AuthService().sendEmailSignInLink(
-        identifier,
-        locale: _languageController.value.code,
-      );
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _isEmailLinkMode = true;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.emailSignInLinkSent(identifier)),
-          duration: const Duration(seconds: 6),
-        ),
-      );
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerValidationError(error.message);
-    } catch (_) {
-      if (!mounted) return;
-      _triggerValidationError(context.l10n.emailSignInLinkFailure);
-    }
-  }
-
   void _openTryAnotherWaySheet() {
     FocusScope.of(context).unfocus();
     HapticFeedback.selectionClick();
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final identifier = _identifierController.text.trim();
+    final identifier = vm.identifierController.text.trim();
 
     showModalBottomSheet<void>(
       context: context,
@@ -767,14 +470,10 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                   icon: Icons.lock_rounded,
                   title: strings.usePassword,
                   subtitle: strings.passwordMethodSubtitle,
-                  selected: !_isEmailLinkMode,
+                  selected: !vm.isEmailLinkMode,
                   onTap: () {
                     Navigator.of(bottomSheetContext).pop();
-                    setState(() {
-                      _isEmailLinkMode = false;
-                      _showError = false;
-                      _errorMessage = null;
-                    });
+                    vm.usePasswordMode();
                   },
                 ),
                 const SizedBox(height: 10),
@@ -782,14 +481,10 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                   icon: Icons.mark_email_read_rounded,
                   title: strings.emailSignInLink,
                   subtitle: strings.emailSignInLinkSubtitle,
-                  selected: _isEmailLinkMode,
+                  selected: vm.isEmailLinkMode,
                   onTap: () {
                     Navigator.of(bottomSheetContext).pop();
-                    setState(() {
-                      _isEmailLinkMode = true;
-                      _showError = false;
-                      _errorMessage = null;
-                    });
+                    vm.useEmailLinkMode();
                     if (Validators.email(identifier) == null) {
                       _requestEmailSignInLink();
                     }
@@ -845,26 +540,23 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<LoginViewModel>();
     return Stack(
       children: [
         NsSplitHeroScaffold(
-          topBar: _buildTopBar(),
-          hero: _buildHero(),
-          sheetChild: NsEntrance(child: _buildSheetContent()),
+          topBar: _buildTopBar(vm),
+          hero: _buildHero(vm),
+          sheetChild: NsEntrance(child: _buildSheetContent(vm)),
         ),
-        if (_celebrating)
+        if (vm.celebrating)
           Positioned.fill(
-            child: NsConfetti(
-              onCompleted: () {
-                if (mounted) setState(() => _celebrating = false);
-              },
-            ),
+            child: NsConfetti(onCompleted: vm.stopCelebration),
           ),
       ],
     );
   }
 
-  Widget _buildTopBar() {
+  Widget _buildTopBar(LoginViewModel vm) {
     return Row(
       children: [
         const NsLogo(size: 30, depth: 0),
@@ -895,10 +587,10 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildHero() {
+  Widget _buildHero(LoginViewModel vm) {
     final strings = context.l10n;
-    final msg = _message(strings);
-    final tone = switch (_mood) {
+    final msg = vm.messageFor(strings);
+    final tone = switch (vm.mood) {
       NsMascotMood.sad || NsMascotMood.angry => NsSpeechTone.error,
       NsMascotMood.celebrate || NsMascotMood.excited => NsSpeechTone.success,
       NsMascotMood.curious || NsMascotMood.sleepy => NsSpeechTone.info,
@@ -927,16 +619,16 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
           const SizedBox(width: 12),
           NsMascot(
             size: 88,
-            mood: _mood,
-            look: _look,
-            wave: _celebrating,
+            mood: vm.mood,
+            look: vm.look,
+            wave: vm.celebrating,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSheetContent() {
+  Widget _buildSheetContent(LoginViewModel vm) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
 
@@ -955,10 +647,10 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 14),
         NsShake(
-          controller: _shakeController,
+          controller: vm.shakeController,
           child: AutofillGroup(
             child: Form(
-              key: _formKey,
+              key: vm.formKey,
               child: AnimatedSize(
                 duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
@@ -966,50 +658,48 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_showError && _errorMessage != null) ...[
-                      if (_isNotFoundError)
-                        _buildNotFoundBanner()
-                      else if (_showCredentialHelp)
-                        _buildCredentialHelp()
+                    if (vm.showError && vm.errorMessage != null) ...[
+                      if (vm.isNotFoundErrorFor(strings))
+                        _buildNotFoundBanner(vm)
+                      else if (vm.showCredentialHelpFor(strings))
+                        _buildCredentialHelp(vm)
                       else
-                        _buildInlineErrorBanner(),
+                        _buildInlineErrorBanner(vm),
                       const SizedBox(height: 14),
                     ],
                     NsTextField(
-                      controller: _identifierController,
+                      controller: vm.identifierController,
                       label: strings.emailOrPhone,
                       hint: strings.emailOrPhoneHint,
-                      icon: _kind == IdentifierKind.phone
+                      icon: vm.kind == IdentifierKind.phone
                           ? Icons.phone_iphone_rounded
                           : Icons.alternate_email_rounded,
                       keyboardType: TextInputType.emailAddress,
-                      textInputAction: _isEmailLinkMode
+                      textInputAction: vm.isEmailLinkMode
                           ? TextInputAction.done
                           : TextInputAction.next,
                       validator: Validators.identifier,
                       autocorrect: false,
                       autofillHints: const [AutofillHints.username],
-                      onChanged: _onIdentifierChanged,
+                      onChanged: vm.onIdentifierChanged,
                       onFieldSubmitted: (_) {
-                        if (_isEmailLinkMode) {
+                        if (vm.isEmailLinkMode) {
                           _submitPrimary();
                         } else {
-                          _passwordFocusNode.requestFocus();
+                          vm.passwordFocusNode.requestFocus();
                         }
                       },
-                      onFocusChange: (focused) {
-                        setState(() => _identifierFocused = focused);
-                      },
+                      onFocusChange: vm.setIdentifierFocused,
                       labelTrailing: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 160),
-                        child: _kind == IdentifierKind.email
+                        child: vm.kind == IdentifierKind.email
                             ? NsChip(
                                 key: const ValueKey('email'),
                                 label: strings.email,
                                 icon: Icons.mail_rounded,
                                 compact: true,
                               )
-                            : _kind == IdentifierKind.phone
+                            : vm.kind == IdentifierKind.phone
                             ? NsChip(
                                 key: const ValueKey('phone'),
                                 label: strings.phone,
@@ -1020,11 +710,11 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                             : const SizedBox.shrink(key: ValueKey('empty')),
                       ),
                     ),
-                    if (!_isEmailLinkMode) ...[
+                    if (!vm.isEmailLinkMode) ...[
                       const SizedBox(height: 14),
                       NsTextField(
-                        controller: _passwordController,
-                        focusNode: _passwordFocusNode,
+                        controller: vm.passwordController,
+                        focusNode: vm.passwordFocusNode,
                         label: strings.password,
                         hint: strings.passwordHint,
                         icon: Icons.lock_rounded,
@@ -1033,17 +723,8 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                         validator: Validators.loginPassword,
                         autofillHints: const [AutofillHints.password],
                         onFieldSubmitted: (_) => _submitPrimary(),
-                        onChanged: (_) {
-                          if (_showError) {
-                            setState(() {
-                              _showError = false;
-                              _errorMessage = null;
-                            });
-                          }
-                        },
-                        onFocusChange: (focused) {
-                          setState(() => _passwordFocused = focused);
-                        },
+                        onChanged: (_) => vm.clearError(),
+                        onFocusChange: vm.setPasswordFocused,
                       ),
                       const SizedBox(height: 6),
                       Wrap(
@@ -1080,7 +761,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                _pendingEmailLink != null
+                                vm.pendingEmailLink != null
                                     ? strings.emailSignInLinkEnterEmail
                                     : strings.emailSignInLinkSubtitle,
                                 style: TextStyle(
@@ -1099,25 +780,18 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                         alignment: Alignment.centerRight,
                         child: _AuthLink(
                           label: strings.usePassword,
-                          onPressed: () {
-                            setState(() {
-                              _isEmailLinkMode = false;
-                              _pendingEmailLink = null;
-                              _showError = false;
-                              _errorMessage = null;
-                            });
-                          },
+                          onPressed: vm.usePasswordMode,
                         ),
                       ),
                     ],
                     const SizedBox(height: 16),
                     NsPrimaryButton(
-                      label: _isEmailLinkMode
+                      label: vm.isEmailLinkMode
                           ? strings.emailSignInLink
                           : strings.signIn,
-                      isLoading: _isLoading,
+                      isLoading: vm.isLoading,
                       onPressed: _submitPrimary,
-                      icon: _isEmailLinkMode
+                      icon: vm.isEmailLinkMode
                           ? Icons.mark_email_read_rounded
                           : Icons.arrow_forward_rounded,
                     ),
@@ -1133,8 +807,8 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
         NsSocialAuthRow(
           onGooglePressed: _signInWithGoogle,
           onFacebookPressed: _signInWithFacebook,
-          googleLoading: _googleLoading,
-          facebookLoading: _facebookLoading,
+          googleLoading: vm.googleLoading,
+          facebookLoading: vm.facebookLoading,
         ),
         const SizedBox(height: 18),
         _buildFooter(),
@@ -1142,7 +816,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildInlineErrorBanner() {
+  Widget _buildInlineErrorBanner(LoginViewModel vm) {
     final tokens = NsColors.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1157,7 +831,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              _errorMessage ?? '',
+              vm.errorMessage ?? '',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.35,
@@ -1171,7 +845,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildNotFoundBanner() {
+  Widget _buildNotFoundBanner(LoginViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     return Container(
@@ -1187,7 +861,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              _errorMessage ?? strings.noAccountFoundBanner,
+              vm.errorMessage ?? strings.noAccountFoundBanner,
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -1216,7 +890,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCredentialHelp() {
+  Widget _buildCredentialHelp(LoginViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     return Container(
@@ -1240,7 +914,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  _errorMessage ?? strings.credentialHelp,
+                  vm.errorMessage ?? strings.credentialHelp,
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.32,
@@ -1258,35 +932,11 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
             children: [
               _AuthLink(
                 label: strings.sendResetLink,
-                onPressed: _isLoading
-                    ? null
-                    : () async {
-                        try {
-                          await const AuthService().sendPasswordReset(
-                            _identifierController.text.trim(),
-                          );
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                context.l10n.passwordResetLinkSent(
-                                  _identifierController.text.trim(),
-                                ),
-                              ),
-                            ),
-                          );
-                        } on AuthFailure catch (e) {
-                          if (!mounted) return;
-                          setState(() {
-                            _showError = true;
-                            _errorMessage = e.message;
-                          });
-                        }
-                      },
+                onPressed: vm.isLoading ? null : _sendResetLink,
               ),
               _AuthLink(
                 label: strings.emailLinkAction,
-                onPressed: _isLoading ? null : _requestEmailSignInLink,
+                onPressed: vm.isLoading ? null : _requestEmailSignInLink,
               ),
             ],
           ),

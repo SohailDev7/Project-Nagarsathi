@@ -1,25 +1,11 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_mascot_view_model.dart';
 
-/// Sathi's expression set.
-///
-/// [sleepy] keeps the eyes gently closed, [angry] narrows them behind a scowl
-/// and [excited] throws them wide with a sparkle. Each mood also drives its own
-/// motion: a tremble, a slow sleepy sway or an extra hop.
-enum NsMascotMood {
-  idle,
-  happy,
-  curious,
-  sad,
-  angry,
-  sleepy,
-  celebrate,
-  excited,
-}
+export 'view_models/ns_mascot_view_model.dart' show NsMascotMood;
 
 /// "Sathi", the NagarSathi yeti.
 ///
@@ -63,24 +49,25 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
     duration: const Duration(milliseconds: 3200),
   );
 
-  Timer? _idleTimer;
-  bool _started = false;
-  bool _reduceMotion = false;
-  int _idleCycles = 0;
+  final NsMascotViewModel _viewModel = NsMascotViewModel();
 
   @override
   void initState() {
     super.initState();
     _intro.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _scheduleIdle(delay: const Duration(milliseconds: 1400));
+      if (status == AnimationStatus.completed && mounted) {
+        _viewModel.onIntroCompleted(
+          onIdle: () => _idle.forward(from: 0),
+        );
       }
     });
     _idle.addStatusListener((status) {
       // Run one gentle breath settle after intro/interaction instead of a
       // continuous background repaint loop.
-      if (status == AnimationStatus.completed && _idleCycles < 1) {
-        _scheduleIdle(delay: const Duration(milliseconds: 2200));
+      if (status == AnimationStatus.completed && mounted) {
+        _viewModel.onIdleCompleted(
+          onIdle: () => _idle.forward(from: 0),
+        );
       }
     });
   }
@@ -90,9 +77,8 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    if (!_started) {
-      _started = true;
-      _reduceMotion = reduce;
+    if (!_viewModel.started) {
+      _viewModel.start(reduceMotion: reduce);
       if (reduce) {
         _intro.value = 1;
       } else {
@@ -101,13 +87,12 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
       return;
     }
 
-    if (reduce == _reduceMotion) return;
-    _reduceMotion = reduce;
+    if (reduce == _viewModel.reduceMotion) return;
+    _viewModel.setReduceMotion(reduce);
     if (reduce) {
-      _idleTimer?.cancel();
       _idle.stop();
     } else {
-      _scheduleIdle(delay: const Duration(milliseconds: 600));
+      _viewModel.resumeIdle(onIdle: () => _idle.forward(from: 0));
     }
   }
 
@@ -119,7 +104,7 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
         oldWidget.look == widget.look) {
       return;
     }
-    if (_reduceMotion) return;
+    if (_viewModel.reduceMotion) return;
 
     if (widget.mood == NsMascotMood.celebrate ||
         widget.mood == NsMascotMood.excited) {
@@ -135,27 +120,11 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _idleTimer?.cancel();
+    _viewModel.dispose();
     _intro.dispose();
     _react.dispose();
     _idle.dispose();
     super.dispose();
-  }
-
-  void _scheduleIdle({Duration delay = const Duration(milliseconds: 1300)}) {
-    _idleTimer?.cancel();
-    if (!mounted || _reduceMotion) return;
-    _idleTimer = Timer(delay, () {
-      if (!mounted || _reduceMotion) return;
-      _idleCycles++;
-      _idle.forward(from: 0);
-    });
-  }
-
-  double _pulse(double t, double start, double end) {
-    if (t <= start || t >= end) return 0;
-    final progress = (t - start) / (end - start);
-    return math.sin(progress * math.pi);
   }
 
   @override
@@ -164,64 +133,30 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
       child: AnimatedBuilder(
         animation: Listenable.merge([_intro, _react, _idle]),
         builder: (context, _) {
-          final entrance = Curves.easeOutBack.transform(
-            _intro.value.clamp(0.0, 1.0),
-          );
-          final react = math.sin(_react.value * math.pi);
-          final idle = _idle.value;
-          final phase = idle * math.pi * 2;
-          final reduce = _reduceMotion;
-
           final mood = widget.mood;
-          final angry = mood == NsMascotMood.angry;
-          final sleepy = mood == NsMascotMood.sleepy;
           final excited = mood == NsMascotMood.excited;
-          final celebrationMood =
-              mood == NsMascotMood.celebrate || excited;
-
-          final breathe = reduce
-              ? 0.0
-              : math.sin(phase) * (sleepy ? 1.5 : 1.0);
-          final sway = reduce
-              ? 0.0
-              : math.sin(phase) * (sleepy ? 0.016 : 0.024);
-          final scarfSway = reduce ? 0.0 : math.sin(phase + 0.9);
-          final blink = reduce || sleepy
-              ? 0.0
-              : math.max(_pulse(idle, 0.18, 0.225), _pulse(idle, 0.63, 0.665));
-          final earTwitch = reduce ? 0.0 : _pulse(idle, 0.44, 0.49);
-          final idleWave = (!reduce && (_idleCycles - 1) % 3 == 0)
-              ? _pulse(idle, 0.76, 0.92)
-              : 0.0;
-          final wave = reduce
-              ? (widget.wave ? 0.9 : 0.0)
-              : (angry || sleepy
-                    ? 0.0
-                    : (widget.wave
-                          ? math.sin(phase * 2) * 0.45 + react * 0.9
-                          : idleWave * 0.9 + react * 0.35));
-          final celebrate = reduce
-              ? (celebrationMood ? 1.0 : 0.0)
-              : (celebrationMood ? math.max(react, idleWave * 0.7) : 0.0);
-          final bounce = react * (excited ? 4.5 : 3) + celebrate * 1.5;
-          // An angry huff shakes the whole yeti, fading as the reaction ends.
-          final tremble = (!reduce && angry)
-              ? math.sin(_react.value * math.pi * 18) *
-                    math.sin(_react.value * math.pi) *
-                    0.012
-              : 0.0;
-          final scale = (0.82 + 0.18 * entrance) * (1 + react * 0.02);
+          final motion = _viewModel.resolveMotion(
+            intro: _intro.value,
+            react: _react.value,
+            idle: _idle.value,
+            angry: mood == NsMascotMood.angry,
+            sleepy: mood == NsMascotMood.sleepy,
+            excited: excited,
+            celebrationMood:
+                mood == NsMascotMood.celebrate || excited,
+            waveRequested: widget.wave,
+          );
 
           return FadeTransition(
             opacity: _intro,
             child: Transform.translate(
               offset: Offset(
-                tremble * widget.size,
-                (1 - entrance) * 14 - bounce,
+                motion.tremble * widget.size,
+                (1 - motion.entrance) * 14 - motion.bounce,
               ),
               child: Transform.scale(
-                scaleX: scale * (1 - breathe * 0.006),
-                scaleY: scale * (1 + breathe * 0.012),
+                scaleX: motion.scale * (1 - motion.breathe * 0.006),
+                scaleY: motion.scale * (1 + motion.breathe * 0.012),
                 alignment: Alignment.bottomCenter,
                 child: SizedBox(
                   width: widget.size,
@@ -233,17 +168,15 @@ class _NsMascotState extends State<NsMascot> with TickerProviderStateMixin {
                       painter: _MascotPainter(
                         mood: widget.mood,
                         look: widget.look,
-                        blink: blink,
-                        wave: wave,
-                        celebrate: celebrate,
-                        breathe: breathe,
-                        sway: sway,
-                        earTwitch: earTwitch,
-                        scarfSway: scarfSway,
-                        reaction: reduce
-                            ? (celebrationMood ? 1.0 : 0.0)
-                            : _react.value,
-                        idlePhase: idle,
+                        blink: motion.blink,
+                        wave: motion.wave,
+                        celebrate: motion.celebrate,
+                        breathe: motion.breathe,
+                        sway: motion.sway,
+                        earTwitch: motion.earTwitch,
+                        scarfSway: motion.scarfSway,
+                        reaction: motion.reaction,
+                        idlePhase: motion.idlePhase,
                       ),
                     ),
                   ),

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_otp_input_view_model.dart';
 
 /// 6-box dedicated OTP input with auto-advance, paste support, and auto-submit.
 class NsOtpInput extends StatefulWidget {
@@ -29,145 +30,42 @@ class NsOtpInput extends StatefulWidget {
 }
 
 class _NsOtpInputState extends State<NsOtpInput> {
-  late final List<TextEditingController> _boxControllers = List.generate(
-    widget.length,
-    (_) => TextEditingController(),
-  );
-  late final List<FocusNode> _focusNodes = List.generate(
-    widget.length,
-    (index) => FocusNode(
-      onKeyEvent: (node, event) => _handleKeyEvent(index, event),
-    ),
-  );
-
-  bool _syncing = false;
-  int _focusedIndex = -1;
+  late final NsOtpInputViewModel _viewModel;
 
   @override
   void initState() {
     super.initState();
-    _syncFromParent();
-    widget.controller.addListener(_syncFromParent);
-    for (var i = 0; i < widget.length; i++) {
-      final index = i;
-      _focusNodes[index].addListener(() {
-        if (!mounted) return;
-        setState(() {
-          _focusedIndex = _focusNodes[index].hasFocus
-              ? index
-              : (_focusNodes.indexWhere((n) => n.hasFocus));
-        });
-      });
-    }
+    _viewModel = NsOtpInputViewModel(
+      controller: widget.controller,
+      length: widget.length,
+      onCompleted: widget.onCompleted,
+      onChanged: widget.onChanged,
+    );
   }
 
   @override
   void didUpdateWidget(covariant NsOtpInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_syncFromParent);
-      widget.controller.addListener(_syncFromParent);
-      _syncFromParent();
+      _viewModel.attachController(widget.controller);
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncFromParent);
-    for (final c in _boxControllers) {
-      c.dispose();
-    }
-    for (final f in _focusNodes) {
-      f.dispose();
-    }
+    _viewModel.dispose();
     super.dispose();
-  }
-
-  void _syncFromParent() {
-    if (_syncing) return;
-    final digits = widget.controller.text.replaceAll(RegExp(r'\D'), '');
-    for (var i = 0; i < widget.length; i++) {
-      final ch = i < digits.length ? digits[i] : '';
-      if (_boxControllers[i].text != ch) {
-        _boxControllers[i].text = ch;
-      }
-    }
-    if (mounted) setState(() {});
-  }
-
-  void _commitToParent() {
-    _syncing = true;
-    final combined = _boxControllers.map((c) => c.text).join();
-    widget.controller.value = TextEditingValue(
-      text: combined,
-      selection: TextSelection.collapsed(offset: combined.length),
-    );
-    _syncing = false;
-    widget.onChanged?.call(combined);
-    if (combined.length == widget.length) {
-      widget.onCompleted?.call(combined);
-    }
-  }
-
-  KeyEventResult _handleKeyEvent(int index, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.backspace &&
-        _boxControllers[index].text.isEmpty &&
-        index > 0) {
-      _boxControllers[index - 1].clear();
-      _focusNodes[index - 1].requestFocus();
-      _commitToParent();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  void _handleChanged(int index, String value) {
-    final digits = value.replaceAll(RegExp(r'\D'), '');
-    if (digits.length > 1) {
-      // Handle pasting an entire code into any box.
-      final clipped = digits.substring(
-        0,
-        digits.length.clamp(0, widget.length),
-      );
-      for (var i = 0; i < widget.length; i++) {
-        _boxControllers[i].text = i < clipped.length ? clipped[i] : '';
-      }
-      final nextFocus = clipped.length.clamp(0, widget.length - 1);
-      if (clipped.length >= widget.length) {
-        _focusNodes[widget.length - 1].unfocus();
-      } else {
-        _focusNodes[nextFocus].requestFocus();
-      }
-      HapticFeedback.selectionClick();
-      _commitToParent();
-      setState(() {});
-      return;
-    }
-
-    if (digits.isEmpty) {
-      _boxControllers[index].clear();
-      _commitToParent();
-      setState(() {});
-      return;
-    }
-
-    _boxControllers[index].value = TextEditingValue(
-      text: digits,
-      selection: const TextSelection.collapsed(offset: 1),
-    );
-    HapticFeedback.selectionClick();
-    if (index < widget.length - 1) {
-      _focusNodes[index + 1].requestFocus();
-    } else {
-      _focusNodes[index].unfocus();
-    }
-    _commitToParent();
-    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
 
@@ -178,16 +76,16 @@ class _NsOtpInputState extends State<NsOtpInput> {
           Expanded(
             child: _OtpDigitBox(
               key: Key('otp-box-$i'),
-              controller: _boxControllers[i],
-              focusNode: _focusNodes[i],
+              controller: _viewModel.boxControllers[i],
+              focusNode: _viewModel.focusNodes[i],
               enabled: widget.enabled,
               autofocus: widget.autofocus && i == 0,
-              focused: _focusedIndex == i,
-              filled: _boxControllers[i].text.isNotEmpty,
+              focused: _viewModel.focusedIndex == i,
+              filled: _viewModel.isFilled(i),
               hasError: widget.hasError,
               tokens: tokens,
               primary: scheme.primary,
-              onChanged: (val) => _handleChanged(i, val),
+              onChanged: (val) => _viewModel.handleChanged(i, val),
             ),
           ),
         ],

@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
 
 import '../data/wards_catalog.dart';
+import '../features/home/view_models/home_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/citizen_location.dart';
@@ -17,9 +16,6 @@ import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
 import '../services/profile_service.dart';
-import '../services/report_service.dart';
-import '../services/session_service.dart';
-import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
@@ -47,7 +43,7 @@ import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
 /// destinations in a bottom bar; only Home is available for now.
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
     this.locationService = const LocationService(),
@@ -66,54 +62,50 @@ class HomeScreen extends StatefulWidget {
   final bool showRememberMePrompt;
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<HomeViewModel>(
+      create: (_) => HomeViewModel(
+        locationService: locationService,
+        authService: authService,
+        initialName: initialName,
+        initialEmail: initialEmail,
+      )..start(),
+      child: _HomeView(showRememberMePrompt: showRememberMePrompt),
+    );
+  }
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  final _updateService = UpdateService();
+class _HomeView extends StatefulWidget {
+  const _HomeView({required this.showRememberMePrompt});
 
-  String? _name;
-  String? _email;
-  String? _version;
-  CitizenLocation? _location;
-  CitizenAvatarColor _avatarColor = CitizenAvatarColor.fallback;
-  bool _avatarLoaded = false;
-  bool _locating = false;
-  bool _locationAsked = false;
-  bool _checkingForUpdate = false;
+  final bool showRememberMePrompt;
 
-  /// Set once the profile dialog has answered the remember-me question, so the
-  /// standalone remember-me popup is not shown a second time.
-  bool _rememberAnsweredInProfile = false;
-  bool _rememberFromProfile = false;
+  @override
+  State<_HomeView> createState() => _HomeViewState();
+}
 
+class _HomeViewState extends State<_HomeView> {
   @override
   void initState() {
     super.initState();
-    // Send anything filed while offline as soon as the app is back.
-    unawaited(ReportService.instance.flushPending());
-    _name = widget.initialName;
-    _email = widget.initialEmail;
-    _loadProfile();
-    ProfileService.instance.loadProfile(fallbackName: widget.initialName);
-    _loadVersion();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _maybeCompleteProfile();
+      final vm = context.read<HomeViewModel>();
+      await _maybeCompleteProfile(vm);
       if (!mounted) return;
 
       // Citizens who did not see the profile dialog are asked about remembering
       // right away; waiting behind the ward prompt made the notification feel
       // like it arrived late.
-      if (widget.showRememberMePrompt && !_rememberAnsweredInProfile) {
-        await _maybePromptRememberMe();
+      if (widget.showRememberMePrompt && !vm.rememberAnsweredInProfile) {
+        await _maybePromptRememberMe(vm);
         if (!mounted) return;
       }
 
       // Ask for the ward only once the profile is done, so the system location
       // prompt never appears behind a dialog.
-      await _restoreLocation();
+      await _restoreLocation(vm);
       if (!mounted || !widget.showRememberMePrompt) return;
-      if (_rememberAnsweredInProfile && _rememberFromProfile) {
+      if (vm.rememberAnsweredInProfile && vm.rememberFromProfile) {
         await _offerAppLock();
       }
     });
@@ -122,49 +114,20 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Asks brand-new citizens (and anyone who signed in before the profile
   /// step existed) for the name, unique username and optional phone that the
   /// shortened sign-up no longer collects.
-  Future<void> _maybeCompleteProfile() async {
-    if (!AuthService.isConfigured) return;
-
-    User? user;
-    try {
-      user = FirebaseAuth.instance.currentUser;
-    } catch (_) {
-      return;
-    }
-    if (user == null) return;
-
-    final Map<String, dynamic>? profile;
-    try {
-      profile = await const AuthService().loadCitizenProfile();
-    } catch (_) {
-      // Network or rules failure: do not block the citizen behind a form we
-      // cannot save.
-      return;
-    }
-    if (!mounted) return;
-
-    final name = (profile?['name'] as String?)?.trim() ?? '';
-    final username = (profile?['username'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && username.isNotEmpty) return;
+  Future<void> _maybeCompleteProfile(HomeViewModel vm) async {
+    final request = await vm.loadProfileSetupRequest();
+    if (!mounted || request == null) return;
 
     final result = await showProfileSetupDialog(
       context: context,
-      profile: profile,
+      profile: request.profile,
       onSignOut: _signOut,
     );
     if (!mounted || result == null || result.name.isEmpty) return;
 
     // First-time citizens choose "Remember me" inside this same dialog, so
     // persist it here and keep the separate popup from appearing.
-    _rememberAnsweredInProfile = true;
-    _rememberFromProfile = result.rememberMe;
-    await const SessionService().saveRememberMe(result.rememberMe);
-    if (!result.rememberMe) {
-      await const SessionService().saveAppLock(false);
-    }
-
-    if (!mounted) return;
-    setState(() => _name = result.name);
+    await vm.applyProfileSetup(result.name, result.rememberMe);
   }
 
   /// Offers to protect the remembered session with the device lock once the
@@ -175,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await showAppLockOffer(context: context);
   }
 
-  Future<void> _maybePromptRememberMe() async {
+  Future<void> _maybePromptRememberMe(HomeViewModel vm) async {
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
     final remembered = await showRememberMeNotification(
@@ -186,213 +149,94 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Remember me is now on. Offer the device-lock layer while the choice is
     // still fresh, but never insist: a user can enable it later in Settings.
+    vm.markRememberedFromPrompt();
     await _offerAppLock();
   }
 
-  @override
-  void dispose() {
-    _updateService.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadProfile({bool force = false}) async {
-    if (!AuthService.isConfigured && widget.initialName == null) return;
-    try {
-      String? cachedName;
-      String? cachedEmail;
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        cachedName = prefs.getString('cached_display_name');
-        cachedEmail = prefs.getString('cached_email');
-      } catch (_) {}
-
-      final user = FirebaseAuth.instance.currentUser;
-      var name =
-          widget.initialName ??
-          _name ??
-          cachedName ??
-          user?.displayName?.trim();
-      var email =
-          widget.initialEmail ?? _email ?? cachedEmail ?? user?.email?.trim();
-
-      if (user != null) {
-        if (name == null || name.isEmpty) {
-          try {
-            await user.reload();
-            name = FirebaseAuth.instance.currentUser?.displayName?.trim();
-          } catch (_) {}
-        }
-
-        if (name == null || name.isEmpty || email == null || email.isEmpty) {
-          try {
-            final doc = await FirebaseFirestore.instance
-                .collection('users')
-                .doc(user.uid)
-                .get();
-            final data = doc.data();
-            final docName = data?['name'] as String?;
-            if (docName != null && docName.trim().isNotEmpty) {
-              name = docName.trim();
-            }
-            final docEmail = data?['email'] as String?;
-            if (docEmail != null && docEmail.trim().isNotEmpty) {
-              email = docEmail.trim();
-            }
-          } catch (_) {}
-        }
-      }
-
-      if (user != null && (!_avatarLoaded || force)) {
-        try {
-          final doc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
-          final stored = CitizenAvatarColor.fromKey(doc.data()?['avatarColor']);
-          if (mounted) {
-            setState(() {
-              _avatarColor = stored;
-              _avatarLoaded = true;
-            });
-          }
-        } catch (_) {
-          // Keep the default colour when the profile cannot be read.
-        }
-      }
-
-      if (!mounted) return;
-      if (name != null && name.isNotEmpty) {
-        setState(() {
-          _name = name;
-          if (email != null && email.isNotEmpty) _email = email;
-        });
-      }
-    } catch (_) {
-      // The header simply falls back to the friendly greeting.
-    }
-  }
-
-  Future<void> _loadVersion() async {
-    try {
-      final info = await PackageInfo.fromPlatform();
-      if (!mounted) return;
-      setState(() {
-        _version = info.buildNumber.isEmpty
-            ? info.version
-            : '${info.version} (${info.buildNumber})';
-      });
-    } catch (_) {
-      // Version display is cosmetic; ignore failures (e.g. in tests).
-    }
-  }
-
-  Future<void> _restoreLocation() async {
-    final saved = await const AuthService().loadLocation();
-    if (!mounted) return;
-    if (saved != null) {
-      setState(() => _location = saved);
-      return;
-    }
+  Future<void> _restoreLocation(HomeViewModel vm) async {
+    final saved = await vm.restoreSavedLocation();
+    if (!mounted || saved != null) return;
 
     // Offline demo mode has no profile to store the ward on (and widget tests
     // have no location plugins), so leave the pill as "Set your location".
-    if (!AuthService.isConfigured) return;
+    if (!vm.locationPromptEligible) return;
 
     // Ask once per install: after a decline or a failed read the citizen starts
     // detection from the location pill instead of being prompted every launch.
-    if (_locationAsked) return;
-    if (await const SessionService().loadLocationPrompted()) return;
+    if (await vm.wasLocationPrompted()) return;
     if (!mounted) return;
-    _locationAsked = true;
-    await const SessionService().saveLocationPrompted();
+    await vm.markLocationPrompted();
     if (!mounted) return;
-    await _detectLocation();
+    await _detectLocation(vm);
   }
 
-  Future<void> _detectLocation() async {
-    if (_locating) return;
-    setState(() => _locating = true);
+  Future<void> _detectLocation(HomeViewModel vm) async {
+    if (vm.locating) return;
 
-    CitizenLocation? detected;
-    try {
-      detected = await widget.locationService.detect().timeout(
-        const Duration(seconds: 30),
-      );
-    } on TimeoutException {
-      if (!mounted) return;
-      setState(() => _locating = false);
-      _showMessage(context.l10n.locationTimeout);
-      return;
-    } on LocationFailure catch (error) {
-      if (!mounted) return;
-      setState(() => _locating = false);
-      _showMessage(error.message);
-      // Never leave the citizen stuck: let them pick the ward by hand.
-      await _offerWardPicker();
-      return;
-    } catch (_) {
-      // No platform plugin (widget tests) or an unexpected platform error.
-      if (mounted) setState(() => _locating = false);
-      return;
-    }
-
+    final result = await vm.detectLocation();
     if (!mounted) return;
-    setState(() => _locating = false);
 
-    // The citizen dismissed the system permission prompt.
-    if (detected == null) return;
-    final location = detected;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ConfirmWardDialog(location: location),
-    );
-    if (!mounted) return;
-    if (confirmed != true) {
-      _showMessage(context.l10n.wardNotConfirmed);
-      await _offerWardPicker(
-        initialMunicipality: location.municipality,
-        fix: (latitude: location.latitude, longitude: location.longitude),
-      );
-      return;
+    switch (result) {
+      case LocationDetected(:final location):
+        final confirmed = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _ConfirmWardDialog(location: location),
+        );
+        if (!mounted) return;
+        if (confirmed != true) {
+          _showMessage(context.l10n.wardNotConfirmed);
+          await _offerWardPicker(
+            vm,
+            initialMunicipality: location.municipality,
+            fix: (latitude: location.latitude, longitude: location.longitude),
+          );
+          return;
+        }
+        await _applyLocation(vm, location);
+      case LocationDetectTimedOut():
+        _showMessage(context.l10n.locationTimeout);
+      case LocationDetectFailed(:final message):
+        _showMessage(message);
+        // Never leave the citizen stuck: let them pick the ward by hand.
+        await _offerWardPicker(vm);
+      case LocationDetectDenied():
+      case LocationDetectUnavailable():
+        // No platform plugin (widget tests) or an unexpected platform error.
+        break;
     }
-
-    await _applyLocation(location);
   }
 
   /// Saves a confirmed or hand-picked ward and reports the outcome.
-  Future<void> _applyLocation(CitizenLocation location) async {
-    setState(() => _location = location);
-    final saved = await const AuthService().saveLocation(location);
+  Future<void> _applyLocation(HomeViewModel vm, CitizenLocation location) async {
+    final status = await vm.applyLocation(location);
     if (!mounted) return;
 
     final strings = context.l10n;
-    if (!AuthService.isConfigured) {
-      _showMessage(strings.wardSavedSession);
-    } else if (saved) {
-      _showMessage(strings.wardSavedProfile);
-    } else {
-      _showMessage(strings.wardSyncFailed);
-    }
+    _showMessage(switch (status) {
+      LocationSaveStatus.sessionOnly => strings.wardSavedSession,
+      LocationSaveStatus.saved => strings.wardSavedProfile,
+      LocationSaveStatus.syncFailed => strings.wardSyncFailed,
+    });
   }
 
   /// Manual fallback for reverse geocoders that omit the ward name, which is
   /// common on Nepali addresses. The citizen picks their ward and it is saved
   /// exactly like a detected one.
-  Future<void> _offerWardPicker({
+  Future<void> _offerWardPicker(
+    HomeViewModel vm, {
     String? initialMunicipality,
     ({double latitude, double longitude})? fix,
   }) async {
-    final lastFix = fix ?? await widget.locationService.lastKnownFix();
+    final lastFix = fix ?? await vm.lastKnownFix();
     if (!mounted) return;
     final picked = await showWardPicker(
       context,
-      initialMunicipality: initialMunicipality ?? _location?.municipality,
+      initialMunicipality: initialMunicipality ?? vm.location?.municipality,
       fix: lastFix,
     );
     if (picked == null || !mounted) return;
-    await _applyLocation(picked);
+    await _applyLocation(vm, picked);
   }
 
   void _showMessage(String message) {
@@ -401,55 +245,27 @@ class _HomeScreenState extends State<HomeScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _checkForUpdates() async {
-    if (_checkingForUpdate) return;
-    setState(() => _checkingForUpdate = true);
+  Future<void> _checkForUpdates(HomeViewModel vm) async {
+    if (vm.checkingForUpdate) return;
 
-    try {
-      final update = await _updateService.checkForUpdate(force: true);
-      if (!mounted) return;
+    final result = await vm.checkForUpdates();
+    if (!mounted) return;
 
-      if (update == null) {
+    switch (result) {
+      case UpdateUpToDate():
         _showMessage(context.l10n.upToDate);
-        return;
-      }
-
-      await showUpdateDialog(
-        context: context,
-        update: update,
-        service: _updateService,
-      );
-    } on UpdateException catch (error) {
-      if (mounted) {
-        _showMessage(context.l10n.updateCheckFailed(error.message));
-      }
-    } catch (error) {
-      if (mounted) {
-        _showMessage(context.l10n.updateCheckFailed('$error'));
-      }
-    } finally {
-      if (mounted) setState(() => _checkingForUpdate = false);
+      case UpdateAvailable(:final update):
+        await showUpdateDialog(
+          context: context,
+          update: update,
+          service: vm.updateService,
+        );
+      case UpdateCheckFailed(:final message):
+        _showMessage(context.l10n.updateCheckFailed(message));
     }
   }
 
-  String get _firstName {
-    final name = _name?.trim();
-    if (name == null || name.isEmpty) return context.l10n.neighbour;
-    return name.split(RegExp(r'\s+')).first;
-  }
-
-  String get _initials {
-    final name = _name?.trim();
-    if (name == null || name.isEmpty || name == 'NagarSathi citizen') {
-      return 'NS';
-    }
-    final parts = name.split(RegExp(r'\s+'));
-    if (parts.length == 1) return parts.first.characters.first.toUpperCase();
-    return (parts.first.characters.first + parts.last.characters.first)
-        .toUpperCase();
-  }
-
-  void _onNavSelected(int index) {
+  void _onNavSelected(HomeViewModel vm, int index) {
     switch (index) {
       case 0:
         break;
@@ -458,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case 2:
         _openMap();
       case 3:
-        _openProfile();
+        _openProfile(vm);
       default:
         _comingSoon();
     }
@@ -482,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
       NsPageRoute<void>(
         builder: (_) => FeedScreen(
           onOpenMap: _openMap,
-          onOpenProfile: _openProfile,
+          onOpenProfile: () => _openProfile(context.read<HomeViewModel>()),
         ),
       ),
     );
@@ -494,33 +310,33 @@ class _HomeScreenState extends State<HomeScreen> {
       NsPageRoute<void>(
         builder: (_) => MapScreen(
           onOpenFeed: _openFeed,
-          onOpenProfile: _openProfile,
+          onOpenProfile: () => _openProfile(context.read<HomeViewModel>()),
         ),
       ),
     );
   }
 
-  Future<void> _openProfile() async {
+  Future<void> _openProfile(HomeViewModel vm) async {
     HapticFeedback.selectionClick();
     await Navigator.of(context).push(
       NsPageRoute<void>(
         builder: (_) => CitizenProfileScreen(
-          initialName: _name,
-          onOpenAccountMenu: _showAccountSheet,
+          initialName: vm.name,
+          onOpenAccountMenu: () => _showAccountSheet(vm),
           onOpenFeed: _openFeed,
           onProfileChanged: (name) {
-            if (mounted) setState(() => _name = name);
+            vm.updateName(name);
           },
         ),
       ),
     );
     if (!mounted) return;
-    await _loadProfile(force: true);
+    await vm.loadProfile(force: true);
   }
 
-  Future<void> _showAccountSheet() async {
+  Future<void> _showAccountSheet(HomeViewModel vm) async {
     HapticFeedback.selectionClick();
-    await _loadProfile();
+    await vm.loadProfile();
     if (!mounted) return;
 
     User? user;
@@ -533,10 +349,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final liveProfile = ProfileService.instance.notifier.value;
     final liveName = liveProfile?.displayName.trim();
+    final vmName = vm.name?.trim();
     final displayName = (liveName != null && liveName.isNotEmpty)
         ? liveName
-        : (_name != null && _name!.trim().isNotEmpty)
-        ? _name!.trim()
+        : (vmName != null && vmName.isNotEmpty)
+        ? vmName
         : (user?.displayName?.trim().isNotEmpty == true
               ? user!.displayName!.trim()
               : 'NagarSathi citizen');
@@ -555,24 +372,26 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) => _AccountSheet(
         name: displayName,
         email: context.l10n.citizenAccount,
-        initials: _initials,
-        avatarColor: _avatarColor,
+        initials: vm.initials,
+        avatarColor: vm.avatarColor,
         profile: liveProfile,
-        version: _version,
+        version: vm.version,
         onSignOut: () {
           Navigator.of(sheetContext).pop();
           _signOut();
         },
-        checkingForUpdate: _checkingForUpdate,
+        checkingForUpdate: vm.checkingForUpdate,
         onCheckForUpdates: () {
           Navigator.of(sheetContext).pop();
-          _checkForUpdates();
+          _checkForUpdates(vm);
         },
         onOpenSettings: () {
           Navigator.of(sheetContext).pop();
           Navigator.of(context).push(
             NsPageRoute<void>(
-              builder: (_) => SettingsScreen(authService: widget.authService),
+              builder: (_) => SettingsScreen(
+                authService: context.read<HomeViewModel>().authService,
+              ),
             ),
           );
         },
@@ -581,9 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _signOut() async {
-    await widget.authService.signOut();
-    await const SessionService().saveRememberMe(false);
-    await const SessionService().saveAppLock(false);
+    await context.read<HomeViewModel>().signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
@@ -597,21 +414,23 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
+    final vm = context.watch<HomeViewModel>();
+
     return ValueListenableBuilder<UserProfile?>(
       valueListenable: ProfileService.instance.notifier,
       builder: (context, profile, _) {
-        final savedHomeWard = profile?.homeWard ?? _location?.ward;
+        final savedHomeWard = profile?.homeWard ?? vm.location?.ward;
         final wardLabel = savedHomeWard != null
             ? (WardsCatalog.byNumber(savedHomeWard)?.shortLabel ??
                   'Ward $savedHomeWard')
             : null;
         final locationLabel =
-            _location?.label ?? wardLabel ?? strings.setYourLocation;
+            vm.location?.label ?? wardLabel ?? strings.setYourLocation;
 
         return Scaffold(
           bottomNavigationBar: NsBottomNav(
             activeIndex: 0,
-            onSelect: _onNavSelected,
+            onSelect: (index) => _onNavSelected(vm, index),
           ),
           body: NsBackground(
             ambientGlow: true,
@@ -629,26 +448,28 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _buildTopBar(profile),
+                          _buildTopBar(vm, profile),
                           const SizedBox(height: 26),
-                          _buildGreeting(profile),
+                          _buildGreeting(vm, profile),
                           const SizedBox(height: 14),
                           Align(
                             alignment: Alignment.centerLeft,
                             child: _LocationPill(
                               label: locationLabel,
-                              locating: _locating,
-                              onTap: _locating ? null : _detectLocation,
+                              locating: vm.locating,
+                              onTap: vm.locating
+                                  ? null
+                                  : () => _detectLocation(vm),
                             ),
                           ),
                           const SizedBox(height: 20),
-                          _ReportHero(onTap: () => _openReportWizard()),
+                          _ReportHero(onTap: () => _openReportWizard(vm)),
                           const SizedBox(height: 26),
                           _SectionTitle(strings.reportInOneTap),
                           const SizedBox(height: 12),
                           _CategoryRow(
                             onSelect: (category) =>
-                                _openReportWizard(category: category),
+                                _openReportWizard(vm, category: category),
                           ),
                           const SizedBox(height: 26),
                           _SectionTitle(
@@ -662,14 +483,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           _ReportList(
                             homeWard: savedHomeWard,
                             profile: profile,
-                            onTapReport: _openReportDetail,
+                            onTapReport: (report) =>
+                                _openReportDetail(vm, report),
                           ),
                           const SizedBox(height: 18),
                           Center(
                             child: Text(
-                              _version == null
+                              vm.version == null
                                   ? strings.appTagline
-                                  : strings.versionText(_version!),
+                                  : strings.versionText(vm.version!),
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -693,25 +515,29 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Opens the guided report wizard, optionally with a category already picked
   /// from the home feed. The ward comes from the confirmed location or profile,
   /// so the report is routed without asking again.
-  Future<void> _openReportWizard({ReportCategory? category}) async {
+  Future<void> _openReportWizard(
+    HomeViewModel vm, {
+    ReportCategory? category,
+  }) async {
     HapticFeedback.selectionClick();
     final profile = ProfileService.instance.notifier.value;
+    final location = vm.location;
     await Navigator.of(context).push<bool>(
       NsPageRoute<bool>(
         builder: (_) => ReportIssueScreen(
           initialCategory: category == null
               ? null
               : IssueCategory.fromReportCategory(category),
-          ward: _location?.ward ?? profile?.homeWard,
-          municipality: _location?.municipality,
-          latitude: _location?.latitude,
-          longitude: _location?.longitude,
+          ward: location?.ward ?? profile?.homeWard,
+          municipality: location?.municipality,
+          latitude: location?.latitude,
+          longitude: location?.longitude,
         ),
       ),
     );
   }
 
-  void _openReportDetail(_CommunityReport report) {
+  void _openReportDetail(HomeViewModel vm, _CommunityReport report) {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
@@ -725,7 +551,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildTopBar([UserProfile? profile]) {
+  Widget _buildTopBar(HomeViewModel vm, [UserProfile? profile]) {
     final tokens = NsColors.of(context);
 
     return Row(
@@ -754,22 +580,22 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(width: 8),
         _AvatarButton(
           key: const Key('home-avatar'),
-          initials: _initials,
-          color: _avatarColor,
+          initials: vm.initials,
+          color: vm.avatarColor,
           profile: profile,
-          onTap: _showAccountSheet,
+          onTap: () => _showAccountSheet(vm),
         ),
       ],
     );
   }
 
-  Widget _buildGreeting([UserProfile? profile]) {
+  Widget _buildGreeting(HomeViewModel vm, [UserProfile? profile]) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     final liveName = profile?.displayName.trim();
     final firstName = (liveName != null && liveName.isNotEmpty)
         ? liveName.split(RegExp(r'\s+')).first
-        : _firstName;
+        : vm.firstNameOr(strings.neighbour);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -828,7 +654,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
 class _LocationPill extends StatelessWidget {
   const _LocationPill({
     required this.label,

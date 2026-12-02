@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_text_field_view_model.dart';
 
 /// Sleek soft-filled rounded-14 input with glowing focus halo and status chip.
 class NsTextField extends StatefulWidget {
@@ -61,8 +62,9 @@ class NsTextField extends StatefulWidget {
 class _NsTextFieldState extends State<NsTextField> {
   late FocusNode _focusNode;
   late bool _ownsFocusNode;
-  late bool _obscured = widget.obscureText;
-  bool _focused = false;
+  late final NsTextFieldViewModel _viewModel = NsTextFieldViewModel(
+    obscureText: widget.obscureText,
+  );
 
   @override
   void initState() {
@@ -81,18 +83,19 @@ class _NsTextFieldState extends State<NsTextField> {
       _ownsFocusNode = widget.focusNode == null;
       _focusNode = widget.focusNode ?? FocusNode();
       _focusNode.addListener(_handleFocus);
-      _focused = _focusNode.hasFocus;
+      _viewModel.setFocused(_focusNode.hasFocus);
     }
   }
 
   void _handleFocus() {
     if (!mounted) return;
-    setState(() => _focused = _focusNode.hasFocus);
+    _viewModel.setFocused(_focusNode.hasFocus);
     widget.onFocusChange?.call(_focusNode.hasFocus);
   }
 
   @override
   void dispose() {
+    _viewModel.dispose();
     _focusNode.removeListener(_handleFocus);
     if (_ownsFocusNode) _focusNode.dispose();
     super.dispose();
@@ -100,10 +103,19 @@ class _NsTextFieldState extends State<NsTextField> {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
+    final focused = _viewModel.focused;
+    final obscured = _viewModel.obscured;
 
-    final fillColor = _focused ? tokens.mint : tokens.surface;
+    final fillColor = focused ? tokens.mint : tokens.surface;
 
     const radius = BorderRadius.all(Radius.circular(14));
     final idleBorder = OutlineInputBorder(
@@ -132,7 +144,7 @@ class _NsTextFieldState extends State<NsTextField> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
-                    color: _focused ? tokens.accentText : tokens.heading,
+                    color: focused ? tokens.accentText : tokens.heading,
                     letterSpacing: 0.15,
                   ),
                 ),
@@ -147,7 +159,7 @@ class _NsTextFieldState extends State<NsTextField> {
         DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: radius,
-            boxShadow: _focused
+            boxShadow: focused
                 ? [
                     BoxShadow(
                       color: scheme.primary.withValues(alpha: 0.15),
@@ -161,7 +173,7 @@ class _NsTextFieldState extends State<NsTextField> {
             controller: widget.controller,
             focusNode: _focusNode,
             enabled: widget.enabled,
-            obscureText: _obscured,
+            obscureText: obscured,
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,
             textCapitalization: widget.textCapitalization,
@@ -208,22 +220,21 @@ class _NsTextFieldState extends State<NsTextField> {
                   : Icon(
                       widget.icon,
                       size: 19,
-                      color: _focused ? tokens.accentText : tokens.muted,
+                      color: focused ? tokens.accentText : tokens.muted,
                     ),
               suffixIcon:
                   widget.suffix ??
                   (widget.obscureText
                       ? IconButton(
-                          onPressed: () =>
-                              setState(() => _obscured = !_obscured),
+                          onPressed: _viewModel.toggleObscured,
                           icon: Icon(
-                            _obscured
+                            obscured
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
                             size: 19,
                             color: tokens.muted,
                           ),
-                          tooltip: _obscured
+                          tooltip: obscured
                               ? 'Show password'
                               : 'Hide password',
                           splashRadius: 18,

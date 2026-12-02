@@ -1,18 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:crop_your_image/crop_your_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
-
-/// Longest edge kept for a cropped avatar. The editor crops at the original
-/// resolution, so a 12 MP photo would otherwise become a multi-megabyte PNG.
-const int _avatarMaxEdge = 1024;
+import 'view_models/ns_avatar_photo_view_model.dart';
 
 /// Lets the citizen choose a photo from the gallery or camera, validates it
 /// (JPEG/PNG/WebP up to 5 MB) and returns the square-cropped bytes.
@@ -134,36 +128,28 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
   static const _panelColor = Color(0xFF0F2C1E);
 
   final _cropController = CropController();
-  CropStatus _status = CropStatus.nothing;
-  bool _saving = false;
+  final AvatarCropViewModel _viewModel = AvatarCropViewModel();
 
-  /// Bumped to rebuild [Crop], which restores the centred zoom-to-cover view.
-  int _resetToken = 0;
-
-  bool get _ready => _status == CropStatus.ready;
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
   void _onStatusChanged(CropStatus status) {
-    if (!mounted || status == _status) return;
-    // `cropping` is handled by [_saving]; ignore it so the spinner stays on
-    // until the result is prepared and the page pops.
-    if (status == CropStatus.cropping) return;
-    setState(() => _status = status);
+    if (!mounted) return;
+    _viewModel.onStatusChanged(status);
   }
 
   void _crop() {
-    if (!_ready || _saving) return;
+    if (!_viewModel.beginCrop()) return;
     HapticFeedback.lightImpact();
-    setState(() => _saving = true);
     _cropController.crop();
   }
 
   void _reset() {
-    if (!_ready || _saving) return;
+    if (!_viewModel.reset()) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _resetToken++;
-      _status = CropStatus.nothing;
-    });
   }
 
   Future<void> _onCropped(CropResult result) async {
@@ -171,7 +157,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
       case CropSuccess(:final croppedImage):
         Uint8List prepared;
         try {
-          prepared = await compute(_prepareAvatarBytes, croppedImage);
+          prepared = await compute(prepareAvatarBytes, croppedImage);
         } catch (_) {
           prepared = croppedImage;
         }
@@ -179,7 +165,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
         Navigator.of(context).pop(prepared);
       case CropFailure():
         if (!mounted) return;
-        setState(() => _saving = false);
+        _viewModel.failCrop();
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
           ..showSnackBar(
@@ -192,6 +178,13 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     return Scaffold(
       backgroundColor: _pageColor,
       body: SafeArea(
@@ -203,7 +196,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
                 fit: StackFit.expand,
                 children: [
                   Crop(
-                    key: ValueKey(_resetToken),
+                    key: ValueKey(_viewModel.resetToken),
                     controller: _cropController,
                     image: widget.imageBytes,
                     withCircleUi: true,
@@ -221,7 +214,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
                     overlayBuilder: (_, _) =>
                         const CustomPaint(painter: _CropRingPainter()),
                   ),
-                  if (_saving) const _CroppingOverlay(),
+                  if (_viewModel.saving) const _CroppingOverlay(),
                 ],
               ),
             ),
@@ -240,7 +233,9 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
           _CircleIconButton(
             icon: Icons.close_rounded,
             label: 'Cancel cropping',
-            onTap: _saving ? null : () => Navigator.of(context).pop(),
+            onTap: _viewModel.saving
+                ? null
+                : () => Navigator.of(context).pop(),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -270,8 +265,8 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
           ),
           const SizedBox(width: 12),
           _SaveButton(
-            enabled: _ready && !_saving,
-            loading: _saving,
+            enabled: _viewModel.ready && !_viewModel.saving,
+            loading: _viewModel.saving,
             onTap: _crop,
           ),
         ],
@@ -280,7 +275,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
   }
 
   Widget _buildFooter() {
-    final canReset = _ready && !_saving;
+    final canReset = _viewModel.ready && !_viewModel.saving;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
@@ -358,25 +353,6 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
       ),
     );
   }
-}
-
-/// Encodes the cropped square as PNG again, capped at [_avatarMaxEdge] px so
-/// the upload stays small (and the 5 MB limit is never hit by the crop).
-Uint8List _prepareAvatarBytes(Uint8List croppedPng) {
-  final decoded = img.decodePng(croppedPng) ?? img.decodeImage(croppedPng);
-  if (decoded == null) return croppedPng;
-
-  final longest = math.max(decoded.width, decoded.height);
-  if (longest <= _avatarMaxEdge) return croppedPng;
-
-  final scale = _avatarMaxEdge / longest;
-  final resized = img.copyResize(
-    decoded,
-    width: math.max(1, (decoded.width * scale).round()),
-    height: math.max(1, (decoded.height * scale).round()),
-    interpolation: img.Interpolation.average,
-  );
-  return img.encodePng(resized);
 }
 
 /// A framed source option in the picker sheet.

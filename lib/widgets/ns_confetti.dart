@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import 'view_models/ns_confetti_view_model.dart';
 
 /// One-shot confetti burst for successful actions.
 class NsConfetti extends StatefulWidget {
@@ -21,37 +21,10 @@ class _NsConfettiState extends State<NsConfetti>
     vsync: this,
     duration: const Duration(milliseconds: 1500),
   );
-  late final List<_ConfettiPiece> _pieces = _buildPieces();
+  late final NsConfettiViewModel _viewModel = NsConfettiViewModel(
+    pieces: widget.pieces,
+  );
   bool _started = false;
-
-  static const _colors = [
-    AppColors.primary,
-    AppColors.primaryLight,
-    AppColors.sun,
-    AppColors.sky,
-    AppColors.blush,
-    AppColors.forest,
-    Colors.white,
-  ];
-
-  List<_ConfettiPiece> _buildPieces() {
-    final random = math.Random(21);
-    return List.generate(widget.pieces, (index) {
-      return _ConfettiPiece(
-        startX: 0.5 + (random.nextDouble() - 0.5) * 0.18,
-        startY: 0.44 + (random.nextDouble() - 0.5) * 0.08,
-        angle: -math.pi / 2 + (random.nextDouble() - 0.5) * 2.3,
-        speed: 0.55 + random.nextDouble() * 0.75,
-        width: 7 + random.nextDouble() * 7,
-        height: 10 + random.nextDouble() * 10,
-        rotation: random.nextDouble() * math.pi,
-        spin: (random.nextDouble() - 0.5) * 14,
-        phase: random.nextDouble() * math.pi * 2,
-        color: _colors[index % _colors.length],
-        circle: index % 4 == 0,
-      );
-    });
-  }
 
   @override
   void didChangeDependencies() {
@@ -87,7 +60,7 @@ class _NsConfettiState extends State<NsConfetti>
           builder: (context, _) {
             return CustomPaint(
               painter: _ConfettiPainter(
-                pieces: _pieces,
+                pieces: _viewModel.particles,
                 progress: _controller.value,
               ),
               size: Size.infinite,
@@ -99,38 +72,10 @@ class _NsConfettiState extends State<NsConfetti>
   }
 }
 
-class _ConfettiPiece {
-  const _ConfettiPiece({
-    required this.startX,
-    required this.startY,
-    required this.angle,
-    required this.speed,
-    required this.width,
-    required this.height,
-    required this.rotation,
-    required this.spin,
-    required this.phase,
-    required this.color,
-    required this.circle,
-  });
-
-  final double startX;
-  final double startY;
-  final double angle;
-  final double speed;
-  final double width;
-  final double height;
-  final double rotation;
-  final double spin;
-  final double phase;
-  final Color color;
-  final bool circle;
-}
-
 class _ConfettiPainter extends CustomPainter {
   const _ConfettiPainter({required this.pieces, required this.progress});
 
-  final List<_ConfettiPiece> pieces;
+  final List<NsConfettiPiece> pieces;
   final double progress;
 
   @override

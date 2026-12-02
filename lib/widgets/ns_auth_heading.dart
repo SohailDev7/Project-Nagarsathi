@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 import 'ns_mascot.dart';
 import 'ns_speech_bubble.dart';
+import 'view_models/ns_auth_heading_view_model.dart';
 
 /// Shared hero flight shuttle so text styles never flash yellow underlines.
 Widget nsHeroShuttle(
@@ -61,12 +62,11 @@ class NsAuthHeading extends StatelessWidget {
             child: rawMascot,
           );
 
-    final tone = switch (mood) {
-      NsMascotMood.sad || NsMascotMood.angry => NsSpeechTone.error,
-      NsMascotMood.celebrate || NsMascotMood.excited => NsSpeechTone.success,
-      NsMascotMood.curious || NsMascotMood.sleepy => NsSpeechTone.info,
-      _ => NsSpeechTone.neutral,
-    };
+    final viewModel = NsAuthHeadingViewModel(
+      mood: mood,
+      mascotOnRight: mascotOnRight,
+    );
+    final tone = viewModel.tone;
 
     final copy = Expanded(
       child: Column(

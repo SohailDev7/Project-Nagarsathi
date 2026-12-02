@@ -1,12 +1,12 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../models/app_update.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import 'ns_logo.dart';
 import 'ns_primary_button.dart';
+import 'view_models/update_dialog_view_model.dart';
 
 /// How long the user must press and hold outside the sheet to cancel.
 const _holdToCancelDuration = Duration(seconds: 3);
@@ -40,18 +40,33 @@ Future<void> showUpdateDialog({
   );
 }
 
-class UpdateDialog extends StatefulWidget {
+class UpdateDialog extends StatelessWidget {
   const UpdateDialog({super.key, required this.update, required this.service});
 
   final AppUpdate update;
   final UpdateService service;
 
   @override
-  State<UpdateDialog> createState() => _UpdateDialogState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<UpdateDialogViewModel>(
+      create: (_) =>
+          UpdateDialogViewModel(update: update, service: service)..start(),
+      child: const _UpdateDialogView(),
+    );
+  }
 }
 
-class _UpdateDialogState extends State<UpdateDialog>
+class _UpdateDialogView extends StatefulWidget {
+  const _UpdateDialogView();
+
+  @override
+  State<_UpdateDialogView> createState() => _UpdateDialogViewState();
+}
+
+class _UpdateDialogViewState extends State<_UpdateDialogView>
     with SingleTickerProviderStateMixin {
+  late final UpdateDialogViewModel _viewModel;
+
   /// Drives the press-and-hold timer for the tap-outside gesture.
   late final AnimationController _hold =
       AnimationController(vsync: this, duration: _holdToCancelDuration)
@@ -59,34 +74,11 @@ class _UpdateDialogState extends State<UpdateDialog>
           if (status == AnimationStatus.completed) _cancelUpdate();
         });
 
-  bool _downloading = false;
-  double _progress = 0;
-  String? _error;
-  String? _apkPath;
-  bool _installerOpened = false;
-  bool _readyFromBackground = false;
-
-  AppUpdate get _update => widget.update;
-
   @override
   void initState() {
     super.initState();
-    unawaited(_reuseBackgroundDownload());
+    _viewModel = context.read<UpdateDialogViewModel>();
   }
-
-  /// Uses an APK the periodic background job already downloaded, so the
-  /// citizen goes straight to the installer.
-  Future<void> _reuseBackgroundDownload() async {
-    final path = await widget.service.downloadedApkFor(_update);
-    if (!mounted || path == null) return;
-    setState(() {
-      _apkPath = path;
-      _readyFromBackground = true;
-    });
-  }
-
-  /// Required updates cannot be dismissed, so no hold gesture is offered.
-  bool get _canHoldToCancel => !_update.isPriority;
 
   @override
   void dispose() {
@@ -95,91 +87,27 @@ class _UpdateDialogState extends State<UpdateDialog>
   }
 
   Future<void> _updateNow() async {
-    setState(() {
-      _downloading = true;
-      _progress = 0;
-      _error = null;
-      _installerOpened = false;
-    });
-
-    try {
-      var path = _apkPath;
-      if (path == null) {
-        path = await widget.service.downloadApk(
-          _update,
-          onProgress: (progress) {
-            if (mounted) setState(() => _progress = progress);
-          },
-        );
-        if (!mounted) return;
-        _apkPath = path;
-      }
-
-      await widget.service.installApk(path);
-      if (!mounted) return;
-
-      setState(() {
-        _downloading = false;
-        _installerOpened = true;
-      });
-
-      if (!_update.isPriority) Navigator.of(context).pop();
-    } on UpdateCancelled {
-      if (!mounted) return;
-      setState(() {
-        _downloading = false;
-        _progress = 0;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _downloading = false;
-        _error = error.toString();
-      });
-    }
+    final outcome = await _viewModel.updateNow();
+    if (!mounted || outcome != UpdateDownloadOutcome.installed) return;
+    if (!_viewModel.update.isPriority) Navigator.of(context).pop();
   }
 
-  Future<void> _openInstaller() async {
-    final path = _apkPath;
-    if (path == null) return;
-    try {
-      await widget.service.installApk(path);
-      if (!mounted) return;
-      setState(() {
-        _installerOpened = true;
-        _error = null;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _installerOpened = false;
-        _error = error.toString();
-      });
-    }
-  }
+  Future<void> _openInstaller() => _viewModel.openInstaller();
 
   Future<void> _later() async {
-    await widget.service.snooze(_update);
-    if (!mounted) return;
-    Navigator.of(context).pop();
+    await _viewModel.later();
+    if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _openReleasePage() async {
-    try {
-      await widget.service.openReleasePage(_update);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error.toString());
-    }
-  }
+  Future<void> _openReleasePage() => _viewModel.openReleasePage();
 
   void _startHold() {
-    if (!_canHoldToCancel) return;
+    if (!_viewModel.canHoldToCancel) return;
     _hold.forward(from: _hold.value);
   }
 
   void _endHold() {
-    if (!_canHoldToCancel) return;
+    if (!_viewModel.canHoldToCancel) return;
     if (_hold.value > 0 && _hold.status != AnimationStatus.completed) {
       _hold.animateBack(
         0,
@@ -191,29 +119,17 @@ class _UpdateDialogState extends State<UpdateDialog>
 
   void _cancelUpdate() {
     _hold.value = 0;
-    if (_downloading) widget.service.cancelDownload();
+    _viewModel.cancelDownload();
     if (mounted) Navigator.of(context).pop();
-  }
-
-  String get _notes {
-    final cleaned = _update.notes
-        .replaceAll(RegExp(r'^#+\s*', multiLine: true), '')
-        .replaceAll('**', '')
-        .trim();
-    return cleaned.isEmpty
-        ? 'Bug fixes and performance improvements.'
-        : cleaned;
-  }
-
-  String get _sizeLabel {
-    final size = _update.sizeLabel;
-    return size.isEmpty ? 'the latest version' : size;
   }
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = context.watch<UpdateDialogViewModel>();
+    final canHoldToCancel = viewModel.canHoldToCancel;
+
     return PopScope(
-      canPop: !_update.isPriority,
+      canPop: !viewModel.update.isPriority,
       // The sheet is built as a full-screen route rather than a Dialog, so it
       // needs its own Material ancestor; without one Flutter falls back to the
       // yellow double-underline debug text style.
@@ -223,7 +139,7 @@ class _UpdateDialogState extends State<UpdateDialog>
           children: [
             // Everything outside the card: no taps dismiss it, but a deliberate
             // three-second hold does — accidental touches can't cancel anything.
-            if (_canHoldToCancel)
+            if (canHoldToCancel)
               Positioned.fill(
                 child: Listener(
                   behavior: HitTestBehavior.opaque,
@@ -243,13 +159,13 @@ class _UpdateDialogState extends State<UpdateDialog>
                     ),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 400),
-                      child: _card(),
+                      child: _card(viewModel),
                     ),
                   ),
                 ),
               ),
             ),
-            if (_canHoldToCancel)
+            if (canHoldToCancel)
               Positioned(
                 left: 0,
                 right: 0,
@@ -262,7 +178,7 @@ class _UpdateDialogState extends State<UpdateDialog>
     );
   }
 
-  Widget _card() {
+  Widget _card(UpdateDialogViewModel viewModel) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -279,10 +195,12 @@ class _UpdateDialogState extends State<UpdateDialog>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _header(),
+              _header(viewModel),
               const SizedBox(height: 20),
               Text(
-                _update.isPriority ? 'Update required' : 'Update available',
+                viewModel.update.isPriority
+                    ? 'Update required'
+                    : 'Update available',
                 style: const TextStyle(
                   fontSize: 25,
                   height: 1.15,
@@ -293,14 +211,15 @@ class _UpdateDialogState extends State<UpdateDialog>
               ),
               const SizedBox(height: 8),
               Text(
-                _update.isPriority
-                    ? 'NagarSathi ${_update.version.display} must be installed '
-                          'to keep using the app.'
-                    : _readyFromBackground
-                    ? 'NagarSathi ${_update.version.display} was downloaded in '
-                          'the background and is ready to install.'
-                    : 'NagarSathi ${_update.version.display} is ready. Download '
-                          'is $_sizeLabel.',
+                viewModel.update.isPriority
+                    ? 'NagarSathi ${viewModel.update.version.display} must be '
+                          'installed to keep using the app.'
+                    : viewModel.readyFromBackground
+                    ? 'NagarSathi ${viewModel.update.version.display} was '
+                          'downloaded in the background and is ready to '
+                          'install.'
+                    : 'NagarSathi ${viewModel.update.version.display} is ready. '
+                          'Download is ${viewModel.sizeLabel}.',
                 style: const TextStyle(
                   fontSize: 14.5,
                   height: 1.5,
@@ -309,15 +228,15 @@ class _UpdateDialogState extends State<UpdateDialog>
                 ),
               ),
               const SizedBox(height: 18),
-              _whatsNew(),
+              _whatsNew(viewModel),
               const SizedBox(height: 14),
-              if (_downloading)
-                _downloadingBlock()
-              else if (_installerOpened)
-                _installerBlock()
+              if (viewModel.downloading)
+                _downloadingBlock(viewModel)
+              else if (viewModel.installerOpened)
+                _installerBlock(viewModel)
               else
-                ..._idleBlock(),
-              if (_canHoldToCancel) ...[
+                ..._idleBlock(viewModel),
+              if (viewModel.canHoldToCancel) ...[
                 const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -346,7 +265,7 @@ class _UpdateDialogState extends State<UpdateDialog>
     );
   }
 
-  Widget _header() {
+  Widget _header(UpdateDialogViewModel viewModel) {
     return Row(
       children: [
         const NsLogo(size: 44),
@@ -366,7 +285,7 @@ class _UpdateDialogState extends State<UpdateDialog>
               ),
               const SizedBox(height: 2),
               Text(
-                'Version ${_update.version.display}',
+                'Version ${viewModel.update.version.display}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w400,
@@ -377,14 +296,14 @@ class _UpdateDialogState extends State<UpdateDialog>
           ),
         ),
         _Badge(
-          label: _update.isPriority ? 'Required' : 'New',
-          urgent: _update.isPriority,
+          label: viewModel.update.isPriority ? 'Required' : 'New',
+          urgent: viewModel.update.isPriority,
         ),
       ],
     );
   }
 
-  Widget _whatsNew() {
+  Widget _whatsNew(UpdateDialogViewModel viewModel) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
       decoration: BoxDecoration(
@@ -416,7 +335,7 @@ class _UpdateDialogState extends State<UpdateDialog>
           ),
           const SizedBox(height: 8),
           Text(
-            _notes,
+            viewModel.notes,
             maxLines: 6,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -431,7 +350,7 @@ class _UpdateDialogState extends State<UpdateDialog>
     );
   }
 
-  Widget _downloadingBlock() {
+  Widget _downloadingBlock(UpdateDialogViewModel viewModel) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -447,7 +366,7 @@ class _UpdateDialogState extends State<UpdateDialog>
             ),
             const Spacer(),
             Text(
-              '${(_progress * 100).round()}%',
+              '${(viewModel.progress * 100).round()}%',
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -460,7 +379,7 @@ class _UpdateDialogState extends State<UpdateDialog>
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: LinearProgressIndicator(
-            value: _progress == 0 ? null : _progress,
+            value: viewModel.progress == 0 ? null : viewModel.progress,
             minHeight: 8,
             backgroundColor: const Color(0xFFE7F0EA),
             color: AppColors.primary,
@@ -476,7 +395,7 @@ class _UpdateDialogState extends State<UpdateDialog>
     );
   }
 
-  Widget _installerBlock() {
+  Widget _installerBlock(UpdateDialogViewModel viewModel) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -519,7 +438,7 @@ class _UpdateDialogState extends State<UpdateDialog>
           onPressed: _openInstaller,
           icon: Icons.open_in_new_rounded,
         ),
-        if (_update.isPriority) ...[
+        if (viewModel.update.isPriority) ...[
           const SizedBox(height: 12),
           const Text(
             'This update is required to keep using NagarSathi.',
@@ -535,13 +454,14 @@ class _UpdateDialogState extends State<UpdateDialog>
     );
   }
 
-  List<Widget> _idleBlock() {
+  List<Widget> _idleBlock(UpdateDialogViewModel viewModel) {
+    final hasError = viewModel.error != null;
     return [
-      if (_error != null) ...[
-        _ErrorBox(message: _error!),
+      if (hasError) ...[
+        _ErrorBox(message: viewModel.error!),
         const SizedBox(height: 14),
       ],
-      if (_readyFromBackground)
+      if (viewModel.readyFromBackground)
         const _NoticeRow(
           icon: Icons.download_done_rounded,
           title: 'Already downloaded',
@@ -563,13 +483,13 @@ class _UpdateDialogState extends State<UpdateDialog>
         ),
       ],
       const SizedBox(height: 18),
-      if (_update.isPriority) ...[
+      if (viewModel.update.isPriority) ...[
         NsPrimaryButton(
-          label: _readyFromBackground
+          label: viewModel.readyFromBackground
               ? 'Install update'
-              : (_error == null ? 'Update now' : 'Try again'),
+              : (hasError ? 'Try again' : 'Update now'),
           onPressed: _updateNow,
-          icon: _readyFromBackground
+          icon: viewModel.readyFromBackground
               ? Icons.system_update_alt_rounded
               : Icons.download_rounded,
         ),
@@ -610,15 +530,15 @@ class _UpdateDialogState extends State<UpdateDialog>
             const SizedBox(width: 10),
             Expanded(
               child: NsPrimaryButton(
-                label: _readyFromBackground
+                label: viewModel.readyFromBackground
                     ? 'Install'
-                    : (_error == null ? 'Update' : 'Retry'),
+                    : (hasError ? 'Retry' : 'Update'),
                 onPressed: _updateNow,
               ),
             ),
           ],
         ),
-      if (_error != null) ...[
+      if (hasError) ...[
         const SizedBox(height: 4),
         Center(
           child: TextButton(

@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/reports/view_models/edit_report_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../models/issue_category.dart';
@@ -17,7 +19,7 @@ import '../widgets/ns_primary_button.dart';
 ///
 /// Category, photo and description can change; [ReportService.editReport]
 /// records the revision and its timestamp on the report document.
-class EditReportScreen extends StatefulWidget {
+class EditReportScreen extends StatelessWidget {
   const EditReportScreen({
     super.key,
     required this.report,
@@ -34,52 +36,25 @@ class EditReportScreen extends StatefulWidget {
   final ImagePicker? imagePicker;
 
   @override
-  State<EditReportScreen> createState() => _EditReportScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<EditReportViewModel>(
+      create: (_) => EditReportViewModel(
+        report: report,
+        reportService: reportService,
+        imagePicker: imagePicker,
+      )..start(),
+      child: const _EditReportView(),
+    );
+  }
 }
 
-class _EditReportScreenState extends State<EditReportScreen> {
-  static const _maxPhotoBytes = 8 * 1024 * 1024;
+class _EditReportView extends StatelessWidget {
+  const _EditReportView();
 
-  late final ReportService _service;
-  late final TextEditingController _description;
-  late IssueCategory _category;
-  Uint8List? _photo;
-  bool _saving = false;
-  bool _showErrors = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _service = widget.reportService ?? ReportService.instance;
-    _category = widget.report.category;
-    _description = TextEditingController(text: widget.report.description);
-    CategoryService.instance.ensureLoaded().whenComplete(() {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _description.dispose();
-    super.dispose();
-  }
-
-  bool get _descriptionValid =>
-      _description.text.trim().length >= ReportDraft.minDescriptionLength;
-
-  bool get _hasPhoto =>
-      _photo != null ||
-      (widget.report.photoUrl?.isNotEmpty ?? false) ||
-      (widget.report.thumbnailUrl?.isNotEmpty ?? false);
-
-  bool get _dirty =>
-      _photo != null ||
-      _category != widget.report.category ||
-      _description.text.trim() != widget.report.description.trim();
-
-  bool get _canSave => _dirty && _descriptionValid && _hasPhoto && !_saving;
-
-  Future<void> _pickPhoto() async {
+  Future<void> _pickPhoto(
+    BuildContext context,
+    EditReportViewModel vm,
+  ) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: NsColors.of(context).surface,
@@ -120,54 +95,37 @@ class _EditReportScreenState extends State<EditReportScreen> {
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (source == null || !context.mounted) return;
 
-    try {
-      final picked = await (widget.imagePicker ?? ImagePicker()).pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 85,
-      );
-      if (picked == null || !mounted) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-      if (bytes.isEmpty || bytes.length > _maxPhotoBytes) {
-        _showMessage(context.l10n.reportPhotoTooLarge);
-        return;
-      }
-      setState(() => _photo = bytes);
-    } catch (_) {
-      if (mounted) _showMessage(context.l10n.reportPhotoFailed);
+    final status = await vm.pickPhoto(source);
+    if (!context.mounted) return;
+    switch (status) {
+      case EditPhotoStatus.picked:
+      case EditPhotoStatus.cancelled:
+        break;
+      case EditPhotoStatus.tooLarge:
+        _showMessage(context, context.l10n.reportPhotoTooLarge);
+      case EditPhotoStatus.failed:
+        _showMessage(context, context.l10n.reportPhotoFailed);
     }
   }
 
-  Future<void> _save() async {
-    if (!_canSave) {
-      setState(() => _showErrors = true);
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      await _service.editReport(
-        id: widget.report.id,
-        category: _category,
-        description: _description.text,
-        newPhotoBytes: _photo,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on ReportLockedException {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _showMessage(context.l10n.reportLockedHint);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _showMessage(context.l10n.reportEditFailed);
+  Future<void> _save(BuildContext context, EditReportViewModel vm) async {
+    final status = await vm.save();
+    if (!context.mounted) return;
+    switch (status) {
+      case EditSaveStatus.saved:
+        Navigator.of(context).pop(true);
+      case EditSaveStatus.invalid:
+        break;
+      case EditSaveStatus.locked:
+        _showMessage(context, context.l10n.reportLockedHint);
+      case EditSaveStatus.failed:
+        _showMessage(context, context.l10n.reportEditFailed);
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(message)));
@@ -177,6 +135,7 @@ class _EditReportScreenState extends State<EditReportScreen> {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final vm = context.watch<EditReportViewModel>();
 
     return Scaffold(
       body: NsBackground(
@@ -244,10 +203,10 @@ class _EditReportScreenState extends State<EditReportScreen> {
                                   key: Key('edit-category-${category.key}'),
                                   category: category,
                                   label: category.label(strings),
-                                  selected: _category.key == category.key,
+                                  selected: vm.category.key == category.key,
                                   onTap: () {
                                     HapticFeedback.selectionClick();
-                                    setState(() => _category = category);
+                                    vm.selectCategory(category);
                                   },
                                 ),
                             ],
@@ -267,17 +226,17 @@ class _EditReportScreenState extends State<EditReportScreen> {
                             child: SizedBox(
                               height: 180,
                               width: double.infinity,
-                              child: _photo != null
+                              child: vm.photo != null
                                   ? Image.memory(
-                                      _photo!,
+                                      vm.photo!,
                                       key: const Key('edit-report-photo'),
                                       fit: BoxFit.cover,
                                     )
                                   : _RemotePhoto(
                                       url:
-                                          widget.report.photoUrl ??
-                                          widget.report.thumbnailUrl,
-                                      fallbackIcon: _category.icon,
+                                          vm.report.photoUrl ??
+                                          vm.report.thumbnailUrl,
+                                      fallbackIcon: vm.category.icon,
                                     ),
                             ),
                           ),
@@ -287,9 +246,9 @@ class _EditReportScreenState extends State<EditReportScreen> {
                             label: strings.reportChangePhoto,
                             icon: Icons.swap_horiz_rounded,
                             height: 44,
-                            onPressed: _pickPhoto,
+                            onPressed: () => _pickPhoto(context, vm),
                           ),
-                          if (_showErrors && !_hasPhoto) ...[
+                          if (vm.showErrors && !vm.hasPhoto) ...[
                             const SizedBox(height: 6),
                             Text(
                               strings.reportPhotoMissing,
@@ -312,12 +271,11 @@ class _EditReportScreenState extends State<EditReportScreen> {
                           const SizedBox(height: 8),
                           TextField(
                             key: const Key('edit-report-description'),
-                            controller: _description,
+                            controller: vm.description,
                             maxLength: ReportDraft.maxDescriptionLength,
                             maxLines: 6,
                             minLines: 4,
                             textCapitalization: TextCapitalization.sentences,
-                            onChanged: (_) => setState(() {}),
                             style: TextStyle(
                               fontSize: 14.5,
                               height: 1.45,
@@ -331,7 +289,8 @@ class _EditReportScreenState extends State<EditReportScreen> {
                                 fontWeight: FontWeight.w700,
                                 color: tokens.muted,
                               ),
-                              errorText: _showErrors && !_descriptionValid
+                              errorText:
+                                  vm.showErrors && !vm.descriptionValid
                                   ? strings.reportDetailsTooShort
                                   : null,
                             ),
@@ -361,8 +320,8 @@ class _EditReportScreenState extends State<EditReportScreen> {
                       key: const Key('edit-report-save'),
                       label: strings.save,
                       icon: Icons.check_rounded,
-                      isLoading: _saving,
-                      onPressed: _canSave ? _save : null,
+                      isLoading: vm.saving,
+                      onPressed: vm.canSave ? () => _save(context, vm) : null,
                     ),
                   ),
                 ),
@@ -374,7 +333,6 @@ class _EditReportScreenState extends State<EditReportScreen> {
     );
   }
 }
-
 class _CategoryChip extends StatelessWidget {
   const _CategoryChip({
     super.key,

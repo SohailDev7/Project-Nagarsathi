@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/staff/view_models/staff_login_view_model.dart';
 import '../l10n/app_strings.dart';
-import '../services/auth_service.dart';
 import '../services/staff_auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
@@ -23,295 +22,158 @@ import 'login_screen.dart';
 import 'staff_home_screen.dart';
 import 'superadmin_home_screen.dart';
 
-enum _PhoneStep { phone, code }
-
-class StaffLoginScreen extends StatefulWidget {
+class StaffLoginScreen extends StatelessWidget {
   const StaffLoginScreen({super.key});
 
   @override
-  State<StaffLoginScreen> createState() => _StaffLoginScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<StaffLoginViewModel>(
+      create: (_) => StaffLoginViewModel(),
+      child: const _StaffLoginView(),
+    );
+  }
 }
 
-class _StaffLoginScreenState extends State<StaffLoginScreen> {
-  static const _resendCooldownSeconds = 45;
+class _StaffLoginView extends StatefulWidget {
+  const _StaffLoginView();
 
+  @override
+  State<_StaffLoginView> createState() => _StaffLoginViewState();
+}
+
+class _StaffLoginViewState extends State<_StaffLoginView> {
   final _formKey = GlobalKey<FormState>();
-  final _identifierController = TextEditingController();
-  final _passwordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
-  final _otpController = TextEditingController();
   final _shakeController = NsShakeController();
-  final _staffAuth = const StaffAuthService();
-
-  _PhoneStep _phoneStep = _PhoneStep.phone;
-  IdentifierKind _kind = IdentifierKind.empty;
-  StaffPhoneChallenge? _challenge;
-
-  bool _isLoading = false;
-  bool _celebrating = false;
-  bool _showError = false;
-  String? _errorMessage;
-
-  Timer? _resendTimer;
-  int _resendRemaining = 0;
 
   @override
   void dispose() {
-    _resendTimer?.cancel();
-    _identifierController.dispose();
-    _passwordController.dispose();
     _passwordFocusNode.dispose();
-    _otpController.dispose();
     _shakeController.dispose();
     super.dispose();
   }
 
-  void _startResendCooldown() {
-    _resendTimer?.cancel();
-    setState(() => _resendRemaining = _resendCooldownSeconds);
-    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_resendRemaining <= 1) {
-        timer.cancel();
-        setState(() => _resendRemaining = 0);
-      } else {
-        setState(() => _resendRemaining -= 1);
-      }
-    });
-  }
-
   bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? false;
 
-  void _clearError() {
-    if (!_showError && _errorMessage == null) return;
-    setState(() {
-      _showError = false;
-      _errorMessage = null;
-      _errorMessage = null;
-    });
-  }
-
-  void _failValidation() {
+  void _failValidation(StaffLoginViewModel vm) {
     HapticFeedback.mediumImpact();
     _shakeController.shake();
-    setState(() {
-      _isLoading = false;
-      _showError = true;
-      _errorMessage = null;
-      _errorMessage = null;
-    });
+    vm.failValidation();
   }
 
-  void _fail(String message) {
+  void _fail(StaffLoginViewModel vm, String message) {
     if (!mounted) return;
     HapticFeedback.mediumImpact();
     _shakeController.shake();
-    setState(() {
-      _isLoading = false;
-      _showError = true;
-      _errorMessage = message;
-      _errorMessage = message;
-    });
+    vm.fail(message);
   }
 
-  bool get _isPhoneFlow => _kind == IdentifierKind.phone;
-
-  /// The single identifier box detects an email (password sign-in) or a phone
-  /// number (SMS code sign-in) as it is typed, so no method tab is needed.
-  void _onIdentifierChanged(String value) {
-    final kind = Validators.identifierKind(value);
-    if (kind == _kind && !_showError) return;
-    setState(() {
-      _kind = kind;
-      _showError = false;
-      _errorMessage = null;
-      if (kind != IdentifierKind.phone && _phoneStep == _PhoneStep.code) {
-        _resendTimer?.cancel();
-        _phoneStep = _PhoneStep.phone;
-        _challenge = null;
-        _otpController.clear();
-        _resendRemaining = 0;
-      }
-    });
-  }
-
-  Future<void> _signIn() async {
-    if (_isLoading) return;
+  Future<void> _signIn(StaffLoginViewModel vm) async {
+    if (vm.isLoading) return;
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
-      _failValidation();
+      _failValidation(vm);
       return;
     }
 
-    final staffEmail = _identifierController.text.trim();
-    if (Validators.identifierKind(staffEmail) != IdentifierKind.email) {
-      _failValidation();
-      return;
-    }
     TextInput.finishAutofillContext();
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      final session = await _staffAuth.signInWithEmail(
-        email: staffEmail,
-        password: _passwordController.text,
-      );
-      if (!mounted) {
-        await StaffAuthService.signOut();
-        return;
-      }
-      if (!_isCurrentRoute) {
-        await StaffAuthService.signOut();
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
-
-      await _openStaffHome(session);
-    } on AuthFailure catch (error) {
-      _fail(error.message);
+    final result = await vm.signInWithEmail();
+    if (!mounted) return;
+    switch (result) {
+      case StaffSignInSuccess(:final session):
+        await _openStaffHome(vm, session);
+      case StaffSignInInvalid():
+        _failValidation(vm);
+      case StaffSignInFailure(:final message):
+        _fail(vm, message);
     }
   }
 
-  /// Emails a reset link to the address typed above, so ward staff and super
-  /// admins can recover a lost password without a super admin resetting it.
-  Future<void> _forgotPassword() async {
-    if (_isLoading) return;
+  /// Emails a reset link to the address typed above.
+  Future<void> _forgotPassword(StaffLoginViewModel vm) async {
+    if (vm.isLoading) return;
     FocusScope.of(context).unfocus();
     final strings = context.l10n;
-    final email = _identifierController.text.trim();
-    if (Validators.email(email, strings: strings) != null) {
-      _fail(strings.staffPasswordResetNeedsEmail);
-      return;
-    }
 
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-    });
-
-    try {
-      await _staffAuth.sendPasswordReset(email);
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(strings.staffPasswordResetSent(email))),
-      );
-    } on AuthFailure catch (error) {
-      _fail(error.message);
+    final result = await vm.sendPasswordReset(strings);
+    if (!mounted) return;
+    switch (result) {
+      case StaffResetSent(:final email):
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.staffPasswordResetSent(email))),
+        );
+      case StaffResetNeedsEmail():
+        _fail(vm, strings.staffPasswordResetNeedsEmail);
+      case StaffResetFailure(:final message):
+        _fail(vm, message);
     }
   }
 
-  Future<void> _sendCode({bool resending = false}) async {
-    if (_isLoading) return;
+  Future<void> _sendCode(
+    StaffLoginViewModel vm, {
+    bool resending = false,
+  }) async {
+    if (vm.isLoading) return;
     FocusScope.of(context).unfocus();
     if (!resending && !(_formKey.currentState?.validate() ?? false)) {
-      _failValidation();
+      _failValidation(vm);
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      final challenge = await _staffAuth.sendPhoneCode(
-        _identifierController.text,
-        previous: resending ? _challenge : null,
-      );
-      if (!mounted) return;
-      if (!_isCurrentRoute) {
-        setState(() => _isLoading = false);
-        return;
-      }
-
-      _startResendCooldown();
-      setState(() {
-        _challenge = challenge;
-        _phoneStep = _PhoneStep.code;
-        _isLoading = false;
-      });
-      HapticFeedback.selectionClick();
-
-      if (challenge.autoCredential != null) {
-        await _verifyCode(autoVerified: true);
-      }
-    } on AuthFailure catch (error) {
-      _fail(error.message);
+    final result = await vm.sendCode(resending: resending);
+    if (!mounted) return;
+    switch (result) {
+      case StaffCodeSent(:final autoVerify):
+        if (!_isCurrentRoute) return;
+        HapticFeedback.selectionClick();
+        if (autoVerify) await _verifyCode(vm, autoVerified: true);
+      case StaffCodeFailure(:final message):
+        if (message.isNotEmpty) _fail(vm, message);
     }
   }
 
-  Future<void> _verifyCode({bool autoVerified = false}) async {
-    if (_isLoading) return;
-    final challenge = _challenge;
-    if (challenge == null) return;
+  Future<void> _verifyCode(
+    StaffLoginViewModel vm, {
+    bool autoVerified = false,
+  }) async {
+    if (vm.isLoading) return;
     FocusScope.of(context).unfocus();
 
-    if (!autoVerified) {
-      final otpErr = Validators.otp(_otpController.text, strings: context.l10n);
-      if (otpErr != null) {
-        _fail(otpErr);
-        return;
-      }
-    }
-
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      final session = await _staffAuth.verifyPhoneOtp(
-        challenge: challenge,
-        code: _otpController.text.trim(),
-      );
-      if (!mounted) {
-        await StaffAuthService.signOut();
-        return;
-      }
-      if (!_isCurrentRoute) {
-        await StaffAuthService.signOut();
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
-
-      await _openStaffHome(session);
-    } on AuthFailure catch (error) {
-      _fail(error.message);
+    final result = await vm.verifyCode(
+      autoVerified: autoVerified,
+      strings: context.l10n,
+    );
+    if (!mounted) return;
+    switch (result) {
+      case StaffSignInSuccess(:final session):
+        await _openStaffHome(vm, session);
+      case StaffSignInInvalid():
+        break;
+      case StaffSignInFailure(:final message):
+        _fail(vm, message);
     }
   }
 
-  Future<void> _openStaffHome(StaffSession session) async {
+  Future<void> _openStaffHome(
+    StaffLoginViewModel vm,
+    StaffSession session,
+  ) async {
     if (!mounted || !_isCurrentRoute) return;
 
     if (session.mustChangePassword) {
-      final changed = await _promptPasswordChange();
+      final changed = await _promptPasswordChange(vm);
       if (!changed) {
         await StaffAuthService.signOut();
         if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _celebrating = false;
-          });
+          vm.setCelebrating(false);
+          vm.failValidation();
         }
         return;
       }
     }
 
     if (!mounted || !_isCurrentRoute) return;
-    setState(() {
-      _isLoading = false;
-      _celebrating = true;
-    });
+    vm.setCelebrating(true);
     HapticFeedback.mediumImpact();
 
     await Future<void>.delayed(const Duration(milliseconds: 520));
@@ -342,7 +204,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     );
   }
 
-  Future<bool> _promptPasswordChange() async {
+  Future<bool> _promptPasswordChange(StaffLoginViewModel vm) async {
     final newPasswordController = TextEditingController();
     final confirmPasswordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -458,7 +320,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                       isLoading: isSubmitting,
                       gradientColors: isDark
                           ? const [Color(0xFF36D395), Color(0xFF22B57A)]
-                          : const [Color(0xFF0E6B47), Color(0xFF095035)],
+                          : const [Color(0xFF106B47), Color(0xFF095035)],
                       foregroundColor: isDark
                           ? tokens.background
                           : Colors.white,
@@ -470,22 +332,17 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                                 isSubmitting = true;
                                 localError = null;
                               });
-                              try {
-                                await _staffAuth.updateStaffPassword(
-                                  newPasswordController.text.trim(),
-                                );
+                              final error = await vm.updateStaffPassword(
+                                newPasswordController.text.trim(),
+                              );
+                              if (error == null) {
                                 if (bottomSheetContext.mounted) {
                                   Navigator.of(bottomSheetContext).pop(true);
                                 }
-                              } on AuthFailure catch (e) {
+                              } else {
                                 setModalState(() {
                                   isSubmitting = false;
-                                  localError = e.message;
-                                });
-                              } catch (_) {
-                                setModalState(() {
-                                  isSubmitting = false;
-                                  localError = 'Failed to update password. Please try again.';
+                                  localError = error;
                                 });
                               }
                             },
@@ -518,18 +375,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     return result == true;
   }
 
-  void _changeNumber() {
-    _resendTimer?.cancel();
-    setState(() {
-      _phoneStep = _PhoneStep.phone;
-      _challenge = null;
-      _otpController.clear();
-      _resendRemaining = 0;
-      _showError = false;
-      _errorMessage = null;
-    });
-  }
-
   void _backToCitizenSignIn() {
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
@@ -546,6 +391,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = _StaffPalette.of(isDark);
+    final vm = context.watch<StaffLoginViewModel>();
 
     return Scaffold(
       backgroundColor: palette.bgBottom,
@@ -632,7 +478,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                                 children: [
                                   _buildExecutiveHeader(palette),
                                   const SizedBox(height: 18),
-                                  _buildCommandCard(palette),
+                                  _buildCommandCard(vm, palette),
                                   const SizedBox(height: 18),
                                   _buildFooter(palette),
                                 ],
@@ -647,11 +493,11 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               },
             ),
           ),
-          if (_celebrating)
+          if (vm.celebrating)
             Positioned.fill(
               child: NsConfetti(
                 onCompleted: () {
-                  if (mounted) setState(() => _celebrating = false);
+                  if (mounted) vm.setCelebrating(false);
                 },
               ),
             ),
@@ -781,7 +627,10 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     );
   }
 
-  Widget _buildCommandCard(_StaffPalette palette) {
+  Widget _buildCommandCard(
+    StaffLoginViewModel vm,
+    _StaffPalette palette,
+  ) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
@@ -811,8 +660,8 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildIdentifierField(),
-                  if (_showError && _errorMessage != null) ...[
+                  _buildIdentifierField(vm),
+                  if (vm.showError && vm.errorMessage != null) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -836,7 +685,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                           const SizedBox(width: 9),
                           Expanded(
                             child: Text(
-                              _errorMessage!,
+                              vm.errorMessage!,
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.35,
@@ -850,9 +699,9 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  if (!_isPhoneFlow) ...[
+                  if (!vm.isPhoneFlow) ...[
                     NsTextField(
-                      controller: _passwordController,
+                      controller: vm.passwordController,
                       focusNode: _passwordFocusNode,
                       label: strings.password,
                       hint: strings.passwordHint,
@@ -863,14 +712,16 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                           ? strings.staffEnterPassword
                           : null,
                       autofillHints: const [AutofillHints.password],
-                      onFieldSubmitted: (_) => _signIn(),
-                      onChanged: (_) => _clearError(),
+                      onFieldSubmitted: (_) => _signIn(vm),
+                      onChanged: (_) => vm.clearError(),
                     ),
                     const SizedBox(height: 4),
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: _isLoading ? null : _forgotPassword,
+                        onPressed: vm.isLoading
+                            ? null
+                            : () => _forgotPassword(vm),
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
@@ -892,26 +743,26 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                     const SizedBox(height: 12),
                     NsPrimaryButton(
                       label: strings.signIn,
-                      isLoading: _isLoading,
-                      onPressed: _signIn,
+                      isLoading: vm.isLoading,
+                      onPressed: () => _signIn(vm),
                       icon: Icons.arrow_forward_rounded,
                       color: palette.ctaColors.first,
                       gradientColors: palette.ctaColors,
                       foregroundColor: palette.ctaForeground,
                     ),
                   ] else ...[
-                    if (_phoneStep == _PhoneStep.code) ...[
+                    if (vm.step == StaffLoginStep.code) ...[
                       const SizedBox(height: 14),
                       NsOtpInput(
-                        controller: _otpController,
-                        enabled: !_isLoading,
-                        hasError: _showError,
-                        onChanged: (_) => _clearError(),
-                        onCompleted: (_) => _verifyCode(),
+                        controller: vm.otpController,
+                        enabled: !vm.isLoading,
+                        hasError: vm.showError,
+                        onChanged: (_) => vm.clearError(),
+                        onCompleted: (_) => _verifyCode(vm),
                       ),
                       const SizedBox(height: 10),
                       Center(
-                        child: _resendRemaining > 0
+                        child: vm.resendRemaining > 0
                             ? Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -923,7 +774,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                                   border: Border.all(color: tokens.border),
                                 ),
                                 child: Text(
-                                  strings.resendIn(_resendRemaining),
+                                  strings.resendIn(vm.resendRemaining),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -932,9 +783,9 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                                 ),
                               )
                             : TextButton.icon(
-                                onPressed: _isLoading
+                                onPressed: vm.isLoading
                                     ? null
-                                    : () => _sendCode(resending: true),
+                                    : () => _sendCode(vm, resending: true),
                                 icon: const Icon(
                                   Icons.refresh_rounded,
                                   size: 16,
@@ -944,11 +795,11 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                       ),
                     ],
                     const SizedBox(height: 18),
-                    if (_phoneStep == _PhoneStep.phone)
+                    if (vm.step == StaffLoginStep.phone)
                       NsPrimaryButton(
                         label: strings.staffSendCode,
-                        isLoading: _isLoading,
-                        onPressed: _sendCode,
+                        isLoading: vm.isLoading,
+                        onPressed: () => _sendCode(vm),
                         icon: Icons.send_rounded,
                         color: palette.ctaColors.first,
                         gradientColors: palette.ctaColors,
@@ -957,8 +808,8 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                     else ...[
                       NsPrimaryButton(
                         label: strings.verifyAndSignIn,
-                        isLoading: _isLoading,
-                        onPressed: _verifyCode,
+                        isLoading: vm.isLoading,
+                        onPressed: () => _verifyCode(vm),
                         icon: Icons.verified_user_rounded,
                         color: palette.ctaColors.first,
                         gradientColors: palette.ctaColors,
@@ -967,7 +818,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                       const SizedBox(height: 8),
                       Center(
                         child: TextButton(
-                          onPressed: _isLoading ? null : _changeNumber,
+                          onPressed: vm.isLoading ? null : vm.changeNumber,
                           child: Text(strings.changeIdentifier),
                         ),
                       ),
@@ -982,12 +833,12 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     );
   }
 
-  Widget _buildIdentifierField() {
+  Widget _buildIdentifierField(StaffLoginViewModel vm) {
     final strings = context.l10n;
-    final isPhone = _isPhoneFlow;
+    final isPhone = vm.isPhoneFlow;
 
     return NsTextField(
-      controller: _identifierController,
+      controller: vm.identifierController,
       label: strings.emailOrPhone,
       hint: isPhone
           ? strings.staffMobileNumberHint
@@ -1004,15 +855,15 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
         return Validators.identifier(value, strings: strings);
       },
       autocorrect: false,
-      enabled: _phoneStep == _PhoneStep.phone,
+      enabled: vm.step == StaffLoginStep.phone,
       autofillHints: isPhone
           ? const [AutofillHints.telephoneNumber]
           : const [AutofillHints.username],
       helper: isPhone ? strings.staffNepaliMobileOnly : null,
-      onChanged: _onIdentifierChanged,
+      onChanged: vm.onIdentifierChanged,
       onFieldSubmitted: (_) {
         if (isPhone) {
-          _sendCode();
+          _sendCode(vm);
         } else {
           _passwordFocusNode.requestFocus();
         }
@@ -1027,7 +878,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 tone: NsChipTone.sky,
                 compact: true,
               )
-            : _kind == IdentifierKind.email
+            : vm.kind == IdentifierKind.email
             ? NsChip(
                 key: const ValueKey('email'),
                 label: strings.email,
@@ -1093,7 +944,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     );
   }
 }
-
 class _StaffPalette {
   const _StaffPalette({
     required this.isDark,

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/reports/view_models/offline_reports_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../services/report_service.dart';
@@ -16,57 +18,46 @@ import '../widgets/ns_primary_button.dart';
 /// The queue lives in [ReportService] and is sent automatically when the app
 /// next opens online; this screen exists so the citizen can see exactly what is
 /// still unsent, send it now, or drop one they no longer want.
-class OfflineReportsScreen extends StatefulWidget {
+class OfflineReportsScreen extends StatelessWidget {
   const OfflineReportsScreen({super.key, this.service});
 
   /// Overridable for tests.
   final ReportService? service;
 
   @override
-  State<OfflineReportsScreen> createState() => _OfflineReportsScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<OfflineReportsViewModel>(
+      create: (_) => OfflineReportsViewModel(service: service)..start(),
+      child: const _OfflineReportsView(),
+    );
+  }
 }
 
-class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
-  late final ReportService _service = widget.service ?? ReportService.instance;
+class _OfflineReportsView extends StatelessWidget {
+  const _OfflineReportsView();
 
-  List<QueuedReport> _items = const [];
-  bool _loading = true;
-  bool _sending = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final items = await _service.pendingReports();
-    if (!mounted) return;
-    setState(() {
-      _items = items;
-      _loading = false;
-    });
-  }
-
-  Future<void> _sendNow() async {
-    if (_sending || _items.isEmpty) return;
+  Future<void> _sendNow(
+    BuildContext context,
+    OfflineReportsViewModel vm,
+  ) async {
     HapticFeedback.selectionClick();
-    setState(() => _sending = true);
+    final sent = await vm.sendNow();
+    if (!context.mounted || sent == null) return;
 
-    final sent = await _service.flushPending();
-    await _load();
-    if (!mounted) return;
-
-    setState(() => _sending = false);
     final strings = context.l10n;
     _showMessage(
+      context,
       sent > 0
           ? strings.offlineReportsSentMessage(sent)
           : strings.offlineReportsSentNothing,
     );
   }
 
-  Future<void> _remove(SubmittedReport report) async {
+  Future<void> _remove(
+    BuildContext context,
+    OfflineReportsViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
     final strings = context.l10n;
     final confirmed = await showDialog<bool>(
@@ -88,11 +79,10 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
     );
     if (confirmed != true) return;
 
-    await _service.removePending(report.id);
-    await _load();
+    await vm.remove(report.id);
   }
 
-  void _showMessage(String message) {
+  void _showMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(message)));
@@ -102,6 +92,7 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final vm = context.watch<OfflineReportsViewModel>();
 
     return Scaffold(
       body: NsBackground(
@@ -134,10 +125,10 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
                               color: tokens.heading,
                             ),
                           ),
-                          if (!_loading && _items.isNotEmpty) ...[
+                          if (!vm.loading && vm.items.isNotEmpty) ...[
                             const SizedBox(height: 2),
                             Text(
-                              strings.offlineReportsWaiting(_items.length),
+                              strings.offlineReportsWaiting(vm.items.length),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
@@ -151,7 +142,7 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
                   ],
                 ),
               ),
-              Expanded(child: _buildBody(strings, tokens)),
+              Expanded(child: _buildBody(context, strings, tokens, vm)),
               SafeArea(
                 top: false,
                 minimum: const EdgeInsets.fromLTRB(20, 8, 20, 14),
@@ -162,8 +153,10 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
                       key: const Key('offline-reports-send'),
                       label: strings.offlineReportsSendNow,
                       icon: Icons.cloud_upload_rounded,
-                      isLoading: _sending,
-                      onPressed: _items.isEmpty || _sending ? null : _sendNow,
+                      isLoading: vm.sending,
+                      onPressed: vm.items.isEmpty || vm.sending
+                          ? null
+                          : () => _sendNow(context, vm),
                     ),
                   ),
                 ),
@@ -175,10 +168,15 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
     );
   }
 
-  Widget _buildBody(AppStrings strings, NsColors tokens) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+  Widget _buildBody(
+    BuildContext context,
+    AppStrings strings,
+    NsColors tokens,
+    OfflineReportsViewModel vm,
+  ) {
+    if (vm.loading) return const Center(child: CircularProgressIndicator());
 
-    if (_items.isEmpty) {
+    if (vm.items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
         children: [
@@ -220,21 +218,18 @@ class _OfflineReportsScreenState extends State<OfflineReportsScreen> {
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      itemCount: _items.length,
+      itemCount: vm.items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final item = _items[index];
+        final item = vm.items[index];
         return _QueuedReportCard(
           item: item,
-          onRemove: () => _remove(item.report),
+          onRemove: () => _remove(context, vm, item.report),
         );
       },
     );
   }
 }
-
-/// One unsent report: its photo, category, what it says, where it is and when
-/// it was filed.
 class _QueuedReportCard extends StatelessWidget {
   const _QueuedReportCard({required this.item, required this.onRemove});
 

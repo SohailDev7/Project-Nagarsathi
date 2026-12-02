@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
-import '../services/auth_service.dart';
+import '../features/security/view_models/app_lock_view_model.dart';
 import '../services/biometric_service.dart';
 import '../services/session_service.dart';
-import '../services/staff_auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
@@ -20,7 +20,7 @@ import 'staff_login_screen.dart';
 /// screen makes sure the person holding the phone is the person who owns that
 /// session by asking for a fingerprint, face scan, or the phone's screen lock
 /// PIN. It is only used when Remember me and App Lock are both on.
-class AppLockScreen extends StatefulWidget {
+class AppLockScreen extends StatelessWidget {
   const AppLockScreen({
     super.key,
     required this.target,
@@ -48,20 +48,42 @@ class AppLockScreen extends StatefulWidget {
   final SessionService sessionService;
 
   @override
-  State<AppLockScreen> createState() => _AppLockScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<AppLockViewModel>(
+      create: (_) => AppLockViewModel(
+        isStaff: isStaff,
+        biometricService: biometricService,
+        sessionService: sessionService,
+      ),
+      child: _AppLockView(
+        target: target,
+        isStaff: isStaff,
+        resumeMode: resumeMode,
+        autoPrompt: autoPrompt,
+      ),
+    );
+  }
 }
 
-class _AppLockScreenState extends State<AppLockScreen>
+class _AppLockView extends StatefulWidget {
+  const _AppLockView({
+    required this.target,
+    required this.isStaff,
+    required this.resumeMode,
+    required this.autoPrompt,
+  });
+
+  final WidgetBuilder target;
+  final bool isStaff;
+  final bool resumeMode;
+  final bool autoPrompt;
+
+  @override
+  State<_AppLockView> createState() => _AppLockViewState();
+}
+
+class _AppLockViewState extends State<_AppLockView>
     with WidgetsBindingObserver {
-  late final BiometricService _biometrics =
-      widget.biometricService ?? BiometricService();
-
-  BiometricAvailability? _availability;
-  bool _checking = true;
-  bool _authenticating = false;
-  bool _signingOut = false;
-  String? _message;
-
   @override
   void initState() {
     super.initState();
@@ -77,81 +99,51 @@ class _AppLockScreenState extends State<AppLockScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final vm = context.read<AppLockViewModel>();
     // Re-check device lock status if the user went to phone Settings to add a
     // fingerprint, face scan, or PIN and came back.
     if (state == AppLifecycleState.resumed &&
-        !_checking &&
-        !_authenticating &&
-        !_signingOut &&
-        !(_availability?.isSupported ?? false)) {
-      _refreshAvailability();
+        !vm.checking &&
+        !vm.authenticating &&
+        !vm.signingOut &&
+        !vm.supported) {
+      vm.refreshAvailability();
     }
-  }
-
-  Future<void> _refreshAvailability() async {
-    final availability = await _biometrics.availability();
-    if (!mounted) return;
-    setState(() {
-      _availability = availability;
-      if (availability.isSupported) _message = null;
-    });
   }
 
   Future<void> _prepare() async {
-    final availability = await _biometrics.availability();
+    final vm = context.read<AppLockViewModel>();
+    await vm.prepare();
     if (!mounted) return;
-    setState(() {
-      _availability = availability;
-      _checking = false;
-    });
 
-    if (widget.autoPrompt && availability.isSupported) {
+    if (widget.autoPrompt && vm.supported) {
       await Future<void>.delayed(const Duration(milliseconds: 320));
-      if (mounted) await _unlock();
+      if (mounted) await _unlock(vm);
     }
   }
 
-  Future<void> _unlock() async {
-    if (_authenticating || _signingOut) return;
-    final availability = _availability;
-    if (availability == null || !availability.isSupported) return;
-
+  Future<void> _unlock(AppLockViewModel vm) async {
+    if (!vm.supported) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _authenticating = true;
-      _message = null;
-    });
 
-    final outcome = await _biometrics.authenticate(
-      reason: widget.isStaff
-          ? 'Unlock the NagarSathi staff workspace'
-          : 'Unlock NagarSathi',
-    );
-    if (!mounted) return;
+    final unlocked = await vm.unlock();
+    if (!mounted || !unlocked) return;
 
-    if (outcome.success) {
-      HapticFeedback.mediumImpact();
-      if (widget.resumeMode && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      } else {
-        Navigator.of(context).pushReplacement(
-          NsPageRoute<void>(
-            style: NsTransitionStyle.fade,
-            builder: widget.target,
-          ),
-        );
-      }
-      return;
+    HapticFeedback.mediumImpact();
+    if (widget.resumeMode && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).pushReplacement(
+        NsPageRoute<void>(
+          style: NsTransitionStyle.fade,
+          builder: widget.target,
+        ),
+      );
     }
-
-    setState(() {
-      _authenticating = false;
-      _message = outcome.message;
-    });
   }
 
-  Future<void> _confirmSignOut() async {
-    if (_signingOut) return;
+  Future<void> _confirmSignOut(AppLockViewModel vm) async {
+    if (vm.signingOut) return;
     final tokens = NsColors.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -203,46 +195,26 @@ class _AppLockScreenState extends State<AppLockScreen>
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _signOut();
-  }
 
-  Future<void> _signOut() async {
-    setState(() => _signingOut = true);
     final navigator = Navigator.of(context);
-
-    await widget.sessionService.saveRememberMe(false);
-    await widget.sessionService.saveAppLock(false);
-
-    if (widget.isStaff) {
-      await StaffAuthService.signOut();
-      await widget.sessionService.clearStaffSession();
-      if (!mounted) return;
-      navigator.pushAndRemoveUntil(
-        NsPageRoute<void>(
-          style: NsTransitionStyle.fade,
-          builder: (_) => const StaffLoginScreen(),
-        ),
-        (route) => false,
-      );
-    } else {
-      await const AuthService().signOut();
-      await widget.sessionService.clearStaffSession();
-      if (!mounted) return;
-      navigator.pushAndRemoveUntil(
-        NsPageRoute<void>(
-          style: NsTransitionStyle.fade,
-          builder: (_) => const LoginScreen(),
-        ),
-        (route) => false,
-      );
-    }
+    await vm.signOut();
+    if (!mounted) return;
+    navigator.pushAndRemoveUntil(
+      NsPageRoute<void>(
+        style: NsTransitionStyle.fade,
+        builder: (_) =>
+            widget.isStaff ? const StaffLoginScreen() : const LoginScreen(),
+      ),
+      (route) => false,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final availability = _availability;
-    final supported = availability?.isSupported ?? false;
+    final vm = context.watch<AppLockViewModel>();
+    final availability = vm.availability;
+    final supported = vm.supported;
     final methodSummary = supported
         ? availability!.methodSummary.toLowerCase()
         : null;
@@ -253,166 +225,170 @@ class _AppLockScreenState extends State<AppLockScreen>
       canPop: false,
       child: Scaffold(
         body: NsBackground(
-        staff: widget.isStaff,
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Center(child: NsBrand(compact: true)),
-                    const SizedBox(height: 26),
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-                      decoration: BoxDecoration(
-                        color: tokens.surface,
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(
-                          color: tokens.border,
-                          width: NsTokens.borderWidth,
+          staff: widget.isStaff,
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(child: NsBrand(compact: true)),
+                      const SizedBox(height: 26),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(
+                            color: tokens.border,
+                            width: NsTokens.borderWidth,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: tokens.shadow,
+                              offset: const Offset(0, 6),
+                              blurRadius: 0,
+                            ),
+                          ],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.shadow,
-                            offset: const Offset(0, 6),
-                            blurRadius: 0,
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: _LockGlyph(
-                              icon: supported
-                                  ? _iconFor(availability!)
-                                  : Icons.lock_rounded,
-                              busy: _authenticating,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            widget.resumeMode
-                                ? 'Welcome back'
-                                : widget.isStaff
-                                ? 'Staff workspace locked'
-                                : 'NagarSathi is locked',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 25,
-                              height: 1.1,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.7,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _description(methodSummary),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.45,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                          if (supported && availability != null) ...[
-                            const SizedBox(height: 16),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: _methodChips(availability),
-                            ),
-                          ],
-                          if (_message != null) ...[
-                            const SizedBox(height: 14),
-                            _MessageBanner(message: _message!),
-                          ],
-                          const SizedBox(height: 20),
-                          if (_checking)
-                            const NsPrimaryButton(
-                              label: 'Checking this device…',
-                              onPressed: null,
-                              isLoading: true,
-                            )
-                          else if (supported)
-                            NsPrimaryButton(
-                              label: _authenticating
-                                  ? 'Waiting for your device…'
-                                  : availability!.actionLabel,
-                              icon: _authenticating
-                                  ? null
-                                  : Icons.lock_open_rounded,
-                              isLoading: _authenticating,
-                              onPressed: _unlock,
-                            )
-                          else
-                            NsPrimaryButton(
-                              label: 'Sign in with password',
-                              icon: Icons.password_rounded,
-                              onPressed: _signingOut ? null : _confirmSignOut,
-                            ),
-                          if (supported) ...[
-                            const SizedBox(height: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                             Center(
-                              child: TextButton(
-                                onPressed: _signingOut ? null : _confirmSignOut,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: tokens.muted,
-                                  minimumSize: const Size(0, 34),
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                child: const Text(
-                                  'Not you? Sign out',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w800,
+                              child: _LockGlyph(
+                                icon: supported
+                                    ? _iconFor(availability!)
+                                    : Icons.lock_rounded,
+                                busy: vm.authenticating,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              widget.resumeMode
+                                  ? 'Welcome back'
+                                  : widget.isStaff
+                                  ? 'Staff workspace locked'
+                                  : 'NagarSathi is locked',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 25,
+                                height: 1.1,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.7,
+                                color: tokens.heading,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              _description(methodSummary),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                height: 1.45,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            ),
+                            if (supported && availability != null) ...[
+                              const SizedBox(height: 16),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: _methodChips(availability),
+                              ),
+                            ],
+                            if (vm.message != null) ...[
+                              const SizedBox(height: 14),
+                              _MessageBanner(message: vm.message!),
+                            ],
+                            const SizedBox(height: 20),
+                            if (vm.checking)
+                              const NsPrimaryButton(
+                                label: 'Checking this device…',
+                                onPressed: null,
+                                isLoading: true,
+                              )
+                            else if (supported)
+                              NsPrimaryButton(
+                                label: vm.authenticating
+                                    ? 'Waiting for your device…'
+                                    : availability!.actionLabel,
+                                icon: vm.authenticating
+                                    ? null
+                                    : Icons.lock_open_rounded,
+                                isLoading: vm.authenticating,
+                                onPressed: () => _unlock(vm),
+                              )
+                            else
+                              NsPrimaryButton(
+                                label: 'Sign in with password',
+                                icon: Icons.password_rounded,
+                                onPressed: vm.signingOut
+                                    ? null
+                                    : () => _confirmSignOut(vm),
+                              ),
+                            if (supported) ...[
+                              const SizedBox(height: 8),
+                              Center(
+                                child: TextButton(
+                                  onPressed: vm.signingOut
+                                      ? null
+                                      : () => _confirmSignOut(vm),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: tokens.muted,
+                                    minimumSize: const Size(0, 34),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text(
+                                    'Not you? Sign out',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.verified_user_rounded,
-                          size: 15,
-                          color: tokens.accentText,
                         ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Your face, fingerprint, and PIN stay on your phone.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.35,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.muted,
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.verified_user_rounded,
+                            size: 15,
+                            color: tokens.accentText,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Your face, fingerprint, and PIN stay on your phone.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.35,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.muted,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -477,7 +453,6 @@ class _AppLockScreenState extends State<AppLockScreen>
     return Icons.pin_rounded;
   }
 }
-
 class _LockGlyph extends StatelessWidget {
   const _LockGlyph({required this.icon, required this.busy});
 

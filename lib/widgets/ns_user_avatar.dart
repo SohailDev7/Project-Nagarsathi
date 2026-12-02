@@ -6,6 +6,7 @@ import '../models/citizen_avatar.dart';
 import '../models/user_profile.dart';
 import '../theme/app_theme.dart';
 import 'ns_citizen_avatar.dart';
+import 'view_models/ns_user_avatar_view_model.dart';
 
 /// Displays a citizen's profile avatar (local file, remote URL, or default
 /// initials/icon) and updates automatically when [UserProfile] changes.
@@ -32,33 +33,34 @@ class NsUserAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final localPath = profile?.localPhotoPath;
-    final remoteUrl = profile?.photoUrl;
+    final viewModel = NsUserAvatarViewModel(
+      profile: profile,
+      fallbackInitials: fallbackInitials,
+      initials: initials,
+    );
 
     Widget? image;
-    if (localPath != null &&
-        localPath.trim().isNotEmpty &&
-        File(localPath).existsSync()) {
+    if (viewModel.hasLocalFile) {
       image = Image.file(
-        File(localPath),
+        File(viewModel.localPath!),
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _defaultContent(tokens),
+        errorBuilder: (_, _, _) => _defaultContent(tokens, viewModel),
       );
-    } else if (remoteUrl != null && remoteUrl.trim().isNotEmpty) {
+    } else if (viewModel.hasRemoteUrl) {
       image = Image.network(
-        remoteUrl,
+        viewModel.remoteUrl!,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _defaultContent(tokens),
+        errorBuilder: (_, _, _) => _defaultContent(tokens, viewModel),
       );
     }
 
     if (image == null && color != null) {
       return NsCitizenAvatar(
-        initials: _computeInitials() ?? initials ?? 'NS',
+        initials: viewModel.resolvedInitials,
         color: color!,
         size: size,
       );
@@ -73,12 +75,15 @@ class NsUserAvatar extends StatelessWidget {
         border: Border.all(color: AppColors.primary, width: size >= 64 ? 2.5 : 1.5),
       ),
       clipBehavior: Clip.antiAlias,
-      child: image ?? _defaultContent(tokens),
+      child: image ?? _defaultContent(tokens, viewModel),
     );
   }
 
-  Widget _defaultContent(NsColors tokens) {
-    final initials = _computeInitials();
+  Widget _defaultContent(
+    NsColors tokens,
+    NsUserAvatarViewModel viewModel,
+  ) {
+    final initials = viewModel.computedInitials;
     if (initials != null) {
       return Center(
         child: Text(
@@ -97,22 +102,5 @@ class NsUserAvatar extends StatelessWidget {
       size: size * 0.55,
       color: tokens.accentText,
     );
-  }
-
-  String? _computeInitials() {
-    final name = profile?.displayName.trim();
-    if (name != null && name.isNotEmpty) {
-      final parts = name.split(RegExp(r'\s+'));
-      if (parts.length == 1) {
-        return parts.first.characters.first.toUpperCase();
-      }
-      return (parts.first.characters.first + parts.last.characters.first)
-          .toUpperCase();
-    }
-    final fallback = fallbackInitials?.trim();
-    if (fallback != null && fallback.isNotEmpty && fallback != 'NS') {
-      return fallback;
-    }
-    return null;
   }
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
+import 'view_models/ns_bottom_nav_view_model.dart';
 
 /// The floating bottom navigation shared by the citizen home and profile
 /// screens, so the bar stays put as the citizen moves between them.
@@ -20,31 +21,12 @@ class NsBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final strings = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final items = <_NavItemData>[
-      _NavItemData(
-        icon: Icons.home_outlined,
-        activeIcon: Icons.home_rounded,
-        label: strings.navHome,
-      ),
-      _NavItemData(
-        icon: Icons.dynamic_feed_outlined,
-        activeIcon: Icons.dynamic_feed_rounded,
-        label: strings.navFeed,
-      ),
-      _NavItemData(
-        icon: Icons.map_outlined,
-        activeIcon: Icons.map_rounded,
-        label: strings.navMap,
-      ),
-      _NavItemData(
-        icon: Icons.person_outline_rounded,
-        activeIcon: Icons.person_rounded,
-        label: strings.navProfile,
-      ),
-    ];
+    final viewModel = NsBottomNavViewModel(
+      strings: context.l10n,
+      activeIndex: activeIndex,
+    );
+    final items = viewModel.items;
 
     return SafeArea(
       top: false,
@@ -72,9 +54,9 @@ class NsBottomNav extends StatelessWidget {
               for (var index = 0; index < items.length; index++)
                 _NavItem(
                   data: items[index],
-                  active: index == activeIndex,
+                  active: viewModel.isActive(index),
                   onTap: () {
-                    if (index == activeIndex) return;
+                    if (viewModel.isActive(index)) return;
                     HapticFeedback.selectionClick();
                     onSelect(index);
                   },
@@ -87,18 +69,6 @@ class NsBottomNav extends StatelessWidget {
   }
 }
 
-class _NavItemData {
-  const _NavItemData({
-    required this.icon,
-    required this.activeIcon,
-    required this.label,
-  });
-
-  final IconData icon;
-  final IconData activeIcon;
-  final String label;
-}
-
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.data,
@@ -106,7 +76,7 @@ class _NavItem extends StatelessWidget {
     required this.onTap,
   });
 
-  final _NavItemData data;
+  final NsBottomNavItem data;
   final bool active;
   final VoidCallback onTap;
 

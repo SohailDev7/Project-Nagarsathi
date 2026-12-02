@@ -1,18 +1,16 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 
+import '../../features/admin/view_models/ward_officer_management_view_model.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/municipality.dart';
 import '../../models/ward_officer.dart';
 import '../../services/admin_officer_service.dart';
-import '../../theme/app_theme.dart';
 import '../../utils/validators.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/ns_back_button.dart';
 import '../../widgets/ns_background.dart';
 import '../../widgets/ns_primary_button.dart';
@@ -29,7 +27,7 @@ abstract final class _AdminColors {
 ///
 /// Lists officers, supports one-click suspend/reactivate, officer deletion,
 /// officer creation and an audit trail of every admin action.
-class WardOfficerManagementScreen extends StatefulWidget {
+class WardOfficerManagementScreen extends StatelessWidget {
   const WardOfficerManagementScreen({
     super.key,
     this.service,
@@ -46,178 +44,38 @@ class WardOfficerManagementScreen extends StatefulWidget {
   final int initialTab;
 
   @override
-  State<WardOfficerManagementScreen> createState() =>
-      _WardOfficerManagementScreenState();
+  Widget build(BuildContext context) {
+    final strings = context.l10n;
+    return ChangeNotifierProvider<WardOfficerManagementViewModel>(
+      create: (_) => WardOfficerManagementViewModel(
+        service: service,
+        initialTab: initialTab,
+      )..start(strings),
+      child: const _WardOfficerManagementView(),
+    );
+  }
 }
 
-class _WardOfficerManagementScreenState
-    extends State<WardOfficerManagementScreen> {
-  late final AdminOfficerService _service;
-  final TextEditingController _searchController = TextEditingController();
-  final Set<String> _busyOfficerIds = <String>{};
-
-  List<WardOfficer> _officers = const [];
-  List<OfficerAuditLog> _auditLogs = const [];
-  bool _isLoading = true;
-  bool _isRefreshing = false;
-  bool _isUpdatingReason = false;
-  final TextEditingController _auditSearchController = TextEditingController();
-  late int _tabIndex;
-  String _query = '';
-  String _auditQuery = '';
-  int? _wardFilter;
-  OfficerStatus? _statusFilter;
+class _WardOfficerManagementView extends StatefulWidget {
+  const _WardOfficerManagementView();
 
   @override
-  void initState() {
-    super.initState();
-    _service = widget.service ?? AdminOfficerService();
-    _tabIndex = widget.initialTab;
-    _searchController.addListener(_handleSearchChanged);
-    _auditSearchController.addListener(_handleAuditSearchChanged);
-    _loadData();
-  }
+  State<_WardOfficerManagementView> createState() =>
+      _WardOfficerManagementViewState();
+}
 
+class _WardOfficerManagementViewState
+    extends State<_WardOfficerManagementView> {
+  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _auditSearchController = TextEditingController();
   Timer? _toastTimer;
 
   @override
   void dispose() {
     _toastTimer?.cancel();
-    _searchController
-      ..removeListener(_handleSearchChanged)
-      ..dispose();
-    _auditSearchController
-      ..removeListener(_handleAuditSearchChanged)
-      ..dispose();
+    _searchController.dispose();
+    _auditSearchController.dispose();
     super.dispose();
-  }
-
-  void _handleSearchChanged() {
-    final query = _searchController.text;
-    if (query == _query) return;
-    setState(() => _query = query);
-  }
-
-  void _handleAuditSearchChanged() {
-    final query = _auditSearchController.text;
-    if (query == _auditQuery) return;
-    setState(() => _auditQuery = query);
-  }
-
-  /// Audit entries matching the search box, newest first.
-  List<OfficerAuditLog> get _filteredAuditLogs {
-    final query = _auditQuery.trim().toLowerCase();
-    if (query.isEmpty) return _auditLogs;
-    return _auditLogs.where((log) {
-      return log.targetOfficerName.toLowerCase().contains(query) ||
-          log.actionType.value.toLowerCase().contains(query) ||
-          log.reason.toLowerCase().contains(query) ||
-          log.adminId.toLowerCase().contains(query) ||
-          log.newValue.toLowerCase().contains(query) ||
-          (log.previousValue ?? '').toLowerCase().contains(query);
-    }).toList();
-  }
-
-  static String _csvCell(Object? value) {
-    final text = '${value ?? ''}'.replaceAll('"', '""');
-    return '"$text"';
-  }
-
-  /// Writes the visible audit rows to a CSV file and opens it, so the report
-  /// can be shared or archived outside the app.
-  Future<void> _exportAuditCsv() async {
-    final logs = _filteredAuditLogs;
-    final buffer = StringBuffer(
-      'timestamp,action,officer,previous,new,reason,admin\n',
-    );
-    for (final log in logs) {
-      buffer.writeln(
-        [
-          log.timestamp.toIso8601String(),
-          log.actionType.value,
-          log.targetOfficerName,
-          log.previousValue ?? '',
-          log.newValue,
-          log.reason,
-          log.adminId,
-        ].map(_csvCell).join(','),
-      );
-    }
-
-    try {
-      final directory = await getTemporaryDirectory();
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      final file = File('${directory.path}/nagarsathi_audit_$stamp.csv');
-      await file.writeAsString(buffer.toString());
-      await OpenFilex.open(file.path);
-    } catch (_) {
-      if (!mounted) return;
-      _showToast(context.l10n.exportFailed);
-    }
-  }
-
-  Future<void> _loadData() async {
-    try {
-      final officers = await _service.getOfficers();
-      final logs = await _service.getAuditLogs();
-      if (!mounted) return;
-      setState(() {
-        _officers = officers;
-        _auditLogs = logs;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      _showError(error, context.l10n.couldNotLoadOfficerData);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _refreshData() async {
-    if (mounted) setState(() => _isRefreshing = true);
-    try {
-      final officers = await _service.getOfficers();
-      final logs = await _service.getAuditLogs();
-      if (!mounted) return;
-      setState(() {
-        _officers = officers;
-        _auditLogs = logs;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      _showError(error, context.l10n.couldNotRefreshOfficerData);
-    } finally {
-      if (mounted) setState(() => _isRefreshing = false);
-    }
-  }
-
-  List<WardOfficer> get _filteredOfficers {
-    final query = _query.trim().toLowerCase();
-    return _officers.where((officer) {
-      final matchesQuery =
-          query.isEmpty ||
-          officer.fullName.toLowerCase().contains(query) ||
-          officer.email.toLowerCase().contains(query) ||
-          officer.phoneNumber.toLowerCase().contains(query) ||
-          officer.wardLabel.toLowerCase().contains(query);
-      final matchesWard =
-          _wardFilter == null || officer.assignedWard == _wardFilter;
-      final matchesStatus =
-          _statusFilter == null || officer.status == _statusFilter;
-      return matchesQuery && matchesWard && matchesStatus;
-    }).toList();
-  }
-
-  bool get _hasActiveFilters =>
-      _query.trim().isNotEmpty || _wardFilter != null || _statusFilter != null;
-
-  void _clearFilters() {
-    _searchController.clear();
-    setState(() {
-      _query = '';
-      _wardFilter = null;
-      _statusFilter = null;
-    });
   }
 
   void _showToast(
@@ -249,28 +107,33 @@ class _WardOfficerManagementScreenState
     });
   }
 
-  void _showError(Object error, String fallback) {
-    _showToast(_friendlyErrorMessage(error, fallback));
-  }
-
-  /// The Firebase admin's email when available, otherwise their UID.
-  ///
-  /// Falls back to the service's mock admin ID in local/widget tests where
-  /// Firebase Auth is not initialised or no user is signed in.
-  String get _adminLabel {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      final email = user?.email?.trim();
-      if (email != null && email.isNotEmpty) return email;
-      final uid = user?.uid.trim();
-      if (uid != null && uid.isNotEmpty) return uid;
-    } catch (_) {
-      // Firebase Auth is not available in local/widget tests.
+  void _showFeedback(
+    WardOfficerManagementViewModel vm,
+    OfficerActionFeedback? feedback,
+  ) {
+    if (feedback == null || !mounted) return;
+    final strings = context.l10n;
+    final reasonLog = feedback.reasonLog;
+    if (reasonLog != null) {
+      _showToast(
+        feedback.message,
+        actionLabel: strings.addReasonAction,
+        onAction: () => _promptAddReason(vm, reasonLog),
+      );
+      return;
     }
-    return _service.adminId;
+    _showToast(
+      feedback.message,
+      actionLabel: feedback.showAuditAction ? strings.viewAudit : null,
+      onAction: () => vm.setTab(1),
+    );
   }
 
-  Future<void> _openAddOfficer() async {
+  Future<void> _refresh(WardOfficerManagementViewModel vm) async {
+    _showFeedback(vm, await vm.refreshData());
+  }
+
+  Future<void> _openAddOfficer(WardOfficerManagementViewModel vm) async {
     FocusScope.of(context).unfocus();
     final result = await showModalBottomSheet<OfficerActionResult>(
       context: context,
@@ -279,72 +142,20 @@ class _WardOfficerManagementScreenState
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => _AddOfficerSheet(
-        service: _service,
-        existingEmails: _officers
-            .map((officer) => officer.email.toLowerCase())
-            .toSet(),
+        service: vm.service,
+        existingEmails: vm.existingEmails,
       ),
     );
 
     if (result == null || !mounted) return;
-    await _refreshData();
-    if (!mounted) return;
-
-    final strings = context.l10n;
-    final message = result.notification.isSent
-        ? strings.officerAddedMessage(
-            result.officer.fullName,
-            result.officer.wardLabel,
-            result.notification.message,
-          )
-        : '${result.officer.fullName} was added to ${result.officer.wardLabel}, '
-              'but the invitation email could not be sent. '
-              'Temporary password: ${result.officer.tempPassword ?? 'not available'}.';
-    _showToast(
-      message,
-      actionLabel: strings.viewAudit,
-      onAction: () => setState(() => _tabIndex = 1),
-    );
+    final feedback = await vm.completeAddOfficer(result);
+    _showFeedback(vm, feedback);
   }
 
-  Future<void> _toggleStatus(WardOfficer officer) async {
-    if (_busyOfficerIds.contains(officer.id)) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _busyOfficerIds.add(officer.id));
-
-    try {
-      final result = officer.isActive
-          ? await _service.suspendOfficer(
-              officer.id,
-              reason: 'Status toggled by admin',
-            )
-          : await _service.reactivateOfficer(
-              officer.id,
-              reason: 'Status toggled by admin',
-            );
-      await _refreshData();
-      if (!mounted) return;
-
-      final strings = context.l10n;
-      _showToast(
-        strings.officerStatusChangedMessage(
-          result.officer.fullName,
-          result.officer.status.value,
-          result.notification.message,
-        ),
-        actionLabel: strings.addReasonAction,
-        onAction: () => _promptAddReason(result.auditLog),
-      );
-    } catch (error) {
-      if (mounted) {
-        _showError(error, context.l10n.couldNotUpdateOfficerStatus);
-      }
-    } finally {
-      if (mounted) setState(() => _busyOfficerIds.remove(officer.id));
-    }
-  }
-
-  Future<void> _confirmDelete(WardOfficer officer) async {
+  Future<void> _confirmDelete(
+    WardOfficerManagementViewModel vm,
+    WardOfficer officer,
+  ) async {
     FocusScope.of(context).unfocus();
 
     final confirmed = await showDialog<bool>(
@@ -371,29 +182,13 @@ class _WardOfficerManagementScreenState
     );
 
     if (confirmed != true || !mounted) return;
-    setState(() => _busyOfficerIds.add(officer.id));
-
-    try {
-      await _service.deleteOfficer(
-        officer.id,
-        reason: 'Officer account deleted by admin.',
-      );
-      await _refreshData();
-      if (!mounted) return;
-
-      _showToast(
-        '${officer.fullName} has been permanently deleted.',
-        actionLabel: 'View audit',
-        onAction: () => setState(() => _tabIndex = 1),
-      );
-    } catch (error) {
-      if (mounted) _showError(error, 'Could not delete the officer.');
-    } finally {
-      if (mounted) setState(() => _busyOfficerIds.remove(officer.id));
-    }
+    _showFeedback(vm, await vm.deleteOfficer(officer));
   }
 
-  Future<void> _promptAddReason(OfficerAuditLog log) async {
+  Future<void> _promptAddReason(
+    WardOfficerManagementViewModel vm,
+    OfficerAuditLog log,
+  ) async {
     final reason = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -404,22 +199,27 @@ class _WardOfficerManagementScreenState
     );
 
     if (reason == null || !mounted) return;
+    _showFeedback(vm, await vm.updateAuditReason(log, reason));
+  }
 
-    setState(() => _isUpdatingReason = true);
-    try {
-      await _service.updateAuditLogReason(log.id, reason: reason);
-      await _refreshData();
-      if (!mounted) return;
-      _showToast(context.l10n.auditReasonUpdated(log.targetOfficerName));
-    } catch (error) {
-      if (mounted) _showError(error, context.l10n.couldNotUpdateAuditReason);
-    } finally {
-      if (mounted) setState(() => _isUpdatingReason = false);
-    }
+  Future<void> _exportAuditCsv(WardOfficerManagementViewModel vm) async {
+    final ok = await vm.exportAuditCsv();
+    if (!mounted || ok) return;
+    _showToast(context.l10n.exportFailed);
   }
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<WardOfficerManagementViewModel>();
+    final loadError = vm.loadError;
+    if (loadError != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        vm.clearLoadError();
+        _showToast(loadError);
+      });
+    }
+
     return Scaffold(
       body: NsBackground(
         child: SafeArea(
@@ -427,7 +227,7 @@ class _WardOfficerManagementScreenState
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                child: _buildHeader(context),
+                child: _buildHeader(context, vm),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -436,16 +236,16 @@ class _WardOfficerManagementScreenState
                     context.l10n.officersTab,
                     context.l10n.auditTrailTab,
                   ],
-                  selectedIndex: _tabIndex,
+                  selectedIndex: vm.tabIndex,
                   onChanged: (index) {
                     FocusScope.of(context).unfocus();
-                    setState(() => _tabIndex = index);
+                    vm.setTab(index);
                   },
                 ),
               ),
-              if (_busyOfficerIds.isNotEmpty ||
-                  _isUpdatingReason ||
-                  _isRefreshing)
+              if (vm.busyOfficerIds.isNotEmpty ||
+                  vm.isUpdatingReason ||
+                  vm.isRefreshing)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
                   child: ClipRRect(
@@ -455,14 +255,14 @@ class _WardOfficerManagementScreenState
                 ),
               const SizedBox(height: 10),
               Expanded(
-                child: _isLoading
+                child: vm.isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 720),
-                          child: _tabIndex == 0
-                              ? _buildOfficersTab()
-                              : _buildAuditTab(),
+                          child: vm.tabIndex == 0
+                              ? _buildOfficersTab(context, vm)
+                              : _buildAuditTab(context, vm),
                         ),
                       ),
               ),
@@ -473,7 +273,10 @@ class _WardOfficerManagementScreenState
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(
+    BuildContext context,
+    WardOfficerManagementViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     return Row(
@@ -496,7 +299,7 @@ class _WardOfficerManagementScreenState
               ),
               const SizedBox(height: 3),
               Text(
-                strings.appAdminSubtitle(_adminLabel),
+                strings.appAdminSubtitle(vm.adminLabel),
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
@@ -512,28 +315,32 @@ class _WardOfficerManagementScreenState
         _CircleAction(
           icon: Icons.person_add_alt_1_rounded,
           tooltip: strings.addOfficer,
-          onPressed: _openAddOfficer,
+          onPressed: () => _openAddOfficer(vm),
         ),
       ],
     );
   }
 
-  Widget _buildOfficersTab() {
-    final officers = _filteredOfficers;
+  Widget _buildOfficersTab(
+    BuildContext context,
+    WardOfficerManagementViewModel vm,
+  ) {
+    final officers = vm.filteredOfficers;
     final strings = context.l10n;
     final tokens = NsColors.of(context);
 
     return RefreshIndicator(
       color: tokens.primaryStrong,
-      onRefresh: _refreshData,
+      onRefresh: () => _refresh(vm),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          _StatsRow(officers: _officers),
+          _StatsRow(officers: vm.officers),
           const SizedBox(height: 18),
           TextField(
             controller: _searchController,
+            onChanged: vm.setQuery,
             textInputAction: TextInputAction.search,
             style: TextStyle(
               fontSize: 15,
@@ -547,7 +354,7 @@ class _WardOfficerManagementScreenState
                 size: 20,
                 color: tokens.muted,
               ),
-              suffixIcon: _query.isEmpty
+              suffixIcon: vm.query.isEmpty
                   ? null
                   : IconButton(
                       tooltip: strings.clearFilters,
@@ -565,15 +372,15 @@ class _WardOfficerManagementScreenState
             children: [
               Expanded(
                 child: _WardFilter(
-                  value: _wardFilter,
-                  onChanged: (value) => setState(() => _wardFilter = value),
+                  value: vm.wardFilter,
+                  onChanged: vm.setWardFilter,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _StatusFilter(
-                  value: _statusFilter,
-                  onChanged: (value) => setState(() => _statusFilter = value),
+                  value: vm.statusFilter,
+                  onChanged: vm.setStatusFilter,
                 ),
               ),
             ],
@@ -590,9 +397,9 @@ class _WardOfficerManagementScreenState
                 ),
               ),
               const Spacer(),
-              if (_hasActiveFilters)
+              if (vm.hasActiveFilters)
                 TextButton(
-                  onPressed: _clearFilters,
+                  onPressed: vm.clearFilters,
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: Size.zero,
@@ -608,24 +415,28 @@ class _WardOfficerManagementScreenState
           const SizedBox(height: 10),
           if (officers.isEmpty)
             _EmptyState(
-              title: _officers.isEmpty
+              title: vm.officers.isEmpty
                   ? strings.noWardOfficersTitle
                   : strings.noOfficersMatchTitle,
-              message: _officers.isEmpty
+              message: vm.officers.isEmpty
                   ? strings.noWardOfficersBody
                   : strings.noOfficersMatchBody,
-              actionLabel: _officers.isEmpty
+              actionLabel: vm.officers.isEmpty
                   ? strings.addOfficer
                   : strings.clearFilters,
-              onAction: _officers.isEmpty ? _openAddOfficer : _clearFilters,
+              onAction: vm.officers.isEmpty
+                  ? () => _openAddOfficer(vm)
+                  : vm.clearFilters,
             )
           else
             for (final officer in officers) ...[
               _OfficerCard(
                 officer: officer,
-                isBusy: _busyOfficerIds.contains(officer.id),
-                onToggle: () => _toggleStatus(officer),
-                onDelete: () => _confirmDelete(officer),
+                isBusy: vm.busyOfficerIds.contains(officer.id),
+                onToggle: () async {
+                  _showFeedback(vm, await vm.toggleStatus(officer));
+                },
+                onDelete: () => _confirmDelete(vm, officer),
               ),
               const SizedBox(height: 12),
             ],
@@ -634,13 +445,17 @@ class _WardOfficerManagementScreenState
     );
   }
 
-  Widget _buildAuditTab() {
+  Widget _buildAuditTab(
+    BuildContext context,
+    WardOfficerManagementViewModel vm,
+  ) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final filteredLogs = vm.filteredAuditLogs;
 
     return RefreshIndicator(
       color: tokens.primaryStrong,
-      onRefresh: _refreshData,
+      onRefresh: () => _refresh(vm),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
@@ -679,6 +494,7 @@ class _WardOfficerManagementScreenState
           TextField(
             key: const Key('audit-search'),
             controller: _auditSearchController,
+            onChanged: vm.setAuditQuery,
             textInputAction: TextInputAction.search,
             style: TextStyle(
               fontSize: 15,
@@ -692,7 +508,7 @@ class _WardOfficerManagementScreenState
                 size: 20,
                 color: tokens.muted,
               ),
-              suffixIcon: _auditQuery.isEmpty
+              suffixIcon: vm.auditQuery.isEmpty
                   ? null
                   : IconButton(
                       tooltip: strings.clearFilters,
@@ -718,7 +534,7 @@ class _WardOfficerManagementScreenState
               ),
               const Spacer(),
               Text(
-                strings.auditEntryCount(_filteredAuditLogs.length),
+                strings.auditEntryCount(filteredLogs.length),
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
@@ -727,27 +543,29 @@ class _WardOfficerManagementScreenState
               ),
             ],
           ),
-          if (_auditLogs.isNotEmpty) ...[
+          if (vm.auditLogs.isNotEmpty) ...[
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: const Key('audit-export'),
-                onPressed: _filteredAuditLogs.isEmpty ? null : _exportAuditCsv,
+                onPressed: filteredLogs.isEmpty
+                    ? null
+                    : () => _exportAuditCsv(vm),
                 icon: const Icon(Icons.download_rounded, size: 18),
                 label: Text(strings.exportCsv),
               ),
             ),
           ],
           const SizedBox(height: 12),
-          if (_auditLogs.isEmpty)
+          if (vm.auditLogs.isEmpty)
             const _EmptyState(
               title: 'No audit entries yet',
               message:
                   'Create, suspend, reactivate or delete an officer and '
                   'the action will appear here.',
             )
-          else if (_filteredAuditLogs.isEmpty)
+          else if (filteredLogs.isEmpty)
             _EmptyState(
               title: strings.noOfficersMatchTitle,
               message: strings.noOfficersMatchBody,
@@ -755,7 +573,7 @@ class _WardOfficerManagementScreenState
               onAction: _auditSearchController.clear,
             )
           else
-            for (final log in _filteredAuditLogs) ...[
+            for (final log in filteredLogs) ...[
               _AuditLogCard(log: log),
               const SizedBox(height: 10),
             ],
@@ -764,7 +582,6 @@ class _WardOfficerManagementScreenState
     );
   }
 }
-
 class _CircleAction extends StatelessWidget {
   const _CircleAction({
     required this.icon,
@@ -1584,7 +1401,7 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _error = _friendlyErrorMessage(
+        _error = friendlyOfficerErrorMessage(
           error,
           'Could not create the officer. Please try again.',
         );
@@ -2095,53 +1912,6 @@ class _ErrorBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-String _friendlyErrorMessage(Object error, String fallback) {
-  if (error is FirebaseException) {
-    return switch (error.code) {
-      'permission-denied' =>
-        'You do not have permission to manage ward officers. '
-            'Contact a super admin.',
-      'unauthenticated' =>
-        'Your admin session expired. Sign in again to continue.',
-      'unavailable' =>
-        'The server is taking too long to respond. Check your connection '
-            'and try again.',
-      'deadline-exceeded' =>
-        'The request timed out. Check your connection and try again.',
-      'not-found' => 'That record no longer exists. Refresh and try again.',
-      'resource-exhausted' =>
-        'Too many requests right now. Wait a moment and try again.',
-      _ => fallback,
-    };
-  }
-
-  if (error is AdminOfficerException) {
-    final message = error.message.trim();
-    if (message.isEmpty) return fallback;
-
-    final lower = message.toLowerCase();
-    if (lower.contains('permission-denied') ||
-        lower.contains('insufficient permissions') ||
-        lower.contains('missing or insufficient')) {
-      return 'You do not have permission to manage ward officers. '
-          'Contact a super admin.';
-    }
-    if (lower.contains('unauthenticated') || lower.contains('not signed in')) {
-      return 'Your admin session expired. Sign in again to continue.';
-    }
-    if (lower.contains('unavailable') || lower.contains('network')) {
-      return 'No connection. Check your internet and try again.';
-    }
-    if (lower.contains('firebase is not configured')) {
-      return 'Firebase is not configured for this build.';
-    }
-    if (message.startsWith('[')) return fallback;
-    return message;
-  }
-
-  return fallback;
 }
 
 String _initialsFor(String name) {

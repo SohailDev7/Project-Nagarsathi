@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_card_view_model.dart';
 
 /// Rounded surface with a thick border and a hard bottom edge.
 class NsCard extends StatelessWidget {
@@ -34,26 +35,25 @@ class NsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final viewModel = NsCardViewModel(
+      color: color,
+      borderColor: borderColor,
+      shadowColor: shadowColor,
+      depth: depth,
+    );
 
     return Container(
       width: width,
       margin: EdgeInsets.only(bottom: depth),
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? tokens.surface,
+        color: viewModel.resolveColor(tokens),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
-          color: borderColor ?? tokens.border,
+          color: viewModel.resolveBorderColor(tokens),
           width: NsTokens.borderWidth,
         ),
-        boxShadow: [
-          if (depth > 0)
-            BoxShadow(
-              color: shadowColor ?? tokens.shadow,
-              offset: Offset(0, depth),
-              blurRadius: 0,
-            ),
-        ],
+        boxShadow: viewModel.resolveShadows(tokens),
       ),
       child: child,
     );

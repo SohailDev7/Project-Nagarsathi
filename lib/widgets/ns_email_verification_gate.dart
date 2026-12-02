@@ -1,8 +1,6 @@
-import 'dart:async';
-
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/auth_service.dart';
@@ -12,6 +10,7 @@ import 'ns_mascot.dart';
 import 'ns_otp_input.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
+import 'view_models/email_verification_gate_view_model.dart';
 
 /// Holds a signed-in citizen at email verification until their address is
 /// confirmed with a 6-digit code.
@@ -20,7 +19,7 @@ import 'ns_primary_button.dart';
 /// without an email (phone-only) are not gated. The verification itself runs
 /// through the same OTP worker as sign-up, then asks the worker to stamp
 /// `emailVerified` on the Firebase account.
-class NsEmailVerificationGate extends StatefulWidget {
+class NsEmailVerificationGate extends StatelessWidget {
   const NsEmailVerificationGate({
     super.key,
     required this.child,
@@ -36,155 +35,55 @@ class NsEmailVerificationGate extends StatefulWidget {
   final AuthService authService;
 
   @override
-  State<NsEmailVerificationGate> createState() =>
-      _NsEmailVerificationGateState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<EmailVerificationGateViewModel>(
+      create: (_) =>
+          EmailVerificationGateViewModel(authService: authService)..start(),
+      child: _EmailVerificationGateView(onSignOut: onSignOut, child: child),
+    );
+  }
 }
 
-class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
-  final _codeController = TextEditingController();
+class _EmailVerificationGateView extends StatelessWidget {
+  const _EmailVerificationGateView({
+    required this.child,
+    required this.onSignOut,
+  });
 
-  bool _verified = true;
-  String? _email;
-  bool _codeSent = false;
-  bool _sending = false;
-  bool _verifying = false;
-  int _seconds = 0;
-  Timer? _timer;
-  String? _error;
+  final Widget child;
+  final VoidCallback onSignOut;
 
-  @override
-  void initState() {
-    super.initState();
-    _evaluate();
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _codeController.dispose();
-    super.dispose();
-  }
-
-  void _evaluate() {
-    User? user;
-    try {
-      user = AuthService.isConfigured ? FirebaseAuth.instance.currentUser : null;
-    } catch (_) {
-      user = null;
-    }
-    _email = user?.email;
-    _verified = user == null || !_needsVerification(user);
-  }
-
-  static bool _needsVerification(User user) {
-    final email = user.email;
-    if (email == null || email.isEmpty) return false;
-    final providers = user.providerData.map((item) => item.providerId).toSet();
-    if (providers.contains('google.com') || providers.contains('facebook.com')) {
-      return false;
-    }
-    return !user.emailVerified;
-  }
-
-  void _startCountdown() {
-    _timer?.cancel();
-    setState(() => _seconds = 60);
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _seconds--);
-      if (_seconds <= 0) timer.cancel();
-    });
-  }
-
-  Future<void> _sendCode() async {
-    final email = _email;
-    if (email == null || _sending || _seconds > 0) return;
-
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      await widget.authService.requestEmailOtp(email);
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _codeSent = true;
-      });
-      _startCountdown();
-      _showMessage(context.l10n.verificationCodeSent(email));
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _error = context.l10n.sendCodeFailure;
-      });
+  Future<void> _sendCode(
+    BuildContext context,
+    EmailVerificationGateViewModel viewModel,
+  ) async {
+    final message = await viewModel.sendCode(context.l10n);
+    if (message != null && context.mounted) {
+      _showMessage(context, message);
     }
   }
 
-  Future<void> _verify() async {
-    final email = _email;
-    final code = _codeController.text.trim();
-    if (email == null || _verifying) return;
-
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(() => _error = context.l10n.enterCode);
-      return;
-    }
-
-    setState(() {
-      _verifying = true;
-      _error = null;
-    });
-    try {
-      await widget.authService.verifyEmailOtp(email: email, otp: code);
-      final verified = await widget.authService.markEmailVerified();
-      if (!mounted) return;
-      if (!verified) {
-        setState(() {
-          _verifying = false;
-          _error = 'We could not verify this email. Try again.';
-        });
-        return;
-      }
-      setState(() {
-        _verifying = false;
-        _verified = true;
-      });
-      HapticFeedback.mediumImpact();
-      _showMessage(context.l10n.verifyEmailDone);
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _verifying = false;
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _verifying = false;
-        _error = 'We could not verify this email. Try again.';
-      });
-    }
+  Future<void> _verify(
+    BuildContext context,
+    EmailVerificationGateViewModel viewModel,
+  ) async {
+    final message = await viewModel.verify(context.l10n);
+    if (!context.mounted || message == null) return;
+    HapticFeedback.mediumImpact();
+    _showMessage(context, message);
   }
 
-  Future<void> _signOut() async {
+  Future<void> _signOut(
+    BuildContext context,
+    EmailVerificationGateViewModel viewModel,
+  ) async {
     HapticFeedback.selectionClick();
-    await widget.authService.signOut();
-    if (!mounted) return;
-    widget.onSignOut();
+    await viewModel.signOut();
+    if (!context.mounted) return;
+    onSignOut();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..clearSnackBars()
@@ -193,7 +92,8 @@ class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (_verified) return widget.child;
+    final viewModel = context.watch<EmailVerificationGateViewModel>();
+    if (viewModel.verified) return child;
 
     final tokens = NsColors.of(context);
     final strings = context.l10n;
@@ -254,7 +154,7 @@ class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
                           border: Border.all(color: tokens.border),
                         ),
                         child: Text(
-                          _email ?? '',
+                          viewModel.email ?? '',
                           key: const Key('verify-email-address'),
                           style: TextStyle(
                             fontSize: 13,
@@ -265,7 +165,7 @@ class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
                       ),
                     ),
                     const SizedBox(height: 22),
-                    if (_codeSent) ...[
+                    if (viewModel.codeSent) ...[
                       Text(
                         strings.verificationCode,
                         style: TextStyle(
@@ -277,44 +177,44 @@ class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
                       const SizedBox(height: 8),
                       NsOtpInput(
                         key: const Key('verify-email-code'),
-                        controller: _codeController,
-                        enabled: !_verifying,
-                        hasError: _error != null,
-                        onCompleted: (_) => _verify(),
+                        controller: viewModel.codeController,
+                        enabled: !viewModel.verifying,
+                        hasError: viewModel.error != null,
+                        onCompleted: (_) => _verify(context, viewModel),
                       ),
                       const SizedBox(height: 16),
                       NsPrimaryButton(
                         key: const Key('verify-email-submit'),
                         label: strings.verifyEmailAction,
                         icon: Icons.verified_rounded,
-                        isLoading: _verifying,
-                        onPressed: _verify,
+                        isLoading: viewModel.verifying,
+                        onPressed: () => _verify(context, viewModel),
                       ),
                       const SizedBox(height: 8),
                       NsOutlineButton(
                         key: const Key('verify-email-resend'),
-                        label: _seconds > 0
-                            ? strings.resendIn(_seconds)
+                        label: viewModel.seconds > 0
+                            ? strings.resendIn(viewModel.seconds)
                             : strings.resendCode,
                         icon: Icons.refresh_rounded,
-                        onPressed: (_sending || _seconds > 0)
+                        onPressed: (viewModel.sending || viewModel.seconds > 0)
                             ? null
-                            : _sendCode,
+                            : () => _sendCode(context, viewModel),
                       ),
                     ] else
                       NsPrimaryButton(
                         key: const Key('verify-email-send'),
                         label: strings.sendCode,
                         icon: Icons.mark_email_unread_rounded,
-                        isLoading: _sending,
-                        onPressed: _sendCode,
+                        isLoading: viewModel.sending,
+                        onPressed: () => _sendCode(context, viewModel),
                       ),
-                    if (_error != null) ...[
+                    if (viewModel.error != null) ...[
                       const SizedBox(height: 14),
                       Semantics(
                         liveRegion: true,
                         child: Text(
-                          _error!,
+                          viewModel.error!,
                           key: const Key('verify-email-error'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -329,7 +229,7 @@ class _NsEmailVerificationGateState extends State<NsEmailVerificationGate> {
                     const SizedBox(height: 10),
                     TextButton(
                       key: const Key('verify-email-sign-out'),
-                      onPressed: _signOut,
+                      onPressed: () => _signOut(context, viewModel),
                       child: Text(
                         strings.signOut,
                         style: TextStyle(

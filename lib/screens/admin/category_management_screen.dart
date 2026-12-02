@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../features/admin/view_models/category_management_view_model.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/issue_category.dart';
 import '../../services/category_service.dart';
@@ -17,7 +19,7 @@ import '../../widgets/ns_text_field.dart';
 /// Adding, renaming and deactivating a category writes `config/categories`,
 /// which every citizen client listens to, so the change reaches open apps
 /// immediately. Report routing keeps using the category's ward desk.
-class CategoryManagementScreen extends StatefulWidget {
+class CategoryManagementScreen extends StatelessWidget {
   const CategoryManagementScreen({super.key, this.service});
 
   static const routeName = '/admin/categories';
@@ -25,55 +27,26 @@ class CategoryManagementScreen extends StatefulWidget {
   final CategoryService? service;
 
   @override
-  State<CategoryManagementScreen> createState() =>
-      _CategoryManagementScreenState();
+  Widget build(BuildContext context) {
+    final strings = context.l10n;
+    return ChangeNotifierProvider<CategoryManagementViewModel>(
+      create: (_) => CategoryManagementViewModel(service: service)
+        ..start(
+          savedMessage: strings.categorySaved,
+          saveFailedMessage: strings.categorySaveFailed,
+        ),
+      child: const _CategoryManagementView(),
+    );
+  }
 }
 
-class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
-  late final CategoryService _service;
-  bool _busy = false;
-  String? _message;
-  bool _messageIsError = false;
+class _CategoryManagementView extends StatelessWidget {
+  const _CategoryManagementView();
 
-  @override
-  void initState() {
-    super.initState();
-    _service = widget.service ?? CategoryService.instance;
-    _load();
-  }
-
-  Future<void> _load() async {
-    await _service.load();
-    if (mounted) setState(() {});
-  }
-
-  void _showMessage(String message, {bool isError = false}) {
-    if (!mounted) return;
-    setState(() {
-      _message = message;
-      _messageIsError = isError;
-    });
-  }
-
-  Future<void> _run(Future<void> Function() action) async {
-    final strings = context.l10n;
-    setState(() => _busy = true);
-    try {
-      await action();
-      if (mounted) {
-        setState(() {});
-        _showMessage(strings.categorySaved);
-      }
-    } on CategoryException catch (error) {
-      _showMessage(error.message, isError: true);
-    } catch (_) {
-      _showMessage(strings.categorySaveFailed, isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _add() async {
+  Future<void> _add(
+    BuildContext context,
+    CategoryManagementViewModel vm,
+  ) async {
     final strings = context.l10n;
     final enController = TextEditingController();
     final neController = TextEditingController();
@@ -156,17 +129,19 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     );
 
     if (created != true) return;
-    await _run(
-      () => _service.add(
-        enLabel: enController.text,
-        neLabel: neController.text,
-        desk: desk,
-        iconName: iconName,
-      ),
+    await vm.add(
+      enLabel: enController.text,
+      neLabel: neController.text,
+      desk: desk,
+      iconName: iconName,
     );
   }
 
-  Future<void> _rename(IssueCategory category) async {
+  Future<void> _rename(
+    BuildContext context,
+    CategoryManagementViewModel vm,
+    IssueCategory category,
+  ) async {
     final strings = context.l10n;
     final enController = TextEditingController(
       text: category.enLabel ?? category.labelFor(language: 'en'),
@@ -209,16 +184,17 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
     );
 
     if (saved != true) return;
-    await _run(
-      () => _service.rename(
-        category,
-        enLabel: enController.text,
-        neLabel: neController.text,
-      ),
+    await vm.rename(
+      category,
+      enLabel: enController.text,
+      neLabel: neController.text,
     );
   }
 
-  Future<void> _reset() async {
+  Future<void> _reset(
+    BuildContext context,
+    CategoryManagementViewModel vm,
+  ) async {
     final strings = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -238,16 +214,15 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
       ),
     );
     if (confirmed != true) return;
-    await _run(_service.resetToBuiltIns);
+    await vm.resetToBuiltIns();
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final categories = _service.catalog.value;
-    final activeCount =
-        categories.where((category) => category.active).length;
+    final vm = context.watch<CategoryManagementViewModel>();
+    final categories = vm.categories;
 
     return Scaffold(
       body: NsBackground(
@@ -274,7 +249,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
                     ),
                   ),
                   NsChip(
-                    label: '$activeCount/${categories.length}',
+                    label: '${vm.activeCount}/${categories.length}',
                     compact: true,
                     tone: NsChipTone.green,
                   ),
@@ -294,26 +269,26 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
               NsPrimaryButton(
                 label: strings.categoryAdd,
                 icon: Icons.add_rounded,
-                isLoading: _busy,
-                onPressed: _busy ? null : _add,
+                isLoading: vm.busy,
+                onPressed: vm.busy ? null : () => _add(context, vm),
               ),
-              if (_message != null) ...[
+              if (vm.message != null) ...[
                 const SizedBox(height: 12),
                 Row(
                   children: [
                     Icon(
-                      _messageIsError
+                      vm.messageIsError
                           ? Icons.error_outline_rounded
                           : Icons.check_circle_outline_rounded,
                       size: 17,
-                      color: _messageIsError
+                      color: vm.messageIsError
                           ? Theme.of(context).colorScheme.error
                           : AppColors.primary,
                     ),
                     const SizedBox(width: 7),
                     Expanded(
                       child: Text(
-                        _message!,
+                        vm.message!,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -337,11 +312,9 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
               for (final category in categories) ...[
                 _CategoryTile(
                   category: category,
-                  busy: _busy,
-                  onRename: () => _rename(category),
-                  onActiveChanged: (active) => _run(
-                    () => _service.setActive(category, active),
-                  ),
+                  busy: vm.busy,
+                  onRename: () => _rename(context, vm, category),
+                  onActiveChanged: (active) => vm.setActive(category, active),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -349,7 +322,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen> {
               NsOutlineButton(
                 label: strings.categoryReset,
                 icon: Icons.restore_rounded,
-                onPressed: _busy ? null : _reset,
+                onPressed: vm.busy ? null : () => _reset(context, vm),
               ),
             ],
           ),

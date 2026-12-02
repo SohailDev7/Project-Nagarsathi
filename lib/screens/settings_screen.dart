@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/settings/view_models/settings_view_model.dart';
 import '../l10n/app_locale.dart';
 import '../l10n/app_strings.dart';
 import '../l10n/language_controller.dart';
@@ -20,7 +22,7 @@ import 'delete_profile_screen.dart';
 /// The lock section is deliberately separate from the sign-in flow: a citizen
 /// or staff member can enable or remove the device check without signing out,
 /// as long as Remember me is on for this device.
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     this.controller,
@@ -43,44 +45,34 @@ class SettingsScreen extends StatefulWidget {
   final AuthService authService;
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<SettingsViewModel>(
+      create: (_) => SettingsViewModel(
+        controller: controller,
+        languageController: languageController,
+        sessionService: sessionService,
+        biometricService: biometricService,
+        dataExportService: dataExportService,
+        authService: authService,
+      )..start(),
+      child: const _SettingsView(),
+    );
+  }
 }
 
-class _SettingsScreenState extends State<SettingsScreen>
+class _SettingsView extends StatefulWidget {
+  const _SettingsView();
+
+  @override
+  State<_SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends State<_SettingsView>
     with WidgetsBindingObserver {
-  late final BiometricService _biometrics =
-      widget.biometricService ?? BiometricService();
-  late final DataExportService _dataExportService =
-      widget.dataExportService ?? DataExportService();
-
-  ThemeController get _controller =>
-      widget.controller ?? ThemeController.instance;
-  LanguageController get _languageController =>
-      widget.languageController ?? LanguageController.instance;
-
-  BiometricAvailability? _availability;
-  bool _appLockEnabled = false;
-  bool _rememberMe = true;
-  bool _securityLoading = true;
-  bool _securityBusy = false;
-  String? _securityError;
-
-  /// Set when a staff member or super admin is signed in on this device; only
-  /// they have a password that can be changed from here.
-  StaffSession? _staffSession;
-
-  DataExportRequest? _latestExport;
-  String? _registeredEmail;
-  bool _exportLoading = true;
-  bool _exportBusy = false;
-  String? _exportError;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadSecurity();
-    _loadExportState();
   }
 
   @override
@@ -93,30 +85,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Refresh device security and export expiry state when returning to the app.
     if (state == AppLifecycleState.resumed) {
-      if (!_securityBusy) _loadSecurity();
-      if (!_exportBusy) _loadExportState();
+      context.read<SettingsViewModel>().onResumed();
     }
-  }
-
-  Future<void> _loadSecurity() async {
-    final availabilityFuture = _biometrics.availability();
-    final appLockFuture = widget.sessionService.loadAppLock();
-    final rememberFuture = widget.sessionService.loadRememberMe();
-    final staffSessionFuture = widget.sessionService.loadStaffSession();
-
-    final availability = await availabilityFuture;
-    final appLock = await appLockFuture;
-    final rememberMe = await rememberFuture;
-    final staffSession = await staffSessionFuture;
-    if (!mounted) return;
-
-    setState(() {
-      _availability = availability;
-      _appLockEnabled = appLock;
-      _rememberMe = rememberMe;
-      _staffSession = staffSession;
-      _securityLoading = false;
-    });
   }
 
   Future<void> _openChangePassword() async {
@@ -136,69 +106,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     ).showSnackBar(SnackBar(content: Text(context.l10n.staffPasswordChanged)));
   }
 
-  Future<void> _openDeleteProfile() async {
+  Future<void> _openDeleteProfile(SettingsViewModel vm) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => DeleteProfileScreen(authService: widget.authService),
+        builder: (_) => DeleteProfileScreen(authService: vm.authService),
       ),
     );
   }
 
-  Future<void> _setAppLock(bool next) async {
-    if (_securityBusy) return;
-
-    final availability = _availability;
-    if (next && !_rememberMe) {
-      _showSecurityMessage(
-        'Turn on Remember me first: sign in again and choose Remember me.',
-      );
-      return;
-    }
-    if (next && (availability == null || !availability.isSupported)) {
-      _showSecurityMessage(
-        'Add a fingerprint, face scan, or screen lock PIN in your phone '
-        'settings first.',
-      );
-      return;
-    }
-
-    setState(() {
-      _securityBusy = true;
-      _securityError = null;
-    });
-
-    // Turning the lock off is also a sensitive change, so ask the phone to
-    // confirm the person at the device. If the phone has no lock at all there
-    // is nothing to verify, and simply clearing the preference is safe.
-    if (availability != null && availability.isSupported) {
-      final outcome = await _biometrics.authenticate(
-        reason: next
-            ? 'Turn on app lock for NagarSathi'
-            : 'Turn off app lock for NagarSathi',
-      );
-      if (!outcome.success) {
-        if (!mounted) return;
-        setState(() {
-          _securityBusy = false;
-          _securityError = outcome.message;
-        });
-        _showSecurityMessage(outcome.message ?? 'Could not verify it is you.');
-        return;
-      }
-    }
-
-    await widget.sessionService.saveAppLock(next);
-    if (!mounted) return;
-    setState(() {
-      _securityBusy = false;
-      _appLockEnabled = next;
-    });
-    _showSecurityMessage(
-      next
-          ? 'App lock is on. NagarSathi will ask for your device lock when it '
-                'reopens.'
-          : 'App lock is off. Remember me will open this device directly.',
-    );
+  Future<void> _setAppLock(SettingsViewModel vm, bool next) async {
+    final message = await vm.setAppLock(next);
+    if (!mounted || message == null) return;
+    _showSecurityMessage(message);
   }
 
   void _showSecurityMessage(String message) {
@@ -211,63 +130,26 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
   }
 
-  Future<void> _loadExportState() async {
-    final latestFuture = _dataExportService.loadLatestExport();
-    final emailFuture = _dataExportService.resolveRegisteredEmail();
-
-    final latest = await latestFuture;
-    final email = await emailFuture;
+  Future<void> _requestDataExport(SettingsViewModel vm) async {
+    if (vm.exportBusy) return;
+    final strings = AppStrings.forLocale(vm.resolvedLanguageController.value);
+    final result = await vm.requestDataExport(
+      vm.resolvedLanguageController.value.code,
+    );
     if (!mounted) return;
-
-    setState(() {
-      _latestExport = latest;
-      _registeredEmail = email;
-      _exportLoading = false;
-    });
-  }
-
-  Future<void> _requestDataExport() async {
-    if (_exportBusy) return;
-    setState(() {
-      _exportBusy = true;
-      _exportError = null;
-    });
-
-    final strings = AppStrings.forLocale(_languageController.value);
-    try {
-      final exportRequest = await _dataExportService.requestExport(
-        locale: _languageController.value.code,
-      );
-      if (!mounted) return;
-      setState(() {
-        _exportBusy = false;
-        _latestExport = exportRequest;
-        _registeredEmail = exportRequest.email;
-      });
-      _showSecurityMessage(
-        strings.dataExportSuccessMessage(exportRequest.email),
-      );
-    } on DataExportFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _exportBusy = false;
-        _exportError = error.message;
-      });
-      _showSecurityMessage(error.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _exportBusy = false;
-        _exportError = strings.errUnknown;
-      });
-      _showSecurityMessage(strings.errUnknown);
+    switch (result) {
+      case ExportRequested(:final email):
+        _showSecurityMessage(strings.dataExportSuccessMessage(email));
+      case ExportRequestFailed(:final message):
+        _showSecurityMessage(message ?? strings.errUnknown);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<SettingsViewModel>();
     return ValueListenableBuilder<AppLocale>(
-      valueListenable: _languageController,
+      valueListenable: vm.localeListenable,
       builder: (context, currentLocale, _) {
         final strings = AppStrings.forLocale(currentLocale);
         return Scaffold(
@@ -275,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           body: SafeArea(
             top: false,
             child: ValueListenableBuilder<ThemeMode>(
-              valueListenable: _controller,
+              valueListenable: vm.themeListenable,
               builder: (context, mode, _) {
                 final tokens = NsColors.of(context);
                 return ListView(
@@ -309,7 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: 'English',
                       subtitle: strings.languageEnglishDesc,
                       selected: currentLocale.isEnglish,
-                      onTap: () => _languageController.setLocale(AppLocale.en),
+                      onTap: () => vm.resolvedLanguageController.setLocale(AppLocale.en),
                     ),
                     const SizedBox(height: 12),
                     _LanguageOption(
@@ -318,7 +200,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: 'नेपाली',
                       subtitle: strings.languageNepaliDesc,
                       selected: currentLocale.isNepali,
-                      onTap: () => _languageController.setLocale(AppLocale.ne),
+                      onTap: () => vm.resolvedLanguageController.setLocale(AppLocale.ne),
                     ),
                     const SizedBox(height: 32),
 
@@ -350,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: strings.themeSystem,
                       subtitle: strings.themeSystemDesc,
                       selected: mode == ThemeMode.system,
-                      onTap: () => _controller.setMode(ThemeMode.system),
+                      onTap: () => vm.themeController.setMode(ThemeMode.system),
                     ),
                     const SizedBox(height: 12),
                     _ThemeOption(
@@ -359,7 +241,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: strings.themeLight,
                       subtitle: strings.themeLightDesc,
                       selected: mode == ThemeMode.light,
-                      onTap: () => _controller.setMode(ThemeMode.light),
+                      onTap: () => vm.themeController.setMode(ThemeMode.light),
                     ),
                     const SizedBox(height: 12),
                     _ThemeOption(
@@ -368,7 +250,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: strings.themeDark,
                       subtitle: strings.themeDarkDesc,
                       selected: mode == ThemeMode.dark,
-                      onTap: () => _controller.setMode(ThemeMode.dark),
+                      onTap: () => vm.themeController.setMode(ThemeMode.dark),
                     ),
                     const SizedBox(height: 8),
                     const _ThemePreview(),
@@ -398,13 +280,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     const SizedBox(height: 14),
                     _AppLockCard(
-                      availability: _availability,
-                      enabled: _appLockEnabled,
-                      rememberMe: _rememberMe,
-                      loading: _securityLoading,
-                      busy: _securityBusy,
-                      error: _securityError,
-                      onToggle: _setAppLock,
+                      availability: vm.availability,
+                      enabled: vm.appLockEnabled,
+                      rememberMe: vm.rememberMe,
+                      loading: vm.securityLoading,
+                      busy: vm.securityBusy,
+                      error: vm.securityError,
+                      onToggle: (next) => _setAppLock(vm, next),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -417,7 +299,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         color: tokens.muted,
                       ),
                     ),
-                    if (_staffSession != null) ...[
+                    if (vm.staffSession != null) ...[
                       const SizedBox(height: 18),
                       NsOutlineButton(
                         key: const Key('settings-change-password'),
@@ -452,12 +334,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 14),
                     _PrivacyExportCard(
                       strings: strings,
-                      latestExport: _latestExport,
-                      registeredEmail: _registeredEmail,
-                      loading: _exportLoading,
-                      busy: _exportBusy,
-                      error: _exportError,
-                      onDownloadMyData: _requestDataExport,
+                      latestExport: vm.latestExport,
+                      registeredEmail: vm.registeredEmail,
+                      loading: vm.exportLoading,
+                      busy: vm.exportBusy,
+                      error: vm.exportError,
+                      onDownloadMyData: () => _requestDataExport(vm),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -470,7 +352,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                     // Staff and super admins have no citizen profile to delete.
-                    if (_staffSession == null) ...[
+                    if (vm.staffSession == null) ...[
                       const SizedBox(height: 32),
                       Text(
                         'Account',
@@ -499,7 +381,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         label: 'Delete my profile',
                         icon: Icons.person_remove_outlined,
                         tone: NsOutlineTone.danger,
-                        onPressed: _openDeleteProfile,
+                        onPressed: () => _openDeleteProfile(vm),
                       ),
                     ],
                   ],
@@ -512,7 +394,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 }
-
 class _LanguageOption extends StatelessWidget {
   const _LanguageOption({
     required this.locale,

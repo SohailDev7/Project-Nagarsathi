@@ -1,7 +1,9 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../data/wards_catalog.dart';
+import '../features/profile/view_models/profile_view_model.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
@@ -19,7 +21,7 @@ import '../widgets/ns_user_avatar.dart';
 ///   circular-cropped avatar, and reset to default icon.
 /// - US-10: Home ward dropdown with landmarks and multi-select notification
 ///   channels (Push, Email).
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
     super.key,
     this.profileService,
@@ -32,52 +34,27 @@ class ProfileScreen extends StatefulWidget {
   final bool showWardPreferences;
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<ProfileViewModel>(
+      create: (_) => ProfileViewModel(
+        profileService: profileService,
+        imagePicker: imagePicker,
+        showWardPreferences: showWardPreferences,
+      )..start(),
+      child: const _ProfileView(),
+    );
+  }
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileView extends StatefulWidget {
+  const _ProfileView();
+
+  @override
+  State<_ProfileView> createState() => _ProfileViewState();
+}
+
+class _ProfileViewState extends State<_ProfileView> {
   final _nameFormKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-
-  ProfileService get _service =>
-      widget.profileService ?? ProfileService.instance;
-
-  int? _selectedWard;
-  Set<NotificationChannel> _selectedChannels = {NotificationChannel.push};
-  bool _savingName = false;
-  bool _savingPhoto = false;
-  bool _savingPreferences = false;
-  bool _initialized = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncFromProfile(_service.notifier.value);
-    _service.loadProfile().then((profile) {
-      if (!mounted) return;
-      _syncFromProfile(profile);
-    });
-  }
-
-  void _syncFromProfile(UserProfile? profile) {
-    if (profile == null) return;
-    if (!_initialized || _nameController.text.isEmpty) {
-      _nameController.text = profile.displayName;
-    }
-    setState(() {
-      _selectedWard = profile.homeWard ?? _selectedWard;
-      _selectedChannels = Set<NotificationChannel>.from(
-        profile.notificationChannels,
-      );
-      _initialized = true;
-    });
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
 
   void _showSnack(String message) {
     if (!mounted) return;
@@ -86,90 +63,78 @@ class _ProfileScreenState extends State<ProfileScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _pickAndCropPhoto() async {
-    if (_savingPhoto) return;
+  Future<void> _pickAndCropPhoto(ProfileViewModel vm) async {
+    if (vm.savingPhoto) return;
 
     final croppedBytes = await pickAvatarPhoto(
       context,
-      picker: widget.imagePicker,
+      picker: vm.imagePicker,
     );
     if (croppedBytes == null || !mounted) return;
 
-    setState(() => _savingPhoto = true);
-    try {
-      await _service.saveAvatarBytes(croppedBytes);
-      _showSnack('Profile photo updated.');
-    } on AvatarUploadException {
-      _showSnack(
-        'Photo saved on this device, but the cloud upload failed. '
-        'Check your connection and try again.',
-      );
-    } catch (_) {
-      _showSnack('Could not update profile photo. Please try again.');
-    } finally {
-      if (mounted) setState(() => _savingPhoto = false);
+    final status = await vm.saveAvatar(croppedBytes);
+    if (!mounted) return;
+    switch (status) {
+      case AvatarSaveStatus.saved:
+        _showSnack('Profile photo updated.');
+      case AvatarSaveStatus.cloudFailed:
+        _showSnack(
+          'Photo saved on this device, but the cloud upload failed. '
+          'Check your connection and try again.',
+        );
+      case AvatarSaveStatus.failed:
+        _showSnack('Could not update profile photo. Please try again.');
     }
   }
 
-  Future<void> _resetAvatar() async {
-    if (_savingPhoto) return;
-    setState(() => _savingPhoto = true);
-    try {
-      await _service.resetAvatar();
-      _showSnack('Avatar reset to default icon.');
-    } catch (_) {
-      _showSnack('Could not reset avatar.');
-    } finally {
-      if (mounted) setState(() => _savingPhoto = false);
-    }
+  Future<void> _resetAvatar(ProfileViewModel vm) async {
+    if (vm.savingPhoto) return;
+    final status = await vm.resetAvatar();
+    if (!mounted) return;
+    _showSnack(
+      status == AvatarSaveStatus.saved
+          ? 'Avatar reset to default icon.'
+          : 'Could not reset avatar.',
+    );
   }
 
-  Future<void> _saveDisplayName() async {
-    if (_savingName) return;
+  Future<void> _saveDisplayName(ProfileViewModel vm) async {
+    if (vm.savingName) return;
     FocusScope.of(context).unfocus();
-    if (!(_nameFormKey.currentState?.validate() ?? false)) return;
+    final valid = _nameFormKey.currentState?.validate() ?? false;
 
-    setState(() => _savingName = true);
-    try {
-      await _service.updateDisplayName(_nameController.text);
-      _showSnack(
-        'Display name updated across your profile, posts, and comments.',
-      );
-    } on ArgumentError catch (e) {
-      _showSnack('${e.message}');
-    } catch (_) {
-      _showSnack('Could not update display name.');
-    } finally {
-      if (mounted) setState(() => _savingName = false);
+    final result = await vm.saveDisplayName(valid: valid);
+    if (!mounted) return;
+    switch (result.status) {
+      case NameSaveStatus.saved:
+        _showSnack(
+          'Display name updated across your profile, posts, and comments.',
+        );
+      case NameSaveStatus.invalid:
+        if (result.message != null) _showSnack(result.message!);
+      case NameSaveStatus.failed:
+        _showSnack('Could not update display name.');
     }
   }
 
-  Future<void> _savePreferences() async {
-    if (_savingPreferences) return;
-    if (_selectedWard == null) {
-      _showSnack('Please select your home ward.');
-      return;
-    }
-
-    setState(() => _savingPreferences = true);
-    try {
-      final ward = WardsCatalog.byNumber(_selectedWard);
-      await _service.updatePreferences(
-        homeWard: _selectedWard,
-        homeMunicipality: ward?.municipality ?? 'Kathmandu Metropolitan City',
-        notificationChannels: _selectedChannels,
-      );
-      _showSnack('Home ward and notification preferences saved.');
-    } catch (_) {
-      _showSnack('Could not save preferences.');
-    } finally {
-      if (mounted) setState(() => _savingPreferences = false);
+  Future<void> _savePreferences(ProfileViewModel vm) async {
+    if (vm.savingPreferences) return;
+    final status = await vm.savePreferences();
+    if (!mounted) return;
+    switch (status) {
+      case PreferencesSaveStatus.saved:
+        _showSnack('Home ward and notification preferences saved.');
+      case PreferencesSaveStatus.missingWard:
+        _showSnack('Please select your home ward.');
+      case PreferencesSaveStatus.failed:
+        _showSnack('Could not save preferences.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final vm = context.watch<ProfileViewModel>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('My Profile & Settings')),
@@ -177,7 +142,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: SafeArea(
           top: false,
           child: ValueListenableBuilder<UserProfile?>(
-            valueListenable: _service.notifier,
+            valueListenable: vm.profileListenable,
             builder: (context, profile, _) {
               final hasCustomAvatar = profile?.hasCustomAvatar == true;
 
@@ -220,15 +185,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         ? 'Change photo'
                                         : 'Upload photo',
                                     icon: Icons.camera_alt_rounded,
-                                    isLoading: _savingPhoto,
-                                    onPressed: _pickAndCropPhoto,
+                                    isLoading: vm.savingPhoto,
+                                    onPressed: () => _pickAndCropPhoto(vm),
                                   ),
                                   const SizedBox(height: 8),
                                   NsOutlineButton(
                                     label: 'Reset avatar',
                                     icon: Icons.refresh_rounded,
-                                    onPressed: hasCustomAvatar && !_savingPhoto
-                                        ? _resetAvatar
+                                    onPressed: hasCustomAvatar && !vm.savingPhoto
+                                        ? () => _resetAvatar(vm)
                                         : null,
                                   ),
                                 ],
@@ -243,7 +208,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               NsTextField(
-                                controller: _nameController,
+                                controller: vm.nameController,
                                 label: 'Display name',
                                 hint: '3 to 40 characters',
                                 icon: Icons.person_outline_rounded,
@@ -254,8 +219,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               NsPrimaryButton(
                                 label: 'Save display name',
                                 icon: Icons.check_rounded,
-                                isLoading: _savingName,
-                                onPressed: _saveDisplayName,
+                                isLoading: vm.savingName,
+                                onPressed: () => _saveDisplayName(vm),
                               ),
                             ],
                           ),
@@ -263,7 +228,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
                   ),
-                  if (widget.showWardPreferences) ...[
+                  if (vm.showWardPreferences) ...[
                     const SizedBox(height: 16),
                     NsCard(
                       padding: const EdgeInsets.all(18),
@@ -290,7 +255,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(height: 14),
                           DropdownButtonFormField<int>(
                             key: const Key('home-ward-dropdown'),
-                            initialValue: _selectedWard,
+                            initialValue: vm.selectedWard,
                             isExpanded: true,
                             decoration: InputDecoration(
                               labelText: 'Home Ward',
@@ -312,9 +277,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                 ),
                             ],
-                            onChanged: (value) {
-                              setState(() => _selectedWard = value);
-                            },
+                            onChanged: vm.selectWard,
                           ),
                           const SizedBox(height: 16),
                           Text(
@@ -342,25 +305,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     color: tokens.ink,
                                   ),
                                 ),
-                                value: _selectedChannels.contains(channel),
+                                value: vm.selectedChannels.contains(channel),
                                 activeColor: AppColors.primary,
-                                onChanged: (checked) {
-                                  setState(() {
-                                    if (checked == true) {
-                                      _selectedChannels.add(channel);
-                                    } else {
-                                      _selectedChannels.remove(channel);
-                                    }
-                                  });
-                                },
+                                onChanged: (checked) =>
+                                    vm.toggleChannel(channel, checked == true),
                               ),
                             ),
                           const SizedBox(height: 12),
                           NsPrimaryButton(
                             label: 'Save preferences',
                             icon: Icons.notifications_active_rounded,
-                            isLoading: _savingPreferences,
-                            onPressed: _savePreferences,
+                            isLoading: vm.savingPreferences,
+                            onPressed: () => _savePreferences(vm),
                           ),
                         ],
                       ),

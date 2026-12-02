@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_primary_button_view_model.dart';
 
 /// Modern gradient-accented primary CTA with subtle soft shadow and crisp tap scale.
 class NsPrimaryButton extends StatefulWidget {
@@ -35,20 +36,48 @@ class NsPrimaryButton extends StatefulWidget {
 }
 
 class _NsPrimaryButtonState extends State<NsPrimaryButton> {
-  bool _pressed = false;
+  late final NsPrimaryButtonViewModel _viewModel =
+      NsPrimaryButtonViewModel(
+        isLoading: widget.isLoading,
+        onPressed: widget.onPressed,
+        color: widget.color,
+        gradientColors: widget.gradientColors,
+        foregroundColor: widget.foregroundColor,
+      );
+
+  @override
+  void didUpdateWidget(covariant NsPrimaryButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _viewModel.update(
+      isLoading: widget.isLoading,
+      onPressed: widget.onPressed,
+      color: widget.color,
+      gradientColors: widget.gradientColors,
+      foregroundColor: widget.foregroundColor,
+    );
+  }
+
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canTap = !widget.isLoading && widget.onPressed != null;
+    final canTap = _viewModel.canTap;
     final onPrimary =
         widget.foregroundColor ?? Theme.of(context).colorScheme.onPrimary;
-    final colors = widget.gradientColors ??
-        [
-          Color.lerp(widget.color, Colors.white, 0.08)!,
-          widget.color,
-        ];
+    final colors = _viewModel.colors;
 
     return Semantics(
       button: true,
@@ -61,18 +90,14 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
           onTapDown: canTap
               ? (_) {
                   HapticFeedback.selectionClick();
-                  setState(() => _pressed = true);
+                  _viewModel.press();
                 }
               : null,
-          onTapUp: (_) {
-            if (_pressed) setState(() => _pressed = false);
-          },
-          onTapCancel: () {
-            if (_pressed) setState(() => _pressed = false);
-          },
+          onTapUp: (_) => _viewModel.release(),
+          onTapCancel: () => _viewModel.release(),
           onTap: canTap ? widget.onPressed : null,
           child: AnimatedScale(
-            scale: _pressed && canTap ? 0.98 : 1.0,
+            scale: _viewModel.pressed && canTap ? 0.98 : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
             child: Container(

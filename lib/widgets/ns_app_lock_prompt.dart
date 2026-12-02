@@ -6,6 +6,7 @@ import '../services/session_service.dart';
 import '../theme/app_theme.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
+import 'view_models/app_lock_offer_view_model.dart';
 
 /// Offers to protect a newly remembered session with the phone's own lock.
 ///
@@ -18,49 +19,29 @@ Future<bool> showAppLockOffer({
   SessionService sessionService = const SessionService(),
   BiometricService? biometricService,
 }) async {
-  final biometrics = biometricService ?? BiometricService();
-  final availability = await biometrics.availability();
-  if (!context.mounted || !availability.isSupported) return false;
-
-  final remembered = await sessionService.loadRememberMe();
-  final alreadyEnabled = await sessionService.loadAppLock();
-  if (!context.mounted || !remembered || alreadyEnabled) return false;
+  final viewModel = AppLockOfferViewModel(
+    isStaff: isStaff,
+    sessionService: sessionService,
+    biometricService: biometricService,
+  );
+  final shouldOffer = await viewModel.prepare();
+  if (!context.mounted || !shouldOffer) return false;
 
   final wantsLock = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     builder: (sheetContext) =>
-        _AppLockSheet(isStaff: isStaff, availability: availability),
+        _AppLockSheet(isStaff: isStaff, availability: viewModel.availability!),
   );
   if (wantsLock != true || !context.mounted) return false;
 
   HapticFeedback.selectionClick();
-  final outcome = await biometrics.authenticate(
-    reason: isStaff
-        ? 'Turn on app lock for the staff workspace'
-        : 'Turn on app lock for NagarSathi',
-  );
-  if (!outcome.success) {
-    if (context.mounted) {
-      _showSnack(
-        context,
-        outcome.message ??
-            'App lock was not turned on. You can try again in Settings.',
-      );
-    }
-    return false;
+  final outcome = await viewModel.enable();
+  if (context.mounted && outcome.message != null) {
+    _showSnack(context, outcome.message!);
   }
-
-  await sessionService.saveAppLock(true);
-  if (context.mounted) {
-    _showSnack(
-      context,
-      'App lock is on. NagarSathi will ask for '
-      '${availability.methodSummary.toLowerCase()} next time.',
-    );
-  }
-  return true;
+  return outcome.enabled;
 }
 
 void _showSnack(BuildContext context, String message) {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_background_view_model.dart';
 
 /// Calm civic backdrop: warm cream paper (or deep forest in dark mode) with an
 /// optional lightweight radial glow at the top behind Sathi.
@@ -23,23 +24,19 @@ class NsBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = staff ? tokens.staffBackground : tokens.background;
+    final viewModel = NsBackgroundViewModel(
+      staff: staff,
+      ambientGlow: ambientGlow,
+    );
+    final palette = viewModel.resolve(tokens: tokens, isDark: isDark);
+    final baseColor = palette.baseColor;
 
     if (!ambientGlow) {
       return ColoredBox(color: baseColor, child: child);
     }
 
-    final glowColor = staff
-        ? (isDark
-              ? const Color(0xFF1DB954).withValues(alpha: 0.14)
-              : const Color(0xFF1B8A5A).withValues(alpha: 0.18))
-        : (isDark
-              ? AppColors.primary.withValues(alpha: 0.14)
-              : const Color(0xFF74D654).withValues(alpha: 0.28));
-
-    final secondaryGlow = isDark
-        ? AppColors.sky.withValues(alpha: 0.06)
-        : AppColors.sun.withValues(alpha: 0.16);
+    final glowColor = palette.glowColor;
+    final secondaryGlow = palette.secondaryGlow;
 
     return ColoredBox(
       color: baseColor,

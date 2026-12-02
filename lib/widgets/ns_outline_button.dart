@@ -2,8 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_outline_button_view_model.dart';
 
-enum NsOutlineTone { neutral, green, danger }
+export 'view_models/ns_outline_button_view_model.dart' show NsOutlineTone;
 
 /// Sleek flat-modern secondary action with subtle border and tap scale.
 class NsOutlineButton extends StatefulWidget {
@@ -29,30 +30,40 @@ class NsOutlineButton extends StatefulWidget {
 }
 
 class _NsOutlineButtonState extends State<NsOutlineButton> {
-  bool _pressed = false;
+  late final NsOutlineButtonViewModel _viewModel =
+      NsOutlineButtonViewModel(
+        onPressed: widget.onPressed,
+        tone: widget.tone,
+      );
+
+  @override
+  void didUpdateWidget(covariant NsOutlineButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _viewModel.update(onPressed: widget.onPressed, tone: widget.tone);
+  }
+
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
-    final enabled = widget.onPressed != null;
-    final (border, foreground, fill) = switch (widget.tone) {
-      NsOutlineTone.neutral => (
-        tokens.border,
-        tokens.heading,
-        tokens.surfaceSoft,
-      ),
-      NsOutlineTone.green => (
-        tokens.primaryStrong.withValues(alpha: 0.5),
-        tokens.accentText,
-        tokens.mint,
-      ),
-      NsOutlineTone.danger => (
-        tokens.errorBorder.withValues(alpha: 0.55),
-        scheme.error,
-        tokens.errorBorder.withValues(alpha: 0.08),
-      ),
-    };
+    final enabled = _viewModel.enabled;
+    final (border, foreground, fill) = _viewModel.resolveTone(
+      tokens: tokens,
+      scheme: scheme,
+    );
 
     final box = Container(
       height: widget.height,
@@ -106,18 +117,14 @@ class _NsOutlineButtonState extends State<NsOutlineButton> {
           onTapDown: enabled
               ? (_) {
                   HapticFeedback.selectionClick();
-                  setState(() => _pressed = true);
+                  _viewModel.press();
                 }
               : null,
-          onTapUp: (_) {
-            if (_pressed) setState(() => _pressed = false);
-          },
-          onTapCancel: () {
-            if (_pressed) setState(() => _pressed = false);
-          },
+          onTapUp: (_) => _viewModel.release(),
+          onTapCancel: () => _viewModel.release(),
           onTap: enabled ? widget.onPressed : null,
           child: AnimatedScale(
-            scale: _pressed && enabled ? 0.985 : 1.0,
+            scale: _viewModel.pressed && enabled ? 0.985 : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
             child: widget.expand ? SizedBox(width: double.infinity, child: box) : box,

@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/staff/view_models/super_admin_home_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/ward_officer.dart';
 import '../services/admin_officer_service.dart';
-import '../services/session_service.dart';
-import '../services/staff_auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
@@ -14,8 +14,8 @@ import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
-import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_pressable.dart';
+import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
@@ -29,7 +29,7 @@ import 'staff_login_screen.dart';
 ///
 /// Deliberately not the ward workspace: a super admin only creates and manages
 /// ward officer accounts and reviews the audit trail.
-class SuperAdminHomeScreen extends StatefulWidget {
+class SuperAdminHomeScreen extends StatelessWidget {
   const SuperAdminHomeScreen({
     super.key,
     required this.staffIdentifier,
@@ -44,43 +44,38 @@ class SuperAdminHomeScreen extends StatefulWidget {
   final AdminOfficerService? service;
 
   @override
-  State<SuperAdminHomeScreen> createState() => _SuperAdminHomeScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<SuperAdminHomeViewModel>(
+      create: (_) => SuperAdminHomeViewModel(service: service)..start(),
+      child: _SuperAdminHomeView(
+        staffIdentifier: staffIdentifier,
+        showRememberMePrompt: showRememberMePrompt,
+      ),
+    );
+  }
 }
 
-class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
-  late final AdminOfficerService _service;
+class _SuperAdminHomeView extends StatefulWidget {
+  const _SuperAdminHomeView({
+    required this.staffIdentifier,
+    required this.showRememberMePrompt,
+  });
 
-  List<WardOfficer> _officers = const [];
-  List<OfficerAuditLog> _logs = const [];
-  bool _loading = true;
+  final String staffIdentifier;
+  final bool showRememberMePrompt;
 
+  @override
+  State<_SuperAdminHomeView> createState() => _SuperAdminHomeViewState();
+}
+
+class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
   @override
   void initState() {
     super.initState();
-    _service = widget.service ?? AdminOfficerService();
-    _loadOverview();
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
       });
-    }
-  }
-
-  Future<void> _loadOverview() async {
-    try {
-      final results = await Future.wait<Object>([
-        _service.getOfficers(),
-        _service.getAuditLogs(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _officers = results[0] as List<WardOfficer>;
-        _logs = results[1] as List<OfficerAuditLog>;
-      });
-    } catch (_) {
-      // The console still opens; the roster screen surfaces any real error.
-    } finally {
-      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -112,31 +107,25 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
   void _openWardZones() {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => const WardZoneManagementScreen(),
-      ),
+      NsPageRoute<void>(builder: (_) => const WardZoneManagementScreen()),
     );
   }
 
   void _openCategories() {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => const CategoryManagementScreen(),
-      ),
+      NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()),
     );
   }
 
   void _openSettings() {
-    Navigator.of(context)
-        .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const SettingsScreen()),
+    );
   }
 
-  Future<void> _signOut() async {
-    await StaffAuthService.signOut();
-    await const SessionService().clearStaffSession();
-    await const SessionService().saveRememberMe(false);
-    await const SessionService().saveAppLock(false);
+  Future<void> _signOut(SuperAdminHomeViewModel vm) async {
+    await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
@@ -147,7 +136,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
     );
   }
 
-  Future<void> _showAccountSheet() async {
+  Future<void> _showAccountSheet(SuperAdminHomeViewModel vm) async {
     HapticFeedback.selectionClick();
     final tokens = NsColors.of(context);
     final strings = context.l10n;
@@ -244,7 +233,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                 tone: NsOutlineTone.danger,
                 onPressed: () {
                   Navigator.of(sheetContext).pop();
-                  _signOut();
+                  _signOut(vm);
                 },
               ),
             ],
@@ -258,10 +247,9 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
+    final vm = context.watch<SuperAdminHomeViewModel>();
 
-    final active = _officers.where((officer) => officer.isActive).length;
-    final suspended = _officers.length - active;
-    final recentLogs = _logs.take(3).toList();
+    final recentLogs = vm.recentLogs;
 
     return Scaffold(
       body: NsBackground(
@@ -271,7 +259,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
           bottom: false,
           child: NsEntrance(
             child: RefreshIndicator(
-              onRefresh: _loadOverview,
+              onRefresh: vm.loadOverview,
               color: AppColors.primary,
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(
@@ -284,7 +272,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildTopBar(context),
+                        _buildTopBar(context, vm),
                         const SizedBox(height: 22),
                         _ConsoleHeader(
                           identifier: widget.staffIdentifier,
@@ -305,7 +293,9 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                           children: [
                             Expanded(
                               child: _ConsoleStat(
-                                value: _loading ? '—' : '${_officers.length}',
+                                value: vm.loading
+                                    ? '—'
+                                    : '${vm.officers.length}',
                                 label: strings.officersLabel,
                                 icon: Icons.groups_rounded,
                                 tone: NsChipTone.green,
@@ -314,7 +304,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: _ConsoleStat(
-                                value: _loading ? '—' : '$active',
+                                value: vm.loading ? '—' : '${vm.activeCount}',
                                 label: strings.activeLabel,
                                 icon: Icons.verified_user_rounded,
                                 tone: NsChipTone.sky,
@@ -323,7 +313,9 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: _ConsoleStat(
-                                value: _loading ? '—' : '$suspended',
+                                value: vm.loading
+                                    ? '—'
+                                    : '${vm.suspendedCount}',
                                 label: strings.suspendedLabel,
                                 icon: Icons.pause_circle_outline_rounded,
                                 tone: NsChipTone.sun,
@@ -383,9 +375,9 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                                 ),
                               ),
                             ),
-                            if (_logs.isNotEmpty)
+                            if (vm.logs.isNotEmpty)
                               NsChip(
-                                label: strings.auditEntryCount(_logs.length),
+                                label: strings.auditEntryCount(vm.logs.length),
                                 compact: true,
                                 tone: NsChipTone.muted,
                               ),
@@ -397,7 +389,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                           radius: 22,
                           depth: 4,
                           child: recentLogs.isEmpty
-                              ? _EmptyAudit(loading: _loading)
+                              ? _EmptyAudit(loading: vm.loading)
                               : Column(
                                   children: [
                                     for (
@@ -437,7 +429,10 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  Widget _buildTopBar(
+    BuildContext context,
+    SuperAdminHomeViewModel vm,
+  ) {
     final tokens = NsColors.of(context);
 
     return Row(
@@ -464,7 +459,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
         Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: _showAccountSheet,
+            onTap: () => _showAccountSheet(vm),
             customBorder: const CircleBorder(),
             child: Container(
               width: 40,
@@ -487,7 +482,6 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
     );
   }
 }
-
 class _ConsoleHeader extends StatelessWidget {
   const _ConsoleHeader({
     required this.identifier,

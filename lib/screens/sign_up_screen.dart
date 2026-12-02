@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/auth/view_models/sign_up_view_model.dart';
 import '../l10n/app_strings.dart';
-import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
 import '../widgets/app_lock_gate.dart';
@@ -28,136 +27,28 @@ import 'home_screen.dart';
 import 'login_screen.dart';
 
 /// Two streamlined steps: email + password (with checklist), then the
-/// 6-digit email OTP. Name, username and phone are collected once, after the
-/// first sign-in, so the sign-up itself stays short.
-class SignUpScreen extends StatefulWidget {
-  const SignUpScreen({super.key});
+/// 6-digit email OTP. State and logic live in [SignUpViewModel].
+class SignUpScreen extends StatelessWidget {
+  const SignUpScreen({super.key, this.viewModel});
+
+  /// Injectable for tests; a default ViewModel is created otherwise.
+  final SignUpViewModel? viewModel;
 
   @override
-  State<SignUpScreen> createState() => _SignUpScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<SignUpViewModel>(
+      create: (_) => viewModel ?? SignUpViewModel(),
+      child: const _SignUpView(),
+    );
+  }
 }
 
-class _SignUpScreenState extends State<SignUpScreen> {
-  static const _totalSteps = 2;
-  static const _lastStep = 1;
-  static const _resendCooldownSeconds = 45;
+class _SignUpView extends StatelessWidget {
+  const _SignUpView();
 
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmController = TextEditingController();
-  final _otpController = TextEditingController();
-  final _shakeController = NsShakeController();
+  SignUpViewModel _vm(BuildContext context) => context.read<SignUpViewModel>();
 
-  final _formKeys = List<GlobalKey<FormState>>.generate(
-    _totalSteps,
-    (_) => GlobalKey<FormState>(),
-  );
-
-  int _step = 0;
-  int _direction = 1;
-  bool _acceptedTerms = false;
-  bool _isLoading = false;
-  bool _googleLoading = false;
-  bool _celebrating = false;
-  bool _showError = false;
-  bool _fieldFocused = false;
-  String? _errorMessage;
-
-  Timer? _resendTimer;
-  int _resendRemaining = 0;
-
-  @override
-  void dispose() {
-    _resendTimer?.cancel();
-    _emailController.dispose();
-    _passwordController.dispose();
-    _confirmController.dispose();
-    _otpController.dispose();
-    _shakeController.dispose();
-    super.dispose();
-  }
-
-  void _startResendCooldown() {
-    _resendTimer?.cancel();
-    setState(() => _resendRemaining = _resendCooldownSeconds);
-    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_resendRemaining <= 1) {
-        timer.cancel();
-        setState(() => _resendRemaining = 0);
-      } else {
-        setState(() => _resendRemaining -= 1);
-      }
-    });
-  }
-
-  NsMascotMood get _mood {
-    if (_celebrating) return NsMascotMood.celebrate;
-    if (_showError) return NsMascotMood.sad;
-    if (_fieldFocused) return NsMascotMood.curious;
-    return NsMascotMood.happy;
-  }
-
-  (String, String) _copy(AppStrings s) => switch (_step) {
-    0 => (s.createAccount, s.mascotStepYourDetails),
-    _ => (s.verificationCode, s.mascotStepVerify),
-  };
-
-  String _stepMessage(AppStrings s) {
-    if (_celebrating) return s.mascotAllSet;
-    if (_showError) return _errorMessage ?? s.mascotTryAgain;
-    if (_googleLoading) return s.mascotGoogleLoading;
-    if (_isLoading) return s.mascotCreatingAccount;
-    return _copy(s).$2;
-  }
-
-  void _triggerError([String? message]) {
-    HapticFeedback.mediumImpact();
-    _shakeController.shake();
-    setState(() {
-      _isLoading = false;
-      _showError = true;
-      if (message != null) _errorMessage = message;
-    });
-  }
-
-  void _next() {
-    FocusScope.of(context).unfocus();
-    if (_step == _lastStep) {
-      _createAccount();
-      return;
-    }
-    if (!(_formKeys[0].currentState?.validate() ?? false)) {
-      _triggerError();
-      return;
-    }
-    if (!_acceptedTerms) {
-      _triggerError(context.l10n.acceptTermsNotice);
-      return;
-    }
-    HapticFeedback.selectionClick();
-    _requestOtp();
-  }
-
-  void _back() {
-    FocusScope.of(context).unfocus();
-    if (_step == 0) {
-      _returnToSignIn();
-      return;
-    }
-    setState(() {
-      _direction = -1;
-      _step -= 1;
-      _showError = false;
-      _errorMessage = null;
-      _fieldFocused = false;
-    });
-  }
-
-  void _returnToSignIn() {
+  void _returnToSignIn(BuildContext context) {
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop();
@@ -168,104 +59,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  Future<void> _requestOtp() async {
-    if (_isLoading) return;
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-    try {
-      await const AuthService().requestEmailOtp(_emailController.text);
-      if (!mounted) return;
-      _startResendCooldown();
-      setState(() {
-        _isLoading = false;
-        _direction = 1;
-        _step = _lastStep;
-      });
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerError(error.message);
-    }
-  }
-
-  Future<void> _createAccount() async {
-    final strings = context.l10n;
+  Future<void> _next(BuildContext context) async {
     FocusScope.of(context).unfocus();
-    final otpErr = Validators.otp(_otpController.text, strings: strings);
-    if (otpErr != null) {
-      _triggerError(otpErr);
-      return;
+    final vm = _vm(context);
+    final outcome = await vm.next(context.l10n);
+    if (!context.mounted) return;
+    if (outcome == SignUpOutcome.created) {
+      await _finishSignUp(context);
     }
-
-    TextInput.finishAutofillContext();
-    setState(() {
-      _isLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    try {
-      await const AuthService().verifyEmailOtp(
-        email: _emailController.text,
-        otp: _otpController.text,
-      );
-      await const AuthService().createCitizenAccount(
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerError(error.message);
-      return;
-    }
-
-    if (!mounted) return;
-    _finishSignUp();
   }
 
-  Future<void> _signUpWithGoogle() async {
-    if (_isLoading || _googleLoading) return;
+  void _back(BuildContext context) {
     FocusScope.of(context).unfocus();
-    HapticFeedback.selectionClick();
-    setState(() {
-      _googleLoading = true;
-      _showError = false;
-      _errorMessage = null;
-    });
-
-    final bool signedIn;
-    try {
-      signedIn = await const AuthService().signInWithGoogle();
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      _triggerError(error.message);
-      setState(() => _googleLoading = false);
-      return;
-    }
-
-    if (!mounted) return;
-    if (!signedIn) {
-      setState(() => _googleLoading = false);
-      return;
-    }
-
-    setState(() => _googleLoading = false);
-    _finishSignUp();
+    if (_vm(context).back()) _returnToSignIn(context);
   }
 
-  Future<void> _finishSignUp() async {
-    setState(() {
-      _isLoading = false;
-      _celebrating = true;
-    });
-    HapticFeedback.mediumImpact();
+  Future<void> _finishSignUp(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    _vm(context).startCelebrating();
 
     await Future<void>.delayed(const Duration(milliseconds: 520));
-    if (!mounted) return;
+    if (!context.mounted) return;
 
-    Navigator.of(context).pushAndRemoveUntil(
+    navigator.pushAndRemoveUntil(
       NsPageRoute<void>(
         style: NsTransitionStyle.fade,
         builder: (homeContext) => NsEmailVerificationGate(
@@ -285,38 +101,44 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
+  Future<void> _signUpWithGoogle(BuildContext context) async {
+    FocusScope.of(context).unfocus();
+    final outcome = await _vm(context).signUpWithGoogle();
+    if (!context.mounted) return;
+    if (outcome == SignUpOutcome.created) {
+      await _finishSignUp(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<SignUpViewModel>();
     return PopScope(
-      canPop: _step == 0,
+      canPop: vm.step == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _back();
+        _back(context);
       },
       child: Stack(
         children: [
           NsSplitHeroScaffold(
-            topBar: _buildTopBar(),
-            hero: _buildHero(),
-            sheetChild: NsEntrance(child: _buildSheetContent()),
+            topBar: _buildTopBar(context, vm),
+            hero: _buildHero(context, vm),
+            sheetChild: NsEntrance(child: _buildSheetContent(context, vm)),
           ),
-          if (_celebrating)
+          if (vm.celebrating)
             Positioned.fill(
-              child: NsConfetti(
-                onCompleted: () {
-                  if (mounted) setState(() => _celebrating = false);
-                },
-              ),
+              child: NsConfetti(onCompleted: vm.stopCelebrating),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildTopBar() {
+  Widget _buildTopBar(BuildContext context, SignUpViewModel vm) {
     return Row(
       children: [
-        NsBackButton(onPressed: _back, onDarkHeader: true),
+        NsBackButton(onPressed: () => _back(context), onDarkHeader: true),
         const SizedBox(width: 10),
         const NsLogo(size: 30, depth: 0),
         const SizedBox(width: 8),
@@ -342,10 +164,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  Widget _buildHero() {
+  Widget _buildHero(BuildContext context, SignUpViewModel vm) {
     final strings = context.l10n;
-    final msg = _stepMessage(strings);
-    final tone = switch (_mood) {
+    final msg = vm.stepMessage(strings);
+    final tone = switch (vm.mood) {
       NsMascotMood.sad || NsMascotMood.angry => NsSpeechTone.error,
       NsMascotMood.celebrate || NsMascotMood.excited => NsSpeechTone.success,
       NsMascotMood.curious || NsMascotMood.sleepy => NsSpeechTone.info,
@@ -374,16 +196,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
           const SizedBox(width: 12),
           NsMascot(
             size: 80,
-            mood: _mood,
+            mood: vm.mood,
             look: const Offset(0, 0.5),
-            wave: _celebrating,
+            wave: vm.celebrating,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSheetContent() {
+  Widget _buildSheetContent(BuildContext context, SignUpViewModel vm) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
 
@@ -395,7 +217,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           children: [
             Expanded(
               child: Text(
-                _copy(strings).$1,
+                vm.copy(strings).$1,
                 style: TextStyle(
                   fontSize: 24,
                   height: 1.1,
@@ -413,7 +235,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
-                strings.stepOfTotal(_step + 1, _totalSteps),
+                strings.stepOfTotal(vm.step + 1, SignUpViewModel.totalSteps),
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w900,
@@ -424,10 +246,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        NsStepProgress(step: _step, total: _totalSteps, height: 10),
+        NsStepProgress(
+          step: vm.step,
+          total: SignUpViewModel.totalSteps,
+          height: 10,
+        ),
         const SizedBox(height: 16),
         NsShake(
-          controller: _shakeController,
+          controller: vm.shakeController,
           child: AutofillGroup(
             child: AnimatedSize(
               duration: const Duration(milliseconds: 220),
@@ -439,7 +265,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) {
                   final slide = Tween<Offset>(
-                    begin: Offset(0.05 * _direction, 0),
+                    begin: Offset(0.05 * vm.direction, 0),
                     end: Offset.zero,
                   ).animate(animation);
                   return FadeTransition(
@@ -448,20 +274,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   );
                 },
                 child: KeyedSubtree(
-                  key: ValueKey('signup-step-$_step'),
-                  child: _buildStepCardContent(),
+                  key: ValueKey('signup-step-${vm.step}'),
+                  child: _buildStepCardContent(context, vm),
                 ),
               ),
             ),
           ),
         ),
-        if (_step == 0) ...[
+        if (vm.step == 0) ...[
           const SizedBox(height: 16),
           NsAuthDivider(label: strings.orContinueWith),
           const SizedBox(height: 10),
           NsSocialAuthRow(
-            onGooglePressed: _signUpWithGoogle,
-            googleLoading: _googleLoading,
+            onGooglePressed: () => _signUpWithGoogle(context),
+            googleLoading: vm.googleLoading,
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -477,7 +303,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 ),
               ),
               TextButton(
-                onPressed: _returnToSignIn,
+                onPressed: () => _returnToSignIn(context),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -502,24 +328,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  Widget _buildStepCardContent() {
+  Widget _buildStepCardContent(BuildContext context, SignUpViewModel vm) {
     final strings = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_showError && _errorMessage != null) ...[
-          _buildErrorBanner(),
+        if (vm.showError && vm.errorMessage != null) ...[
+          _buildErrorBanner(context, vm),
           const SizedBox(height: 12),
         ],
-        _buildStep(),
+        _buildStep(context, vm),
         const SizedBox(height: 16),
         NsPrimaryButton(
-          label: _step == _lastStep
+          label: vm.step == SignUpViewModel.lastStep
               ? strings.createAccount
               : strings.continueText,
-          isLoading: _isLoading,
-          onPressed: _next,
-          icon: _step == _lastStep
+          isLoading: vm.isLoading,
+          onPressed: () => _next(context),
+          icon: vm.step == SignUpViewModel.lastStep
               ? Icons.check_rounded
               : Icons.arrow_forward_rounded,
         ),
@@ -527,7 +353,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  Widget _buildErrorBanner() {
+  Widget _buildErrorBanner(BuildContext context, SignUpViewModel vm) {
     final tokens = NsColors.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -546,7 +372,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              _errorMessage ?? '',
+              vm.errorMessage ?? '',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.35,
@@ -560,13 +386,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  Widget _buildStep() {
+  Widget _buildStep(BuildContext context, SignUpViewModel vm) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
 
-    if (_step == _lastStep) {
+    if (vm.step == SignUpViewModel.lastStep) {
       return Form(
-        key: _formKeys[_lastStep],
+        key: vm.formKeys[SignUpViewModel.lastStep],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -587,7 +413,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _emailController.text.trim(),
+                      vm.emailController.text.trim(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -598,16 +424,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _isLoading
-                        ? null
-                        : () {
-                            setState(() {
-                              _direction = -1;
-                              _step = 0;
-                              _showError = false;
-                              _errorMessage = null;
-                            });
-                          },
+                    onPressed: vm.isLoading ? null : vm.editEmail,
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -630,17 +447,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
             const SizedBox(height: 14),
             NsOtpInput(
-              controller: _otpController,
-              enabled: !_isLoading,
-              hasError: _showError,
-              onChanged: (_) => _clearError(),
+              controller: vm.otpController,
+              enabled: !vm.isLoading,
+              hasError: vm.showError,
+              onChanged: (_) => vm.clearError(),
               onCompleted: (_) {
-                if (!_isLoading) _createAccount();
+                if (!vm.isLoading) _next(context);
               },
             ),
             const SizedBox(height: 12),
             Text(
-              strings.otpSentNotice(_emailController.text.trim()),
+              strings.otpSentNotice(vm.emailController.text.trim()),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
@@ -651,7 +468,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
             const SizedBox(height: 8),
             Center(
-              child: _resendRemaining > 0
+              child: vm.resendRemaining > 0
                   ? Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -663,7 +480,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         border: Border.all(color: tokens.border),
                       ),
                       child: Text(
-                        strings.resendIn(_resendRemaining),
+                        strings.resendIn(vm.resendRemaining),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
@@ -672,7 +489,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       ),
                     )
                   : TextButton.icon(
-                      onPressed: _isLoading ? null : _requestOtp,
+                      onPressed: vm.isLoading ? null : vm.requestOtp,
                       icon: const Icon(Icons.refresh_rounded, size: 16),
                       label: Text(strings.resendCode),
                     ),
@@ -683,12 +500,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
 
     return Form(
-      key: _formKeys[0],
+      key: vm.formKeys[0],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           NsTextField(
-            controller: _emailController,
+            controller: vm.emailController,
             label: strings.email,
             hint: 'you@example.com',
             icon: Icons.mail_rounded,
@@ -699,12 +516,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
             autofillHints: const [AutofillHints.email],
             inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
             autofocus: true,
-            onChanged: (_) => _clearError(),
-            onFocusChange: _setFieldFocus,
+            onChanged: (_) => vm.clearError(),
+            onFocusChange: vm.setFieldFocus,
           ),
           const SizedBox(height: 13),
           NsTextField(
-            controller: _passwordController,
+            controller: vm.passwordController,
             label: strings.password,
             hint: strings.passwordHint,
             icon: Icons.lock_rounded,
@@ -712,67 +529,34 @@ class _SignUpScreenState extends State<SignUpScreen> {
             textInputAction: TextInputAction.next,
             validator: (v) => Validators.password(v, strings: strings),
             autofillHints: const [AutofillHints.newPassword],
-            onChanged: (_) => _onPasswordChanged(),
-            onFocusChange: _setFieldFocus,
+            onChanged: (_) => vm.onPasswordChanged(),
+            onFocusChange: vm.setFieldFocus,
           ),
-          _PasswordStrengthPanel(password: _passwordController.text),
+          _PasswordStrengthPanel(password: vm.passwordController.text),
           const SizedBox(height: 14),
           NsTextField(
-            controller: _confirmController,
+            controller: vm.confirmController,
             label: strings.confirmPassword,
             hint: strings.confirmPassword,
             icon: Icons.lock_reset_rounded,
             obscureText: true,
             textInputAction: TextInputAction.done,
             validator: Validators.confirmPassword(
-              _passwordController,
+              vm.passwordController,
               strings: strings,
             ),
-            onChanged: (_) => _clearError(),
-            onFocusChange: _setFieldFocus,
-            onFieldSubmitted: (_) => _next(),
+            onChanged: (_) => vm.clearError(),
+            onFocusChange: vm.setFieldFocus,
+            onFieldSubmitted: (_) => _next(context),
           ),
           const SizedBox(height: 16),
           _TermsRow(
-            accepted: _acceptedTerms,
-            onChanged: (value) {
-              HapticFeedback.selectionClick();
-              setState(() {
-                _acceptedTerms = value;
-                if (_showError &&
-                    _errorMessage == strings.acceptTermsNotice &&
-                    value) {
-                  _showError = false;
-                  _errorMessage = null;
-                }
-              });
-            },
+            accepted: vm.acceptedTerms,
+            onChanged: (value) => vm.setTerms(value, strings),
           ),
         ],
       ),
     );
-  }
-
-  void _onPasswordChanged() {
-    setState(() {
-      _showError = false;
-      _errorMessage = null;
-    });
-  }
-
-  void _clearError() {
-    if (_showError) {
-      setState(() {
-        _showError = false;
-        _errorMessage = null;
-      });
-    }
-  }
-
-  void _setFieldFocus(bool focused) {
-    if (_fieldFocused != focused) {
-      setState(() => _fieldFocused = focused);
-    }
   }
 }
 

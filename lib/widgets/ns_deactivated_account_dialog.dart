@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
+import 'view_models/deactivated_account_view_model.dart';
 
-/// What the citizen picked on the deactivated-account notice.
-enum DeactivatedAccountChoice { logIn, continueDeactivation }
+export 'view_models/deactivated_account_view_model.dart'
+    show DeactivatedAccountChoice, formatDeletionDate;
 
 /// Shown while a citizen whose account is inside its 30-day deletion window
 /// signs in, before the app opens. The citizen either logs in (which cancels
@@ -26,28 +28,7 @@ Future<DeactivatedAccountChoice?> showDeactivatedAccountDialog({
   );
 }
 
-/// Formats a purge date the same way the deletion screens do.
-String formatDeletionDate(DateTime value) {
-  final local = value.toLocal();
-  return '${local.day} ${_months[local.month - 1]} ${local.year}';
-}
-
-const _months = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-
-class _DeactivatedAccountDialog extends StatefulWidget {
+class _DeactivatedAccountDialog extends StatelessWidget {
   const _DeactivatedAccountDialog({
     required this.state,
     required this.authService,
@@ -57,62 +38,49 @@ class _DeactivatedAccountDialog extends StatefulWidget {
   final AuthService authService;
 
   @override
-  State<_DeactivatedAccountDialog> createState() =>
-      _DeactivatedAccountDialogState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<DeactivatedAccountViewModel>(
+      create: (_) =>
+          DeactivatedAccountViewModel(state: state, authService: authService),
+      child: const _DeactivatedAccountDialogView(),
+    );
+  }
 }
 
-class _DeactivatedAccountDialogState extends State<_DeactivatedAccountDialog> {
-  bool _busy = false;
-  String? _error;
+class _DeactivatedAccountDialogView extends StatelessWidget {
+  const _DeactivatedAccountDialogView();
 
-  Future<void> _logIn() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.authService.cancelProfileDeletion();
-      if (!mounted) return;
-      Navigator.of(context).pop(DeactivatedAccountChoice.logIn);
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = 'We could not restore your account. Please try again.';
-      });
-    }
+  Future<void> _logIn(
+    BuildContext context,
+    DeactivatedAccountViewModel viewModel,
+  ) async {
+    final choice = await viewModel.logIn();
+    if (choice == null || !context.mounted) return;
+    Navigator.of(context).pop(choice);
   }
 
-  void _continueDeactivation() {
-    if (_busy) return;
-    Navigator.of(context).pop(DeactivatedAccountChoice.continueDeactivation);
-  }
-
-  String get _schedule {
-    final deleteAt = widget.state.deleteAt;
-    if (deleteAt == null) {
-      return 'It will be permanently deleted when the 30-day window ends.';
-    }
-    return 'It will be permanently deleted on ${formatDeletionDate(deleteAt)}, '
-        '30 days after your request.';
+  void _continueDeactivation(
+    BuildContext context,
+    DeactivatedAccountViewModel viewModel,
+  ) {
+    final choice = viewModel.continueDeactivation();
+    if (choice == null) return;
+    Navigator.of(context).pop(choice);
   }
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = context.watch<DeactivatedAccountViewModel>();
     final tokens = NsColors.of(context);
     return Dialog(
       backgroundColor: tokens.surface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(NsTokens.cardRadius),
-        side: BorderSide(color: tokens.errorBorder, width: NsTokens.borderWidth),
+        side: BorderSide(
+          color: tokens.errorBorder,
+          width: NsTokens.borderWidth,
+        ),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
@@ -139,17 +107,17 @@ class _DeactivatedAccountDialogState extends State<_DeactivatedAccountDialog> {
             const SizedBox(height: 12),
             Text(
               'You asked us to delete this account, so it is deactivated. '
-              '$_schedule Logging in cancels the deletion and restores your '
-              'account.',
+              '${viewModel.schedule} Logging in cancels the deletion and '
+              'restores your account.',
               textAlign: TextAlign.center,
               style: TextStyle(color: tokens.ink, height: 1.5),
             ),
-            if (_error != null) ...[
+            if (viewModel.error != null) ...[
               const SizedBox(height: 14),
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  _error!,
+                  viewModel.error!,
                   key: const Key('deactivated-account-error'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -161,14 +129,16 @@ class _DeactivatedAccountDialogState extends State<_DeactivatedAccountDialog> {
               key: const Key('deactivated-log-in'),
               label: 'Log in',
               icon: Icons.login_rounded,
-              isLoading: _busy,
-              onPressed: _logIn,
+              isLoading: viewModel.busy,
+              onPressed: () => _logIn(context, viewModel),
             ),
             const SizedBox(height: 12),
             NsOutlineButton(
               key: const Key('deactivated-continue'),
               label: 'Continue deactivation',
-              onPressed: _busy ? null : _continueDeactivation,
+              onPressed: viewModel.busy
+                  ? null
+                  : () => _continueDeactivation(context, viewModel),
             ),
             const SizedBox(height: 10),
             Text(

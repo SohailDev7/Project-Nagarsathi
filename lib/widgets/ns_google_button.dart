@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 import 'ns_pressable.dart';
+import 'view_models/ns_google_button_view_model.dart';
 
 /// White "Continue with Google" action that matches the chunky auth buttons.
 class NsGoogleButton extends StatelessWidget {
@@ -19,13 +20,18 @@ class NsGoogleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final canTap = !isLoading && onPressed != null;
+    final viewModel = NsGoogleButtonViewModel(
+      onPressed: onPressed,
+      isLoading: isLoading,
+    );
+    final canTap = viewModel.canTap;
+    final palette = viewModel.resolve(tokens);
 
     return NsPressable(
       onTap: canTap ? onPressed : null,
-      color: tokens.surface,
-      shadowColor: tokens.shadow,
-      borderColor: tokens.controlBorder,
+      color: palette.surface,
+      shadowColor: palette.shadow,
+      borderColor: palette.border,
       radius: NsTokens.radius,
       depth: NsTokens.buttonDepth,
       semanticLabel: label,
@@ -65,7 +71,7 @@ class NsGoogleButton extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w900,
-                            color: tokens.heading,
+                            color: palette.foreground,
                             letterSpacing: 0.1,
                           ),
                         ),

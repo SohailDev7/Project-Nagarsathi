@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/auth_service.dart';
@@ -7,16 +8,9 @@ import '../theme/app_theme.dart';
 import '../utils/validators.dart';
 import 'ns_primary_button.dart';
 import 'ns_text_field.dart';
+import 'view_models/profile_setup_view_model.dart';
 
-/// What the citizen chose in the first-login profile dialog.
-class ProfileSetupResult {
-  const ProfileSetupResult({required this.name, required this.rememberMe});
-
-  final String name;
-
-  /// "Remember me on this device", ticked by default.
-  final bool rememberMe;
-}
+export 'view_models/profile_setup_view_model.dart' show ProfileSetupResult;
 
 /// Collects the name, unique username and optional phone that the shortened
 /// sign-up no longer asks for, plus the "Remember me" choice so first-time
@@ -47,7 +41,7 @@ Future<ProfileSetupResult?> showProfileSetupDialog({
   );
 }
 
-class _ProfileSetupDialog extends StatefulWidget {
+class _ProfileSetupDialog extends StatelessWidget {
   const _ProfileSetupDialog({
     required this.profile,
     required this.authService,
@@ -61,87 +55,36 @@ class _ProfileSetupDialog extends StatefulWidget {
   final VoidCallback? onSignOut;
 
   @override
-  State<_ProfileSetupDialog> createState() => _ProfileSetupDialogState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<ProfileSetupViewModel>(
+      create: (_) => ProfileSetupViewModel(
+        profile: profile,
+        authService: authService,
+        rememberMeDefault: rememberMeDefault,
+      ),
+      child: _ProfileSetupDialogView(onSignOut: onSignOut),
+    );
+  }
 }
 
-class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late final TextEditingController _usernameController;
-  late final TextEditingController _phoneController;
+class _ProfileSetupDialogView extends StatelessWidget {
+  const _ProfileSetupDialogView({this.onSignOut});
 
-  bool _saving = false;
-  bool _rememberMe = true;
-  String? _error;
+  final VoidCallback? onSignOut;
 
-  @override
-  void initState() {
-    super.initState();
-    _rememberMe = widget.rememberMeDefault;
-    _nameController = TextEditingController(
-      text: (widget.profile?['name'] as String?)?.trim() ?? '',
-    );
-    _usernameController = TextEditingController(
-      text: (widget.profile?['username'] as String?)?.trim() ?? '',
-    );
-    _phoneController = TextEditingController(
-      text: (widget.profile?['phone'] as String?)?.trim() ?? '',
-    );
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _usernameController.dispose();
-    _phoneController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
-    final form = _formKey.currentState;
-    if (form == null || !form.validate()) return;
-
+  Future<void> _save(
+    BuildContext context,
+    ProfileSetupViewModel viewModel,
+  ) async {
     FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-
-    final name = _nameController.text.trim();
-    try {
-      await widget.authService.saveCitizenProfile(
-        name: name,
-        username: _usernameController.text,
-        phone: _phoneController.text,
-      );
-      if (!mounted) return;
-      Navigator.of(
-        context,
-      ).pop(ProfileSetupResult(name: name, rememberMe: _rememberMe));
-    } on UsernameUnavailable {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = context.l10n.usernameTaken;
-      });
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = 'We could not save your profile. Please try again.';
-      });
-    }
+    final result = await viewModel.save(context.l10n);
+    if (result == null || !context.mounted) return;
+    Navigator.of(context).pop(result);
   }
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = context.watch<ProfileSetupViewModel>();
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
@@ -155,7 +98,7 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
         child: Form(
-          key: _formKey,
+          key: viewModel.formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,7 +129,7 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
               ),
               const SizedBox(height: 18),
               NsTextField(
-                controller: _nameController,
+                controller: viewModel.nameController,
                 label: strings.fullName,
                 hint: 'Sita Sharma',
                 icon: Icons.person_rounded,
@@ -195,11 +138,11 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
                 validator: (v) => Validators.name(v, strings: strings),
                 autofillHints: const [AutofillHints.name],
                 autofocus: true,
-                onChanged: (_) => _clearError(),
+                onChanged: (_) => viewModel.clearError(),
               ),
               const SizedBox(height: 13),
               NsTextField(
-                controller: _usernameController,
+                controller: viewModel.usernameController,
                 label: strings.username,
                 hint: strings.usernameHint,
                 icon: Icons.alternate_email_rounded,
@@ -210,11 +153,11 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
                   FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9._]')),
                 ],
                 helper: strings.usernameHelper,
-                onChanged: (_) => _clearError(),
+                onChanged: (_) => viewModel.clearError(),
               ),
               const SizedBox(height: 13),
               NsTextField(
-                controller: _phoneController,
+                controller: viewModel.phoneController,
                 label: '${strings.phone} (${strings.optional})',
                 hint: '+977 98XXXXXXXX',
                 icon: Icons.phone_iphone_rounded,
@@ -226,15 +169,15 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
                 ],
                 helper: strings.signUpPhoneHelper,
-                onChanged: (_) => _clearError(),
-                onFieldSubmitted: (_) => _save(),
+                onChanged: (_) => viewModel.clearError(),
+                onFieldSubmitted: (_) => _save(context, viewModel),
               ),
-              if (_error != null) ...[
+              if (viewModel.error != null) ...[
                 const SizedBox(height: 12),
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    _error!,
+                    viewModel.error!,
                     key: const Key('profile-setup-error'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -249,7 +192,7 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
               const SizedBox(height: 8),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _rememberMe = !_rememberMe),
+                onTap: viewModel.toggleRememberMe,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -257,9 +200,9 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
                       padding: const EdgeInsets.only(top: 1),
                       child: Checkbox(
                         key: const Key('profile-setup-remember-me'),
-                        value: _rememberMe,
+                        value: viewModel.rememberMe,
                         onChanged: (value) =>
-                            setState(() => _rememberMe = value ?? false),
+                            viewModel.toggleRememberMe(value ?? false),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -299,18 +242,18 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
                 key: const Key('profile-setup-save'),
                 label: strings.profileSetupSave,
                 icon: Icons.check_rounded,
-                isLoading: _saving,
-                onPressed: _save,
+                isLoading: viewModel.saving,
+                onPressed: () => _save(context, viewModel),
               ),
-              if (widget.onSignOut != null) ...[
+              if (onSignOut != null) ...[
                 const SizedBox(height: 10),
                 TextButton(
                   key: const Key('profile-setup-sign-out'),
-                  onPressed: _saving
+                  onPressed: viewModel.saving
                       ? null
                       : () {
                           Navigator.of(context).pop();
-                          widget.onSignOut?.call();
+                          onSignOut?.call();
                         },
                   child: Text(
                     strings.profileSetupSignOut,
@@ -327,9 +270,5 @@ class _ProfileSetupDialogState extends State<_ProfileSetupDialog> {
         ),
       ),
     );
-  }
-
-  void _clearError() {
-    if (_error != null) setState(() => _error = null);
   }
 }

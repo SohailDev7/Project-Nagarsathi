@@ -1,18 +1,17 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../features/feed/view_models/feed_view_model.dart';
 import '../l10n/app_strings.dart';
 import '../models/citizen_avatar.dart';
 import '../models/civic_report.dart';
-import '../models/report_comment.dart';
 import '../models/municipality.dart';
+import '../models/report_comment.dart';
 import '../models/user_profile.dart';
-import '../services/category_service.dart';
 import '../services/comment_service.dart';
 import '../services/profile_service.dart';
 import '../services/report_service.dart';
@@ -29,10 +28,8 @@ import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
 
-enum _FeedFilter { all, myWard, kmc, lmc }
-
 /// Instagram-style community feed showing civic reports filed by all users.
-class FeedScreen extends StatefulWidget {
+class FeedScreen extends StatelessWidget {
   const FeedScreen({
     super.key,
     this.reportService,
@@ -48,39 +45,33 @@ class FeedScreen extends StatefulWidget {
   final VoidCallback? onOpenProfile;
 
   @override
-  State<FeedScreen> createState() => _FeedScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<FeedViewModel>(
+      create: (_) => FeedViewModel(reportService: reportService)..start(),
+      child: _FeedView(
+        onOpenMap: onOpenMap,
+        onOpenProfile: onOpenProfile,
+      ),
+    );
+  }
 }
 
-class _FeedScreenState extends State<FeedScreen> {
-  late final ReportService _service =
-      widget.reportService ?? ReportService.instance;
+class _FeedView extends StatefulWidget {
+  const _FeedView({this.onOpenMap, this.onOpenProfile});
 
-  List<SubmittedReport> _reports = const [];
-  bool _loading = true;
-  bool _failed = false;
-  _FeedFilter _filter = _FeedFilter.all;
-  String? _busyReportId;
+  final VoidCallback? onOpenMap;
+  final VoidCallback? onOpenProfile;
 
+  @override
+  State<_FeedView> createState() => _FeedViewState();
+}
+
+class _FeedViewState extends State<_FeedView> {
   final ScrollController _scrollController = ScrollController();
-  final CommentService _commentService = CommentService.instance;
-  int _currentLimit = 20;
-  bool _hasMore = true;
-  bool _loadingMore = false;
-  final Map<String, CommentPreview> _commentPreviews = {};
-
 
   @override
   void initState() {
     super.initState();
-    unawaited(
-      CategoryService.instance.ensureLoaded().whenComplete(() {
-        if (mounted) setState(() {});
-      }),
-    );
-    if (ProfileService.instance.notifier.value == null) {
-      unawaited(ProfileService.instance.loadProfile());
-    }
-    unawaited(_load());
     _scrollController.addListener(_onScroll);
   }
 
@@ -93,66 +84,9 @@ class _FeedScreenState extends State<FeedScreen> {
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 400 &&
-        !_loadingMore &&
-        _hasMore &&
-        !_loading &&
-        _filter == _FeedFilter.all) {
-      _loadMore();
-    }
-  }
-
-  Future<void> _load() async {
-    try {
-      _currentLimit = 20;
-      final reports = await _service.allReports(limit: _currentLimit);
-      if (!mounted) return;
-      setState(() {
-        _reports = reports;
-        _hasMore = reports.length >= _currentLimit;
-        _loading = false;
-        _failed = false;
-      });
-      _loadPreviews(reports);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
-    }
-  }
-
-  Future<void> _loadMore() async {
-    if (_loadingMore || !_hasMore) return;
-    setState(() => _loadingMore = true);
-    try {
-      _currentLimit += 20;
-      final reports = await _service.allReports(limit: _currentLimit);
-      if (!mounted) return;
-      final existingIds = _reports.map((r) => r.id).toSet();
-      final newReports = reports.where((r) => !existingIds.contains(r.id)).toList();
-      setState(() {
-        _reports = reports;
-        _hasMore = reports.length >= _currentLimit && newReports.isNotEmpty;
-        _loadingMore = false;
-      });
-      if (newReports.isNotEmpty) _loadPreviews(newReports);
-    } catch (_) {
-      if (mounted) setState(() => _loadingMore = false);
-    }
-  }
-
-  void _loadPreviews(List<SubmittedReport> reports) {
-    for (final report in reports) {
-      unawaited(
-        _commentService.preview(report.id).then((preview) {
-          if (mounted) {
-            setState(() => _commentPreviews[report.id] = preview);
-          }
-        }),
-      );
-    }
+    if (position.pixels < position.maxScrollExtent - 400) return;
+    final vm = context.read<FeedViewModel>();
+    if (vm.wantsMore) vm.loadMore();
   }
 
   void _onNavSelected(int index) {
@@ -184,86 +118,38 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  List<SubmittedReport> _filteredReports(UserProfile? profile) {
-    return switch (_filter) {
-      _FeedFilter.all => _reports,
-      _FeedFilter.myWard => [
-        for (final report in _reports)
-          if (_matchesHomeWard(report, profile)) report,
-      ],
-      _FeedFilter.kmc => [
-        for (final report in _reports)
-          if (report.municipality != null &&
-              Municipality.fromValue(report.municipality) == Municipality.kmc)
-            report,
-      ],
-      _FeedFilter.lmc => [
-        for (final report in _reports)
-          if (report.municipality != null &&
-              Municipality.fromValue(report.municipality) == Municipality.lmc)
-            report,
-      ],
-    };
-  }
-
-  bool _matchesHomeWard(SubmittedReport report, UserProfile? profile) {
-    final ward = profile?.homeWard;
-    if (ward == null || report.ward != ward) return false;
-    final homeMuni = profile?.homeMunicipality;
-    if (homeMuni == null || report.municipality == null) return true;
-    return Municipality.fromValue(report.municipality) ==
-        Municipality.fromValue(homeMuni);
-  }
-
-  bool _isMine(SubmittedReport report) {
-    final uid = _service.currentUserId;
-    return uid != null && report.reporterId == uid;
-  }
-
-  Future<void> _editReport(SubmittedReport report) async {
+  Future<void> _editReport(FeedViewModel vm, SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => EditReportScreen(report: report)),
     );
     if (saved == true && mounted) {
       _showMessage(context.l10n.reportEditSaved);
-      await _load();
+      await vm.load();
     }
   }
 
-  Future<void> _withdrawReport(SubmittedReport report) async {
+  Future<void> _withdrawReport(
+    FeedViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
     final confirmed = await showReportWithdrawSheet(context, report);
     if (confirmed != true || !mounted) return;
 
-    setState(() => _busyReportId = report.id);
-    try {
-      await _service.withdrawReport(report.id);
-      if (!mounted) return;
-      _showMessage(context.l10n.reportWithdrawn);
-      await _load();
-    } on ReportLockedException {
-      if (!mounted) return;
-      _showMessage(context.l10n.reportLockedHint);
-      await _load();
-    } catch (_) {
-      if (mounted) _showMessage(context.l10n.reportWithdrawFailed);
-    } finally {
-      if (mounted) setState(() => _busyReportId = null);
-    }
+    final status = await vm.withdraw(report);
+    if (!mounted) return;
+    _showMessage(switch (status) {
+      ReportWithdrawStatus.withdrew => context.l10n.reportWithdrawn,
+      ReportWithdrawStatus.locked => context.l10n.reportLockedHint,
+      ReportWithdrawStatus.failed => context.l10n.reportWithdrawFailed,
+    });
   }
 
-  Future<void> _shareReport(SubmittedReport report) async {
+  Future<void> _shareReport(FeedViewModel vm, SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final strings = context.l10n;
-    final ward = _wardBadge(report);
-    final place = report.locationLabel ?? report.coordinates;
-    final text = [
-      report.category.label(strings),
-      ?ward,
-      if (place.isNotEmpty) place,
-      report.description,
-    ].join(' · ');
+    final text = vm.shareText(report, strings);
     try {
       await SharePlus.instance.share(ShareParams(text: text));
     } catch (_) {
@@ -272,39 +158,19 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  Future<void> _toggleLike(SubmittedReport report) async {
-    final uid = _service.currentUserId;
-    if (uid == null) {
+  Future<void> _toggleLike(FeedViewModel vm, SubmittedReport report) async {
+    final status = await vm.toggleLike(report);
+    if (!mounted) return;
+    if (status == FeedActionStatus.signedOut) {
       _showMessage(context.l10n.feedCommentFailed);
-      return;
-    }
-    final currentlyLiked = report.isLikedBy(uid);
-    // Optimistic update.
-    setState(() {
-      final index = _reports.indexWhere((r) => r.id == report.id);
-      if (index < 0) return;
-      final updated = currentlyLiked
-          ? report.copyWith(
-              likedBy: report.likedBy.where((u) => u != uid).toList(),
-            )
-          : report.copyWith(likedBy: [...report.likedBy, uid]);
-      _reports = [..._reports]..[index] = updated;
-    });
-    try {
-      await _service.setLiked(report.id, liked: currentlyLiked);
-    } catch (_) {
-      // Roll back on failure.
-      if (mounted) {
-        setState(() {
-          final index = _reports.indexWhere((r) => r.id == report.id);
-          if (index < 0) return;
-          _reports = [..._reports]..[index] = report;
-        });
-      }
     }
   }
 
-  void _openComments(SubmittedReport report, UserProfile? profile) {
+  void _openComments(
+    FeedViewModel vm,
+    SubmittedReport report,
+    UserProfile? profile,
+  ) {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
@@ -316,17 +182,10 @@ class _FeedScreenState extends State<FeedScreen> {
       ),
       builder: (sheetContext) => _CommentsSheet(
         report: report,
-        isMine: _isMine(report),
-        liveProfile: _isMine(report) ? profile : null,
-        commentService: _commentService,
-        onCommentAdded: () {
-          _commentService.invalidate(report.id);
-          unawaited(
-            _commentService.preview(report.id, refresh: true).then((p) {
-              if (mounted) setState(() => _commentPreviews[report.id] = p);
-            }),
-          );
-        },
+        isMine: vm.isMine(report),
+        liveProfile: vm.isMine(report) ? profile : null,
+        commentService: vm.commentService,
+        onCommentAdded: () => vm.refreshPreview(report.id),
       ),
     );
   }
@@ -350,9 +209,13 @@ class _FeedScreenState extends State<FeedScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _openDetail(SubmittedReport report, UserProfile? liveProfile) {
+  void _openDetail(
+    FeedViewModel vm,
+    SubmittedReport report,
+    UserProfile? liveProfile,
+  ) {
     HapticFeedback.selectionClick();
-    final mine = _isMine(report);
+    final mine = vm.isMine(report);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -365,19 +228,19 @@ class _FeedScreenState extends State<FeedScreen> {
         report: report,
         isMine: mine,
         liveProfile: mine ? liveProfile : null,
-        busy: _busyReportId == report.id,
-        onShare: () => _shareReport(report),
+        busy: vm.busyReportId == report.id,
+        onShare: () => _shareReport(vm, report),
         onOpenPhoto: (index) {
           Navigator.of(sheetContext).pop();
           _openLightbox(report.photoUrls, index);
         },
         onEdit: () {
           Navigator.of(sheetContext).pop();
-          _editReport(report);
+          _editReport(vm, report);
         },
         onWithdraw: () {
           Navigator.of(sheetContext).pop();
-          _withdrawReport(report);
+          _withdrawReport(vm, report);
         },
       ),
     );
@@ -387,15 +250,14 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final vm = context.watch<FeedViewModel>();
 
     return ValueListenableBuilder<UserProfile?>(
       valueListenable: ProfileService.instance.notifier,
       builder: (context, profile, _) {
         final hasHomeWard = profile?.homeWard != null;
-        if (!hasHomeWard && _filter == _FeedFilter.myWard) {
-          _filter = _FeedFilter.all;
-        }
-        final filtered = _filteredReports(profile);
+        vm.reconcileFilter(profile);
+        final filtered = vm.filteredReports(profile);
 
         return Scaffold(
           bottomNavigationBar: NsBottomNav(
@@ -408,7 +270,7 @@ class _FeedScreenState extends State<FeedScreen> {
               bottom: false,
               child: RefreshIndicator(
                 color: AppColors.primary,
-                onRefresh: _load,
+                onRefresh: vm.load,
                 child: ListView(
                   controller: _scrollController,
                   physics: const BouncingScrollPhysics(
@@ -449,7 +311,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                                 ),
                                               ),
                                             ),
-                                            if (!_loading &&
+                                            if (!vm.loading &&
                                                 filtered.isNotEmpty) ...[
                                               const SizedBox(width: 8),
                                               NsChip(
@@ -475,7 +337,8 @@ class _FeedScreenState extends State<FeedScreen> {
                                   ),
                                   IconButton(
                                     tooltip: strings.retry,
-                                    onPressed: _load,
+                                    onPressed: () =>
+                                        vm.load(showSpinner: true),
                                     icon: Icon(
                                       Icons.refresh_rounded,
                                       color: tokens.heading,
@@ -486,17 +349,17 @@ class _FeedScreenState extends State<FeedScreen> {
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                              child: _FeedFilterBar(
-                                selected: _filter,
+                              child: FeedFilterBar(
+                                selected: vm.filter,
                                 showMyWard: hasHomeWard,
                                 wardNumber: profile?.homeWard,
                                 onSelect: (next) {
                                   HapticFeedback.selectionClick();
-                                  setState(() => _filter = next);
+                                  vm.setFilter(next);
                                 },
                               ),
                             ),
-                            if (_loading)
+                            if (vm.loading)
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 56),
                                 child: Center(
@@ -509,17 +372,14 @@ class _FeedScreenState extends State<FeedScreen> {
                                   ),
                                 ),
                               )
-                            else if (_failed && _reports.isEmpty)
+                            else if (vm.failed && vm.reports.isEmpty)
                               Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: _FeedMessageCard(
                                   icon: Icons.cloud_off_rounded,
                                   title: strings.feedLoadFailed,
                                   actionLabel: strings.retry,
-                                  onAction: () {
-                                    setState(() => _loading = true);
-                                    _load();
-                                  },
+                                  onAction: () => vm.load(showSpinner: true),
                                 ),
                               )
                             else if (filtered.isEmpty)
@@ -535,40 +395,45 @@ class _FeedScreenState extends State<FeedScreen> {
                               for (var i = 0; i < filtered.length; i++) ...[
                                 _InstagramPostCard(
                                   report: filtered[i],
-                                  isMine: _isMine(filtered[i]),
-                                  liveProfile: _isMine(filtered[i])
+                                  isMine: vm.isMine(filtered[i]),
+                                  liveProfile: vm.isMine(filtered[i])
                                       ? profile
                                       : null,
-                                  busy: _busyReportId == filtered[i].id,
-                                  onTap: () =>
-                                      _openDetail(filtered[i], profile),
+                                  busy: vm.busyReportId == filtered[i].id,
+                                  onTap: () => _openDetail(
+                                    vm,
+                                    filtered[i],
+                                    profile,
+                                  ),
                                   onOpenPhoto: (index) => _openLightbox(
                                     filtered[i].photoUrls,
                                     index,
                                   ),
-                                  onShare: () => _shareReport(filtered[i]),
-                                  onEdit: () => _editReport(filtered[i]),
+                                  onShare: () =>
+                                      _shareReport(vm, filtered[i]),
+                                  onEdit: () => _editReport(vm, filtered[i]),
                                   onWithdraw: () =>
-                                      _withdrawReport(filtered[i]),
-                                  onMore: () =>
-                                      _openDetail(filtered[i], profile),
+                                      _withdrawReport(vm, filtered[i]),
+                                  onMore: () => _openDetail(
+                                    vm,
+                                    filtered[i],
+                                    profile,
+                                  ),
                                   liked: filtered[i].isLikedBy(
-                                    _service.currentUserId,
+                                    vm.currentUserId,
                                   ),
                                   likeCount: filtered[i].likeCount,
                                   commentCount:
-                                      _commentPreviews[filtered[i].id]?.count ??
-                                          0,
-                                  commentPreview:
-                                      _commentPreviews[filtered[i].id] ??
-                                          CommentPreview.empty,
-                                  onLike: () => _toggleLike(filtered[i]),
+                                      vm.previewFor(filtered[i].id).count,
+                                  commentPreview: vm.previewFor(filtered[i].id),
+                                  onLike: () =>
+                                      _toggleLike(vm, filtered[i]),
                                   onComment: () =>
-                                      _openComments(filtered[i], profile),
+                                      _openComments(vm, filtered[i], profile),
                                 ),
                                 const SizedBox(height: 10),
                               ],
-                            if (_loadingMore)
+                            if (vm.loadingMore)
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 16),
                                 child: Center(
@@ -596,34 +461,35 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 }
 
-class _FeedFilterBar extends StatelessWidget {
-  const _FeedFilterBar({
+class FeedFilterBar extends StatelessWidget {
+  const FeedFilterBar({
+    super.key,
     required this.selected,
     required this.showMyWard,
     required this.wardNumber,
     required this.onSelect,
   });
 
-  final _FeedFilter selected;
+  final FeedFilter selected;
   final bool showMyWard;
   final int? wardNumber;
-  final ValueChanged<_FeedFilter> onSelect;
+  final ValueChanged<FeedFilter> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final items = <(_FeedFilter, String)>[
-      (_FeedFilter.all, strings.feedFilterAll),
+    final items = <(FeedFilter, String)>[
+      (FeedFilter.all, strings.feedFilterAll),
       if (showMyWard)
         (
-          _FeedFilter.myWard,
+          FeedFilter.myWard,
           wardNumber != null
               ? '${strings.feedFilterMyWard} ($wardNumber)'
               : strings.feedFilterMyWard,
         ),
-      (_FeedFilter.kmc, Municipality.kmc.code),
-      (_FeedFilter.lmc, Municipality.lmc.code),
+      (FeedFilter.kmc, Municipality.kmc.code),
+      (FeedFilter.lmc, Municipality.lmc.code),
     ];
 
     return SizedBox(
@@ -2080,15 +1946,6 @@ class _FeedMessageCard extends StatelessWidget {
     ),
     _ => (strings.reportStatusSubmitted, NsChipTone.sun),
   };
-}
-
-String? _wardBadge(SubmittedReport report) {
-  final ward = report.ward;
-  if (ward == null) return null;
-  if (report.municipality != null) {
-    return Municipality.fromValue(report.municipality).wardLabel(ward);
-  }
-  return 'Ward $ward';
 }
 
 String _relativeTime(DateTime createdAt, AppStrings strings) {

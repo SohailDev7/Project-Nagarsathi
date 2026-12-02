@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import 'ns_pressable.dart';
 import 'ns_route.dart';
+import 'view_models/settings_sheet_view_model.dart';
 
 /// Opens the quick settings sheet used across the citizen, staff and admin
 /// dashboards. Both appearance (dark mode) and language live here so the
@@ -98,13 +99,13 @@ class NsSettingsSheet extends StatelessWidget {
   final ThemeController? themeController;
   final LanguageController? languageController;
 
-  ThemeController get _theme => themeController ?? ThemeController.instance;
-  LanguageController get _language =>
-      languageController ?? LanguageController.instance;
-
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final viewModel = SettingsSheetViewModel(
+      themeController: themeController,
+      languageController: languageController,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -116,11 +117,11 @@ class NsSettingsSheet extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: ValueListenableBuilder<AppLocale>(
-          valueListenable: _language,
+          valueListenable: viewModel.localeListenable,
           builder: (context, locale, _) {
             final strings = AppStrings.forLocale(locale);
             return ValueListenableBuilder<ThemeMode>(
-              valueListenable: _theme,
+              valueListenable: viewModel.themeListenable,
               builder: (context, mode, _) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
@@ -195,7 +196,7 @@ class NsSettingsSheet extends StatelessWidget {
                             icon: Icons.brightness_auto_rounded,
                             label: strings.systemShort,
                             selected: mode == ThemeMode.system,
-                            onTap: () => _theme.setMode(ThemeMode.system),
+                            onTap: () => viewModel.setTheme(ThemeMode.system),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -205,7 +206,7 @@ class NsSettingsSheet extends StatelessWidget {
                             icon: Icons.light_mode_rounded,
                             label: strings.lightShort,
                             selected: mode == ThemeMode.light,
-                            onTap: () => _theme.setMode(ThemeMode.light),
+                            onTap: () => viewModel.setTheme(ThemeMode.light),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -215,7 +216,7 @@ class NsSettingsSheet extends StatelessWidget {
                             icon: Icons.dark_mode_rounded,
                             label: strings.darkShort,
                             selected: mode == ThemeMode.dark,
-                            onTap: () => _theme.setMode(ThemeMode.dark),
+                            onTap: () => viewModel.setTheme(ThemeMode.dark),
                           ),
                         ),
                       ],
@@ -231,7 +232,7 @@ class NsSettingsSheet extends StatelessWidget {
                             icon: Icons.language_rounded,
                             label: AppLocale.en.label,
                             selected: locale.isEnglish,
-                            onTap: () => _language.setLocale(AppLocale.en),
+                            onTap: () => viewModel.setLocale(AppLocale.en),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -241,7 +242,7 @@ class NsSettingsSheet extends StatelessWidget {
                             icon: Icons.translate_rounded,
                             label: AppLocale.ne.label,
                             selected: locale.isNepali,
-                            onTap: () => _language.setLocale(AppLocale.ne),
+                            onTap: () => viewModel.setLocale(AppLocale.ne),
                           ),
                         ),
                       ],
@@ -253,8 +254,8 @@ class NsSettingsSheet extends StatelessWidget {
                         Navigator.of(context).push(
                           NsPageRoute<void>(
                             builder: (_) => SettingsScreen(
-                              controller: _theme,
-                              languageController: _language,
+                              controller: viewModel.themeController,
+                              languageController: viewModel.languageController,
                             ),
                           ),
                         );

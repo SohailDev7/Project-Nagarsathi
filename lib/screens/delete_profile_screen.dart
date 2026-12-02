@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../features/profile/view_models/delete_profile_view_model.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
@@ -12,7 +14,7 @@ import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_text_field.dart';
 import 'login_screen.dart';
 
-class DeleteProfileScreen extends StatefulWidget {
+class DeleteProfileScreen extends StatelessWidget {
   const DeleteProfileScreen({
     super.key,
     this.authService = const AuthService(),
@@ -21,122 +23,29 @@ class DeleteProfileScreen extends StatefulWidget {
   final AuthService authService;
 
   @override
-  State<DeleteProfileScreen> createState() => _DeleteProfileScreenState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<DeleteProfileViewModel>(
+      create: (_) => DeleteProfileViewModel(authService: authService),
+      child: const _DeleteProfileView(),
+    );
+  }
 }
 
-class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
+class _DeleteProfileView extends StatefulWidget {
+  const _DeleteProfileView();
+
+  @override
+  State<_DeleteProfileView> createState() => _DeleteProfileViewState();
+}
+
+class _DeleteProfileViewState extends State<_DeleteProfileView> {
   final _formKey = GlobalKey<FormState>();
-  final _passwordController = TextEditingController();
-  final _codeController = TextEditingController();
-  CitizenDeletionMethod? _method;
-  CitizenDeletionSmsChallenge? _smsChallenge;
-  CitizenDeletionResult? _result;
-  String? _phone;
-  String? _error;
-  bool _confirmed = false;
-  bool _isLoading = false;
-  int _resendSeconds = 0;
-  Timer? _resendTimer;
 
-  @override
-  void initState() {
-    super.initState();
-    try {
-      _method = widget.authService.deletionMethod;
-      if (_method == CitizenDeletionMethod.sms) {
-        _phone = widget.authService.deletionPhoneNumber;
-      }
-    } on AuthFailure catch (error) {
-      _error = error.message;
-    }
-  }
-
-  @override
-  void dispose() {
-    _resendTimer?.cancel();
-    _passwordController.dispose();
-    _codeController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _sendSms() async {
-    if (_isLoading || _resendSeconds > 0) return;
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final challenge = await widget.authService.requestDeletionSmsCode(
-        previous: _smsChallenge,
-      );
-      if (!mounted) return;
-      _codeController.clear();
-      setState(() {
-        _smsChallenge = challenge;
-        _resendSeconds = 60;
-      });
-      _resendTimer?.cancel();
-      _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-        setState(() => _resendSeconds--);
-        if (_resendSeconds == 0) timer.cancel();
-      });
-    } on AuthFailure catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'We could not send the code. Please try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _deleteProfile() async {
-    if (_isLoading || _method == null) return;
+  Future<void> _deleteProfile(DeleteProfileViewModel vm) async {
+    if (vm.isLoading || vm.method == null) return;
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (!_confirmed) {
-      setState(
-        () => _error = 'Confirm that you understand deletion is permanent.',
-      );
-      return;
-    }
-    if (_method == CitizenDeletionMethod.sms && _smsChallenge == null) {
-      setState(() => _error = 'Request an SMS verification code first.');
-      return;
-    }
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final result = await widget.authService.deleteCitizenProfile(
-        password: _passwordController.text,
-        smsChallenge: _smsChallenge,
-        smsCode: _codeController.text,
-      );
-      if (!mounted) return;
-      _passwordController.clear();
-      _codeController.clear();
-      TextInput.finishAutofillContext(shouldSave: false);
-      if (mounted) setState(() => _result = result);
-    } on AuthFailure catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'We could not confirm deletion. Please try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+    await vm.deleteProfile();
   }
 
   static const _months = [
@@ -169,7 +78,8 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final canLeave = !_isLoading && _result == null;
+    final vm = context.watch<DeleteProfileViewModel>();
+    final canLeave = !vm.isLoading && vm.result == null;
     return PopScope(
       canPop: canLeave,
       child: Scaffold(
@@ -190,7 +100,9 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
             top: false,
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(22, 24, 22, 30),
-              child: _result == null ? _buildForm() : _buildResult(_result!),
+              child: vm.result == null
+                  ? _buildForm(vm)
+                  : _buildResult(vm.result!),
             ),
           ),
         ),
@@ -198,7 +110,7 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
     );
   }
 
-  Widget _buildForm() {
+  Widget _buildForm(DeleteProfileViewModel vm) {
     final tokens = NsColors.of(context);
     return Form(
       key: _formKey,
@@ -226,46 +138,48 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
             ),
           ),
           const SizedBox(height: 22),
-          if (_method == CitizenDeletionMethod.password)
+          if (vm.method == CitizenDeletionMethod.password)
             NsTextField(
               key: const Key('deletion-password'),
-              controller: _passwordController,
+              controller: vm.passwordController,
               label: 'Confirm your password',
               hint: 'Enter your current password',
               icon: Icons.lock_outline_rounded,
               obscureText: true,
-              enabled: !_isLoading,
+              enabled: !vm.isLoading,
               autofillHints: const [AutofillHints.password],
               validator: (value) => (value == null || value.isEmpty)
                   ? 'Enter your password to confirm deletion.'
                   : null,
             ),
-          if (_method == CitizenDeletionMethod.sms) ...[
+          if (vm.method == CitizenDeletionMethod.sms) ...[
             Text(
-              'Verify with an SMS code sent to your registered phone: $_phone',
+              'Verify with an SMS code sent to your registered phone: ${vm.phone}',
               style: TextStyle(color: tokens.ink, height: 1.5),
             ),
             const SizedBox(height: 12),
             NsOutlineButton(
               key: const Key('send-deletion-sms'),
-              label: _resendSeconds > 0
-                  ? 'Resend in $_resendSeconds s'
-                  : (_smsChallenge == null
+              label: vm.resendSeconds > 0
+                  ? 'Resend in ${vm.resendSeconds} s'
+                  : (vm.smsChallenge == null
                         ? 'Send verification code'
                         : 'Resend code'),
-              onPressed: _isLoading || _resendSeconds > 0 ? null : _sendSms,
+              onPressed: vm.isLoading || vm.resendSeconds > 0
+                  ? null
+                  : vm.sendSms,
             ),
-            if (_smsChallenge != null) ...[
+            if (vm.smsChallenge != null) ...[
               const SizedBox(height: 16),
-              if (_smsChallenge!.autoCredential != null)
+              if (vm.smsChallenge!.autoCredential != null)
                 const Text('Your phone was verified. You can confirm deletion.')
               else
                 NsTextField(
                   key: const Key('deletion-sms-code'),
-                  controller: _codeController,
+                  controller: vm.codeController,
                   label: 'SMS verification code',
                   hint: '6-digit code',
-                  enabled: !_isLoading,
+                  enabled: !vm.isLoading,
                   keyboardType: TextInputType.number,
                   autofillHints: const [AutofillHints.oneTimeCode],
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -276,10 +190,10 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
                 ),
             ],
           ],
-          if (_method == CitizenDeletionMethod.google ||
-              _method == CitizenDeletionMethod.facebook)
+          if (vm.method == CitizenDeletionMethod.google ||
+              vm.method == CitizenDeletionMethod.facebook)
             Text(
-              _method == CitizenDeletionMethod.google
+              vm.method == CitizenDeletionMethod.google
                   ? 'You will verify with the same Google account you used to sign in.'
                   : 'You will verify with the same Facebook account you used to sign in.',
               style: TextStyle(color: tokens.ink, height: 1.5),
@@ -292,18 +206,18 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: const Text('I understand this is permanent.'),
-              value: _confirmed,
-              onChanged: _isLoading
+              value: vm.confirmed,
+              onChanged: vm.isLoading
                   ? null
-                  : (value) => setState(() => _confirmed = value ?? false),
+                  : (value) => vm.setConfirmed(value ?? false),
             ),
           ),
-          if (_error != null) ...[
+          if (vm.error != null) ...[
             const SizedBox(height: 12),
             Semantics(
               liveRegion: true,
               child: Text(
-                _error!,
+                vm.error!,
                 key: const Key('profile-deletion-error'),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
@@ -318,13 +232,15 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
             foregroundColor: Theme.of(context).colorScheme.onError,
             borderColor: tokens.errorBorder,
             shadowColor: tokens.errorBorder,
-            isLoading: _isLoading,
-            onPressed: _method == null ? null : _deleteProfile,
+            isLoading: vm.isLoading,
+            onPressed: vm.method == null ? null : () => _deleteProfile(vm),
           ),
           const SizedBox(height: 14),
           NsOutlineButton(
             label: 'Keep my profile',
-            onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+            onPressed: vm.isLoading
+                ? null
+                : () => Navigator.of(context).pop(),
           ),
         ],
       ),
@@ -365,7 +281,7 @@ class _DeleteProfileScreenState extends State<DeleteProfileScreen> {
                     'You have been signed out.'
               : result.scheduled
               ? 'Your account is deactivated and you have been signed out. '
-                    '${deleteAt == null ? 'It will be permanently deleted when the 30-day window ends.' : 'It will be permanently deleted on ${_formatDate(deleteAt)} unless you sign in before then and choose "Keep my account".'}' 
+                    '${deleteAt == null ? 'It will be permanently deleted when the 30-day window ends.' : 'It will be permanently deleted on ${_formatDate(deleteAt)} unless you sign in before then and choose "Keep my account".'}'
               : 'Your request is saved and you have been signed out. '
                     'We will finish removing your personal data within 30 days '
                     'and remove your identity from public contributions.',

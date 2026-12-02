@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import 'ns_background.dart';
+import 'view_models/ns_auth_scaffold_view_model.dart';
 
 /// Compact single-viewport shell for every auth screen.
 ///
@@ -34,6 +33,8 @@ class NsAuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = NsAuthScaffoldViewModel(maxWidth: maxWidth);
+
     return Scaffold(
       body: NsBackground(
         staff: staff,
@@ -41,12 +42,13 @@ class NsAuthScaffold extends StatelessWidget {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final horizontal = constraints.maxWidth < 380 ? 16.0 : 22.0;
-              final available = math.max(
-                0.0,
-                constraints.maxWidth - horizontal * 2,
+              final horizontal = viewModel.horizontalPadding(
+                constraints.maxWidth,
               );
-              final contentWidth = math.min(maxWidth, available);
+              final contentWidth = viewModel.contentWidth(
+                availableWidth: constraints.maxWidth,
+                horizontal: horizontal,
+              );
 
               return Column(
                 children: [
@@ -78,7 +80,7 @@ class NsAuthScaffold extends StatelessWidget {
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
                               minHeight: centerContent
-                                  ? math.max(0, body.maxHeight - 34)
+                                  ? viewModel.centeredMinHeight(body.maxHeight)
                                   : 0,
                             ),
                             child: Center(

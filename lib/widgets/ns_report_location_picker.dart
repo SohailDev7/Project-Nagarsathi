@@ -1,11 +1,13 @@
 import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/map_styles.dart';
 import '../utils/map_support.dart';
+import 'view_models/report_location_picker_view_model.dart';
 
 /// Lets the citizen mark exactly where the problem is on a map.
 ///
@@ -18,7 +20,7 @@ import '../utils/map_support.dart';
 /// Hosts without a MapLibre platform (widget tests, unsupported platforms) get
 /// a plain card with the coordinates instead of a blank hole, so the wizard
 /// keeps working and the coordinates it already has are never lost.
-class NsReportLocationPicker extends StatefulWidget {
+class NsReportLocationPicker extends StatelessWidget {
   const NsReportLocationPicker({
     super.key,
     required this.latitude,
@@ -47,34 +49,52 @@ class NsReportLocationPicker extends StatefulWidget {
   final LocationService locationService;
 
   @override
-  State<NsReportLocationPicker> createState() => _NsReportLocationPickerState();
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<ReportLocationPickerViewModel>(
+      create: (_) =>
+          ReportLocationPickerViewModel(locationService: locationService),
+      child: _ReportLocationPickerView(
+        latitude: latitude,
+        longitude: longitude,
+        onChanged: onChanged,
+        onPlaceSelected: onPlaceSelected,
+        height: height,
+      ),
+    );
+  }
 }
 
-class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
+class _ReportLocationPickerView extends StatefulWidget {
+  const _ReportLocationPickerView({
+    required this.latitude,
+    required this.longitude,
+    required this.onChanged,
+    required this.onPlaceSelected,
+    required this.height,
+  });
+
+  final double? latitude;
+  final double? longitude;
+  final ValueChanged<({double latitude, double longitude})> onChanged;
+  final ValueChanged<String>? onPlaceSelected;
+  final double? height;
+
+  @override
+  State<_ReportLocationPickerView> createState() =>
+      _ReportLocationPickerViewState();
+}
+
+class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
   /// Kathmandu, shown until the citizen pins a spot of their own.
   static const _fallback = Geographic(lon: 85.3240, lat: 27.7172);
   static const _zoom = 16.5;
   static const _coordinateTolerance = 1e-7;
 
-  final _search = TextEditingController();
-  final _searchFocus = FocusNode();
-
   MapController? _controller;
   bool _styleLoaded = false;
-  bool _locating = false;
-  bool _searching = false;
-  bool _searched = false;
-  List<MapSearchResult> _results = const [];
 
   @override
-  void dispose() {
-    _search.dispose();
-    _searchFocus.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(NsReportLocationPicker oldWidget) {
+  void didUpdateWidget(_ReportLocationPickerView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.latitude != widget.latitude ||
         oldWidget.longitude != widget.longitude) {
@@ -123,12 +143,11 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
     widget.onChanged((latitude: center.lat, longitude: center.lon));
   }
 
-  Future<void> _useCurrentLocation() async {
-    if (_locating) return;
-    setState(() => _locating = true);
-    final fix = await widget.locationService.currentFix();
+  Future<void> _useCurrentLocation(
+    ReportLocationPickerViewModel viewModel,
+  ) async {
+    final fix = await viewModel.useCurrentLocation();
     if (!mounted) return;
-    setState(() => _locating = false);
 
     if (fix == null) {
       final messenger = ScaffoldMessenger.of(context);
@@ -144,68 +163,38 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
         zoom: _zoom,
       ),
     );
-    widget.onChanged((latitude: fix.latitude, longitude: fix.longitude));
-  }
-
-  /// Looks the typed landmark up and offers the places it matches.
-  Future<void> _runSearch() async {
-    final query = _search.text.trim();
-    if (query.isEmpty) {
-      setState(() {
-        _results = const [];
-        _searched = false;
-      });
-      return;
-    }
-    setState(() {
-      _searching = true;
-      _searched = false;
-    });
-    final results = await widget.locationService.search(query);
-    if (!mounted) return;
-    setState(() {
-      _searching = false;
-      _searched = true;
-      _results = results;
-    });
+    widget.onChanged(fix);
   }
 
   /// Jumps the map to the chosen place and keeps its name for the report.
-  void _selectResult(MapSearchResult result) {
-    _search.text = result.label;
-    _searchFocus.unfocus();
-    setState(() {
-      _results = const [];
-      _searched = false;
-    });
+  void _selectResult(
+    ReportLocationPickerViewModel viewModel,
+    MapSearchResult result,
+  ) {
+    final chosen = viewModel.selectResult(result);
     _controller?.moveCamera(
       CameraUpdate.position(
-        center: Geographic(lat: result.latitude, lon: result.longitude),
+        center: Geographic(lat: chosen.latitude, lon: chosen.longitude),
         zoom: _zoom,
       ),
     );
-    widget.onChanged((
-      latitude: result.latitude,
-      longitude: result.longitude,
-    ));
-    widget.onPlaceSelected?.call(result.label);
-  }
-
-  String? get _coordinates {
-    final lat = widget.latitude;
-    final lon = widget.longitude;
-    if (lat == null || lon == null) return null;
-    return '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}';
+    widget.onChanged((latitude: chosen.latitude, longitude: chosen.longitude));
+    widget.onPlaceSelected?.call(chosen.label);
   }
 
   @override
   Widget build(BuildContext context) {
+    final viewModel = context.watch<ReportLocationPickerViewModel>();
+    final coordinates = viewModel.coordinatesFor(
+      widget.latitude,
+      widget.longitude,
+    );
     final card = Stack(
       children: [
         Positioned.fill(
           child: mapRenderingSupported
               ? _buildMap(context)
-              : _buildStaticCard(context),
+              : _buildStaticCard(context, coordinates),
         ),
         if (mapRenderingSupported) ...[
           // The pin sits fixed; the map slides underneath it.
@@ -234,19 +223,19 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
               ),
             ),
           ),
-          if (_coordinates != null)
+          if (coordinates != null)
             Positioned(
               left: 10,
               bottom: 10,
-              child: _buildCoordinatesChip(context, _coordinates!),
+              child: _buildCoordinatesChip(context, coordinates),
             ),
           Positioned(
             right: 10,
             top: 58,
-            child: _buildLocateButton(context),
+            child: _buildLocateButton(context, viewModel),
           ),
         ],
-        _buildSearch(context),
+        _buildSearch(context, viewModel),
       ],
     );
 
@@ -316,7 +305,10 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
     );
   }
 
-  Widget _buildLocateButton(BuildContext context) {
+  Widget _buildLocateButton(
+    BuildContext context,
+    ReportLocationPickerViewModel viewModel,
+  ) {
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -328,10 +320,10 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
       child: InkWell(
         key: const Key('report-location-use-current'),
         customBorder: const CircleBorder(),
-        onTap: _locating ? null : _useCurrentLocation,
+        onTap: viewModel.locating ? null : () => _useCurrentLocation(viewModel),
         child: Padding(
           padding: const EdgeInsets.all(9),
-          child: _locating
+          child: viewModel.locating
               ? SizedBox(
                   width: 18,
                   height: 18,
@@ -352,14 +344,17 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
 
   /// The one field above the map: type a landmark, pick a match, and the pin
   /// moves there.
-  Widget _buildSearch(BuildContext context) {
+  Widget _buildSearch(
+    BuildContext context,
+    ReportLocationPickerViewModel viewModel,
+  ) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? tokens.surface : Colors.white;
-    final hasResults = _results.isNotEmpty;
-    final showEmpty = _searched && !_searching && !hasResults;
+    final hasResults = viewModel.hasResults;
+    final showEmpty = viewModel.showEmpty;
 
     return Positioned(
       left: 10,
@@ -377,11 +372,11 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
                 key: const Key('report-location-search'),
-                controller: _search,
-                focusNode: _searchFocus,
+                controller: viewModel.searchController,
+                focusNode: viewModel.searchFocus,
                 textInputAction: TextInputAction.search,
                 textCapitalization: TextCapitalization.words,
-                onSubmitted: (_) => _runSearch(),
+                onSubmitted: (_) => viewModel.runSearch(),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -399,7 +394,7 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
                     size: 20,
                     color: scheme.primary,
                   ),
-                  suffixIcon: _searching
+                  suffixIcon: viewModel.searching
                       ? Padding(
                           padding: const EdgeInsets.all(14),
                           child: SizedBox(
@@ -414,7 +409,7 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
                       : IconButton(
                           key: const Key('report-location-search-go'),
                           tooltip: strings.reportLandmarkSearchHint,
-                          onPressed: _runSearch,
+                          onPressed: viewModel.runSearch,
                           icon: Icon(
                             Icons.arrow_forward_rounded,
                             size: 18,
@@ -456,10 +451,17 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
                     : Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (var index = 0; index < _results.length; index++)
+                          for (
+                            var index = 0;
+                            index < viewModel.results.length;
+                            index++
+                          )
                             InkWell(
                               key: Key('report-location-result-$index'),
-                              onTap: () => _selectResult(_results[index]),
+                              onTap: () => _selectResult(
+                                viewModel,
+                                viewModel.results[index],
+                              ),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   12,
@@ -477,7 +479,7 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        _results[index].label,
+                                        viewModel.results[index].label,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -503,10 +505,9 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
   }
 
   /// Used where no map can be drawn: the spot and its coordinates still show.
-  Widget _buildStaticCard(BuildContext context) {
+  Widget _buildStaticCard(BuildContext context, String? coordinates) {
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final coordinates = _coordinates;
 
     return Container(
       decoration: BoxDecoration(
@@ -520,11 +521,7 @@ class _NsReportLocationPickerState extends State<NsReportLocationPicker> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.location_on_rounded,
-                size: 40,
-                color: scheme.primary,
-              ),
+              Icon(Icons.location_on_rounded, size: 40, color: scheme.primary),
               const SizedBox(height: 8),
               Text(
                 coordinates ?? context.l10n.reportLocationPickerHelp,
