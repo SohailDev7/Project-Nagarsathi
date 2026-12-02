@@ -2,17 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Controller that triggers a gentle horizontal damped-sine shake on errors.
-class NsShakeController extends ChangeNotifier {
-  int _triggerCount = 0;
+import 'view_models/ns_shake_view_model.dart';
 
-  int get triggerCount => _triggerCount;
-
-  void shake() {
-    _triggerCount++;
-    notifyListeners();
-  }
-}
+export 'view_models/ns_shake_view_model.dart' show NsShakeController;
 
 /// Wraps a form or card to give immediate horizontal shake feedback on errors.
 class NsShake extends StatefulWidget {

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_back_button_view_model.dart';
 
 /// Clean modern back affordance with subtle frosted/tinted surface.
 class NsBackButton extends StatefulWidget {
@@ -21,10 +22,23 @@ class NsBackButton extends StatefulWidget {
 }
 
 class _NsBackButtonState extends State<NsBackButton> {
-  bool _pressed = false;
+  final NsBackButtonViewModel _viewModel = NsBackButtonViewModel();
+
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final darkChrome = widget.onDarkHeader || isDark;
@@ -50,17 +64,13 @@ class _NsBackButtonState extends State<NsBackButton> {
           behavior: HitTestBehavior.opaque,
           onTapDown: (_) {
             HapticFeedback.selectionClick();
-            setState(() => _pressed = true);
+            _viewModel.press();
           },
-          onTapUp: (_) {
-            if (_pressed) setState(() => _pressed = false);
-          },
-          onTapCancel: () {
-            if (_pressed) setState(() => _pressed = false);
-          },
+          onTapUp: (_) => _viewModel.release(),
+          onTapCancel: () => _viewModel.release(),
           onTap: widget.onPressed ?? () => Navigator.of(context).maybePop(),
           child: AnimatedScale(
-            scale: _pressed ? 0.92 : 1.0,
+            scale: _viewModel.pressed ? 0.92 : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
             child: Container(

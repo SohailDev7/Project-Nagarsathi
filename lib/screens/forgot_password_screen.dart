@@ -1,7 +1,7 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
-import '../services/auth_service.dart';
+import '../features/auth/view_models/forgot_password_view_model.dart';
 import '../theme/app_theme.dart';
 import '../utils/validators.dart';
 import '../widgets/ns_auth_controls.dart';
@@ -17,162 +17,90 @@ import '../widgets/ns_speech_bubble.dart';
 import '../widgets/ns_split_hero_scaffold.dart';
 import '../widgets/ns_text_field.dart';
 
-class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+/// View for the password reset flow. All state and logic lives in
+/// [ForgotPasswordViewModel].
+class ForgotPasswordScreen extends StatelessWidget {
+  const ForgotPasswordScreen({super.key, this.viewModel});
 
-  @override
-  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
-}
-
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _identifierController = TextEditingController();
-  final _shakeController = NsShakeController();
-
-  bool _isLoading = false;
-  bool _sent = false;
-  bool _celebrating = false;
-  bool _showError = false;
-  bool _focused = false;
-  String? _errorMessage;
-  IdentifierKind _kind = IdentifierKind.empty;
-
-  String get _contact => _identifierController.text.trim();
-
-  @override
-  void dispose() {
-    _identifierController.dispose();
-    _shakeController.dispose();
-    super.dispose();
-  }
-
-  NsMascotMood get _mood {
-    if (_sent) return NsMascotMood.celebrate;
-    if (_showError) return NsMascotMood.sad;
-    if (_focused) return NsMascotMood.curious;
-    return NsMascotMood.happy;
-  }
-
-  String get _message {
-    if (_sent) return 'Sent! Check your inbox in a moment.';
-    if (_showError) {
-      return _errorMessage ?? 'I need an email or phone number first.';
-    }
-    if (_isLoading) return 'Sending the reset link…';
-    if (_focused) return 'Email or phone — either one works.';
-    return 'Forgot it? Happens to everyone.';
-  }
-
-  void _onChanged(String value) {
-    final kind = Validators.identifierKind(value);
-    if (kind != _kind || _showError) {
-      setState(() {
-        _kind = kind;
-        _showError = false;
-        _errorMessage = null;
-      });
-    }
-  }
-
-  Future<void> _sendInstructions() async {
-    FocusScope.of(context).unfocus();
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      HapticFeedback.mediumImpact();
-      _shakeController.shake();
-      setState(() => _showError = true);
-      return;
-    }
-
-    TextInput.finishAutofillContext();
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      await const AuthService().sendPasswordReset(_contact);
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      HapticFeedback.mediumImpact();
-      _shakeController.shake();
-      setState(() {
-        _isLoading = false;
-        _showError = true;
-        _errorMessage = error.message;
-      });
-      return;
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _sent = true;
-      _celebrating = true;
-    });
-    HapticFeedback.mediumImpact();
-  }
-
-  void _backToSignIn() => Navigator.of(context).pop();
+  /// Injectable for tests; a default ViewModel is created otherwise.
+  final ForgotPasswordViewModel? viewModel;
 
   @override
   Widget build(BuildContext context) {
+    return ChangeNotifierProvider<ForgotPasswordViewModel>(
+      create: (_) => viewModel ?? ForgotPasswordViewModel(),
+      child: const _ForgotPasswordView(),
+    );
+  }
+}
+
+class _ForgotPasswordView extends StatelessWidget {
+  const _ForgotPasswordView();
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = context.watch<ForgotPasswordViewModel>();
     return Stack(
       children: [
         NsSplitHeroScaffold(
-          topBar: Row(
-            children: [
-              NsBackButton(onPressed: _backToSignIn, onDarkHeader: true),
-              const SizedBox(width: 10),
-              const NsLogo(size: 30, depth: 0),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'NagarSathi',
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.05,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const NsAuthPreferencePills(onDarkHeader: true),
-            ],
-          ),
-          hero: _buildHero(),
+          topBar: _buildTopBar(context, vm),
+          hero: _buildHero(context, vm),
           sheetChild: NsEntrance(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               child: KeyedSubtree(
-                key: ValueKey(_sent),
-                child: _sent ? _buildSuccess() : _buildForm(),
+                key: ValueKey(vm.sent),
+                child: vm.sent
+                    ? _buildSuccess(context, vm)
+                    : _buildForm(context, vm),
               ),
             ),
           ),
         ),
-        if (_celebrating)
+        if (vm.celebrating)
           Positioned.fill(
-            child: NsConfetti(
-              pieces: 34,
-              onCompleted: () {
-                if (mounted) setState(() => _celebrating = false);
-              },
-            ),
+            child: NsConfetti(pieces: 34, onCompleted: vm.stopCelebrating),
           ),
       ],
     );
   }
 
-  Widget _buildHero() {
-    final tone = switch (_mood) {
+  Widget _buildTopBar(BuildContext context, ForgotPasswordViewModel vm) {
+    return Row(
+      children: [
+        NsBackButton(
+          onPressed: () => Navigator.of(context).pop(),
+          onDarkHeader: true,
+        ),
+        const SizedBox(width: 10),
+        const NsLogo(size: 30, depth: 0),
+        const SizedBox(width: 8),
+        const Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'NagarSathi',
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.05,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        const NsAuthPreferencePills(onDarkHeader: true),
+      ],
+    );
+  }
+
+  Widget _buildHero(BuildContext context, ForgotPasswordViewModel vm) {
+    final tone = switch (vm.mood) {
       NsMascotMood.sad || NsMascotMood.angry => NsSpeechTone.error,
       NsMascotMood.celebrate || NsMascotMood.excited => NsSpeechTone.success,
       NsMascotMood.curious || NsMascotMood.sleepy => NsSpeechTone.info,
@@ -190,7 +118,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: NsSpeechBubble(
-                  messages: [_message],
+                  messages: [vm.message],
                   speaker: 'Sathi',
                   tailOnRight: true,
                   tone: tone,
@@ -201,16 +129,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           const SizedBox(width: 12),
           NsMascot(
             size: 82,
-            mood: _mood,
+            mood: vm.mood,
             look: const Offset(0, 0.7),
-            wave: _sent,
+            wave: vm.sent,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildForm() {
+  Widget _buildForm(BuildContext context, ForgotPasswordViewModel vm) {
     final tokens = NsColors.of(context);
 
     return Column(
@@ -228,18 +156,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 16),
         NsShake(
-          controller: _shakeController,
+          controller: vm.shakeController,
           child: AutofillGroup(
             child: Form(
-              key: _formKey,
+              key: vm.formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   NsTextField(
-                    controller: _identifierController,
+                    controller: vm.identifierController,
                     label: 'Email or phone',
                     hint: 'you@example.com or 98XXXXXXXX',
-                    icon: _kind == IdentifierKind.phone
+                    icon: vm.kind == IdentifierKind.phone
                         ? Icons.phone_iphone_rounded
                         : Icons.alternate_email_rounded,
                     keyboardType: TextInputType.emailAddress,
@@ -247,20 +175,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     validator: Validators.identifier,
                     autocorrect: false,
                     autofillHints: const [AutofillHints.username],
-                    onChanged: _onChanged,
-                    onFocusChange: (focused) =>
-                        setState(() => _focused = focused),
-                    onFieldSubmitted: (_) => _sendInstructions(),
+                    onChanged: vm.onChanged,
+                    onFocusChange: vm.setFocused,
+                    onFieldSubmitted: (_) => vm.sendInstructions(),
                     labelTrailing: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 160),
-                      child: _kind == IdentifierKind.email
+                      child: vm.kind == IdentifierKind.email
                           ? const NsChip(
                               key: ValueKey('email'),
                               label: 'EMAIL',
                               icon: Icons.mail_rounded,
                               compact: true,
                             )
-                          : _kind == IdentifierKind.phone
+                          : vm.kind == IdentifierKind.phone
                           ? const NsChip(
                               key: ValueKey('phone'),
                               label: 'PHONE',
@@ -274,8 +201,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   const SizedBox(height: 18),
                   NsPrimaryButton(
                     label: 'Send reset link',
-                    isLoading: _isLoading,
-                    onPressed: _sendInstructions,
+                    isLoading: vm.isLoading,
+                    onPressed: vm.sendInstructions,
                     icon: Icons.send_rounded,
                   ),
                 ],
@@ -286,7 +213,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 10),
         Center(
           child: TextButton(
-            onPressed: _backToSignIn,
+            onPressed: () => Navigator.of(context).pop(),
             child: const Text('Back to sign in'),
           ),
         ),
@@ -294,7 +221,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     );
   }
 
-  Widget _buildSuccess() {
+  Widget _buildSuccess(BuildContext context, ForgotPasswordViewModel vm) {
     final tokens = NsColors.of(context);
 
     return Column(
@@ -328,7 +255,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Check $_contact for the reset instructions.',
+          'Check ${vm.contact} for the reset instructions.',
           style: TextStyle(
             fontSize: 13.5,
             height: 1.5,
@@ -339,16 +266,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 20),
         NsPrimaryButton(
           label: 'Back to sign in',
-          onPressed: _backToSignIn,
+          onPressed: () => Navigator.of(context).pop(),
           icon: Icons.arrow_forward_rounded,
         ),
         Center(
           child: TextButton(
-            onPressed: () => setState(() {
-              _sent = false;
-              _kind = IdentifierKind.empty;
-              _identifierController.clear();
-            }),
+            onPressed: vm.useAnotherContact,
             child: const Text('Use a different email or phone'),
           ),
         ),

@@ -1,11 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_speech_bubble_view_model.dart';
 
-/// Mood tint for a speech bubble.
-enum NsSpeechTone { neutral, success, info, error }
+export 'view_models/ns_speech_bubble_view_model.dart' show NsSpeechTone;
 
 /// A chunky sticker-style speech bubble for Sathi.
 ///
@@ -40,79 +38,54 @@ class NsSpeechBubble extends StatefulWidget {
 }
 
 class _NsSpeechBubbleState extends State<NsSpeechBubble> {
-  Timer? _timer;
-  int _index = 0;
-  bool _reduceMotion = false;
-  bool _started = false;
+  late final NsSpeechBubbleViewModel _viewModel = NsSpeechBubbleViewModel(
+    messages: widget.messages,
+    cycle: widget.cycle,
+    cycleInterval: widget.cycleInterval,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-
-    if (!_started) {
-      _started = true;
-      _reduceMotion = reduce;
-      _restartCycle();
-      return;
-    }
-
-    if (reduce == _reduceMotion) return;
-    _reduceMotion = reduce;
-    _restartCycle();
+    _viewModel.start(reduceMotion: reduce);
   }
 
   @override
   void didUpdateWidget(covariant NsSpeechBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_sameMessages(oldWidget.messages, widget.messages)) {
-      _index = 0;
-      _restartCycle();
-    } else if (oldWidget.cycle != widget.cycle ||
-        oldWidget.cycleInterval != widget.cycleInterval) {
-      _restartCycle();
-    }
+    _viewModel.update(
+      messages: widget.messages,
+      cycle: widget.cycle,
+      cycleInterval: widget.cycleInterval,
+    );
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _viewModel.dispose();
     super.dispose();
-  }
-
-  bool _sameMessages(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  void _restartCycle() {
-    _timer?.cancel();
-    if (!mounted || _reduceMotion) return;
-    if (!widget.cycle || widget.messages.length < 2) return;
-
-    _timer = Timer.periodic(widget.cycleInterval, (_) {
-      if (!mounted) return;
-      setState(() => _index = (_index + 1) % widget.messages.length);
-    });
   }
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildView(context),
+    );
+  }
+
+  Widget _buildView(BuildContext context) {
     final tokens = NsColors.of(context);
     final style = _BubbleTone.of(
       widget.tone,
       tokens,
       Theme.of(context).brightness,
     );
-    final message = widget.messages.isEmpty
-        ? ''
-        : widget.messages[_index % widget.messages.length];
+    final message = _viewModel.currentMessage;
 
     final content = _buildContent(context, tokens, style, message);
-    if (!widget.animate || _reduceMotion) return content;
+    if (!widget.animate || _viewModel.reduceMotion) return content;
 
     return RepaintBoundary(
       child: TweenAnimationBuilder<double>(
@@ -195,7 +168,7 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                 const SizedBox(height: 4),
               ],
               AnimatedSwitcher(
-                duration: _reduceMotion
+                duration: _viewModel.reduceMotion
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 switchInCurve: Curves.easeOutCubic,

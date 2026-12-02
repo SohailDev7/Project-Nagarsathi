@@ -7,6 +7,7 @@ import '../l10n/language_controller.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import 'ns_auth_heading.dart';
+import 'view_models/auth_controls_view_model.dart';
 
 /// Minimal ghost pill pair (`EN`/`ने` | Light/Dark icon) blended into headers.
 class NsAuthPreferencePills extends StatelessWidget {
@@ -25,13 +26,13 @@ class NsAuthPreferencePills extends StatelessWidget {
   /// True when placed over a dark command header (e.g. Staff Login).
   final bool onDarkHeader;
 
-  ThemeController get _theme => themeController ?? ThemeController.instance;
-  LanguageController get _language =>
-      languageController ?? LanguageController.instance;
-
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final viewModel = AuthControlsViewModel(
+      themeController: themeController,
+      languageController: languageController,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final strings = context.l10n;
     final darkChrome = onDarkHeader || isDark;
@@ -63,7 +64,7 @@ class NsAuthPreferencePills extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ValueListenableBuilder<AppLocale>(
-            valueListenable: _language,
+            valueListenable: viewModel.localeListenable,
             builder: (context, locale, _) {
               final isNepali = locale.isNepali;
               return _PillToggleChip(
@@ -73,7 +74,7 @@ class NsAuthPreferencePills extends StatelessWidget {
                     : 'नेपाली भाषामा बदल्नुहोस्',
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _language.toggle();
+                  viewModel.toggleLanguage();
                 },
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 160),
@@ -112,7 +113,7 @@ class NsAuthPreferencePills extends StatelessWidget {
             color: dividerColor,
           ),
           ValueListenableBuilder<ThemeMode>(
-            valueListenable: _theme,
+            valueListenable: viewModel.themeListenable,
             builder: (context, mode, _) {
               return _PillToggleChip(
                 key: const Key('global-theme-toggle'),
@@ -121,7 +122,7 @@ class NsAuthPreferencePills extends StatelessWidget {
                     : strings.switchToDarkMode,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  _theme.setMode(isDark ? ThemeMode.light : ThemeMode.dark);
+                  viewModel.toggleTheme(isDark: isDark);
                 },
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
@@ -207,9 +208,7 @@ class NsSocialAuthRow extends StatelessWidget {
     final busy = googleLoading || facebookLoading;
 
     final fbTint = isDark ? const Color(0xFF172941) : const Color(0xFF9BC3FF);
-    final fbBorder = isDark
-        ? const Color(0xFF28466E)
-        : const Color(0xFF5D96ED);
+    final fbBorder = isDark ? const Color(0xFF28466E) : const Color(0xFF5D96ED);
     final fbInk = isDark ? const Color(0xFF84B8FF) : const Color(0xFF0A357A);
 
     return Row(

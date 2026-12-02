@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_split_hero_scaffold_view_model.dart';
 
 /// Bold full-bleed split hero + overlapping rounded sheet shell for auth screens.
 ///
@@ -28,49 +27,14 @@ class NsSplitHeroScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final heroGradient = staff
-        ? const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0xFF061F15),
-              Color(0xFF0D3322),
-              Color(0xFF164C34),
-            ],
-          )
-        : (isDark
-              ? const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF051F15),
-                    Color(0xFF0B3020),
-                    Color(0xFF11462D),
-                  ],
-                )
-              : const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF125632),
-                    Color(0xFF1B7445),
-                    Color(0xFF268E55),
-                  ],
-                ));
-
-    final sheetColor = staff
-        ? (isDark ? tokens.surface : const Color(0xFFB4D9CB))
-        : tokens.surface;
-
-    final dotColor = staff
-        ? const Color(0xFFF5B731).withValues(alpha: 0.06)
-        : (isDark
-              ? AppColors.primaryLight.withValues(alpha: 0.05)
-              : Colors.white.withValues(alpha: 0.08));
+    final viewModel = NsSplitHeroScaffoldViewModel(
+      staff: staff,
+      maxWidth: maxWidth,
+    );
+    final palette = viewModel.resolve(tokens: tokens, isDark: isDark);
 
     return Scaffold(
-      backgroundColor: sheetColor,
+      backgroundColor: palette.sheetColor,
       body: Stack(
         children: [
           // Full-bleed top hero backdrop extending cleanly behind the sheet lip.
@@ -81,9 +45,9 @@ class NsSplitHeroScaffold extends StatelessWidget {
             height: 360,
             child: RepaintBoundary(
               child: DecoratedBox(
-                decoration: BoxDecoration(gradient: heroGradient),
+                decoration: BoxDecoration(gradient: palette.heroGradient),
                 child: CustomPaint(
-                  painter: _DotGridPainter(color: dotColor),
+                  painter: _DotGridPainter(color: palette.dotColor),
                 ),
               ),
             ),
@@ -92,10 +56,12 @@ class NsSplitHeroScaffold extends StatelessWidget {
             bottom: false,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final horizontal = constraints.maxWidth < 380 ? 16.0 : 22.0;
-                final contentWidth = math.min(
-                  maxWidth,
-                  math.max(0.0, constraints.maxWidth - horizontal * 2),
+                final horizontal = viewModel.horizontalPadding(
+                  constraints.maxWidth,
+                );
+                final contentWidth = viewModel.contentWidth(
+                  availableWidth: constraints.maxWidth,
+                  horizontal: horizontal,
                 );
 
                 return Column(
@@ -120,7 +86,9 @@ class NsSplitHeroScaffold extends StatelessWidget {
                         ),
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            minHeight: math.max(0, constraints.maxHeight - 58),
+                            minHeight: viewModel.heroMinHeight(
+                              constraints.maxHeight,
+                            ),
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -143,33 +111,24 @@ class NsSplitHeroScaffold extends StatelessWidget {
                               Container(
                                 width: double.infinity,
                                 constraints: BoxConstraints(
-                                  minHeight: math.max(
-                                    0,
-                                    constraints.maxHeight - 230,
+                                  minHeight: viewModel.sheetMinHeight(
+                                    constraints.maxHeight,
                                   ),
                                 ),
                                 decoration: BoxDecoration(
-                                  color: sheetColor,
+                                  color: palette.sheetColor,
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(30),
                                   ),
                                   border: Border(
                                     top: BorderSide(
-                                      color: staff
-                                          ? (isDark
-                                                ? const Color(0xFF245238)
-                                                : const Color(0xFFE4ECE7))
-                                          : tokens.border.withValues(
-                                              alpha: 0.7,
-                                            ),
+                                      color: palette.sheetBorder,
                                       width: 1.2,
                                     ),
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: isDark ? 0.32 : 0.06,
-                                      ),
+                                      color: palette.sheetShadow,
                                       blurRadius: 20,
                                       offset: const Offset(0, -6),
                                     ),

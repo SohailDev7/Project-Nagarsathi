@@ -1,6 +1,6 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
+
+import 'view_models/ns_rotating_line_view_model.dart';
 
 /// A single line of copy that gently rotates through friendly alternatives.
 ///
@@ -27,68 +27,42 @@ class NsRotatingLine extends StatefulWidget {
 }
 
 class _NsRotatingLineState extends State<NsRotatingLine> {
-  Timer? _timer;
-  int _index = 0;
-  bool _reduceMotion = false;
-  bool _started = false;
+  late final NsRotatingLineViewModel _viewModel = NsRotatingLineViewModel(
+    lines: widget.lines,
+    interval: widget.interval,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-
-    if (!_started) {
-      _started = true;
-      _reduceMotion = reduce;
-      _restart();
-      return;
-    }
-
-    if (reduce == _reduceMotion) return;
-    _reduceMotion = reduce;
-    _restart();
+    _viewModel.start(reduceMotion: reduce);
   }
 
   @override
   void didUpdateWidget(covariant NsRotatingLine oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_sameLines(oldWidget.lines, widget.lines)) {
-      _index = 0;
-      _restart();
-    } else if (oldWidget.interval != widget.interval) {
-      _restart();
-    }
+    _viewModel.update(lines: widget.lines, interval: widget.interval);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _viewModel.dispose();
     super.dispose();
-  }
-
-  bool _sameLines(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  void _restart() {
-    _timer?.cancel();
-    if (!mounted || _reduceMotion || widget.lines.length < 2) return;
-
-    _timer = Timer.periodic(widget.interval, (_) {
-      if (!mounted) return;
-      setState(() => _index = (_index + 1) % widget.lines.length);
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.lines.isEmpty) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: _viewModel,
+      builder: (context, _) => _buildContent(),
+    );
+  }
 
-    final line = widget.lines[_index % widget.lines.length];
+  Widget _buildContent() {
+    if (_viewModel.lines.isEmpty) return const SizedBox.shrink();
+
+    final line = _viewModel.currentLine!;
     final text = Text(
       line,
       key: ValueKey(line),
@@ -98,7 +72,7 @@ class _NsRotatingLineState extends State<NsRotatingLine> {
       style: widget.style,
     );
 
-    if (_reduceMotion) return text;
+    if (_viewModel.reduceMotion) return text;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 import 'ns_logo.dart';
+import 'view_models/ns_launch_animation_view_model.dart';
 
 /// Branded cold-start sequence that plays once over the start screen.
 ///
@@ -84,15 +85,16 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
     curve: const Interval(0.12, 0.96, curve: Curves.easeInOutCubic),
   );
 
-  bool _visible = true;
-  bool _exiting = false;
+  final NsLaunchAnimationViewModel _viewModel =
+      NsLaunchAnimationViewModel();
   bool _started = false;
-  bool _finished = false;
 
   @override
   void didUpdateWidget(covariant NsLaunchAnimation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.ready != oldWidget.ready) _maybeExit();
+    if (widget.ready != oldWidget.ready) {
+      _viewModel.updateReady(ready: widget.ready);
+    }
   }
 
   @override
@@ -100,10 +102,11 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    _viewModel.start();
 
     if (!widget.enabled) {
-      _visible = false;
       _controller.value = 1;
+      _viewModel.skip();
       return;
     }
 
@@ -111,41 +114,26 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
     if (reduceMotion) {
       // Keep the branded frame, just without motion.
       _controller.value = 1;
-      _finished = true;
-      _maybeExit();
+      _viewModel.markFinished(ready: widget.ready);
       return;
     }
 
     _controller.forward().whenComplete(() {
       if (!mounted) return;
-      _finished = true;
-      _maybeExit();
+      _viewModel.markFinished(ready: widget.ready);
     });
-  }
-
-  /// Lifts the curtain only once the animation has played *and* the app is
-  /// ready to show something.
-  void _maybeExit() {
-    if (!mounted || !_finished || !widget.ready || _exiting || !_visible) {
-      return;
-    }
-    setState(() => _exiting = true);
   }
 
   @override
   void dispose() {
+    _viewModel.dispose();
     _controller.dispose();
     super.dispose();
   }
 
-  void _finishExit() {
-    if (!mounted || !_exiting) return;
-    setState(() => _visible = false);
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (!_visible) return widget.child;
+    if (!_viewModel.visible) return widget.child;
 
     // The curtain can be the very root of the app, before any MaterialApp
     // exists, so it brings its own directionality.
@@ -158,10 +146,10 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
         Positioned.fill(
           child: AbsorbPointer(
             child: AnimatedOpacity(
-              opacity: _exiting ? 0 : 1,
+              opacity: _viewModel.exiting ? 0 : 1,
               duration: _fadeDuration,
               curve: Curves.easeInOutCubic,
-              onEnd: _finishExit,
+              onEnd: _viewModel.finishExit,
               child: _LaunchCurtain(
                 controller: _controller,
                 logoOpacity: _logoOpacity,

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'view_models/ns_pressable_view_model.dart';
+
 /// A pressable surface with Duolingo-style depth and zero shadow-lerp jank.
 ///
 /// The button sits on a hard coloured shadow. Pressing translates it smoothly
@@ -47,12 +49,13 @@ class _NsPressableState extends State<NsPressable>
     duration: const Duration(milliseconds: 70),
     reverseDuration: const Duration(milliseconds: 110),
   );
-  bool _pressed = false;
+  final NsPressableViewModel _viewModel = NsPressableViewModel();
 
   bool get _enabled => widget.onTap != null;
 
   @override
   void dispose() {
+    _viewModel.dispose();
     _press.dispose();
     super.dispose();
   }
@@ -60,19 +63,19 @@ class _NsPressableState extends State<NsPressable>
   void _down(TapDownDetails _) {
     if (!_enabled) return;
     if (widget.haptic) HapticFeedback.selectionClick();
-    _pressed = true;
+    _viewModel.press();
     _press.forward();
   }
 
   void _up() {
-    if (!_pressed) return;
-    _pressed = false;
+    if (!_viewModel.pressed) return;
+    _viewModel.release();
     _press.reverse();
   }
 
   void _cancel() {
-    if (!_pressed) return;
-    _pressed = false;
+    if (!_viewModel.pressed) return;
+    _viewModel.release();
     _press.reverse();
   }
 

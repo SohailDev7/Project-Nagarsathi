@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/app_lock_screen.dart';
 import '../services/biometric_service.dart';
 import '../services/session_service.dart';
+import 'view_models/app_lock_gate_view_model.dart';
 
 /// Re-locks an already-open NagarSathi session after the app spends a while in
 /// the background.
@@ -34,7 +37,10 @@ class AppLockGate extends StatefulWidget {
 }
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
-  DateTime? _leftAt;
+  late final AppLockGateViewModel _viewModel = AppLockGateViewModel(
+    sessionService: widget.sessionService,
+    relockAfter: widget.relockAfter,
+  );
   bool _showingLock = false;
 
   @override
@@ -54,15 +60,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
-        _leftAt ??= DateTime.now();
+        _viewModel.onBackgrounded();
         break;
       case AppLifecycleState.resumed:
-        final leftAt = _leftAt;
-        _leftAt = null;
-        if (leftAt != null &&
-            DateTime.now().difference(leftAt) >= widget.relockAfter) {
-          _lockIfEnabled();
-        }
+        unawaited(_lockIfEnabled());
         break;
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
@@ -72,9 +73,8 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   Future<void> _lockIfEnabled() async {
     if (_showingLock || !mounted) return;
-    final rememberMe = await widget.sessionService.loadRememberMe();
-    final enabled = await widget.sessionService.loadAppLock();
-    if (!mounted || !rememberMe || !enabled || _showingLock) return;
+    final shouldLock = await _viewModel.shouldLockOnResume();
+    if (!mounted || !shouldLock || _showingLock) return;
 
     _showingLock = true;
     await Navigator.of(context).push(

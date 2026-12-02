@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'view_models/ns_step_progress_view_model.dart';
 
 /// Thick, rounded step meter with a bright tip marker.
 class NsStepProgress extends StatelessWidget {
@@ -19,7 +20,7 @@ class NsStepProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
-    final fraction = total <= 0 ? 0.0 : ((step + 1) / total).clamp(0.0, 1.0);
+    final viewModel = NsStepProgressViewModel(step: step, total: total);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -34,7 +35,10 @@ class NsStepProgress extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 1 / total, end: fraction),
+              tween: Tween<double>(
+                begin: viewModel.startFraction,
+                end: viewModel.fraction,
+              ),
               duration: const Duration(milliseconds: 460),
               curve: Curves.easeOutCubic,
               builder: (context, value, _) {

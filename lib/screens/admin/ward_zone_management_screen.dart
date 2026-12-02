@@ -1,18 +1,15 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../features/admin/view_models/ward_zone_management_view_model.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/municipality.dart';
 import '../../models/ward_zone.dart';
 import '../../services/ward_zone_service.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/boundary_parser.dart';
 import '../../utils/geo_polygon.dart';
 import '../../utils/map_support.dart';
 import '../../widgets/ns_back_button.dart';
@@ -29,7 +26,7 @@ import '../../widgets/ns_segmented_control.dart';
 /// validation report (overlaps, gaps and malformed rings block activation),
 /// and activates the set. Citizens resolve their ward from these boundaries as
 /// soon as activation commits, and the Map tab draws them.
-class WardZoneManagementScreen extends StatefulWidget {
+class WardZoneManagementScreen extends StatelessWidget {
   const WardZoneManagementScreen({
     super.key,
     this.service,
@@ -42,191 +39,68 @@ class WardZoneManagementScreen extends StatefulWidget {
   final Municipality initialMunicipality;
 
   @override
-  State<WardZoneManagementScreen> createState() =>
-      _WardZoneManagementScreenState();
+  Widget build(BuildContext context) {
+    final strings = context.l10n;
+    return ChangeNotifierProvider<WardZoneManagementViewModel>(
+      create: (_) => WardZoneManagementViewModel(
+        service: service,
+        initialMunicipality: initialMunicipality,
+      )..start(strings),
+      child: const _WardZoneManagementView(),
+    );
+  }
 }
 
-class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
-  late final WardZoneService _service;
-  late Municipality _municipality;
-
-  List<WardZone> _activeZones = const [];
-  int _version = 0;
-  bool _loading = true;
-
-  List<WardZone>? _parsedZones;
-  String _fileName = '';
-  BoundaryValidation? _validation;
-  int? _selectedWard;
-  bool _busy = false;
-  String? _message;
-  bool _messageIsError = false;
-
-  final GlobalKey _mapSectionKey = GlobalKey();
+class _WardZoneManagementView extends StatefulWidget {
+  const _WardZoneManagementView();
 
   @override
-  void initState() {
-    super.initState();
-    _service = widget.service ?? WardZoneService.instance;
-    _municipality = widget.initialMunicipality;
-    _load();
-  }
+  State<_WardZoneManagementView> createState() =>
+      _WardZoneManagementViewState();
+}
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final results = await Future.wait<Object>([
-        _service.loadAll(_municipality),
-        _service.currentVersion(_municipality),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _activeZones = [
-          for (final zone in results[0] as List<WardZone>)
-            if (zone.active) zone,
-        ];
-        _version = results[1] as int;
-      });
-    } catch (_) {
-      // Offline: keep whatever is already on screen.
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
+  final GlobalKey _mapSectionKey = GlobalKey();
 
-  Future<void> _switchMunicipality(int index) async {
-    if (index == Municipality.values.indexOf(_municipality)) return;
-    setState(() {
-      _municipality = Municipality.values[index];
-      _activeZones = const [];
-      _parsedZones = null;
-      _validation = null;
-      _selectedWard = null;
-      _fileName = '';
-      _message = null;
-      _loading = true;
-    });
-    await _load();
-  }
-
-  Future<void> _pickFile() async {
-    final strings = context.l10n;
-    setState(() {
-      _message = null;
-      _messageIsError = false;
-    });
-    PlatformFile? file;
-    try {
-      file = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: const ['geojson', 'json', 'kml'],
-      );
-    } catch (_) {
-      _showMessage(strings.wardZoneFileError, isError: true);
-      return;
-    }
-    if (file == null) return;
-    final picked = file;
-
-    Uint8List bytes;
-    try {
-      bytes = await picked.readAsBytes();
-    } catch (_) {
-      // Some platforms expose the file only through its path.
-      final path = picked.path;
-      if (path == null) {
-        _showMessage(strings.wardZoneFileError, isError: true);
-        return;
-      }
-      bytes = await File(path).readAsBytes();
-    }
-    if (bytes.isEmpty) {
-      _showMessage(strings.wardZoneFileError, isError: true);
-      return;
-    }
-
-    final parsed = BoundaryParser.parse(
-      utf8.decode(bytes, allowMalformed: true),
-      fileName: picked.name,
-      municipality: _municipality,
+  void _selectWard(
+    WardZoneManagementViewModel vm,
+    int? ward, {
+    bool toggle = false,
+    bool scrollToMap = false,
+  }) {
+    vm.selectWard(ward, toggle: toggle);
+    if (!scrollToMap) return;
+    final ctx = _mapSectionKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      alignment: 0.08,
     );
-    if (!parsed.isUsable) {
-      setState(() {
-        _parsedZones = null;
-        _selectedWard = null;
-        _validation = BoundaryValidation(
-          municipality: _municipality,
-          zoneCount: 0,
-          issues: [
-            for (final error in {...parsed.errors, ...parsed.warnings})
-              BoundaryIssue(error),
-          ],
-        );
-        _fileName = picked.name;
-      });
-      return;
-    }
+  }
 
-    setState(() {
-      _parsedZones = parsed.zones;
-      _fileName = picked.name;
-      _selectedWard = null;
-      _validation = null;
-      _busy = true;
-    });
-
-    final validation = await _service.validate(
-      municipality: _municipality,
-      zones: parsed.zones,
+  Future<void> _openFullscreenMap(
+    WardZoneManagementViewModel vm,
+    List<WardZone> zones,
+  ) async {
+    final result = await Navigator.of(context).push<int?>(
+      MaterialPageRoute(
+        builder: (_) => _FullscreenZoneMapScreen(
+          municipality: vm.municipality,
+          zones: zones,
+          initialSelectedWard: vm.selectedWard,
+        ),
+      ),
     );
     if (!mounted) return;
-    setState(() {
-      _validation = BoundaryValidation(
-        municipality: _municipality,
-        zoneCount: validation.zoneCount,
-        issues: [
-          for (final warning in parsed.warnings)
-            BoundaryIssue(warning, blocking: false),
-          ...validation.issues,
-        ],
-      );
-      _busy = false;
-    });
+    vm.selectWard(result);
   }
 
-  Future<void> _activate() async {
-    final zones = _parsedZones;
-    final validation = _validation;
-    if (zones == null || validation == null) return;
-    final strings = context.l10n;
-    setState(() => _busy = true);
-    try {
-      final version = await _service.activate(
-        municipality: _municipality,
-        zones: zones,
-        sourceFileName: _fileName,
-        validation: validation,
-      );
-      if (!mounted) return;
-      setState(() {
-        _version = version;
-        _parsedZones = null;
-        _selectedWard = null;
-        _fileName = '';
-        _validation = null;
-      });
-      _showMessage(strings.wardZoneActivated(version));
-      await _load();
-    } on WardZoneException catch (error) {
-      _showMessage(error.message, isError: true);
-    } catch (_) {
-      _showMessage(strings.wardZoneValidationFailed, isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _clear() async {
+  Future<void> _clear(
+    BuildContext context,
+    WardZoneManagementViewModel vm,
+  ) async {
     final strings = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -246,69 +120,15 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
       ),
     );
     if (confirmed != true) return;
-    setState(() => _busy = true);
-    try {
-      await _service.clear(_municipality);
-      if (!mounted) return;
-      setState(() {
-        _activeZones = const [];
-        _selectedWard = null;
-      });
-      _showMessage(strings.wardZoneCleared);
-      await _load();
-    } catch (_) {
-      _showMessage(strings.wardZoneValidationFailed, isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await vm.clearActive();
   }
-
-  void _showMessage(String message, {bool isError = false}) {
-    if (!mounted) return;
-    setState(() {
-      _message = message;
-      _messageIsError = isError;
-    });
-  }
-
-  void _selectWard(int? ward, {bool toggle = false, bool scrollToMap = false}) {
-    setState(() {
-      _selectedWard = (toggle && _selectedWard == ward) ? null : ward;
-    });
-    if (scrollToMap) {
-      final ctx = _mapSectionKey.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-          alignment: 0.08,
-        );
-      }
-    }
-  }
-
-  Future<void> _openFullscreenMap(List<WardZone> zones) async {
-    final result = await Navigator.of(context).push<int?>(
-      MaterialPageRoute(
-        builder: (_) => _FullscreenZoneMapScreen(
-          municipality: _municipality,
-          zones: zones,
-          initialSelectedWard: _selectedWard,
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _selectedWard = result);
-  }
-
-  List<WardZone> get _previewZones => _parsedZones ?? _activeZones;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final zones = _previewZones;
+    final vm = context.watch<WardZoneManagementViewModel>();
+    final zones = vm.previewZones;
 
     return Scaffold(
       body: NsBackground(
@@ -348,9 +168,11 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
               ),
               const SizedBox(height: 16),
               NsSegmentedControl(
-                segments: [for (final item in Municipality.values) item.code],
-                selectedIndex: Municipality.values.indexOf(_municipality),
-                onChanged: _switchMunicipality,
+                segments: [
+                  for (final item in Municipality.values) item.code,
+                ],
+                selectedIndex: Municipality.values.indexOf(vm.municipality),
+                onChanged: vm.switchMunicipality,
               ),
               const SizedBox(height: 16),
               NsCard(
@@ -362,7 +184,7 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            _municipality.name,
+                            vm.municipality.name,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w900,
@@ -371,14 +193,14 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                           ),
                         ),
                         NsChip(
-                          label: _loading
+                          label: vm.loading
                               ? '…'
                               : strings.wardZoneActiveSummary(
-                                  _version,
-                                  _activeZones.length,
+                                  vm.version,
+                                  vm.activeZones.length,
                                 ),
                           compact: true,
-                          tone: _activeZones.isEmpty
+                          tone: vm.activeZones.isEmpty
                               ? NsChipTone.sun
                               : NsChipTone.green,
                         ),
@@ -388,9 +210,9 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                     NsOutlineButton(
                       label: strings.wardZoneUpload,
                       icon: Icons.upload_file_rounded,
-                      onPressed: _busy ? null : _pickFile,
+                      onPressed: vm.busy ? null : vm.pickFile,
                     ),
-                    if (_fileName.isNotEmpty) ...[
+                    if (vm.fileName.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Row(
                         children: [
@@ -402,7 +224,7 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              _fileName,
+                              vm.fileName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -415,37 +237,39 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                         ],
                       ),
                     ],
-                    if (_activeZones.isNotEmpty) ...[
+                    if (vm.activeZones.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       NsOutlineButton(
                         label: strings.wardZoneClear,
                         icon: Icons.layers_clear_rounded,
                         tone: NsOutlineTone.danger,
-                        onPressed: _busy ? null : _clear,
+                        onPressed: vm.busy
+                            ? null
+                            : () => _clear(context, vm),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (_message != null) ...[
+              if (vm.message != null) ...[
                 const SizedBox(height: 12),
                 NsCard(
                   padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
                       Icon(
-                        _messageIsError
+                        vm.messageIsError
                             ? Icons.error_outline_rounded
                             : Icons.check_circle_outline_rounded,
                         size: 18,
-                        color: _messageIsError
+                        color: vm.messageIsError
                             ? Theme.of(context).colorScheme.error
                             : AppColors.primary,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _message!,
+                          vm.message!,
                           style: TextStyle(
                             fontSize: 12.5,
                             height: 1.4,
@@ -458,7 +282,7 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                   ),
                 ),
               ],
-              if (_busy) ...[
+              if (vm.busy) ...[
                 const SizedBox(height: 16),
                 const Center(
                   child: SizedBox(
@@ -468,16 +292,16 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                   ),
                 ),
               ],
-              if (_validation != null) ...[
+              if (vm.validation != null) ...[
                 const SizedBox(height: 16),
-                _ValidationCard(validation: _validation!),
-                if (_validation!.canActivate) ...[
+                _ValidationCard(validation: vm.validation!),
+                if (vm.validation!.canActivate) ...[
                   const SizedBox(height: 12),
                   NsPrimaryButton(
                     label: strings.wardZoneActivate,
                     icon: Icons.public_rounded,
-                    isLoading: _busy,
-                    onPressed: _busy ? null : _activate,
+                    isLoading: vm.busy,
+                    onPressed: vm.busy ? null : vm.activate,
                   ),
                 ],
               ],
@@ -502,7 +326,7 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                           ),
                           InkWell(
                             borderRadius: BorderRadius.circular(999),
-                            onTap: () => _openFullscreenMap(zones),
+                            onTap: () => _openFullscreenMap(vm, zones),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
@@ -548,8 +372,9 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                       const SizedBox(height: 10),
                       _WardChipBar(
                         zones: zones,
-                        selectedWard: _selectedWard,
+                        selectedWard: vm.selectedWard,
                         onSelectWard: (ward) => _selectWard(
+                          vm,
                           ward,
                           toggle: ward != null,
                         ),
@@ -569,10 +394,10 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                             height: 310,
                             child: _WardBoundaryMap(
                               zones: zones,
-                              selectedWard: _selectedWard,
-                              onSelectWard: (ward) => _selectWard(ward),
+                              selectedWard: vm.selectedWard,
+                              onSelectWard: (ward) => _selectWard(vm, ward),
                               onToggleFullscreen: () =>
-                                  _openFullscreenMap(zones),
+                                  _openFullscreenMap(vm, zones),
                             ),
                           ),
                         ),
@@ -593,8 +418,9 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                 for (final zone in zones) ...[
                   _ZoneRow(
                     zone: zone,
-                    selected: zone.ward == _selectedWard,
+                    selected: zone.ward == vm.selectedWard,
                     onTap: () => _selectWard(
+                      vm,
                       zone.ward,
                       toggle: true,
                       scrollToMap: true,
@@ -602,7 +428,7 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
                   ),
                   const SizedBox(height: 8),
                 ],
-              ] else if (!_loading && _parsedZones == null) ...[
+              ] else if (!vm.loading && vm.parsedZones == null) ...[
                 const SizedBox(height: 20),
                 Text(
                   strings.wardZoneNone,
@@ -621,7 +447,6 @@ class _WardZoneManagementScreenState extends State<WardZoneManagementScreen> {
     );
   }
 }
-
 class _WardChipBar extends StatelessWidget {
   const _WardChipBar({
     required this.zones,
