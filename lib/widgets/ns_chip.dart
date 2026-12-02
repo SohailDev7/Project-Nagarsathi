@@ -26,7 +26,7 @@ class NsChip extends StatelessWidget {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final viewModel = NsChipViewModel(tone: tone, compact: compact);
-    final (background, foreground, border) = viewModel.resolve(
+    final (:background, :foreground, :border) = viewModel.resolve(
       tokens: tokens,
       scheme: scheme,
       isDark: isDark,

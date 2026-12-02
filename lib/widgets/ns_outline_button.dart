@@ -59,7 +59,7 @@ class _NsOutlineButtonState extends State<NsOutlineButton> {
     final scheme = Theme.of(context).colorScheme;
     final tokens = NsColors.of(context);
     final enabled = _viewModel.enabled;
-    final (border, foreground, fill) = _viewModel.resolveTone(
+    final (:border, :foreground, :fill) = _viewModel.resolveTone(
       tokens: tokens,
       scheme: scheme,
     );
