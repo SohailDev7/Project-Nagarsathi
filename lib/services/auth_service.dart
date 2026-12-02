@@ -652,8 +652,11 @@ class AuthService {
           }
           credential = GoogleAuthProvider.credential(idToken: token);
         case CitizenDeletionMethod.facebook:
+          // Same web-dialog flow as sign-in, so re-verification behaves
+          // identically on emulators and physical phones.
           final result = await FacebookAuth.instance.login(
             permissions: ['public_profile', 'email'],
+            loginBehavior: LoginBehavior.webOnly,
           );
           if (result.status == LoginStatus.cancelled) {
             throw const AuthFailure(
@@ -1445,9 +1448,17 @@ class AuthService {
     }
 
     try {
-      // ── 1. Native Facebook login — opens Chrome Custom Tab via Facebook SDK ─
+      // ── 1. Facebook login through the web dialog (Chrome Custom Tab) ──────
+      //
+      // `webOnly` deliberately skips the installed Facebook app. The native
+      // hand-off validates the APK signing key hash against the Meta dashboard
+      // and is refused for any account without an app role while the Meta app
+      // is in Development mode, which is why it failed on phones while the
+      // emulator (no Facebook app, so the web dialog) worked. The web flow
+      // depends only on the app ID, and returns through CustomTabActivity.
       final LoginResult result = await FacebookAuth.instance.login(
         permissions: ['public_profile', 'email'],
+        loginBehavior: LoginBehavior.webOnly,
       );
 
       if (result.status == LoginStatus.cancelled) {
