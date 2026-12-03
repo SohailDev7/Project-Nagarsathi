@@ -10,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../firebase_options.dart';
 import '../l10n/language_controller.dart';
 import '../models/citizen_location.dart';
 import 'firebase_bootstrap.dart';
@@ -1338,6 +1339,11 @@ class AuthService {
     }
 
     final future = GoogleSignIn.instance.initialize(
+      // iOS requires the client id either in GoogleService-Info.plist or at
+      // runtime. The app does not bundle the plist, so pass it explicitly.
+      clientId: defaultTargetPlatform == TargetPlatform.iOS
+          ? DefaultFirebaseOptions.ios.iosClientId
+          : null,
       serverClientId: _googleServerClientId.isEmpty
           ? null
           : _googleServerClientId,

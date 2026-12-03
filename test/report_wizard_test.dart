@@ -447,6 +447,73 @@ void main() {
     );
   });
 
+  testWidgets('cancelling the form closes it and clears what was entered', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          category: IssueCategory.waste,
+          description: 'Overflowing bin outside the tea shop on the corner',
+          media: [_photo('bin.png')],
+          ward: 10,
+          step: 1,
+        ).toJson(),
+      ),
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final service = ReportService();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(brightness: Brightness.light),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReportIssueScreen(
+                      reportService: service,
+                      ward: 10,
+                      municipality: 'Kathmandu Metropolitan City',
+                    ),
+                  ),
+                ),
+                child: const Text('open the wizard'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open the wizard'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Overflowing bin outside the tea shop on the corner'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('report-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this report?'), findsOneWidget);
+
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('open the wizard'), findsOneWidget);
+    expect(await service.loadDraft(), isNull);
+
+    // Reopening starts from an empty form, not the cancelled one.
+    await tester.tap(find.text('open the wizard'));
+    await tester.pumpAndSettle();
+    expect(find.text('What is the problem?'), findsOneWidget);
+    expect(_continueEnabled(tester), isFalse);
+  });
+
   test('a small photo is never inflated by compression', () {
     expect(compressReportImage(_pngBytes), _pngBytes);
   });

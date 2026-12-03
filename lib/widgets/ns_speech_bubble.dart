@@ -20,6 +20,8 @@ class NsSpeechBubble extends StatefulWidget {
     this.cycle = false,
     this.cycleInterval = const Duration(seconds: 9),
     this.animate = true,
+    this.maxLines,
+    this.typewriter = false,
   });
 
   final List<String> messages;
@@ -32,6 +34,14 @@ class NsSpeechBubble extends StatefulWidget {
   final bool cycle;
   final Duration cycleInterval;
   final bool animate;
+
+  /// Clamps the message to this many lines, ellipsising the rest. Set it when
+  /// the bubble sits in a fixed-size box so a long line cannot overflow.
+  final int? maxLines;
+
+  /// Reveals each new message one character at a time, like Sathi typing it
+  /// out. Skipped when the platform asks for reduced motion.
+  final bool typewriter;
 
   @override
   State<NsSpeechBubble> createState() => _NsSpeechBubbleState();
@@ -138,6 +148,7 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.speaker.isNotEmpty) ...[
@@ -187,16 +198,34 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                   alignment: AlignmentDirectional.topStart,
                   children: [...previousChildren, ?currentChild],
                 ),
-                child: Text(
-                  message,
-                  key: ValueKey(message),
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.32,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.heading,
-                  ),
-                ),
+                child: widget.typewriter
+                    ? _TypewriterMessage(
+                        key: ValueKey(message),
+                        text: message,
+                        maxLines: widget.maxLines,
+                        instant: _viewModel.reduceMotion,
+                        caretColor: style.label,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.32,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
+                      )
+                    : Text(
+                        message,
+                        key: ValueKey(message),
+                        maxLines: widget.maxLines,
+                        overflow: widget.maxLines == null
+                            ? null
+                            : TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.32,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -226,6 +255,88 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Reveals [text] one character at a time behind a small caret.
+class _TypewriterMessage extends StatefulWidget {
+  const _TypewriterMessage({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.caretColor,
+    required this.instant,
+    this.maxLines,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color caretColor;
+
+  /// When true the whole message shows at once, with no caret.
+  final bool instant;
+  final int? maxLines;
+
+  @override
+  State<_TypewriterMessage> createState() => _TypewriterMessageState();
+}
+
+class _TypewriterMessageState extends State<_TypewriterMessage>
+    with SingleTickerProviderStateMixin {
+  static const _perCharacter = Duration(milliseconds: 20);
+
+  late final List<String> _characters = widget.text.characters.toList();
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: _perCharacter * _characters.length.clamp(1, 80),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (widget.instant) {
+      _controller.value = 1;
+    } else {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final shown = _controller.value >= 1
+            ? _characters.length
+            : (_characters.length * _controller.value).floor();
+        final typing = shown < _characters.length;
+
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: _characters.take(shown).join()),
+              if (typing)
+                TextSpan(
+                  text: '|',
+                  style: widget.style.copyWith(color: widget.caretColor),
+                ),
+            ],
+          ),
+          maxLines: widget.maxLines,
+          overflow: widget.maxLines == null ? null : TextOverflow.ellipsis,
+          style: widget.style,
+        );
+      },
     );
   }
 }

@@ -78,7 +78,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Community feed'), findsOneWidget);
+    expect(find.text('NagarSathi'), findsOneWidget);
     expect(find.text('Feed'), findsOneWidget);
     expect(find.byType(NsUserAvatar), findsNWidgets(2));
     expect(find.byKey(const Key('feed-report-rep_mine')), findsOneWidget);

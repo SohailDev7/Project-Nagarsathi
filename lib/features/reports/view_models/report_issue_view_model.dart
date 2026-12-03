@@ -132,6 +132,38 @@ class ReportIssueViewModel extends ChangeNotifier {
     unawaited(_resolveZone());
   }
 
+  /// Whether anything worth confirming before discarding has been entered.
+  bool get hasContent =>
+      _category != null ||
+      description.text.trim().isNotEmpty ||
+      _media.isNotEmpty;
+
+  /// Throws away everything entered and leaves the wizard empty, then drops
+  /// the stored draft so nothing survives the cancelled form.
+  Future<void> cancel() async {
+    _category = null;
+    description.clear();
+    _media = const [];
+    _step = 0;
+    _ward = ward;
+    _municipality = municipality;
+    _addressLabel = null;
+    _latitude = latitude;
+    _longitude = longitude;
+    _locationSource = latitude == null ? null : ReportLocationSource.gps;
+    _labelFromSearch = false;
+    _returnToReview = false;
+    _showErrors = false;
+    _restored = false;
+    _outcome = null;
+    notifyListeners();
+    try {
+      await _service.clearDraft();
+    } catch (_) {
+      // Nothing was stored, so there is nothing left to fail here.
+    }
+  }
+
   Future<void> _loadDraft() async {
     final draft = await _service.loadDraft();
     if (_disposed) return;

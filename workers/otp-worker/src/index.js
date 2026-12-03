@@ -1146,25 +1146,54 @@ async function firestoreFindDocument(env, accessToken, collection, field, value)
 // `/u/{username}` is the page citizens share from their profile. It is public
 // and read-only: only the display name, handle and confirmed ward are shown.
 
-function htmlPage(title, body) {
+/// Only absolute HTTPS image URLs reach the page, and quoting characters are
+/// rejected so a URL can never break out of the CSS or an attribute.
+function safeImageUrl(url) {
+  const value = String(url || "").trim();
+  return /^https:\/\/[^\s"'<>()]+$/i.test(value) ? value : "";
+}
+
+function htmlPage({ title, body, description = "", image = "" }) {
+  const safeTitle = escapeHtml(title);
+  const head =
+    `<meta property="og:title" content="${safeTitle}">` +
+    `<meta property="og:type" content="profile">` +
+    (description
+      ? `<meta name="description" content="${escapeHtml(description)}">` +
+        `<meta property="og:description" content="${escapeHtml(description)}">`
+      : "") +
+    (image ? `<meta property="og:image" content="${escapeHtml(image)}">` : "");
+
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
       `<meta name="viewport" content="width=device-width, initial-scale=1">` +
-      `<title>${title}</title><style>` +
+      `<title>${safeTitle}</title>${head}<style>` +
       `:root{color-scheme:light}body{margin:0;min-height:100vh;display:flex;` +
       `align-items:center;justify-content:center;background:#EAF7E2;font-family:` +
       `system-ui,-apple-system,'Segoe UI',sans-serif;color:#12321F;padding:24px}` +
       `.card{background:#fff;border:1.5px solid #C9E3B8;border-radius:24px;` +
-      `padding:28px 24px;max-width:360px;width:100%;text-align:center;` +
+      `padding:28px 24px;max-width:380px;width:100%;text-align:center;` +
       `box-shadow:0 18px 40px rgba(18,50,31,.12)}` +
-      `.avatar{width:76px;height:76px;border-radius:50%;margin:0 auto 14px;` +
+      `.avatar{width:96px;height:96px;border-radius:50%;margin:0 auto 14px;` +
       `display:flex;align-items:center;justify-content:center;background:#14472A;` +
-      `color:#EAF7E2;font-size:26px;font-weight:800;letter-spacing:.5px}` +
-      `h1{font-size:20px;margin:0 0 4px;letter-spacing:-.4px}` +
+      `background-position:center;background-size:cover;background-repeat:no-repeat;` +
+      `color:#EAF7E2;font-size:30px;font-weight:800;letter-spacing:.5px;` +
+      `border:3px solid #EAF7E2;box-shadow:0 8px 20px rgba(18,50,31,.18)}` +
+      `h1{font-size:21px;margin:0 0 4px;letter-spacing:-.4px}` +
       `.handle{color:#5B7166;font-weight:600;margin:0 0 14px}` +
-      `.ward{display:inline-block;background:#F1F8EC;border-radius:999px;` +
-      `padding:7px 14px;font-size:13px;font-weight:700;color:#14472A}` +
-      `.foot{margin-top:20px;font-size:12px;color:#7C8E84}` +
+      `.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;` +
+      `margin:0 0 14px}` +
+      `.chip{display:inline-flex;align-items:center;gap:5px;background:#F1F8EC;` +
+      `border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;` +
+      `color:#14472A}` +
+      `.chip.verified{background:#E4F6D9;color:#1E6B36}` +
+      `.stats{display:flex;justify-content:center;gap:22px;` +
+      `border-top:1px solid #EAF1E4;margin-top:4px;padding-top:16px}` +
+      `.stat{min-width:76px}` +
+      `.stat b{display:block;font-size:19px;letter-spacing:-.3px}` +
+      `.stat span{font-size:11px;font-weight:700;text-transform:uppercase;` +
+      `letter-spacing:.6px;color:#7C8E84}` +
+      `.foot{margin-top:18px;font-size:12px;color:#7C8E84}` +
       `</style></head><body><main class="card">${body}</main></body></html>`,
     {
       status: 200,
@@ -1174,6 +1203,94 @@ function htmlPage(title, body) {
       },
     },
   );
+}
+
+/// The document id is the citizen's uid, which the public page needs to count
+/// their filings. Kept separate so the callers of [firestoreFindDocument] keep
+/// receiving plain field data.
+async function firestoreFindDocumentWithId(
+  env,
+  accessToken,
+  collection,
+  field,
+  value,
+) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) return null;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: collection }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: field },
+              op: "EQUAL",
+              value: { stringValue: value },
+            },
+          },
+          limit: 1,
+        },
+      }),
+    },
+  );
+  if (!response.ok) return null;
+
+  const rows = await response.json().catch(() => null);
+  const row = Array.isArray(rows) ? rows.find((item) => item?.document) : null;
+  const document = row?.document;
+  if (!document) return null;
+
+  return {
+    id: String(document.name || "").split("/").pop() || "",
+    data: firestoreFieldsToObject(document.fields),
+  };
+}
+
+/// How many reports this citizen has filed. Best effort: a missing aggregate
+/// or a refused query just hides the stat.
+async function countCitizenReports(env, accessToken, uid) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id || !uid) return null;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runAggregationQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredAggregationQuery: {
+          structuredQuery: {
+            from: [{ collectionId: "reports" }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: "authorId" },
+                op: "EQUAL",
+                value: { stringValue: uid },
+              },
+            },
+          },
+          aggregations: [{ alias: "total", count: {} }],
+        },
+      }),
+    },
+  );
+  if (!response.ok) return null;
+
+  const rows = await response.json().catch(() => null);
+  const first = Array.isArray(rows) ? rows.find((row) => row?.result) : null;
+  const total = Number(first?.result?.aggregateFields?.total?.integerValue);
+  return Number.isFinite(total) ? total : null;
 }
 
 function initialsFor(name) {
@@ -1191,16 +1308,19 @@ function initialsFor(name) {
 async function publicProfile(env, rawHandle) {
   const handle = String(rawHandle || "").trim().toLowerCase();
   if (!/^[a-z0-9._]{3,20}$/.test(handle)) {
-    return htmlPage(
-      "NagarSathi",
-      "<h1>Profile not found</h1><p class=\"handle\">That handle is not valid.</p>",
-    );
+    return htmlPage({
+      title: "NagarSathi",
+      body:
+        "<h1>Profile not found</h1>" +
+        '<p class="handle">That handle is not valid.</p>',
+    });
   }
 
-  let profile = null;
+  let match = null;
+  let accessToken = null;
   try {
-    const accessToken = await getGoogleAccessToken(env);
-    profile = await firestoreFindDocument(
+    accessToken = await getGoogleAccessToken(env);
+    match = await firestoreFindDocumentWithId(
       env,
       accessToken,
       "users",
@@ -1208,37 +1328,90 @@ async function publicProfile(env, rawHandle) {
       handle,
     );
   } catch {
-    profile = null;
+    match = null;
   }
 
-  if (!profile) {
-    return htmlPage(
-      "NagarSathi",
-      "<h1>Profile not found</h1>" +
-        `<p class=\"handle\">@${escapeHtml(handle)} is not on NagarSathi yet.</p>` +
+  const profile = match?.data || null;
+  // A profile on its way out is not advertised: the citizen asked for privacy.
+  const removed = ["deleted", "deactivated"].includes(
+    String(profile?.deletionStatus || "").toLowerCase(),
+  );
+
+  if (!profile || removed) {
+    return htmlPage({
+      title: "NagarSathi",
+      body:
+        "<h1>Profile not found</h1>" +
+        `<p class="handle">@${escapeHtml(handle)} is not on NagarSathi yet.</p>` +
         '<p class="foot">NagarSathi · report civic issues</p>',
-    );
+    });
   }
 
-  const name = String(profile.name || "NagarSathi citizen");
-  const username = String(profile.username || handle);
+  const name =
+    String(profile.name || profile.displayName || "").trim() ||
+    "NagarSathi citizen";
+  const username = String(profile.username || handle).trim() || handle;
+  const photoUrl = safeImageUrl(profile.photoUrl);
+  const avatarColor = /^#[0-9a-f]{6}$/i.test(String(profile.avatarColor || ""))
+    ? String(profile.avatarColor)
+    : "#14472A";
+
   const location =
     profile.location && typeof profile.location === "object"
       ? profile.location
       : null;
-  const ward =
-    location && location.ward
-      ? `${location.municipality || ""} · Ward ${location.ward}`
-      : "";
+  const municipality = String(
+    profile.homeMunicipality || location?.municipality || "",
+  ).trim();
+  const rawWard = profile.homeWard ?? location?.ward ?? null;
+  const wardNumber =
+    rawWard === null || rawWard === undefined || String(rawWard).trim() === ""
+      ? ""
+      : String(rawWard).trim();
+  const place = [municipality, wardNumber ? `Ward ${wardNumber}` : ""]
+    .filter(Boolean)
+    .join(" · ");
 
-  return htmlPage(
-    `${escapeHtml(name)} (@${escapeHtml(username)}) · NagarSathi`,
-    `<div class="avatar">${escapeHtml(initialsFor(name))}</div>` +
+  let reportCount = null;
+  try {
+    reportCount = await countCitizenReports(env, accessToken, match.id);
+  } catch {
+    reportCount = null;
+  }
+
+  const chips =
+    (place ? `<span class="chip">${escapeHtml(place)}</span>` : "") +
+    (profile.emailVerified === true
+      ? '<span class="chip verified">Verified citizen</span>'
+      : "");
+
+  const stats =
+    reportCount === null
+      ? ""
+      : `<div class="stats"><div class="stat"><b>${escapeHtml(
+          String(reportCount),
+        )}</b><span>Reports filed</span></div></div>`;
+
+  const avatar = photoUrl
+    ? `<div class="avatar" style="background-image:url('${escapeHtml(
+        photoUrl,
+      )}')"></div>`
+    : `<div class="avatar" style="background:${escapeHtml(
+        avatarColor,
+      )}">${escapeHtml(initialsFor(name))}</div>`;
+
+  return htmlPage({
+    title: `${name} (@${username}) · NagarSathi`,
+    description: [name, place].filter(Boolean).join(" · "),
+    image: photoUrl,
+    body:
+      avatar +
       `<h1>${escapeHtml(name)}</h1>` +
       `<p class="handle">@${escapeHtml(username)}</p>` +
-      (ward ? `<span class="ward">${escapeHtml(ward)}</span>` : "") +
+      (chips ? `<div class="chips">${chips}</div>` : "") +
+      stats +
       '<p class="foot">NagarSathi citizen · report civic issues</p>',
-  );
+  });
 }
 
 // Marks the signed-in citizen's email as verified. The app calls this only
@@ -1682,6 +1855,162 @@ const citizenDeletion = createCitizenDeletionHandlers({
   logger: console,
 });
 
+// ─── Cloudinary cleanup ───────────────────────────────────────────────────
+//
+// Destroying an uploaded asset needs the Cloudinary API secret, which must
+// never ship in the app, so the app asks this worker to sign the call. Only
+// report photos and clips are accepted, and only the citizen who filed the
+// report they belong to may remove them.
+
+function cloudinaryTarget(imageUrl, cloudName) {
+  try {
+    const url = new URL(String(imageUrl));
+    if (url.hostname !== "res.cloudinary.com") return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts[0] !== cloudName) return null;
+    const resourceType = parts[1];
+    if (resourceType !== "image" && resourceType !== "video") return null;
+    if (parts[2] !== "upload") return null;
+
+    let tail = parts.slice(3);
+    const versionIndex = tail.findLastIndex((part) => /^v\d+$/.test(part));
+    if (versionIndex >= 0) tail = tail.slice(versionIndex + 1);
+    const file = tail[tail.length - 1];
+    if (!file) return null;
+
+    const dot = file.lastIndexOf(".");
+    const publicId = dot > 0 ? file.slice(0, dot) : file;
+    const reportMatch = /^report_(.+)_\d+$/.exec(publicId);
+    if (!reportMatch) return null;
+
+    return { publicId, resourceType, reportId: reportMatch[1] };
+  } catch {
+    return null;
+  }
+}
+
+async function sha1Hex(value) {
+  const digest = await crypto.subtle.digest(
+    "SHA-1",
+    new TextEncoder().encode(value),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function deleteReportMedia(request, env) {
+  const idToken = readBearerToken(request);
+  if (!idToken) return json({ error: "Sign in to continue." }, 401);
+
+  const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
+  const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
+  const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
+  if (!cloudName || !apiKey || !apiSecret) {
+    return json({ error: "Media cleanup is not configured." }, 503);
+  }
+
+  const account = readServiceAccount(env);
+  if (!account?.project_id) {
+    return json({ error: "Server is not configured." }, 500);
+  }
+  const accessToken = await getGoogleAccessToken(env);
+  if (!accessToken) {
+    return json({ error: "Could not authenticate with Firebase." }, 500);
+  }
+
+  const lookup = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${account.project_id}/accounts:lookup`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ idToken }),
+    },
+  );
+  if (!lookup.ok) {
+    return json({ error: "Your session has expired. Sign in again." }, 401);
+  }
+
+  const payload = await lookup.json().catch(() => null);
+  const user = Array.isArray(payload?.users) ? payload.users[0] : null;
+  const uid = String(user?.localId || "").trim();
+  if (!uid) return json({ error: "Sign in to continue." }, 401);
+
+  const body = await request.json().catch(() => null);
+  const urls = Array.isArray(body?.urls)
+    ? body.urls.filter((entry) => typeof entry === "string").slice(0, 10)
+    : [];
+  if (urls.length === 0) return json({ deleted: 0, failed: [] });
+
+  const ownership = new Map();
+  const deleted = [];
+  const failed = [];
+  const timestamp = Math.floor(Date.now() / 1000);
+
+  for (const url of urls) {
+    const target = cloudinaryTarget(url, cloudName);
+    if (!target) {
+      failed.push({ url, reason: "unsupported-url" });
+      continue;
+    }
+
+    if (!ownership.has(target.reportId)) {
+      let owner = null;
+      try {
+        const document = await firestoreGetDocument(
+          env,
+          accessToken,
+          `reports/${target.reportId}`,
+        );
+        owner = document?.fields?.reporterId?.stringValue || null;
+      } catch {
+        owner = null;
+      }
+      ownership.set(target.reportId, owner);
+    }
+
+    if (ownership.get(target.reportId) !== uid) {
+      failed.push({ url, reason: "not-owner" });
+      continue;
+    }
+
+    const signature = await sha1Hex(
+      `public_id=${target.publicId}&timestamp=${timestamp}${apiSecret}`,
+    );
+    const form = new URLSearchParams({
+      public_id: target.publicId,
+      timestamp: String(timestamp),
+      api_key: apiKey,
+      signature,
+    });
+
+    try {
+      const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${cloudName}/${target.resourceType}/destroy`,
+        { method: "POST", body: form },
+      );
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.result === "ok") {
+        deleted.push(target.publicId);
+      } else if (response.ok && result?.result === "not found") {
+        deleted.push(target.publicId);
+      } else {
+        failed.push({
+          url,
+          reason: result?.error?.message || `status-${response.status}`,
+        });
+      }
+    } catch (error) {
+      failed.push({ url, reason: String(error?.message || error) });
+    }
+  }
+
+  return json({ deleted: deleted.length, failed });
+}
+
 export default {
   async scheduled(_event, env) {
     // Expired challenges contain email addresses; do not retain them after
@@ -1733,6 +2062,9 @@ export default {
     }
     if (url.pathname === "/mark-email-verified") {
       return markEmailVerified(request, env);
+    }
+    if (url.pathname === "/reports/delete-media") {
+      return deleteReportMedia(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);

@@ -52,8 +52,18 @@ class FirebaseConfig {
   );
 
   /// True when enough values exist to build [options] by hand.
-  static bool get isConfigured =>
-      apiKey.isNotEmpty && appId.isNotEmpty && projectId.isNotEmpty;
+  ///
+  /// The baked-in defaults are for Android. Passing that app id to Firebase on
+  /// iOS makes the native SDK reject the configuration and crash during
+  /// startup, so let iOS fall back to [DefaultFirebaseOptions] instead.
+  static bool get isConfigured {
+    if (apiKey.isEmpty || appId.isEmpty || projectId.isEmpty) return false;
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        appId.contains(':android:')) {
+      return false;
+    }
+    return true;
+  }
 
   static FirebaseOptions get options => FirebaseOptions(
     apiKey: apiKey,

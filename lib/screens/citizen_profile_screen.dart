@@ -290,94 +290,99 @@ class _CitizenProfileView extends StatelessWidget {
           child: ValueListenableBuilder<UserProfile?>(
             valueListenable: vm.profileListenable,
             builder: (context, live, _) {
-              return SingleChildScrollView(
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 430),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _ProfileBar(
-                          title: vm.handle,
-                          onMenu: onOpenAccountMenu,
-                        ),
-                        const SizedBox(height: 18),
-                        _buildIdentityCard(context, vm, live, strings),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: NsPrimaryButton(
-                                key: const Key('profile-edit'),
-                                label: strings.editProfile,
-                                icon: Icons.edit_rounded,
-                                height: 46,
-                                onPressed: () => _openEditProfile(context, vm),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: NsOutlineButton(
-                                key: const Key('profile-share'),
-                                label: strings.shareProfile,
-                                icon: Icons.ios_share_rounded,
-                                height: 46,
-                                onPressed: () => _shareProfile(context, vm),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        _buildPreferencesCard(context, vm, live),
-                        const SizedBox(height: 24),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                strings.profileActivity,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.4,
-                                  color: NsColors.of(context).heading,
+              return RefreshIndicator(
+                color: AppColors.primary,
+                onRefresh: vm.load,
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 430),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _ProfileBar(
+                            title: vm.handle,
+                            onMenu: onOpenAccountMenu,
+                          ),
+                          const SizedBox(height: 18),
+                          _buildIdentityCard(context, vm, live, strings),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: NsPrimaryButton(
+                                  key: const Key('profile-edit'),
+                                  label: strings.editProfile,
+                                  icon: Icons.edit_rounded,
+                                  height: 46,
+                                  onPressed: () =>
+                                      _openEditProfile(context, vm),
                                 ),
                               ),
-                            ),
-                            Icon(
-                              Icons.grid_view_rounded,
-                              size: 19,
-                              color: NsColors.of(context).muted,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (vm.pendingCount > 0) ...[
-                          _PendingReportsTile(
-                            count: vm.pendingCount,
-                            onTap: () => _openOfflineReports(context, vm),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: NsOutlineButton(
+                                  key: const Key('profile-share'),
+                                  label: strings.shareProfile,
+                                  icon: Icons.ios_share_rounded,
+                                  height: 46,
+                                  onPressed: () => _shareProfile(context, vm),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 10),
-                        ],
-                        if (vm.reports.isEmpty)
-                          _ActivityEmptyState(
-                            loading: vm.reportsLoading || vm.loading,
-                          )
-                        else
-                          for (final report in vm.reports) ...[
-                            _ReportActivityCard(
-                              report: report,
-                              busy: vm.busyReportId == report.id,
-                              onEdit: () => _editReport(context, vm, report),
-                              onWithdraw: () =>
-                                  _withdrawReport(context, vm, report),
+                          const SizedBox(height: 24),
+                          _buildPreferencesCard(context, vm, live),
+                          const SizedBox(height: 24),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  strings.profileActivity,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.4,
+                                    color: NsColors.of(context).heading,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.grid_view_rounded,
+                                size: 19,
+                                color: NsColors.of(context).muted,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (vm.pendingCount > 0) ...[
+                            _PendingReportsTile(
+                              count: vm.pendingCount,
+                              onTap: () => _openOfflineReports(context, vm),
                             ),
                             const SizedBox(height: 10),
                           ],
-                      ],
+                          if (vm.reports.isEmpty)
+                            _ActivityEmptyState(
+                              loading: vm.reportsLoading || vm.loading,
+                            )
+                          else
+                            for (final report in vm.reports) ...[
+                              _ReportActivityCard(
+                                report: report,
+                                busy: vm.busyReportId == report.id,
+                                onEdit: () => _editReport(context, vm, report),
+                                onWithdraw: () =>
+                                    _withdrawReport(context, vm, report),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

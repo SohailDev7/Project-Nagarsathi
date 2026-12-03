@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../../../l10n/app_strings.dart';
 import '../../../models/civic_report.dart';
 import '../../../models/municipality.dart';
 import '../../../models/user_profile.dart';
@@ -11,8 +11,11 @@ import '../../../services/comment_service.dart';
 import '../../../services/profile_service.dart';
 import '../../../services/report_service.dart';
 
-/// Which slice of the community feed is shown.
-enum FeedFilter { all, myWard, kmc, lmc }
+/// Which municipality slice of the community feed is shown.
+///
+/// "My ward" is a separate toggle so a citizen can narrow the selected area
+/// instead of the two choices competing for one slot.
+enum FeedFilter { all, kmc, lmc }
 
 /// Result of a like toggle so the view can tell the citizen what happened.
 enum FeedActionStatus { success, signedOut, failed }
@@ -26,7 +29,11 @@ enum ReportWithdrawStatus { withdrew, locked, failed }
 class FeedViewModel extends ChangeNotifier {
   FeedViewModel({ReportService? reportService, CommentService? commentService})
     : _service = reportService ?? ReportService.instance,
-      _commentService = commentService ?? CommentService.instance;
+      _commentService = commentService ?? CommentService.instance {
+    // Filing, editing or withdrawing a report elsewhere (the profile tab, for
+    // one) must drop it here too, without waiting for a pull-to-refresh.
+    ReportService.reportsChanged.addListener(_onReportsChanged);
+  }
 
   final ReportService _service;
   final CommentService _commentService;
@@ -35,6 +42,12 @@ class FeedViewModel extends ChangeNotifier {
   bool _loading = true;
   bool _failed = false;
   FeedFilter _filter = FeedFilter.all;
+  bool _myWardOnly = false;
+  String? _categoryKey;
+  String _query = '';
+  bool _nearMe = false;
+  double? _originLatitude;
+  double? _originLongitude;
   String? _busyReportId;
   int _currentLimit = 20;
   bool _hasMore = true;
@@ -46,6 +59,10 @@ class FeedViewModel extends ChangeNotifier {
   bool get loading => _loading;
   bool get failed => _failed;
   FeedFilter get filter => _filter;
+  bool get myWardOnly => _myWardOnly;
+  String? get categoryKey => _categoryKey;
+  String get query => _query;
+  bool get nearMe => _nearMe;
   String? get busyReportId => _busyReportId;
   int get currentLimit => _currentLimit;
   bool get hasMore => _hasMore;
@@ -59,9 +76,22 @@ class FeedViewModel extends ChangeNotifier {
   CommentPreview previewFor(String reportId) =>
       _commentPreviews[reportId] ?? CommentPreview.empty;
 
+  /// True while any filter, search term or the Near me sort is narrowing the
+  /// feed. Paging is suspended then, because newly loaded pages cannot be
+  /// trusted to fill the filtered view.
+  bool get hasActiveFilters =>
+      _filter != FeedFilter.all ||
+      _myWardOnly ||
+      _categoryKey != null ||
+      _query.trim().isNotEmpty ||
+      _nearMe;
+
   /// Whether more pages should be fetched while scrolling.
   bool get wantsMore =>
-      !_loadingMore && _hasMore && !_loading && _filter == FeedFilter.all;
+      !_loadingMore &&
+      _hasMore &&
+      !_loading &&
+      !hasActiveFilters;
 
   /// Loads categories and the signed-in profile, then the first page.
   void start() {
@@ -147,40 +177,140 @@ class FeedViewModel extends ChangeNotifier {
     );
   }
 
-  void setFilter(FeedFilter next) {
+  /// Selects the area. Choosing an area that no longer contains the saved home
+  /// ward quietly drops the My ward narrowing instead of showing an empty feed.
+  void setFilter(FeedFilter next, {UserProfile? profile}) {
     if (_filter == next) return;
     _filter = next;
+    if (_myWardOnly && next != FeedFilter.all) {
+      final home = profile?.homeMunicipality;
+      if (home != null &&
+          Municipality.fromValue(home) != _municipalityForFilter(next)) {
+        _myWardOnly = false;
+      }
+    }
     notifyListeners();
   }
 
-  /// The feed keeps the "My ward" filter only while a home ward is saved.
+  /// Toggles the My ward narrowing. Turning it on snaps the area to the
+  /// citizen's home municipality so the two controls never contradict.
+  void setMyWard(bool value, UserProfile? profile) {
+    final enabled = value && profile?.homeWard != null;
+    if (enabled == _myWardOnly) return;
+    _myWardOnly = enabled;
+    if (enabled) {
+      final home = profile?.homeMunicipality;
+      if (home != null) {
+        _filter = Municipality.fromValue(home) == Municipality.kmc
+            ? FeedFilter.kmc
+            : FeedFilter.lmc;
+      }
+    }
+    notifyListeners();
+  }
+
+  void setCategory(String? key) {
+    if (_categoryKey == key) return;
+    _categoryKey = key;
+    notifyListeners();
+  }
+
+  void setQuery(String value) {
+    if (_query == value) return;
+    _query = value;
+    notifyListeners();
+  }
+
+  /// Enables or disables the distance sort and, when enabling, records the
+  /// fix the view resolved for the citizen.
+  void setNearMe({
+    required bool enabled,
+    double? latitude,
+    double? longitude,
+  }) {
+    if (enabled && latitude != null && longitude != null) {
+      _originLatitude = latitude;
+      _originLongitude = longitude;
+    }
+    if (_nearMe == enabled &&
+        (!enabled || (_originLatitude != null && _originLongitude != null))) {
+      return;
+    }
+    _nearMe = enabled;
+    if (!enabled) {
+      _originLatitude = null;
+      _originLongitude = null;
+    }
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    if (!hasActiveFilters) return;
+    _filter = FeedFilter.all;
+    _myWardOnly = false;
+    _categoryKey = null;
+    _query = '';
+    _nearMe = false;
+    _originLatitude = null;
+    _originLongitude = null;
+    notifyListeners();
+  }
+
+  /// The feed keeps the "My ward" toggle only while a home ward is saved.
   /// Called while the view builds, so it never notifies on its own.
   void reconcileFilter(UserProfile? profile) {
-    if (profile?.homeWard == null && _filter == FeedFilter.myWard) {
-      _filter = FeedFilter.all;
+    if (profile?.homeWard == null && _myWardOnly) {
+      _myWardOnly = false;
     }
   }
 
   List<SubmittedReport> filteredReports(UserProfile? profile) {
-    return switch (_filter) {
-      FeedFilter.all => _reports,
-      FeedFilter.myWard => [
-        for (final report in _reports)
-          if (_matchesHomeWard(report, profile)) report,
-      ],
-      FeedFilter.kmc => [
-        for (final report in _reports)
-          if (report.municipality != null &&
-              Municipality.fromValue(report.municipality) == Municipality.kmc)
-            report,
-      ],
-      FeedFilter.lmc => [
-        for (final report in _reports)
-          if (report.municipality != null &&
-              Municipality.fromValue(report.municipality) == Municipality.lmc)
-            report,
-      ],
-    };
+    // A withdrawn report belongs only to its author's history.
+    final query = _query.trim().toLowerCase();
+    final filtered = <SubmittedReport>[
+      for (final report in _reports)
+        if (!report.isCancelled &&
+            _matchesArea(report) &&
+            (!_myWardOnly || _matchesHomeWard(report, profile)) &&
+            (_categoryKey == null || report.category.key == _categoryKey) &&
+            (query.isEmpty || _matchesQuery(report, query)))
+          report,
+    ];
+
+    if (_nearMe && _originLatitude != null && _originLongitude != null) {
+      filtered.sort((a, b) {
+        final aDistance = distanceKmFor(a) ?? double.infinity;
+        final bDistance = distanceKmFor(b) ?? double.infinity;
+        return aDistance.compareTo(bDistance);
+      });
+    }
+    return filtered;
+  }
+
+  bool _matchesArea(SubmittedReport report) {
+    final municipality = _municipalityForFilter(_filter);
+    if (municipality == null) return true;
+    if (report.municipality == null) return false;
+    return Municipality.fromValue(report.municipality) == municipality;
+  }
+
+  Municipality? _municipalityForFilter(FeedFilter filter) => switch (filter) {
+    FeedFilter.all => null,
+    FeedFilter.kmc => Municipality.kmc,
+    FeedFilter.lmc => Municipality.lmc,
+  };
+
+  bool _matchesQuery(SubmittedReport report, String query) {
+    bool hit(String? value) =>
+        value != null && value.toLowerCase().contains(query);
+    return hit(report.description) ||
+        hit(report.locationLabel) ||
+        hit(report.coordinates) ||
+        hit(report.trackingCode) ||
+        hit(report.authorName) ||
+        hit(report.authorUsername) ||
+        hit(report.category.key) ||
+        hit(report.municipality);
   }
 
   bool _matchesHomeWard(SubmittedReport report, UserProfile? profile) {
@@ -192,21 +322,44 @@ class FeedViewModel extends ChangeNotifier {
         Municipality.fromValue(homeMuni);
   }
 
+  /// Distance from the Near me origin to the report, in kilometres. Null when
+  /// either the origin or the report has no coordinates.
+  double? distanceKmFor(SubmittedReport report) {
+    final originLat = _originLatitude;
+    final originLng = _originLongitude;
+    if (originLat == null || originLng == null || !report.hasLocation) {
+      return null;
+    }
+    return _haversineKm(
+      originLat,
+      originLng,
+      report.latitude!,
+      report.longitude!,
+    );
+  }
+
+  static double _haversineKm(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    const earthRadiusKm = 6371.0;
+    final dLat = _radians(lat2 - lat1);
+    final dLng = _radians(lng2 - lng1);
+    final a =
+        math.pow(math.sin(dLat / 2), 2) +
+        math.cos(_radians(lat1)) *
+            math.cos(_radians(lat2)) *
+            math.pow(math.sin(dLng / 2), 2);
+    return earthRadiusKm * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  static double _radians(double degrees) => degrees * math.pi / 180;
+
   bool isMine(SubmittedReport report) {
     final uid = _service.currentUserId;
     return uid != null && report.reporterId == uid;
-  }
-
-  /// Shareable one-line summary of a report.
-  String shareText(SubmittedReport report, AppStrings strings) {
-    final ward = _wardBadge(report);
-    final place = report.locationLabel ?? report.coordinates;
-    return [
-      report.category.label(strings),
-      ?ward,
-      if (place.isNotEmpty) place,
-      report.description,
-    ].join(' · ');
   }
 
   Future<FeedActionStatus> toggleLike(SubmittedReport report) async {
@@ -263,18 +416,15 @@ class FeedViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _onReportsChanged() {
+    if (_disposed) return;
+    unawaited(load());
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    ReportService.reportsChanged.removeListener(_onReportsChanged);
     super.dispose();
   }
-}
-
-String? _wardBadge(SubmittedReport report) {
-  final ward = report.ward;
-  if (ward == null) return null;
-  if (report.municipality != null) {
-    return Municipality.fromValue(report.municipality).wardLabel(ward);
-  }
-  return 'Ward $ward';
 }

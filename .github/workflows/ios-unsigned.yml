@@ -1,0 +1,160 @@
+name: iOS unsigned IPA
+
+# The ios/ folder is intentionally gitignored. This workflow recreates it from
+# the Flutter template on a macOS runner, applies the app's iOS settings, and
+# uploads an unsigned IPA that SideStore or LiveContainer can sign on-device.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    env:
+      # Optional. Add these in Settings -> Secrets and variables -> Actions if
+      # you have registered an iOS app in Firebase. Without them the app still
+      # builds, but it falls back to the Android app id and Firebase may stay
+      # disabled at runtime.
+      FIREBASE_IOS_APP_ID: ${{ secrets.FIREBASE_IOS_APP_ID }}
+      FIREBASE_IOS_API_KEY: ${{ secrets.FIREBASE_IOS_API_KEY }}
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          # Firebase iOS SDK 13.x requires Swift tools 6.2, which Xcode 16.4
+          # cannot resolve. Xcode 26 is available on the macos-15 image.
+          xcode-version: '26.3'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # Keep this in sync with the Flutter version used locally, so the
+          # generated iOS project matches the template.
+          flutter-version: '3.47.5'
+          cache: true
+
+      - name: Recreate the ignored iOS project
+        run: |
+          flutter config --enable-swift-package-manager
+          flutter create \
+            --platforms=ios \
+            --org com.softwarica.nagarsathi \
+            --project-name projectnagarsathi \
+            .
+          # The template adds a counter smoke test that references MyApp; this
+          # project has no such widget and the workflow only builds.
+          rm -f test/widget_test.dart
+
+      - name: Apply iOS app settings
+        run: |
+          set -euo pipefail
+          PLIST="ios/Runner/Info.plist"
+
+          set_string() {
+            /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
+          }
+
+          add_usage_string() {
+            /usr/libexec/PlistBuddy -c "Delete :$1" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
+          }
+
+          set_string CFBundleDisplayName "NagarSathi"
+          set_string CFBundleName "NagarSathi"
+
+          add_usage_string NSCameraUsageDescription \
+            "NagarSathi uses the camera to attach photos and videos to civic reports."
+          add_usage_string NSFaceIDUsageDescription \
+            "NagarSathi uses Face ID to unlock the app."
+          add_usage_string NSLocationWhenInUseUsageDescription \
+            "NagarSathi uses your location to report issues and show problems near you."
+          add_usage_string NSMicrophoneUsageDescription \
+            "NagarSathi uses the microphone when recording a video for a report."
+          add_usage_string NSPhotoLibraryUsageDescription \
+            "NagarSathi needs access to your photos so you can attach them to a report."
+
+          # Firebase iOS client configuration. These values come from the
+          # Firebase app registered for this bundle id; they are public client
+          # identifiers, not secrets.
+          set_string GIDClientID \
+            "184279715658-1j9l8qi02t770b1lrlofrkvan04ja2e2.apps.googleusercontent.com"
+
+          # Deliberately omit FacebookAppID/FacebookClientToken. The
+          # flutter_facebook_auth plugin auto-initializes the Facebook SDK, and
+          # without a client token it crashes on launch while fetching the app
+          # events configuration. The app signs in with email/password.
+          /usr/libexec/PlistBuddy -c "Delete :FacebookAppID" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :FacebookDisplayName" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :FacebookClientToken" "$PLIST" 2>/dev/null || true
+
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.softwarica.nagarsathi.projectnagarsathi" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string com.googleusercontent.apps.184279715658-1j9l8qi02t770b1lrlofrkvan04ja2e2" "$PLIST"
+
+          grep -q \
+            "PRODUCT_BUNDLE_IDENTIFIER = com.softwarica.nagarsathi.projectnagarsathi;" \
+            ios/Runner.xcodeproj/project.pbxproj
+
+      - name: Generate the app icon
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Check Firebase iOS configuration
+        run: |
+          echo "Using iOS Firebase app 1:184279715658:ios:fbcf0fb5ecc7f5bc7bfbb3"
+          if [ -n "${FIREBASE_IOS_APP_ID:-}" ]; then
+            echo "FIREBASE_IOS_APP_ID override is set and will be used instead."
+          fi
+          if [ -n "${FIREBASE_IOS_API_KEY:-}" ]; then
+            echo "FIREBASE_IOS_API_KEY override is set and will be used instead."
+          fi
+
+      - name: Build unsigned iOS app
+        run: |
+          set -euo pipefail
+          EXTRA_DEFINES=""
+          if [ -n "${FIREBASE_IOS_APP_ID:-}" ]; then
+            EXTRA_DEFINES="$EXTRA_DEFINES --dart-define=FIREBASE_APP_ID=$FIREBASE_IOS_APP_ID"
+          fi
+          if [ -n "${FIREBASE_IOS_API_KEY:-}" ]; then
+            EXTRA_DEFINES="$EXTRA_DEFINES --dart-define=FIREBASE_API_KEY=$FIREBASE_IOS_API_KEY"
+          fi
+
+          # shellcheck disable=SC2086
+          flutter build ios --release --no-codesign $EXTRA_DEFINES
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          cd build/ios/iphoneos
+          rm -rf Payload
+          mkdir Payload
+          cp -R Runner.app Payload/
+          zip -qr NagarSathi-unsigned.ipa Payload
+          ls -lh NagarSathi-unsigned.ipa
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NagarSathi-unsigned-ipa
+          path: build/ios/iphoneos/NagarSathi-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
