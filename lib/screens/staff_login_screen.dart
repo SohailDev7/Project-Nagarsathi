@@ -319,7 +319,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                       label: context.l10n.staffUpdateAndSignIn,
                       isLoading: isSubmitting,
                       gradientColors: isDark
-                          ? const [Color(0xFF36D395), Color(0xFF22B57A)]
+                          ? const [Color(0xFF5FAE7A), Color(0xFF4C9467)]
                           : const [Color(0xFF106B47), Color(0xFF095035)],
                       foregroundColor: isDark
                           ? tokens.background
@@ -627,10 +627,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     );
   }
 
-  Widget _buildCommandCard(
-    StaffLoginViewModel vm,
-    _StaffPalette palette,
-  ) {
+  Widget _buildCommandCard(StaffLoginViewModel vm, _StaffPalette palette) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
@@ -840,9 +837,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     return NsTextField(
       controller: vm.identifierController,
       label: strings.emailOrPhone,
-      hint: isPhone
-          ? strings.staffMobileNumberHint
-          : strings.emailOrPhoneHint,
+      hint: isPhone ? strings.staffMobileNumberHint : strings.emailOrPhoneHint,
       icon: isPhone
           ? Icons.phone_android_rounded
           : Icons.alternate_email_rounded,
@@ -944,6 +939,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     );
   }
 }
+
 class _StaffPalette {
   const _StaffPalette({
     required this.isDark,
@@ -1003,30 +999,30 @@ class _StaffPalette {
     if (isDark) {
       return _StaffPalette(
         isDark: true,
-        bgTop: const Color(0xFF07110D),
-        bgBottom: const Color(0xFF0C1813),
-        gridColor: const Color(0xFF34D399).withValues(alpha: 0.045),
-        ambientAccent: const Color(0xFF1A7F55).withValues(alpha: 0.24),
-        goldBg: const Color(0xFFF5B731).withValues(alpha: 0.14),
-        goldBorder: const Color(0xFFF5B731).withValues(alpha: 0.45),
-        goldText: const Color(0xFFF7C95B),
-        bannerGradient: const [Color(0xFF10281F), Color(0xFF173A2C)],
-        bannerBorder: const Color(0xFF285542),
+        bgTop: const Color(0xFF0F1713),
+        bgBottom: const Color(0xFF15211B),
+        gridColor: const Color(0xFF7FB89A).withValues(alpha: 0.045),
+        ambientAccent: const Color(0xFF4E8F6A).withValues(alpha: 0.20),
+        goldBg: const Color(0xFFD9B45A).withValues(alpha: 0.12),
+        goldBorder: const Color(0xFFD9B45A).withValues(alpha: 0.42),
+        goldText: const Color(0xFFE3C27E),
+        bannerGradient: const [Color(0xFF1C2A24), Color(0xFF25352D)],
+        bannerBorder: const Color(0xFF3A5044),
         bannerShadow: Colors.black.withValues(alpha: 0.35),
-        bannerTitle: const Color(0xFFEFF8F3),
-        bannerSubtitle: const Color(0xFFA6C7B6),
-        crestBg: const Color(0xFF0A1D16),
-        crestBorder: const Color(0xFFF5B731).withValues(alpha: 0.6),
-        crestIcon: const Color(0xFFF7C95B),
-        cardBg: const Color(0xFF12211B),
-        cardBorder: const Color(0xFF233B31),
+        bannerTitle: const Color(0xFFEEF5F1),
+        bannerSubtitle: const Color(0xFFA8BBB0),
+        crestBg: const Color(0xFF141F19),
+        crestBorder: const Color(0xFFD9B45A).withValues(alpha: 0.5),
+        crestIcon: const Color(0xFFE3C27E),
+        cardBg: const Color(0xFF1A2420),
+        cardBorder: const Color(0xFF33423B),
         cardShadow: Colors.black.withValues(alpha: 0.4),
-        ctaColors: const [Color(0xFF36D395), Color(0xFF22B57A)],
-        ctaForeground: const Color(0xFF062016),
-        securityStripBg: const Color(0xFF101D18),
-        securityIcon: const Color(0xFF36D395),
-        securityText: const Color(0xFF9AB5A8),
-        portalLinkColor: const Color(0xFF5FE3AC),
+        ctaColors: const [Color(0xFF5FAE7A), Color(0xFF4C9467)],
+        ctaForeground: const Color(0xFF0C1611),
+        securityStripBg: const Color(0xFF16201B),
+        securityIcon: const Color(0xFF7FB89A),
+        securityText: const Color(0xFFA8BBB0),
+        portalLinkColor: const Color(0xFF8FD3AE),
       );
     }
 

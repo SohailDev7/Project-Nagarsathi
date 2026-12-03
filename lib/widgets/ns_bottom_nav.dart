@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,37 +33,51 @@ class NsBottomNav extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.85),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.08),
-                offset: const Offset(0, 8),
-                blurRadius: 22,
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(6),
-          child: Row(
-            children: [
-              for (var index = 0; index < items.length; index++)
-                _NavItem(
-                  data: items[index],
-                  active: viewModel.isActive(index),
-                  onTap: () {
-                    if (viewModel.isActive(index)) return;
-                    HapticFeedback.selectionClick();
-                    onSelect(index);
-                  },
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              decoration: BoxDecoration(
+                color: tokens.surface.withValues(alpha: isDark ? 0.72 : 0.86),
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(
+                  color: tokens.border.withValues(alpha: isDark ? 0.55 : 0.7),
+                  width: 1.1,
                 ),
-            ],
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.12),
+                    offset: const Offset(0, 10),
+                    blurRadius: 28,
+                    spreadRadius: -4,
+                  ),
+                  BoxShadow(
+                    color: AppColors.primary.withValues(
+                      alpha: isDark ? 0.12 : 0.06,
+                    ),
+                    offset: const Offset(0, 2),
+                    blurRadius: 12,
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Row(
+                children: [
+                  for (var index = 0; index < items.length; index++)
+                    _NavItem(
+                      data: items[index],
+                      active: viewModel.isActive(index),
+                      onTap: () {
+                        if (viewModel.isActive(index)) return;
+                        HapticFeedback.selectionClick();
+                        onSelect(index);
+                      },
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -84,6 +100,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.primary;
     final color = active ? tokens.accentText : tokens.muted;
 
     return Expanded(
@@ -95,46 +112,52 @@ class _NavItem extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            borderRadius: BorderRadius.circular(20),
+            splashColor: accent.withValues(alpha: 0.12),
+            highlightColor: Colors.transparent,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              decoration: BoxDecoration(
+                color: active
+                    ? tokens.mint.withValues(alpha: isDark ? 0.75 : 0.9)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: active
+                      ? accent.withValues(alpha: isDark ? 0.55 : 0.35)
+                      : Colors.transparent,
+                  width: 1.2,
+                ),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOut,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 17,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: active ? tokens.mint : Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: active
-                            ? AppColors.primary.withValues(
-                                alpha: isDark ? 0.65 : 0.4,
-                              )
-                            : Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
+                  AnimatedScale(
+                    scale: active ? 1.08 : 1.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
                     child: Icon(
                       active ? data.activeIcon : data.icon,
-                      size: 21,
+                      size: 22,
                       color: color,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    data.label,
-                    maxLines: 1,
+                  const SizedBox(height: 2),
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: active ? 11 : 10.5,
                       fontWeight: active ? FontWeight.w900 : FontWeight.w700,
                       color: color,
                       letterSpacing: 0.1,
+                    ),
+                    child: Text(
+                      data.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -145,4 +168,4 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
-}
+}

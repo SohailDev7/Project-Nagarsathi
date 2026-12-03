@@ -167,18 +167,18 @@ class _SettingsViewState extends State<_SettingsView>
                     Text(
                       strings.languageTitle,
                       style: TextStyle(
-                        fontSize: 26,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                        color: tokens.ink,
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: tokens.muted,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       strings.languageSubtitle,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 12.5,
                         height: 1.45,
                         fontWeight: FontWeight.w600,
                         color: tokens.muted,
@@ -208,18 +208,18 @@ class _SettingsViewState extends State<_SettingsView>
                     Text(
                       strings.themeTitle,
                       style: TextStyle(
-                        fontSize: 26,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                        color: tokens.ink,
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: tokens.muted,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       strings.themeSubtitle,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 12.5,
                         height: 1.45,
                         fontWeight: FontWeight.w600,
                         color: tokens.muted,
@@ -260,11 +260,11 @@ class _SettingsViewState extends State<_SettingsView>
                     Text(
                       'Security',
                       style: TextStyle(
-                        fontSize: 26,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                        color: tokens.ink,
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: tokens.muted,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -272,7 +272,7 @@ class _SettingsViewState extends State<_SettingsView>
                       'App Lock adds a checkpoint to Remember me so a saved '
                       'session only opens for you.',
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 12.5,
                         height: 1.45,
                         fontWeight: FontWeight.w600,
                         color: tokens.muted,
@@ -314,18 +314,18 @@ class _SettingsViewState extends State<_SettingsView>
                     Text(
                       strings.privacyTitle,
                       style: TextStyle(
-                        fontSize: 26,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                        color: tokens.ink,
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: tokens.muted,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       strings.privacySubtitle,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 12.5,
                         height: 1.45,
                         fontWeight: FontWeight.w600,
                         color: tokens.muted,
@@ -369,7 +369,7 @@ class _SettingsViewState extends State<_SettingsView>
                         'Deleting your profile removes your reports, comments '
                         'and saved details. You will be asked to confirm first.',
                         style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: 12.5,
                           height: 1.45,
                           fontWeight: FontWeight.w600,
                           color: tokens.muted,

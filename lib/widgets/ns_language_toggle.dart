@@ -55,7 +55,9 @@ class NsLanguageToggle extends StatelessWidget {
               Icon(
                 isNepali ? Icons.translate_rounded : Icons.language_rounded,
                 size: compact ? 13 : 15,
-                color: isDark ? AppColors.sun : AppColors.forest,
+                color: isDark
+                    ? Theme.of(context).colorScheme.secondary
+                    : AppColors.forest,
               ),
               const SizedBox(width: 5),
               Text(

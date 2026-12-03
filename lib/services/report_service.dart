@@ -154,6 +154,7 @@ class ReportService {
 
     final uid = _currentUid();
     if (uid != null) {
+      await _ensureAuthorProfile();
       try {
         final photoUrls = <String>[];
         final thumbnails = <String>[];
@@ -263,10 +264,72 @@ class ReportService {
         final report = _fromDocument(doc.id, doc.data());
         if (report != null) reports.add(report);
       }
-      return reports;
+      return await _withAuthorProfiles(reports);
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Fills in author names for reports whose document predates the stored
+  /// `authorName`, or was written before the profile finished loading.
+  ///
+  /// `public_profiles` mirrors only the display name, handle, photo and avatar
+  /// colour, and any signed-in citizen may read it, so the whole page costs one
+  /// chunked query instead of one read per report.
+  Future<List<SubmittedReport>> _withAuthorProfiles(
+    List<SubmittedReport> reports,
+  ) async {
+    final missing = <String>{};
+    for (final report in reports) {
+      final hasName = (report.authorName ?? '').trim().isNotEmpty;
+      final hasHandle = (report.authorUsername ?? '').trim().isNotEmpty;
+      final uid = report.reporterId;
+      if (!hasName && !hasHandle && uid != null && uid.isNotEmpty) {
+        missing.add(uid);
+      }
+    }
+    if (missing.isEmpty) return reports;
+
+    final profiles = <String, Map<String, dynamic>>{};
+    final ids = missing.toList();
+    for (var start = 0; start < ids.length; start += 10) {
+      final end = start + 10 < ids.length ? start + 10 : ids.length;
+      try {
+        final snapshot = await _firestore()
+            .collection('public_profiles')
+            .where(FieldPath.documentId, whereIn: ids.sublist(start, end))
+            .get();
+        for (final doc in snapshot.docs) {
+          profiles[doc.id] = doc.data();
+        }
+      } catch (_) {
+        // Offline or rules refuse the lookup: keep what the report stored.
+      }
+    }
+    if (profiles.isEmpty) return reports;
+
+    return [
+      for (final report in reports)
+        _applyAuthorProfile(report, profiles[report.reporterId]),
+    ];
+  }
+
+  SubmittedReport _applyAuthorProfile(
+    SubmittedReport report,
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null) return report;
+    final name = (data['name'] as String?)?.trim() ?? '';
+    final username = (data['username'] as String?)?.trim() ?? '';
+    final photoUrl = (data['photoUrl'] as String?)?.trim() ?? '';
+    final avatarColor = (data['avatarColor'] as String?)?.trim() ?? '';
+    if (name.isEmpty && username.isEmpty) return report;
+    return report.copyWith(
+      authorName: name.isEmpty ? null : name,
+      authorUsername: username.isEmpty ? null : username,
+      authorPhotoUrl: photoUrl.isEmpty ? null : photoUrl,
+      authorAvatarColor: avatarColor.isEmpty ? null : avatarColor,
+    );
   }
 
   /// Sets or clears this citizen's like on a report.
@@ -288,8 +351,17 @@ class ReportService {
   ///
   /// [startAfter] is the last document of the previous page; pass null for the
   /// first page. Returns the reports plus the cursor for the next page.
-  Future<({List<SubmittedReport> reports, DocumentSnapshot<Map<String, dynamic>>? lastDocument, bool hasMore})>
-      allReportsPage({int limit = 20, DocumentSnapshot<Map<String, dynamic>>? startAfter}) async {
+  Future<
+    ({
+      List<SubmittedReport> reports,
+      DocumentSnapshot<Map<String, dynamic>>? lastDocument,
+      bool hasMore,
+    })
+  >
+  allReportsPage({
+    int limit = 20,
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+  }) async {
     try {
       var query = _firestore()
           .collection('reports')
@@ -310,7 +382,11 @@ class ReportService {
       final last = pageDocs.isEmpty ? null : pageDocs.last;
       return (reports: reports, lastDocument: last, hasMore: hasMore);
     } catch (_) {
-      return (reports: const <SubmittedReport>[], lastDocument: null, hasMore: false);
+      return (
+        reports: const <SubmittedReport>[],
+        lastDocument: null,
+        hasMore: false,
+      );
     }
   }
 
@@ -369,10 +445,7 @@ class ReportService {
   }
 
   /// Rebuilds a stored report from its Firestore document.
-  static SubmittedReport? _fromDocument(
-    String id,
-    Map<String, dynamic> data,
-  ) {
+  static SubmittedReport? _fromDocument(String id, Map<String, dynamic> data) {
     final category = IssueCategory.fromStoredKey(data['category']);
 
     final createdAt = switch (data['createdAt']) {
@@ -421,9 +494,14 @@ class ReportService {
       locationSource: data['locationSource'] is String
           ? data['locationSource'] as String
           : null,
+      // Older and seeded documents only carry one of these three names for
+      // the author; without a fallback the feed could not tell whose report it
+      // was and showed the anonymous "Citizen" label.
       reporterId: data['reporterId'] is String
           ? data['reporterId'] as String
-          : null,
+          : (data['authorId'] is String
+                ? data['authorId'] as String
+                : (data['userId'] is String ? data['userId'] as String : null)),
       authorName: data['authorName'] is String
           ? data['authorName'] as String
           : null,
@@ -463,6 +541,7 @@ class ReportService {
     final entries = await _readQueue();
     if (entries.isEmpty) return 0;
 
+    await _ensureAuthorProfile();
     final remaining = <Map<String, Object?>>[];
     var sent = 0;
     for (final entry in entries) {
@@ -726,37 +805,61 @@ class ReportService {
     return report;
   }
 
+  /// The report stores the author's name so the feed can show it without a
+  /// per-report lookup. The profile is normally loaded already; if it is not
+  /// (first launch, offline queue), load it before writing instead of storing
+  /// an empty name that the feed renders as "Citizen".
+  Future<void> _ensureAuthorProfile() async {
+    final profile = ProfileService.instance.notifier.value;
+    if (profile != null && profile.displayName.trim().isNotEmpty) return;
+    try {
+      await ProfileService.instance.loadProfile();
+    } catch (_) {
+      // The report still goes out; the feed resolves the name later.
+    }
+  }
+
+  String _authorName(SubmittedReport report) {
+    final profileName =
+        ProfileService.instance.notifier.value?.displayName.trim() ?? '';
+    if (profileName.isNotEmpty) return profileName;
+    final authName =
+        FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
+    if (authName.isNotEmpty) return authName;
+    return report.authorName?.trim() ?? '';
+  }
+
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {
     final profile = ProfileService.instance.notifier.value;
     return {
-    'reporterId': uid,
-    'userId': uid,
-    'authorId': uid,
-    'authorName': profile?.displayName.trim() ?? report.authorName ?? '',
-    'authorUsername': profile?.username,
-    'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
-    'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
-    'category': report.category.key,
-    'desk': report.category.desk,
-    'trackingCode': report.trackingCode,
-    'description': report.description,
-    'photoUrl': report.photoUrl,
-    'thumbnailUrl': report.thumbnailUrl,
-    'photoUrls': report.photoUrls,
-    'photoThumbnails': report.photoThumbnails,
-    'photoCount': report.photoCount,
-    'videoUrl': report.videoUrl,
-    'hasVideo': report.hasVideo,
-    'ward': report.ward,
-    'municipality': report.municipality,
-    'latitude': report.latitude,
-    'longitude': report.longitude,
-    'locationLabel': report.locationLabel,
-    'locationSource': report.locationSource,
-    'status': SubmittedReport.statusReported,
-    'createdAt': Timestamp.fromDate(report.createdAt),
-    'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
-  };
+      'reporterId': uid,
+      'userId': uid,
+      'authorId': uid,
+      'authorName': _authorName(report),
+      'authorUsername': profile?.username,
+      'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
+      'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
+      'category': report.category.key,
+      'desk': report.category.desk,
+      'trackingCode': report.trackingCode,
+      'description': report.description,
+      'photoUrl': report.photoUrl,
+      'thumbnailUrl': report.thumbnailUrl,
+      'photoUrls': report.photoUrls,
+      'photoThumbnails': report.photoThumbnails,
+      'photoCount': report.photoCount,
+      'videoUrl': report.videoUrl,
+      'hasVideo': report.hasVideo,
+      'ward': report.ward,
+      'municipality': report.municipality,
+      'latitude': report.latitude,
+      'longitude': report.longitude,
+      'locationLabel': report.locationLabel,
+      'locationSource': report.locationSource,
+      'status': SubmittedReport.statusReported,
+      'createdAt': Timestamp.fromDate(report.createdAt),
+      'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
+    };
   }
 
   /// Keeps the queued photos as bytes but points at the clip on disk: a 20 MB

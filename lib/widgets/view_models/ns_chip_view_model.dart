@@ -12,11 +12,11 @@ abstract final class _ChipPalette {
   static const sunText = Color(0xFF4F3600);
   static const skyText = Color(0xFF033B5E);
 
-  static const greenDark = Color(0xFF24523C);
-  static const sunDark = Color(0xFF453809);
-  static const sunTextDark = Color(0xFFFFD24A);
-  static const skyDark = Color(0xFF14405A);
-  static const skyTextDark = Color(0xFF6FD0FA);
+  static const greenDark = Color(0xFF25382E);
+  static const sunDark = Color(0xFF3A3220);
+  static const sunTextDark = Color(0xFFE3C27E);
+  static const skyDark = Color(0xFF20323B);
+  static const skyTextDark = Color(0xFF9CC9DC);
 }
 
 /// Resolves the fixed status palette for a chip tone.
@@ -55,7 +55,7 @@ class NsChipViewModel {
           NsChipTone.sky => (
             background: _ChipPalette.skyDark,
             foreground: _ChipPalette.skyTextDark,
-            border: _ChipPalette.sky.withValues(alpha: 0.5),
+            border: _ChipPalette.skyTextDark.withValues(alpha: 0.45),
           ),
           NsChipTone.forest => (
             background: _ChipPalette.forest,

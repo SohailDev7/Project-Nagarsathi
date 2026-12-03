@@ -54,16 +54,16 @@ class NsSplitHeroScaffoldViewModel {
         ? const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF061F15), Color(0xFF0D3322), Color(0xFF164C34)],
+            colors: [Color(0xFF0B1611), Color(0xFF15241B), Color(0xFF21352A)],
           )
         : (isDark
               ? const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0xFF051F15),
-                    Color(0xFF0B3020),
-                    Color(0xFF11462D),
+                    Color(0xFF0D1712),
+                    Color(0xFF16241C),
+                    Color(0xFF22352A),
                   ],
                 )
               : const LinearGradient(
@@ -81,16 +81,16 @@ class NsSplitHeroScaffoldViewModel {
         : tokens.surface;
 
     final dotColor = staff
-        ? const Color(0xFFF5B731).withValues(alpha: 0.06)
+        ? const Color(0xFFD9B45A).withValues(alpha: 0.05)
         : (isDark
-              ? AppColors.primaryLight.withValues(alpha: 0.05)
+              ? tokens.accentBright.withValues(alpha: 0.045)
               : Colors.white.withValues(alpha: 0.08));
 
     final sheetBorder = staff
-        ? (isDark ? const Color(0xFF245238) : const Color(0xFFE4ECE7))
+        ? (isDark ? tokens.border : const Color(0xFFE4ECE7))
         : tokens.border.withValues(alpha: 0.7);
 
-    final sheetShadow = Colors.black.withValues(alpha: isDark ? 0.32 : 0.06);
+    final sheetShadow = Colors.black.withValues(alpha: isDark ? 0.28 : 0.06);
 
     return NsSplitHeroPalette(
       heroGradient: heroGradient,

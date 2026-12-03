@@ -92,7 +92,9 @@ open a session from it and falls back to the password/reset message.
    ```
 
 3. **Set the existing secrets**: `OTP_PEPPER`, `GMAIL_MAIL_ENDPOINT`,
-   `GMAIL_MAIL_SECRET`.
+   `GMAIL_MAIL_SECRET`. `GMAIL_MAIL_ENDPOINT` is the deployed Google Apps
+   Script web app built from [`gmail_apps_script.js`](gmail_apps_script.js), and
+   `GMAIL_MAIL_SECRET` is that script's `MAIL_API_KEY`.
 
    ```bash
    npx wrangler secret put OTP_PEPPER

@@ -3,7 +3,7 @@
 /// Override the repository or supply a token at build time:
 /// `flutter build apk --dart-define=GITHUB_TOKEN=...`
 ///
-/// Point the app at the Cloudflare Worker in `release-proxy-worker/` with
+/// Point the app at the Cloudflare Worker in `workers/release-proxy-worker/` with
 /// `flutter build apk --dart-define=UPDATE_PROXY_URL=https://.../releases`.
 abstract final class UpdateConfig {
   static const owner = String.fromEnvironment(

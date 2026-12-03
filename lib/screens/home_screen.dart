@@ -85,6 +85,21 @@ class _HomeView extends StatefulWidget {
 }
 
 class _HomeViewState extends State<_HomeView> {
+  /// The tab currently on screen. The shell keeps every visited tab alive, so
+  /// going Home → Profile → Home reuses the loaded data instead of rebuilding
+  /// and re-fetching the screen.
+  int _tabIndex = 0;
+  final Set<int> _visitedTabs = <int>{0};
+
+  void _selectTab(int index) {
+    if (index < 0 || index > 3 || index == _tabIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _tabIndex = index;
+      _visitedTabs.add(index);
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -208,7 +223,10 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   /// Saves a confirmed or hand-picked ward and reports the outcome.
-  Future<void> _applyLocation(HomeViewModel vm, CitizenLocation location) async {
+  Future<void> _applyLocation(
+    HomeViewModel vm,
+    CitizenLocation location,
+  ) async {
     final status = await vm.applyLocation(location);
     if (!mounted) return;
 
@@ -266,18 +284,11 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   void _onNavSelected(HomeViewModel vm, int index) {
-    switch (index) {
-      case 0:
-        break;
-      case 1:
-        _openFeed();
-      case 2:
-        _openMap();
-      case 3:
-        _openProfile(vm);
-      default:
-        _comingSoon();
+    if (index < 0 || index > 3) {
+      _comingSoon();
+      return;
     }
+    _selectTab(index);
   }
 
   void _comingSoon() {
@@ -292,47 +303,7 @@ class _HomeViewState extends State<_HomeView> {
     );
   }
 
-  Future<void> _openFeed() async {
-    HapticFeedback.selectionClick();
-    await Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => FeedScreen(
-          onOpenMap: _openMap,
-          onOpenProfile: () => _openProfile(context.read<HomeViewModel>()),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openMap() async {
-    HapticFeedback.selectionClick();
-    await Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => MapScreen(
-          onOpenFeed: _openFeed,
-          onOpenProfile: () => _openProfile(context.read<HomeViewModel>()),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openProfile(HomeViewModel vm) async {
-    HapticFeedback.selectionClick();
-    await Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => CitizenProfileScreen(
-          initialName: vm.name,
-          onOpenAccountMenu: () => _showAccountSheet(vm),
-          onOpenFeed: _openFeed,
-          onProfileChanged: (name) {
-            vm.updateName(name);
-          },
-        ),
-      ),
-    );
-    if (!mounted) return;
-    await vm.loadProfile(force: true);
-  }
+  void _openFeed() => _selectTab(1);
 
   Future<void> _showAccountSheet(HomeViewModel vm) async {
     HapticFeedback.selectionClick();
@@ -426,85 +397,140 @@ class _HomeViewState extends State<_HomeView> {
             : null;
         final locationLabel =
             vm.location?.label ?? wardLabel ?? strings.setYourLocation;
+        // Real community reports for the saved ward; nothing here is mocked.
+        final wardReports = vm.reportsForWard(savedHomeWard);
 
-        return Scaffold(
-          bottomNavigationBar: NsBottomNav(
-            activeIndex: 0,
-            onSelect: (index) => _onNavSelected(vm, index),
-          ),
-          body: NsBackground(
-            ambientGlow: true,
-            child: SafeArea(
-              bottom: false,
-              child: NsEntrance(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 430),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildTopBar(vm, profile),
-                          const SizedBox(height: 26),
-                          _buildGreeting(vm, profile),
-                          const SizedBox(height: 14),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: _LocationPill(
-                              label: locationLabel,
-                              locating: vm.locating,
-                              onTap: vm.locating
-                                  ? null
-                                  : () => _detectLocation(vm),
-                            ),
+        return PopScope(
+          // Back returns to Home from another tab instead of leaving the app,
+          // which is what the pushed tab routes used to do.
+          canPop: _tabIndex == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _selectTab(0);
+          },
+          child: Scaffold(
+            bottomNavigationBar: NsBottomNav(
+              activeIndex: _tabIndex,
+              onSelect: (index) => _onNavSelected(vm, index),
+            ),
+            // The tabs stay mounted once visited: scroll position, loaded data
+            // and the in-flight map keep their state when switching back.
+            body: IndexedStack(
+              index: _tabIndex,
+              sizing: StackFit.expand,
+              children: [
+                NsBackground(
+                  ambientGlow: true,
+                  child: SafeArea(
+                    bottom: false,
+                    child: NsEntrance(
+                      child: RefreshIndicator(
+                        color: AppColors.primary,
+                        onRefresh: vm.refresh,
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
                           ),
-                          const SizedBox(height: 20),
-                          _ReportHero(onTap: () => _openReportWizard(vm)),
-                          const SizedBox(height: 26),
-                          _SectionTitle(strings.reportInOneTap),
-                          const SizedBox(height: 12),
-                          _CategoryRow(
-                            onSelect: (category) =>
-                                _openReportWizard(vm, category: category),
-                          ),
-                          const SizedBox(height: 26),
-                          _SectionTitle(
-                            savedHomeWard == null
-                                ? strings.aroundYou
-                                : '${strings.aroundYou} · Ward $savedHomeWard',
-                            action: strings.seeAll,
-                            onAction: _openFeed,
-                          ),
-                          const SizedBox(height: 12),
-                          _ReportList(
-                            homeWard: savedHomeWard,
-                            profile: profile,
-                            onTapReport: (report) =>
-                                _openReportDetail(vm, report),
-                          ),
-                          const SizedBox(height: 18),
-                          Center(
-                            child: Text(
-                              vm.version == null
-                                  ? strings.appTagline
-                                  : strings.versionText(vm.version!),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: NsColors.of(context).muted,
+                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 430),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildTopBar(vm, profile),
+                                  const SizedBox(height: 26),
+                                  _buildGreeting(vm, profile),
+                                  const SizedBox(height: 14),
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: _LocationPill(
+                                      label: locationLabel,
+                                      locating: vm.locating,
+                                      onTap: vm.locating
+                                          ? null
+                                          : () => _detectLocation(vm),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  _ReportHero(
+                                    onTap: () => _openReportWizard(vm),
+                                  ),
+                                  const SizedBox(height: 26),
+                                  _SectionTitle(strings.reportInOneTap),
+                                  const SizedBox(height: 12),
+                                  _CategoryRow(
+                                    onSelect: (category) => _openReportWizard(
+                                      vm,
+                                      category: category,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 26),
+                                  _SectionTitle(
+                                    savedHomeWard == null
+                                        ? strings.aroundYou
+                                        : '${strings.aroundYou} · Ward $savedHomeWard',
+                                    action: strings.seeAll,
+                                    onAction: _openFeed,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _WardReports(
+                                    reports: wardReports.take(4).toList(),
+                                    loading: vm.reportsLoading,
+                                    hasWard: savedHomeWard != null,
+                                    onTapReport: (_) => _openFeed(),
+                                    onReport: () => _openReportWizard(vm),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  Center(
+                                    child: Text(
+                                      vm.version == null
+                                          ? strings.appTagline
+                                          : strings.versionText(vm.version!),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: NsColors.of(context).muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+                if (_visitedTabs.contains(1))
+                  FeedScreen(
+                    showBottomNav: false,
+                    onOpenMap: () => _selectTab(2),
+                    onOpenProfile: () => _selectTab(3),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedTabs.contains(2))
+                  MapScreen(
+                    showBottomNav: false,
+                    onOpenFeed: () => _selectTab(1),
+                    onOpenProfile: () => _selectTab(3),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedTabs.contains(3))
+                  CitizenProfileScreen(
+                    showBottomNav: false,
+                    initialName: vm.name,
+                    onOpenAccountMenu: () => _showAccountSheet(vm),
+                    onOpenFeed: () => _selectTab(1),
+                    onProfileChanged: (name) {
+                      vm.updateName(name);
+                    },
+                  )
+                else
+                  const SizedBox.shrink(),
+              ],
             ),
           ),
         );
@@ -534,20 +560,6 @@ class _HomeViewState extends State<_HomeView> {
           longitude: location?.longitude,
         ),
       ),
-    );
-  }
-
-  void _openReportDetail(HomeViewModel vm, _CommunityReport report) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: NsColors.of(context).surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (_) => _ReportDetailSheet(report: report),
     );
   }
 
@@ -654,6 +666,7 @@ class _HomeViewState extends State<_HomeView> {
     );
   }
 }
+
 class _LocationPill extends StatelessWidget {
   const _LocationPill({
     required this.label,
@@ -749,18 +762,31 @@ class _ReportHero extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // Deep forest action plate pops crisply over the vibrant lime hero card
-    // in both light and dark modes with zero white glare.
-    const actionFill = Color(0xFF163B2B);
+    // in light mode; dark mode swaps to a low-glare moss plate with soft ink.
+    final actionFill = isDark ? tokens.background : const Color(0xFF163B2B);
     final actionInk = isDark ? tokens.accentBright : const Color(0xFFA5F542);
+    final heroGradient = isDark
+        ? const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF223F26), Color(0xFF2C4C2E), Color(0xFF1B3620)],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF6AD90E), AppColors.primary, Color(0xFF4BB800)],
+          );
+    final heroHeading = isDark ? tokens.heading : AppColors.forest;
+    final heroBody = isDark
+        ? tokens.ink.withValues(alpha: 0.9)
+        : AppColors.forest.withValues(alpha: 0.9);
+    final badgeFill = isDark ? tokens.surface : AppColors.mint;
+    final badgeInk = isDark ? tokens.accentText : AppColors.forest;
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6AD90E), AppColors.primary, Color(0xFF4BB800)],
-        ),
+        gradient: heroGradient,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: isDark
@@ -810,24 +836,20 @@ class _ReportHero extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.mint,
+                    color: badgeFill,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.campaign_rounded,
-                        size: 13,
-                        color: AppColors.forest,
-                      ),
+                      Icon(Icons.campaign_rounded, size: 13, color: badgeInk),
                       const SizedBox(width: 5),
                       Text(
                         strings.communityReporting,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w900,
-                          color: AppColors.forest,
+                          color: badgeInk,
                           letterSpacing: 1.0,
                         ),
                       ),
@@ -837,11 +859,11 @@ class _ReportHero extends StatelessWidget {
                 const SizedBox(height: 13),
                 Text(
                   strings.somethingBrokenNearby,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22.5,
                     height: 1.12,
                     fontWeight: FontWeight.w900,
-                    color: AppColors.forest,
+                    color: heroHeading,
                     letterSpacing: -0.7,
                   ),
                 ),
@@ -852,7 +874,7 @@ class _ReportHero extends StatelessWidget {
                     fontSize: 13,
                     height: 1.45,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.forest.withValues(alpha: 0.9),
+                    color: heroBody,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -907,52 +929,6 @@ class _ReportHero extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.label, {this.action, this.onAction});
-
-  final String label;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w900,
-              color: tokens.heading,
-              letterSpacing: -0.4,
-            ),
-          ),
-        ),
-        if (action != null)
-          TextButton(
-            onPressed: onAction,
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(
-              action!,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                color: tokens.accentText,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _CategoryRow extends StatelessWidget {
   const _CategoryRow({required this.onSelect});
 
@@ -963,21 +939,9 @@ class _CategoryRow extends StatelessWidget {
     final strings = context.l10n;
     final categories = [
       (ReportCategory.pothole, strings.categoryRoads, AppColors.sun),
-      (
-        ReportCategory.waste,
-        strings.categoryGarbage,
-        AppColors.primary,
-      ),
-      (
-        ReportCategory.streetlight,
-        strings.categoryLights,
-        AppColors.sky,
-      ),
-      (
-        ReportCategory.water,
-        strings.categoryWaterHero,
-        AppColors.sky,
-      ),
+      (ReportCategory.waste, strings.categoryGarbage, AppColors.primary),
+      (ReportCategory.streetlight, strings.categoryLights, AppColors.sky),
+      (ReportCategory.water, strings.categoryWaterHero, AppColors.sky),
     ];
 
     return Row(
@@ -1025,12 +989,12 @@ class _CategoryTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
           decoration: BoxDecoration(
             color: Color.alphaBlend(
-              tint.withValues(alpha: isDark ? 0.12 : 0.28),
+              tint.withValues(alpha: isDark ? 0.09 : 0.28),
               tokens.surface,
             ),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: tint.withValues(alpha: isDark ? 0.42 : 0.6),
+              color: tint.withValues(alpha: isDark ? 0.32 : 0.6),
               width: 1.2,
             ),
             boxShadow: [
@@ -1048,7 +1012,7 @@ class _CategoryTile extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: tint.withValues(alpha: isDark ? 0.30 : 0.24),
+                  color: tint.withValues(alpha: 0.24),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
@@ -1077,103 +1041,143 @@ class _CategoryTile extends StatelessWidget {
   }
 }
 
-class _CommunityReport {
-  const _CommunityReport({
-    required this.id,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.status,
-    required this.tone,
-    required this.wardNumber,
-    this.isCurrentUserAuthor = false,
-  });
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.label, {this.action, this.onAction});
 
-  final String id;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String status;
-  final NsChipTone tone;
-  final int wardNumber;
-  final bool isCurrentUserAuthor;
+  final String label;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: tokens.heading,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ),
+        if (action != null)
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              action!,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                color: tokens.accentText,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
-class _ReportList extends StatelessWidget {
-  const _ReportList({
-    required this.homeWard,
-    required this.profile,
+class _WardReports extends StatelessWidget {
+  const _WardReports({
+    required this.reports,
+    required this.loading,
+    required this.hasWard,
     required this.onTapReport,
+    required this.onReport,
   });
 
-  final int? homeWard;
-  final UserProfile? profile;
-  final ValueChanged<_CommunityReport> onTapReport;
+  final List<SubmittedReport> reports;
+  final bool loading;
+  final bool hasWard;
+  final ValueChanged<SubmittedReport> onTapReport;
+  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final activeWard = homeWard;
-    final wardInfo = WardsCatalog.byNumber(activeWard);
-    final wardLandmark = wardInfo?.landmarks.split(',').first.trim();
+    final tokens = NsColors.of(context);
 
-    final allReports = <_CommunityReport>[
-      _CommunityReport(
-        id: 'rep_ward_${activeWard ?? 10}_1',
-        icon: Icons.delete_outline_rounded,
-        title: strings.reportOverflowBin,
-        subtitle: activeWard == null
-            ? strings.reportOverflowBinMeta
-            : 'Ward $activeWard (${wardLandmark ?? 'Main Chowk'}) · 2h ago',
-        status: strings.statusInProgress,
-        tone: NsChipTone.sky,
-        wardNumber: activeWard ?? 10,
-        isCurrentUserAuthor: true,
-      ),
-      _CommunityReport(
-        id: 'rep_ward_${activeWard ?? 11}_2',
-        icon: Icons.construction_rounded,
-        title: strings.reportPotholeTitle,
-        subtitle: activeWard == null
-            ? strings.reportPotholeMeta
-            : 'Ward $activeWard · Yesterday',
-        status: strings.statusReported,
-        tone: NsChipTone.sun,
-        wardNumber: activeWard ?? 11,
-      ),
-      _CommunityReport(
-        id: 'rep_ward_${activeWard ?? 12}_3',
-        icon: Icons.lightbulb_outline_rounded,
-        title: strings.reportStreetlightTitle,
-        subtitle: activeWard == null
-            ? strings.reportStreetlightMeta
-            : 'Ward $activeWard · 2 days ago',
-        status: strings.statusResolved,
-        tone: NsChipTone.green,
-        wardNumber: activeWard ?? 12,
-      ),
-    ];
+    if (loading) {
+      return Column(
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            Container(
+              height: 68,
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: tokens.border.withValues(alpha: 0.7)),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
 
-    final filtered = activeWard == null
-        ? allReports
-        : allReports.where((r) => r.wardNumber == activeWard).toList();
+    if (reports.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 14),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: tokens.border.withValues(alpha: 0.85),
+            width: 1.2,
+          ),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(Icons.inbox_rounded, size: 22, color: tokens.muted),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              strings.noReportsYet,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+            if (hasWard) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: onReport,
+                icon: const Icon(Icons.add_a_photo_rounded, size: 16),
+                label: Text(strings.reportNow),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Column(
       children: [
-        for (var index = 0; index < filtered.length; index++) ...[
+        for (var index = 0; index < reports.length; index++) ...[
           if (index > 0) const SizedBox(height: 10),
-          _ReportRow(
-            icon: filtered[index].icon,
-            title: filtered[index].title,
-            subtitle:
-                filtered[index].isCurrentUserAuthor &&
-                    profile != null &&
-                    profile!.displayName.trim().isNotEmpty
-                ? '${profile!.displayName.trim()} · ${filtered[index].subtitle}'
-                : filtered[index].subtitle,
-            status: filtered[index].status,
-            tone: filtered[index].tone,
-            onTap: () => onTapReport(filtered[index]),
+          _WardReportCard(
+            report: reports[index],
+            onTap: () => onTapReport(reports[index]),
           ),
         ],
       ],
@@ -1181,27 +1185,29 @@ class _ReportList extends StatelessWidget {
   }
 }
 
-class _ReportRow extends StatelessWidget {
-  const _ReportRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.status,
-    required this.tone,
-    required this.onTap,
-  });
+class _WardReportCard extends StatelessWidget {
+  const _WardReportCard({required this.report, required this.onTap});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String status;
-  final NsChipTone tone;
+  final SubmittedReport report;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.l10n;
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final (statusLabel, statusTone) = _statusStyle(report.status, strings);
+    final thumbnail = report.thumbnailUrl;
+    final place = report.locationLabel?.trim();
+    final author = report.authorName?.trim() ?? '';
+    final meta = [
+      _relativeTime(report.createdAt, strings),
+      if (place != null && place.isNotEmpty)
+        place
+      else if (report.ward != null)
+        'Ward ${report.ward}',
+      if (author.isNotEmpty) author,
+    ].join(' · ');
 
     return Material(
       color: Colors.transparent,
@@ -1209,7 +1215,7 @@ class _ReportRow extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
           decoration: BoxDecoration(
             color: tokens.surface,
             borderRadius: BorderRadius.circular(18),
@@ -1227,14 +1233,33 @@ class _ReportRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(13),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: thumbnail == null || thumbnail.isEmpty
+                      ? Container(
+                          color: tokens.surfaceSoft,
+                          child: Icon(
+                            report.category.icon,
+                            size: 21,
+                            color: tokens.heading,
+                          ),
+                        )
+                      : Image.network(
+                          thumbnail,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: tokens.surfaceSoft,
+                            child: Icon(
+                              report.category.icon,
+                              size: 21,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
                 ),
-                child: Icon(icon, size: 19.5, color: tokens.heading),
               ),
               const SizedBox(width: 11),
               Expanded(
@@ -1242,7 +1267,9 @@ class _ReportRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      report.description.trim().isEmpty
+                          ? report.category.label(strings)
+                          : report.description.trim(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1254,7 +1281,7 @@ class _ReportRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      subtitle,
+                      meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1267,13 +1294,49 @@ class _ReportRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              NsChip(label: status, tone: tone, compact: true),
+              NsChip(label: statusLabel, tone: statusTone, compact: true),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+(String, NsChipTone) _statusStyle(String status, AppStrings strings) {
+  return switch (status) {
+    SubmittedReport.statusPending => (
+      strings.reportStatusPending,
+      NsChipTone.muted,
+    ),
+    SubmittedReport.statusUnderReview => (
+      strings.reportStatusUnderReview,
+      NsChipTone.sky,
+    ),
+    SubmittedReport.statusAssigned => (
+      strings.reportStatusAssigned,
+      NsChipTone.sky,
+    ),
+    SubmittedReport.statusResolved => (
+      strings.reportStatusResolved,
+      NsChipTone.green,
+    ),
+    SubmittedReport.statusCancelled => (
+      strings.reportStatusCancelled,
+      NsChipTone.muted,
+    ),
+    _ => (strings.reportStatusSubmitted, NsChipTone.sun),
+  };
+}
+
+String _relativeTime(DateTime createdAt, AppStrings strings) {
+  final diff = DateTime.now().difference(createdAt.toLocal());
+  if (diff.inMinutes < 1) return strings.feedJustNow;
+  if (diff.inMinutes < 60) return strings.feedMinutesAgo(diff.inMinutes);
+  if (diff.inHours < 24) return strings.feedHoursAgo(diff.inHours);
+  if (diff.inDays < 7) return strings.feedDaysAgo(diff.inDays);
+  final local = createdAt.toLocal();
+  return '${local.day}/${local.month}/${local.year}';
 }
 
 class _RoundIconButton extends StatelessWidget {
@@ -1560,187 +1623,6 @@ class _ConfirmWardDialog extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ReportDetailSheet extends StatefulWidget {
-  const _ReportDetailSheet({required this.report});
-
-  final _CommunityReport report;
-
-  @override
-  State<_ReportDetailSheet> createState() => _ReportDetailSheetState();
-}
-
-class _ReportDetailSheetState extends State<_ReportDetailSheet> {
-  final _commentController = TextEditingController();
-  final List<({String text, bool isCurrentUser, String authorName})> _comments =
-      [
-        (
-          text: 'Thanks for reporting this to the ward office!',
-          isCurrentUser: true,
-          authorName: '',
-        ),
-        (
-          text: 'Ward crew has been notified and will inspect today.',
-          isCurrentUser: false,
-          authorName: 'Ward Office',
-        ),
-      ];
-
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
-  }
-
-  void _addComment() {
-    final text = _commentController.text.trim();
-    if (text.isEmpty) return;
-    setState(() {
-      _comments.insert(0, (text: text, isCurrentUser: true, authorName: ''));
-      _commentController.clear();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final viewInsets = MediaQuery.of(context).viewInsets;
-
-    return ValueListenableBuilder<UserProfile?>(
-      valueListenable: ProfileService.instance.notifier,
-      builder: (context, profile, _) {
-        final myName = (profile?.displayName.trim().isNotEmpty == true)
-            ? profile!.displayName.trim()
-            : 'NagarSathi citizen';
-
-        return Padding(
-          padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + viewInsets.bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  widget.report.isCurrentUserAuthor
-                      ? NsUserAvatar(profile: profile, size: 42)
-                      : CircleAvatar(
-                          radius: 21,
-                          backgroundColor: tokens.mint,
-                          child: Icon(
-                            widget.report.icon,
-                            color: tokens.accentText,
-                          ),
-                        ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.report.title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: tokens.heading,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.report.isCurrentUserAuthor
-                              ? '$myName · ${widget.report.subtitle}'
-                              : widget.report.subtitle,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Public comments',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.heading,
-                ),
-              ),
-              const SizedBox(height: 10),
-              for (final comment in _comments) ...[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    comment.isCurrentUser
-                        ? NsUserAvatar(profile: profile, size: 32)
-                        : CircleAvatar(
-                            radius: 16,
-                            backgroundColor: tokens.mint,
-                            child: Icon(
-                              Icons.apartment_rounded,
-                              size: 16,
-                              color: tokens.accentText,
-                            ),
-                          ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            comment.isCurrentUser ? myName : comment.authorName,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          Text(
-                            comment.text,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commentController,
-                      decoration: const InputDecoration(
-                        hintText: 'Write a public comment…',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      onSubmitted: (_) => _addComment(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    onPressed: _addComment,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

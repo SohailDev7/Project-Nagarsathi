@@ -45,7 +45,7 @@ class _NsBackButtonState extends State<NsBackButton> {
 
     final bgColor = widget.onDarkHeader
         ? (isDark
-              ? const Color(0xFF081610).withValues(alpha: 0.78)
+              ? tokens.background.withValues(alpha: 0.78)
               : const Color(0xFF0C4225).withValues(alpha: 0.78))
         : (isDark
               ? Colors.white.withValues(alpha: 0.12)

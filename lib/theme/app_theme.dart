@@ -139,25 +139,26 @@ class NsColors extends ThemeExtension<NsColors> {
   );
 
   static const dark = NsColors(
-    // Emerald night: a saturated pine backdrop, clearly green rather than
-    // near-black, with progressively lighter card layers so surfaces separate.
-    background: Color(0xFF072A1C),
-    staffBackground: Color(0xFF041F14),
-    surface: Color(0xFF0E3B27),
-    surfaceSoft: Color(0xFF164C33),
-    border: Color(0xFF2F7351),
-    hairline: Color(0xFF215B3C),
-    inputBorder: Color(0xFF7DBB9C),
-    controlBorder: Color(0xFF7DBB9C),
-    ink: Color(0xFFEAFBF0),
-    heading: Color(0xFFF6FFF9),
-    muted: Color(0xFFA6CDB7),
-    shadow: Color(0xFF02140C),
-    accentText: Color(0xFFB0FF5E),
-    accentBright: Color(0xFFC0FF72),
-    primaryStrong: Color(0xFF57C900),
-    errorBorder: Color(0xFFFFB4AB),
-    mint: Color(0xFF11462C),
+    // Midnight forest: a low-glare charcoal-green base with softly layered
+    // cards, muted borders, and a warmer off-white ink so night use stays calm
+    // without losing the civic forest identity.
+    background: Color(0xFF121A16),
+    staffBackground: Color(0xFF0E1512),
+    surface: Color(0xFF1A2420),
+    surfaceSoft: Color(0xFF23302A),
+    border: Color(0xFF38483F),
+    hairline: Color(0xFF2A3731),
+    inputBorder: Color(0xFF6F8579),
+    controlBorder: Color(0xFF6F8579),
+    ink: Color(0xFFD9E5DE),
+    heading: Color(0xFFEEF5F1),
+    muted: Color(0xFF9DB2A7),
+    shadow: Color(0xFF070C09),
+    accentText: Color(0xFFA8D97A),
+    accentBright: Color(0xFFC2E89A),
+    primaryStrong: Color(0xFF4E9B2E),
+    errorBorder: Color(0xFFE6A9A3),
+    mint: Color(0xFF1E2B25),
   );
 
   /// The tokens for the nearest enclosing theme, falling back to light.
@@ -211,11 +212,7 @@ class NsColors extends ThemeExtension<NsColors> {
     if (other == null) return this;
     return NsColors(
       background: Color.lerp(background, other.background, t)!,
-      staffBackground: Color.lerp(
-        staffBackground,
-        other.staffBackground,
-        t,
-      )!,
+      staffBackground: Color.lerp(staffBackground, other.staffBackground, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceSoft: Color.lerp(surfaceSoft, other.surfaceSoft, t)!,
       border: Color.lerp(border, other.border, t)!,
@@ -249,14 +246,14 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
           onPrimary: AppColors.forest,
           primaryContainer: tokens.mint,
           onPrimaryContainer: tokens.accentBright,
-          secondary: AppColors.sun,
-          onSecondary: AppColors.forest,
-          secondaryContainer: const Color(0xFF453809),
-          onSecondaryContainer: const Color(0xFFFFD24A),
-          tertiary: AppColors.sky,
-          onTertiary: const Color(0xFF04202B),
-          tertiaryContainer: const Color(0xFF0E3D53),
-          onTertiaryContainer: const Color(0xFF9FE1FF),
+          secondary: const Color(0xFFD9B45A),
+          onSecondary: const Color(0xFF2A210A),
+          secondaryContainer: const Color(0xFF3A3220),
+          onSecondaryContainer: const Color(0xFFE3C27E),
+          tertiary: const Color(0xFF7FB6CC),
+          onTertiary: const Color(0xFF10242C),
+          tertiaryContainer: const Color(0xFF20323B),
+          onTertiaryContainer: const Color(0xFF9CC9DC),
           surface: tokens.surface,
           onSurface: tokens.ink,
           surfaceContainerLowest: tokens.background,
@@ -468,10 +465,10 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: isDark ? tokens.ink : AppColors.forest,
+      backgroundColor: isDark ? tokens.surfaceSoft : AppColors.forest,
       contentTextStyle: TextStyle(
         fontFamily: 'Nunito',
-        color: isDark ? tokens.background : Colors.white,
+        color: isDark ? tokens.heading : Colors.white,
         fontSize: 14,
         fontWeight: FontWeight.w700,
       ),

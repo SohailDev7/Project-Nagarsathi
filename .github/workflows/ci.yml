@@ -29,12 +29,12 @@ jobs:
       - name: Test
         run: flutter test
 
-  otp-worker:
-    name: Worker syntax check
+  workers:
+    name: Workers syntax check
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: otp-worker
+        working-directory: workers
     steps:
       - uses: actions/checkout@v4
 
@@ -43,4 +43,7 @@ jobs:
           node-version: '20'
 
       - name: Check worker syntax
-        run: node --check src/index.js
+        run: |
+          node --check otp-worker/src/index.js
+          node --check admin-mail-worker/src/index.js
+          node --check release-proxy-worker/src/index.js

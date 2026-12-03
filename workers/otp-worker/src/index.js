@@ -9,6 +9,7 @@ import {
   MAX_EXPORTS_PER_HOUR,
   base64DecodeBytes,
   base64EncodeBytes,
+  base64UrlEncodeBytes,
   buildExportEmail,
   buildExportJson,
   buildExportPackageZip,
@@ -112,15 +113,6 @@ let serviceAccountCache = null;
 let privateKeyCache = null;
 let accessTokenCache = null;
 let accessTokenExpiry = 0;
-
-function base64UrlEncodeBytes(bytes) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
 
 function readServiceAccount(env) {
   if (serviceAccountCache) return serviceAccountCache;

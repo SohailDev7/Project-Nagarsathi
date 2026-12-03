@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/citizen_location.dart';
 import '../utils/ward_lookup.dart';
@@ -35,6 +39,51 @@ class LocationService {
 
   /// How many places the landmark search offers at most.
   static const _maxSearchResults = 4;
+
+  /// Reverse geocoding is a network-heavy plugin call for a value that never
+  /// changes for a given spot, so results are kept per ~11 m square for a month.
+  static const _geocodeTtlMs = 30 * 24 * 60 * 60 * 1000;
+  static final Map<String, ({String? label, int? ward, String? municipality})>
+  _describeCache = {};
+  static final Map<String, String?> _labelCache = {};
+
+  static String _geocodeKey(double latitude, double longitude) =>
+      '${latitude.toStringAsFixed(4)},${longitude.toStringAsFixed(4)}';
+
+  static Future<String?> _readGeocode(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('geocode_$key');
+      if (raw == null) return null;
+      final cached = jsonDecode(raw);
+      if (cached is! Map) return null;
+      if (DateTime.now().millisecondsSinceEpoch -
+              (cached['at'] as num? ?? 0).toInt() >
+          _geocodeTtlMs) {
+        return null;
+      }
+      return jsonEncode(cached['value']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _writeGeocode(String key, Object? value) {
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'geocode_$key',
+          jsonEncode({
+            'at': DateTime.now().millisecondsSinceEpoch,
+            'value': value,
+          }),
+        );
+      } catch (_) {
+        // Best-effort disk cache; the memory copy still serves this session.
+      }
+    }());
+  }
 
   /// Looks places and landmarks up by name, the way a maps app does, so the
   /// citizen can find a spot without dragging the map across the city.
@@ -79,13 +128,25 @@ class LocationService {
   }
 
   Future<String?> _labelFor(double latitude, double longitude) async {
+    final key = _geocodeKey(latitude, longitude);
+    if (_labelCache.containsKey(key)) return _labelCache[key];
+    final stored = await _readGeocode('label_$key');
+    if (stored != null) {
+      final value = jsonDecode(stored);
+      final label = value is String ? value : null;
+      _labelCache[key] = label;
+      return label;
+    }
     try {
       final marks = await Geocoding().placemarkFromCoordinates(
         latitude,
         longitude,
       );
       if (marks.isEmpty) return null;
-      return _addressLabel(marks.first);
+      final label = _addressLabel(marks.first);
+      _labelCache[key] = label;
+      _writeGeocode('label_$key', label);
+      return label;
     } catch (_) {
       return null;
     }
@@ -218,6 +279,26 @@ class LocationService {
     double latitude,
     double longitude,
   ) async {
+    final key = _geocodeKey(latitude, longitude);
+    final hit = _describeCache[key];
+    if (hit != null) return hit;
+    final stored = await _readGeocode('describe_$key');
+    if (stored != null) {
+      try {
+        final decoded = jsonDecode(stored);
+        if (decoded is Map) {
+          final result = (
+            label: decoded['label'] as String?,
+            ward: (decoded['ward'] as num?)?.toInt(),
+            municipality: decoded['municipality'] as String?,
+          );
+          _describeCache[key] = result;
+          return result;
+        }
+      } catch (_) {
+        // Corrupt entry: fall through to the geocoder.
+      }
+    }
     try {
       final marks = await Geocoding().placemarkFromCoordinates(
         latitude,
@@ -229,7 +310,7 @@ class LocationService {
 
       final mark = marks.first;
       final label = _addressLabel(mark);
-      return (
+      final result = (
         label: label,
         ward:
             WardLookup.wardFrom([
@@ -248,6 +329,13 @@ class LocationService {
           mark.administrativeArea,
         ]),
       );
+      _describeCache[key] = result;
+      _writeGeocode('describe_$key', {
+        'label': result.label,
+        'ward': result.ward,
+        'municipality': result.municipality,
+      });
+      return result;
     } catch (_) {
       return (label: null, ward: null, municipality: null);
     }

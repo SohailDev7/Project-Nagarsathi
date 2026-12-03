@@ -284,7 +284,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
               shape: BoxShape.circle,
               border: Border.all(
                 color: Theme.of(context).brightness == Brightness.dark
-                    ? AppColors.primary.withValues(alpha: 0.35)
+                    ? tokens.accentText.withValues(alpha: 0.35)
                     : AppColors.primaryLight.withValues(alpha: 0.55),
                 width: 1.5,
               ),
@@ -502,7 +502,7 @@ class _StaffAvatarButton extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: isDark
-                            ? AppColors.primary
+                            ? tokens.accentText.withValues(alpha: 0.7)
                             : AppColors.primaryLight,
                         width: 2,
                       ),
@@ -595,21 +595,36 @@ class _WardHeroCard extends StatelessWidget {
     final strings = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    const actionFill = Color(0xFF163B2B);
+    // Midnight mode swaps the lime card for a low-glare moss plate so the
+    // ward hero stops glowing at night while keeping the light-mode identity.
+    final actionFill = isDark ? tokens.background : const Color(0xFF163B2B);
     final actionInk = isDark ? tokens.accentBright : const Color(0xFFA5F542);
+    final heroGradient = isDark
+        ? const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF223F26), Color(0xFF2C4C2E), Color(0xFF1B3620)],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF6AD90E), AppColors.primary, Color(0xFF4BB800)],
+          );
+    final heroHeading = isDark ? tokens.heading : AppColors.forest;
+    final heroBody = isDark
+        ? tokens.ink.withValues(alpha: 0.9)
+        : AppColors.forest.withValues(alpha: 0.9);
+    final badgeFill = isDark ? tokens.surface : AppColors.mint;
+    final badgeInk = isDark ? tokens.accentText : AppColors.forest;
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6AD90E), AppColors.primary, Color(0xFF4BB800)],
-        ),
+        gradient: heroGradient,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: isDark
-              ? AppColors.primaryLight.withValues(alpha: 0.35)
+              ? tokens.border
               : AppColors.primaryDark.withValues(alpha: 0.35),
           width: 1.2,
         ),
@@ -631,24 +646,20 @@ class _WardHeroCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.mint,
+                color: badgeFill,
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.engineering_rounded,
-                    size: 13,
-                    color: AppColors.forest,
-                  ),
+                  Icon(Icons.engineering_rounded, size: 13, color: badgeInk),
                   const SizedBox(width: 5),
                   Text(
                     strings.staffSignedInLabel,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w900,
-                      color: AppColors.forest,
+                      color: badgeInk,
                       letterSpacing: 1.0,
                     ),
                   ),
@@ -658,11 +669,11 @@ class _WardHeroCard extends StatelessWidget {
             const SizedBox(height: 13),
             Text(
               strings.staffWelcomeTitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 22.5,
                 height: 1.12,
                 fontWeight: FontWeight.w900,
-                color: AppColors.forest,
+                color: heroHeading,
                 letterSpacing: -0.7,
               ),
             ),
@@ -673,7 +684,7 @@ class _WardHeroCard extends StatelessWidget {
                 fontSize: 13,
                 height: 1.45,
                 fontWeight: FontWeight.w700,
-                color: AppColors.forest.withValues(alpha: 0.9),
+                color: heroBody,
               ),
             ),
             const SizedBox(height: 16),
@@ -1013,12 +1024,12 @@ class _QuickActionTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
           decoration: BoxDecoration(
             color: Color.alphaBlend(
-              tint.withValues(alpha: isDark ? 0.12 : 0.28),
+              tint.withValues(alpha: isDark ? 0.09 : 0.28),
               tokens.surface,
             ),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: tint.withValues(alpha: isDark ? 0.42 : 0.6),
+              color: tint.withValues(alpha: isDark ? 0.32 : 0.6),
               width: 1.2,
             ),
             boxShadow: [
@@ -1036,7 +1047,7 @@ class _QuickActionTile extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: tint.withValues(alpha: isDark ? 0.30 : 0.24),
+                  color: tint.withValues(alpha: 0.24),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(

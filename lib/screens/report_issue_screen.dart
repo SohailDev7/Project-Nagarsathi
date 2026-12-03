@@ -23,11 +23,9 @@ import '../widgets/ns_report_location_picker.dart';
 /// Guided three-step report wizard: category, photos & details, review & send.
 ///
 /// A report carries up to five photos and one short clip. Photos are downscaled
-/// before they are stored, so several attachments still fit comfortably in the
-/// saved draft. The draft is written to the device after every change, so an
-/// interrupted filing (a call, a dead connection, closing the app) resumes
-/// exactly where it stopped. A report that cannot be sent is queued on the
-/// phone instead of being lost.
+/// before they are stored. Nothing is drafted: leaving the screen discards the
+/// form, and a report that cannot be sent is queued on the phone instead of
+/// being lost.
 class ReportIssueScreen extends StatelessWidget {
   const ReportIssueScreen({
     super.key,
@@ -143,9 +141,9 @@ class _ReportIssueView extends StatelessWidget {
                 _PhotoSourceTile(
                   icon: Icons.photo_library_rounded,
                   label: strings.reportChoosePhotos,
-                  onTap: () => Navigator.of(
-                    sheetContext,
-                  ).pop(_MediaAction.galleryPhotos),
+                  onTap: () =>
+                      Navigator.of(sheetContext)
+                          .pop(_MediaAction.galleryPhotos),
                 ),
                 const SizedBox(height: 10),
               ],
@@ -172,7 +170,8 @@ class _ReportIssueView extends StatelessWidget {
     if (action == null || !context.mounted) return;
 
     final isVideo =
-        action == _MediaAction.cameraVideo || action == _MediaAction.galleryVideo;
+        action == _MediaAction.cameraVideo ||
+        action == _MediaAction.galleryVideo;
     final status = await switch (action) {
       _MediaAction.cameraPhoto => vm.pickPhotos(ImageSource.camera),
       _MediaAction.galleryPhotos => vm.pickPhotos(ImageSource.gallery),
@@ -274,9 +273,7 @@ class _ReportIssueView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
       child: Row(
         children: [
-          NsBackButton(
-            onPressed: () => Navigator.of(context).pop(done),
-          ),
+          NsBackButton(onPressed: () => Navigator.of(context).pop(done)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -343,18 +340,6 @@ class _ReportIssueView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (vm.restored) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: NsChip(
-              label: strings.reportDraftRestored,
-              tone: NsChipTone.sky,
-              icon: Icons.restore_rounded,
-              compact: true,
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
         _buildStepRail(strings, vm),
         const SizedBox(height: 22),
         AnimatedSwitcher(
@@ -370,28 +355,6 @@ class _ReportIssueView extends StatelessWidget {
             },
           ),
         ),
-        if (vm.step > 0) ...[
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.cloud_done_outlined,
-                size: 13,
-                color: NsColors.of(context).muted,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                strings.reportDraftSaved,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: NsColors.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -424,18 +387,6 @@ class _ReportIssueView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (vm.restored) ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: NsChip(
-                    label: strings.reportDraftRestored,
-                    tone: NsChipTone.sky,
-                    icon: Icons.restore_rounded,
-                    compact: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
               _buildStepRail(strings, vm),
               const SizedBox(height: 14),
               Expanded(child: _buildLocationStep(context, strings, vm)),
@@ -632,9 +583,7 @@ class _ReportIssueView extends StatelessWidget {
             const SizedBox(width: 5),
             Expanded(
               child: Text(
-                address.isNotEmpty
-                    ? address
-                    : strings.reportLocationPickerHelp,
+                address.isNotEmpty ? address : strings.reportLocationPickerHelp,
                 key: const Key('report-location-address'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -863,7 +812,7 @@ class _ReportIssueView extends StatelessWidget {
                       ? Icons.send_rounded
                       : Icons.arrow_forward_rounded,
                   isLoading: vm.submitting,
-                                      onPressed: canAct
+                  onPressed: canAct
                       ? (onReview
                             ? () => _submit(context, vm)
                             : () => _continue(vm))
@@ -877,6 +826,7 @@ class _ReportIssueView extends StatelessWidget {
     );
   }
 }
+
 class _StepRail extends StatelessWidget {
   const _StepRail({required this.current, required this.labels});
 
@@ -1395,11 +1345,7 @@ class _ReviewCard extends StatelessWidget {
                   ),
                 ),
               ),
-              _ReviewEditButton(
-                key: editKey,
-                label: editLabel,
-                onTap: onEdit,
-              ),
+              _ReviewEditButton(key: editKey, label: editLabel, onTap: onEdit),
             ],
           ),
           const SizedBox(height: 10),
@@ -1525,9 +1471,7 @@ class _ReviewMediaStrip extends StatelessWidget {
                     )
                   : Image.memory(
                       bytes,
-                      key: index == 0
-                          ? const Key('report-review-photo')
-                          : null,
+                      key: index == 0 ? const Key('report-review-photo') : null,
                       width: 64,
                       height: 64,
                       fit: BoxFit.cover,
@@ -1542,11 +1486,7 @@ class _ReviewMediaStrip extends StatelessWidget {
 
 /// Plain-language disclosure of what happens to the report and its media.
 class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote({
-    super.key,
-    required this.title,
-    required this.note,
-  });
+  const _PrivacyNote({super.key, required this.title, required this.note});
 
   final String title;
   final String note;
@@ -1733,6 +1673,7 @@ class _TrackingCard extends StatelessWidget {
     );
   }
 }
+
 /// Animated confirmation: a check that springs in, a confetti burst, the
 /// tracking code, and the privacy reminder.
 class _SuccessPanel extends StatefulWidget {

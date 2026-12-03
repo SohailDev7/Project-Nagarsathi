@@ -39,6 +39,7 @@ class MapScreen extends StatelessWidget {
     this.locationService = const LocationService(),
     this.onOpenFeed,
     this.onOpenProfile,
+    this.showBottomNav = true,
   });
 
   final AuthService authService;
@@ -57,6 +58,10 @@ class MapScreen extends StatelessWidget {
   /// which owns the profile route and its callbacks.
   final VoidCallback? onOpenProfile;
 
+  /// False when the screen is hosted inside the persistent tab shell, which
+  /// owns the single bottom navigation bar.
+  final bool showBottomNav;
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<MapViewModel>(
@@ -68,16 +73,22 @@ class MapScreen extends StatelessWidget {
       child: _MapView(
         onOpenFeed: onOpenFeed,
         onOpenProfile: onOpenProfile,
+        showBottomNav: showBottomNav,
       ),
     );
   }
 }
 
 class _MapView extends StatefulWidget {
-  const _MapView({this.onOpenFeed, this.onOpenProfile});
+  const _MapView({
+    this.onOpenFeed,
+    this.onOpenProfile,
+    this.showBottomNav = true,
+  });
 
   final VoidCallback? onOpenFeed;
   final VoidCallback? onOpenProfile;
+  final bool showBottomNav;
 
   @override
   State<_MapView> createState() => _MapViewState();
@@ -156,9 +167,7 @@ class _MapViewState extends State<_MapView> {
       return;
     }
 
-    final box = bboxOfPolygons([
-      for (final zone in vm.zones) ...zone.polygons,
-    ]);
+    final box = bboxOfPolygons([for (final zone in vm.zones) ...zone.polygons]);
     controller.moveCamera(
       _cameraForBounds(
         box,
@@ -394,11 +403,10 @@ class _MapViewState extends State<_MapView> {
 
     return Scaffold(
       // The floating nav sits over the map, so it runs to the edges.
-      extendBody: true,
-      bottomNavigationBar: NsBottomNav(
-        activeIndex: 2,
-        onSelect: _onNavSelected,
-      ),
+      extendBody: widget.showBottomNav,
+      bottomNavigationBar: widget.showBottomNav
+          ? NsBottomNav(activeIndex: 2, onSelect: _onNavSelected)
+          : null,
       body: Stack(
         children: [
           Positioned.fill(
@@ -614,6 +622,7 @@ class _MapViewState extends State<_MapView> {
     );
   }
 }
+
 class _WardPill extends StatelessWidget {
   const _WardPill({
     required this.label,

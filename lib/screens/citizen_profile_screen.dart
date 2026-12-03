@@ -43,6 +43,7 @@ class CitizenProfileScreen extends StatelessWidget {
     this.onOpenAccountMenu,
     this.onOpenFeed,
     this.onProfileChanged,
+    this.showBottomNav = true,
   });
 
   final AuthService authService;
@@ -59,6 +60,10 @@ class CitizenProfileScreen extends StatelessWidget {
   /// Called with the new display name after a successful edit.
   final ValueChanged<String>? onProfileChanged;
 
+  /// False when the screen is hosted inside the persistent tab shell, which
+  /// owns the single bottom navigation bar.
+  final bool showBottomNav;
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<CitizenProfileViewModel>(
@@ -71,6 +76,7 @@ class CitizenProfileScreen extends StatelessWidget {
         onOpenAccountMenu: onOpenAccountMenu,
         onOpenFeed: onOpenFeed,
         onProfileChanged: onProfileChanged,
+        showBottomNav: showBottomNav,
       ),
     );
   }
@@ -82,12 +88,14 @@ class _CitizenProfileView extends StatelessWidget {
     this.onOpenAccountMenu,
     this.onOpenFeed,
     this.onProfileChanged,
+    this.showBottomNav = true,
   });
 
   final AuthService authService;
   final VoidCallback? onOpenAccountMenu;
   final VoidCallback? onOpenFeed;
   final ValueChanged<String>? onProfileChanged;
+  final bool showBottomNav;
 
   /// Opens the edit form for a report the ward has not accepted yet.
   Future<void> _editReport(
@@ -117,14 +125,11 @@ class _CitizenProfileView extends StatelessWidget {
 
     final status = await vm.withdraw(report);
     if (!context.mounted) return;
-    _showReportMessage(
-      context,
-      switch (status) {
-        ProfileWithdrawStatus.withdrew => context.l10n.reportWithdrawn,
-        ProfileWithdrawStatus.locked => context.l10n.reportLockedHint,
-        ProfileWithdrawStatus.failed => context.l10n.reportWithdrawFailed,
-      },
-    );
+    _showReportMessage(context, switch (status) {
+      ProfileWithdrawStatus.withdrew => context.l10n.reportWithdrawn,
+      ProfileWithdrawStatus.locked => context.l10n.reportLockedHint,
+      ProfileWithdrawStatus.failed => context.l10n.reportWithdrawFailed,
+    });
   }
 
   void _showReportMessage(BuildContext context, String message) {
@@ -228,9 +233,8 @@ class _CitizenProfileView extends StatelessWidget {
       openFeed();
       return;
     }
-    await Navigator.of(
-      context,
-    ).pushReplacement(NsPageRoute<void>(builder: (_) => const FeedScreen()));
+    await Navigator.of(context)
+        .pushReplacement(NsPageRoute<void>(builder: (_) => const FeedScreen()));
   }
 
   Future<void> _openMap(BuildContext context) async {
@@ -248,9 +252,8 @@ class _CitizenProfileView extends StatelessWidget {
     CitizenProfileViewModel vm,
   ) async {
     HapticFeedback.selectionClick();
-    await Navigator.of(
-      context,
-    ).push(NsPageRoute<void>(builder: (_) => const OfflineReportsScreen()));
+    await Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const OfflineReportsScreen()));
     if (!context.mounted) return;
     unawaited(vm.loadReports());
   }
@@ -274,10 +277,12 @@ class _CitizenProfileView extends StatelessWidget {
     final vm = context.watch<CitizenProfileViewModel>();
 
     return Scaffold(
-      bottomNavigationBar: NsBottomNav(
-        activeIndex: 3,
-        onSelect: (index) => _onNavSelected(context, index),
-      ),
+      bottomNavigationBar: showBottomNav
+          ? NsBottomNav(
+              activeIndex: 3,
+              onSelect: (index) => _onNavSelected(context, index),
+            )
+          : null,
       body: NsBackground(
         ambientGlow: true,
         child: SafeArea(
@@ -311,8 +316,7 @@ class _CitizenProfileView extends StatelessWidget {
                                 label: strings.editProfile,
                                 icon: Icons.edit_rounded,
                                 height: 46,
-                                onPressed: () =>
-                                    _openEditProfile(context, vm),
+                                onPressed: () => _openEditProfile(context, vm),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -636,9 +640,7 @@ class _CitizenProfileView extends StatelessWidget {
           _PreferenceTile(
             icon: Icons.location_on_rounded,
             title: 'Home ward',
-            value: ward == null
-                ? 'Not set yet'
-                : '$municipality · Ward $ward',
+            value: ward == null ? 'Not set yet' : '$municipality · Ward $ward',
             onTap: () => _changeWard(context, vm),
           ),
           Divider(height: 1, color: tokens.hairline),
@@ -655,6 +657,7 @@ class _CitizenProfileView extends StatelessWidget {
     );
   }
 }
+
 class _AvatarButton extends StatelessWidget {
   const _AvatarButton({
     required this.profile,
@@ -837,11 +840,7 @@ class _PreferenceTile extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: tokens.muted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
             ],
           ),
         ),
@@ -1135,7 +1134,9 @@ class _ReportActivityCard extends StatelessWidget {
                     if (report.wasEdited && report.updatedAt != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        strings.reportEditedNote(_formatDate(report.updatedAt!)),
+                        strings.reportEditedNote(
+                          _formatDate(report.updatedAt!),
+                        ),
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,

@@ -39,7 +39,7 @@ class NsAuthPreferencePills extends StatelessWidget {
 
     final bgColor = onDarkHeader
         ? (isDark
-              ? const Color(0xFF081610).withValues(alpha: 0.78)
+              ? tokens.background.withValues(alpha: 0.78)
               : const Color(0xFF0C4225).withValues(alpha: 0.78))
         : (isDark
               ? Colors.white.withValues(alpha: 0.11)
@@ -51,7 +51,7 @@ class NsAuthPreferencePills extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.22)
         : tokens.hairline;
     final labelColor = darkChrome ? Colors.white : tokens.heading;
-    final iconColor = darkChrome ? AppColors.primaryLight : tokens.accentText;
+    final iconColor = darkChrome ? tokens.accentBright : tokens.accentText;
 
     final content = Container(
       padding: const EdgeInsets.all(2.5),
@@ -131,7 +131,7 @@ class NsAuthPreferencePills extends StatelessWidget {
                     key: ValueKey(isDark),
                     size: 15.5,
                     color: isDark
-                        ? AppColors.sun
+                        ? Theme.of(context).colorScheme.secondary
                         : (onDarkHeader ? Colors.white : tokens.heading),
                   ),
                 ),
@@ -207,9 +207,9 @@ class NsSocialAuthRow extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final busy = googleLoading || facebookLoading;
 
-    final fbTint = isDark ? const Color(0xFF172941) : const Color(0xFF9BC3FF);
-    final fbBorder = isDark ? const Color(0xFF28466E) : const Color(0xFF5D96ED);
-    final fbInk = isDark ? const Color(0xFF84B8FF) : const Color(0xFF0A357A);
+    final fbTint = isDark ? const Color(0xFF1C2836) : const Color(0xFF9BC3FF);
+    final fbBorder = isDark ? const Color(0xFF33465C) : const Color(0xFF5D96ED);
+    final fbInk = isDark ? const Color(0xFF9CC0E8) : const Color(0xFF0A357A);
 
     return Row(
       children: [

@@ -68,7 +68,6 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _showErrors = false;
   bool _submitting = false;
   ReportOutcome? _outcome;
-  Timer? _saveTimer;
   bool _disposed = false;
 
   /// True while the address label is a landmark the citizen searched for, so
@@ -122,11 +121,43 @@ class ReportIssueViewModel extends ChangeNotifier {
     return '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}';
   }
 
-  /// Loads the saved draft (or starts a fresh one) and routes a GPS spot.
+  /// Opens the wizard and routes a GPS spot.
+  ///
+  /// Reports are not drafted: nothing is written while the form is open, so
+  /// leaving or closing the screen discards whatever was typed. A draft left
+  /// on the device by an older build opens once and is then removed.
   void start() {
     unawaited(_loadDraft());
     CategoryService.instance.ensureLoaded();
     unawaited(_resolveZone());
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await _service.loadDraft();
+    if (_disposed) return;
+
+    if (draft != null && !draft.isEmpty) {
+      _category = draft.category ?? initialCategory;
+      description.text = draft.description;
+      _media = List<ReportMedia>.of(draft.media);
+      _ward = draft.ward ?? ward;
+      _municipality = draft.municipality ?? municipality;
+      _addressLabel = draft.locationLabel;
+      _latitude = draft.latitude ?? latitude;
+      _longitude = draft.longitude ?? longitude;
+      _locationSource = draft.locationSource;
+      _restored = true;
+      _step = draft.resumeStep;
+      _loaded = true;
+      // Consume it: the stored copy must not survive another visit.
+      unawaited(_service.clearDraft());
+      notifyListeners();
+      return;
+    }
+
+    _step = initialCategory == null ? 0 : 1;
+    _loaded = true;
+    notifyListeners();
   }
 
   /// Uses the activated ward boundaries to route the report, so a report filed
@@ -149,32 +180,6 @@ class ReportIssueViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadDraft() async {
-    final draft = await _service.loadDraft();
-    if (_disposed) return;
-
-    if (draft != null && !draft.isEmpty) {
-      _category = draft.category ?? initialCategory;
-      description.text = draft.description;
-      _media = List<ReportMedia>.of(draft.media);
-      _ward = draft.ward ?? ward;
-      _municipality = draft.municipality ?? municipality;
-      _addressLabel = draft.locationLabel;
-      _latitude = draft.latitude ?? latitude;
-      _longitude = draft.longitude ?? longitude;
-      _locationSource = draft.locationSource;
-      _restored = true;
-      _step = draft.resumeStep;
-      _loaded = true;
-      notifyListeners();
-      return;
-    }
-
-    _step = initialCategory == null ? 0 : 1;
-    _loaded = true;
-    notifyListeners();
-  }
-
   ReportDraft _snapshot({int? step}) => ReportDraft(
     category: _category,
     description: description.text,
@@ -191,21 +196,6 @@ class ReportIssueViewModel extends ChangeNotifier {
   void _onDescriptionChanged() {
     if (_disposed) return;
     notifyListeners();
-    _saveDraftSoon();
-  }
-
-  void _saveDraftSoon() {
-    if (_outcome != null) return;
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 400), () {
-      if (_outcome != null) return;
-      unawaited(_service.saveDraft(_snapshot()));
-    });
-  }
-
-  void _saveDraftNow() {
-    _saveTimer?.cancel();
-    unawaited(_service.saveDraft(_snapshot()));
   }
 
   void selectCategory(IssueCategory category) {
@@ -215,7 +205,6 @@ class ReportIssueViewModel extends ChangeNotifier {
     _returnToReview = false;
     _showErrors = false;
     notifyListeners();
-    _saveDraftNow();
   }
 
   /// Jumps back to the step behind an inline review "Edit" button and remembers
@@ -225,14 +214,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     _showErrors = false;
     _returnToReview = true;
     notifyListeners();
-    _saveDraftNow();
   }
 
   void goToStep(int step) {
     _step = step;
     _showErrors = false;
     notifyListeners();
-    _saveDraftNow();
   }
 
   /// Moves back one step. Returns false at the first step, where the view
@@ -264,8 +251,6 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Sends the report. Returns false when it could not be filed.
   Future<bool> submit() async {
     if (!canSubmit || _submitting) return false;
-    // A pending debounce must not write the draft back after it is cleared.
-    _saveTimer?.cancel();
     _submitting = true;
     _showErrors = true;
     notifyListeners();
@@ -297,7 +282,6 @@ class ReportIssueViewModel extends ChangeNotifier {
     // A new spot means a new place: the label follows the pin again.
     _labelFromSearch = false;
     notifyListeners();
-    _saveDraftSoon();
     unawaited(_describeSpot(spot.latitude, spot.longitude));
   }
 
@@ -308,7 +292,6 @@ class ReportIssueViewModel extends ChangeNotifier {
     _addressLabel = value;
     _labelFromSearch = true;
     notifyListeners();
-    _saveDraftSoon();
   }
 
   /// Reverse geocodes the pinned spot, falling back to the published ward
@@ -347,7 +330,6 @@ class ReportIssueViewModel extends ChangeNotifier {
       _municipality = resolvedMunicipality;
     }
     notifyListeners();
-    _saveDraftSoon();
   }
 
   Future<MediaPickStatus> pickPhotos(ImageSource source) async {
@@ -397,7 +379,6 @@ class ReportIssueViewModel extends ChangeNotifier {
       _media = [..._media, ...added];
       _showErrors = false;
       notifyListeners();
-      _saveDraftNow();
 
       if (skipped) return MediaPickStatus.photoTooLarge;
       if (picked.length > remaining) return MediaPickStatus.photoLimit;
@@ -435,7 +416,6 @@ class ReportIssueViewModel extends ChangeNotifier {
       ];
       _showErrors = false;
       notifyListeners();
-      _saveDraftNow();
       return MediaPickStatus.added;
     } catch (_) {
       return MediaPickStatus.failed;
@@ -446,17 +426,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     if (index < 0 || index >= _media.length) return;
     _media = [..._media]..removeAt(index);
     notifyListeners();
-    _saveDraftNow();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _saveTimer?.cancel();
     description.removeListener(_onDescriptionChanged);
-    if (_outcome == null && _loaded) {
-      unawaited(_service.saveDraft(_snapshot()));
-    }
     description.dispose();
     super.dispose();
   }
