@@ -35,6 +35,7 @@ class FeedScreen extends StatelessWidget {
     this.reportService,
     this.onOpenMap,
     this.onOpenProfile,
+    this.showBottomNav = true,
   });
 
   /// Overridable for widget tests.
@@ -44,6 +45,10 @@ class FeedScreen extends StatelessWidget {
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenProfile;
 
+  /// False when the screen is hosted inside the persistent tab shell, which
+  /// owns the single bottom navigation bar.
+  final bool showBottomNav;
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<FeedViewModel>(
@@ -51,16 +56,22 @@ class FeedScreen extends StatelessWidget {
       child: _FeedView(
         onOpenMap: onOpenMap,
         onOpenProfile: onOpenProfile,
+        showBottomNav: showBottomNav,
       ),
     );
   }
 }
 
 class _FeedView extends StatefulWidget {
-  const _FeedView({this.onOpenMap, this.onOpenProfile});
+  const _FeedView({
+    this.onOpenMap,
+    this.onOpenProfile,
+    this.showBottomNav = true,
+  });
 
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenProfile;
+  final bool showBottomNav;
 
   @override
   State<_FeedView> createState() => _FeedViewState();
@@ -129,10 +140,7 @@ class _FeedViewState extends State<_FeedView> {
     }
   }
 
-  Future<void> _withdrawReport(
-    FeedViewModel vm,
-    SubmittedReport report,
-  ) async {
+  Future<void> _withdrawReport(FeedViewModel vm, SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final confirmed = await showReportWithdrawSheet(context, report);
     if (confirmed != true || !mounted) return;
@@ -194,10 +202,8 @@ class _FeedViewState extends State<_FeedView> {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _FeedPhotoViewerScreen(
-          photoUrls: urls,
-          initialIndex: initialIndex,
-        ),
+        builder: (_) =>
+            _FeedPhotoViewerScreen(photoUrls: urls, initialIndex: initialIndex),
       ),
     );
   }
@@ -260,10 +266,9 @@ class _FeedViewState extends State<_FeedView> {
         final filtered = vm.filteredReports(profile);
 
         return Scaffold(
-          bottomNavigationBar: NsBottomNav(
-            activeIndex: 1,
-            onSelect: _onNavSelected,
-          ),
+          bottomNavigationBar: widget.showBottomNav
+              ? NsBottomNav(activeIndex: 1, onSelect: _onNavSelected)
+              : null,
           body: NsBackground(
             ambientGlow: true,
             child: SafeArea(
@@ -337,8 +342,7 @@ class _FeedViewState extends State<_FeedView> {
                                   ),
                                   IconButton(
                                     tooltip: strings.retry,
-                                    onPressed: () =>
-                                        vm.load(showSpinner: true),
+                                    onPressed: () => vm.load(showSpinner: true),
                                     icon: Icon(
                                       Icons.refresh_rounded,
                                       color: tokens.heading,
@@ -400,34 +404,27 @@ class _FeedViewState extends State<_FeedView> {
                                       ? profile
                                       : null,
                                   busy: vm.busyReportId == filtered[i].id,
-                                  onTap: () => _openDetail(
-                                    vm,
-                                    filtered[i],
-                                    profile,
-                                  ),
+                                  onTap: () =>
+                                      _openDetail(vm, filtered[i], profile),
                                   onOpenPhoto: (index) => _openLightbox(
                                     filtered[i].photoUrls,
                                     index,
                                   ),
-                                  onShare: () =>
-                                      _shareReport(vm, filtered[i]),
+                                  onShare: () => _shareReport(vm, filtered[i]),
                                   onEdit: () => _editReport(vm, filtered[i]),
                                   onWithdraw: () =>
                                       _withdrawReport(vm, filtered[i]),
-                                  onMore: () => _openDetail(
-                                    vm,
-                                    filtered[i],
-                                    profile,
-                                  ),
+                                  onMore: () =>
+                                      _openDetail(vm, filtered[i], profile),
                                   liked: filtered[i].isLikedBy(
                                     vm.currentUserId,
                                   ),
                                   likeCount: filtered[i].likeCount,
-                                  commentCount:
-                                      vm.previewFor(filtered[i].id).count,
+                                  commentCount: vm
+                                      .previewFor(filtered[i].id)
+                                      .count,
                                   commentPreview: vm.previewFor(filtered[i].id),
-                                  onLike: () =>
-                                      _toggleLike(vm, filtered[i]),
+                                  onLike: () => _toggleLike(vm, filtered[i]),
                                   onComment: () =>
                                       _openComments(vm, filtered[i], profile),
                                 ),
@@ -554,7 +551,9 @@ _AuthorResolved _resolveAuthor(
   AppStrings strings,
 ) {
   final name =
-      (isMine && liveProfile != null && liveProfile.displayName.trim().isNotEmpty
+      (isMine &&
+              liveProfile != null &&
+              liveProfile.displayName.trim().isNotEmpty
           ? liveProfile.displayName.trim()
           : report.authorName?.trim()) ??
       '';
@@ -614,10 +613,7 @@ CitizenAvatarColor _deterministicColor(String seed) {
 }
 
 class _AuthorAvatarRing extends StatelessWidget {
-  const _AuthorAvatarRing({
-    required this.author,
-    this.size = 38,
-  });
+  const _AuthorAvatarRing({required this.author, this.size = 38});
 
   final _AuthorResolved author;
   final double size;
@@ -712,18 +708,15 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
       if (_ratioCache.containsKey(url) || url.trim().isEmpty) continue;
       final stream = NetworkImage(url).resolve(ImageConfiguration.empty);
       late final ImageStreamListener listener;
-      listener = ImageStreamListener(
-        (info, _) {
-          final width = info.image.width.toDouble();
-          final height = info.image.height.toDouble();
-          if (width > 0 && height > 0) {
-            _ratioCache[url] = (width / height).clamp(_minRatio, _maxRatio);
-            if (mounted) setState(() {});
-          }
-          stream.removeListener(listener);
-        },
-        onError: (_, _) => stream.removeListener(listener),
-      );
+      listener = ImageStreamListener((info, _) {
+        final width = info.image.width.toDouble();
+        final height = info.image.height.toDouble();
+        if (width > 0 && height > 0) {
+          _ratioCache[url] = (width / height).clamp(_minRatio, _maxRatio);
+          if (mounted) setState(() {});
+        }
+        stream.removeListener(listener);
+      }, onError: (_, _) => stream.removeListener(listener));
       stream.addListener(listener);
       _subscriptions.add((stream, listener));
     }
@@ -731,7 +724,8 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
 
   double get _activeAspectRatio {
     if (widget.photoUrls.isEmpty) return 4 / 3;
-    final currentUrl = widget.photoUrls[_photoIndex.clamp(0, widget.photoUrls.length - 1)];
+    final currentUrl =
+        widget.photoUrls[_photoIndex.clamp(0, widget.photoUrls.length - 1)];
     return _ratioCache[currentUrl] ?? 4 / 3;
   }
 
@@ -739,7 +733,7 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backdrop = isDark ? const Color(0xFF0E1411) : tokens.surfaceSoft;
+    final backdrop = isDark ? tokens.background : tokens.surfaceSoft;
 
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
@@ -755,8 +749,7 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
               children: [
                 PageView.builder(
                   itemCount: widget.photoUrls.length,
-                  onPageChanged: (index) =>
-                      setState(() => _photoIndex = index),
+                  onPageChanged: (index) => setState(() => _photoIndex = index),
                   itemBuilder: (_, index) => GestureDetector(
                     onTap: () => widget.onTapPhoto(index),
                     child: Image.network(
@@ -900,7 +893,10 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
       widget.liveProfile,
       strings,
     );
-    final (statusLabel, statusTone) = _reportStatusStyle(report.status, strings);
+    final (statusLabel, statusTone) = _reportStatusStyle(
+      report.status,
+      strings,
+    );
     final place = report.locationLabel ?? report.coordinates;
     final subLocation = place;
 
@@ -1342,9 +1338,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
     if (text.isEmpty || _sending) return;
     final uid = widget.commentService.currentUserId;
     if (uid == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.feedCommentFailed)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.feedCommentFailed)));
       return;
     }
     setState(() => _sending = true);
@@ -1363,15 +1359,14 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       widget.onCommentAdded();
     } on CommentException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.feedCommentFailed)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.feedCommentFailed)));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1441,8 +1436,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text.rich(
                                     TextSpan(
@@ -1485,8 +1479,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                 visualDensity: VisualDensity.compact,
                                 tooltip: strings.feedDeleteComment,
                                 onPressed: () async {
-                                  final messenger =
-                                      ScaffoldMessenger.of(context);
+                                  final messenger = ScaffoldMessenger.of(
+                                    context,
+                                  );
                                   try {
                                     await widget.commentService.delete(
                                       widget.report.id,
@@ -1545,14 +1540,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Icon(
-                            Icons.send_rounded,
-                            color: AppColors.primary,
-                          ),
+                        : Icon(Icons.send_rounded, color: AppColors.primary),
                   ),
                 ],
               ),
@@ -1707,7 +1697,10 @@ class _FeedDetailSheet extends StatelessWidget {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
     final author = _resolveAuthor(report, isMine, liveProfile, strings);
-    final (statusLabel, statusTone) = _reportStatusStyle(report.status, strings);
+    final (statusLabel, statusTone) = _reportStatusStyle(
+      report.status,
+      strings,
+    );
     final place = report.locationLabel ?? report.coordinates;
 
     return SafeArea(
@@ -1769,11 +1762,7 @@ class _FeedDetailSheet extends StatelessWidget {
             const SizedBox(height: 14),
             Row(
               children: [
-                Icon(
-                  report.category.icon,
-                  size: 16,
-                  color: tokens.accentText,
-                ),
+                Icon(report.category.icon, size: 16, color: tokens.accentText),
                 const SizedBox(width: 6),
                 Text(
                   report.category.label(strings),

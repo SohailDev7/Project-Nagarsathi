@@ -519,14 +519,8 @@ abstract class AppStrings {
   String get citizenBadge;
   String get appTagline;
 
-  // ── Citizen feed demo ─────────────────────────────────────────────────────
+  // ── Citizen home feed ─────────────────────────────────────────────────────
   List<String> get homeTips;
-  String get reportOverflowBin;
-  String get reportOverflowBinMeta;
-  String get reportPotholeTitle;
-  String get reportPotholeMeta;
-  String get reportStreetlightTitle;
-  String get reportStreetlightMeta;
   String get statusInProgress;
   String get statusReported;
   String get statusResolved;
@@ -1674,18 +1668,6 @@ class EnglishStrings extends AppStrings {
     'Streetlight out? Garbage piling up? Tell me.',
     'Your ward gets better every time you report.',
   ];
-  @override
-  String get reportOverflowBin => 'Overflowing bin near the chowk';
-  @override
-  String get reportOverflowBinMeta => 'Baneshwor · 2h ago';
-  @override
-  String get reportPotholeTitle => 'Pothole on the main road';
-  @override
-  String get reportPotholeMeta => 'Maitighar · Yesterday';
-  @override
-  String get reportStreetlightTitle => 'Streetlight out on the lane';
-  @override
-  String get reportStreetlightMeta => 'Ward 12 · 2 days ago';
   @override
   String get statusInProgress => 'In progress';
   @override
@@ -2950,8 +2932,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get feedCommentSend => 'पठाउनुहोस्';
   @override
-  String get feedCommentFailed =>
-      'टिप्पणी पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
+  String get feedCommentFailed => 'टिप्पणी पठाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
   @override
   String get feedCommentDeleted => 'टिप्पणी हटाइयो';
   @override
@@ -3112,18 +3093,6 @@ class NepaliStrings extends AppStrings {
     'सडक बत्ती बन्द? फोहोर जम्मा हुँदै? मलाई भन्नुहोस्।',
     'तपाईंले रिपोर्ट गर्दा तपाईंको वडा अझ राम्रो बन्छ।',
   ];
-  @override
-  String get reportOverflowBin => 'चोकमा फोहोर भरिएको डस्टबिन';
-  @override
-  String get reportOverflowBinMeta => 'बानेश्वर · २ घण्टा अघि';
-  @override
-  String get reportPotholeTitle => 'मुख्य सडकमा खाल्डो';
-  @override
-  String get reportPotholeMeta => 'माइतीघर · हिजो';
-  @override
-  String get reportStreetlightTitle => 'गल्लीको सडक बत्ती बन्द';
-  @override
-  String get reportStreetlightMeta => 'वडा १२ · २ दिन अघि';
   @override
   String get statusInProgress => 'कार्य भइरहेको';
   @override

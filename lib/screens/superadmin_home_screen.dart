@@ -106,22 +106,21 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
 
   void _openWardZones() {
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const WardZoneManagementScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const WardZoneManagementScreen()));
   }
 
   void _openCategories() {
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()));
   }
 
   void _openSettings() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const SettingsScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
   Future<void> _signOut(SuperAdminHomeViewModel vm) async {
@@ -429,10 +428,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     );
   }
 
-  Widget _buildTopBar(
-    BuildContext context,
-    SuperAdminHomeViewModel vm,
-  ) {
+  Widget _buildTopBar(BuildContext context, SuperAdminHomeViewModel vm) {
     final tokens = NsColors.of(context);
 
     return Row(
@@ -482,6 +478,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     );
   }
 }
+
 class _ConsoleHeader extends StatelessWidget {
   const _ConsoleHeader({
     required this.identifier,
@@ -502,7 +499,10 @@ class _ConsoleHeader extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDark ? tokens.surface : AppColors.forest,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: AppColors.forestSoft, width: 2),
+        border: Border.all(
+          color: isDark ? tokens.border : AppColors.forestSoft,
+          width: 2,
+        ),
         boxShadow: [
           BoxShadow(
             color: isDark
@@ -540,10 +540,14 @@ class _ConsoleHeader extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.2),
+                    color: isDark
+                        ? tokens.accentText.withValues(alpha: 0.14)
+                        : AppColors.primary.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.55),
+                      color: isDark
+                          ? tokens.accentText.withValues(alpha: 0.4)
+                          : AppColors.primary.withValues(alpha: 0.55),
                       width: 1.4,
                     ),
                   ),
@@ -647,7 +651,7 @@ class _ConsoleHeader extends StatelessWidget {
                   onTap: onOpenOfficers,
                   color: isDark ? tokens.mint : AppColors.primary,
                   borderColor: isDark
-                      ? AppColors.primary.withValues(alpha: 0.6)
+                      ? tokens.accentText.withValues(alpha: 0.45)
                       : AppColors.primaryLight,
                   shadowColor: isDark
                       ? Colors.black.withValues(alpha: 0.4)

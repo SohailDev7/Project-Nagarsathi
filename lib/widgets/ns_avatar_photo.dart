@@ -124,8 +124,8 @@ class AvatarCropPage extends StatefulWidget {
 }
 
 class _AvatarCropPageState extends State<AvatarCropPage> {
-  static const _pageColor = Color(0xFF081D13);
-  static const _panelColor = Color(0xFF0F2C1E);
+  static const _pageColor = Color(0xFF0F1613);
+  static const _panelColor = Color(0xFF1A2420);
 
   final _cropController = CropController();
   final AvatarCropViewModel _viewModel = AvatarCropViewModel();
@@ -204,7 +204,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
                     interactive: true,
                     fixCropRect: true,
                     baseColor: _pageColor,
-                    maskColor: const Color(0xB3081D13),
+                    maskColor: const Color(0xB30F1613),
                     filterQuality: FilterQuality.high,
                     scrollZoomSensitivity: 0.02,
                     cornerDotBuilder: (_, _) => const SizedBox.shrink(),

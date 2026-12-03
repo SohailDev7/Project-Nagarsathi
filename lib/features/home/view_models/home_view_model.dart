@@ -9,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../models/app_update.dart';
 import '../../../models/citizen_avatar.dart';
 import '../../../models/citizen_location.dart';
+import '../../../models/civic_report.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/profile_service.dart';
 import '../../../services/report_service.dart';
 import '../../../services/session_service.dart';
 import '../../../services/update_service.dart';
@@ -100,6 +102,8 @@ class HomeViewModel extends ChangeNotifier {
   bool _checkingForUpdate = false;
   bool _rememberAnsweredInProfile = false;
   bool _rememberFromProfile = false;
+  bool _reportsLoading = true;
+  List<SubmittedReport> _reports = const [];
   bool _disposed = false;
 
   String? get name => _name;
@@ -111,6 +115,17 @@ class HomeViewModel extends ChangeNotifier {
   bool get checkingForUpdate => _checkingForUpdate;
   bool get rememberAnsweredInProfile => _rememberAnsweredInProfile;
   bool get rememberFromProfile => _rememberFromProfile;
+  bool get reportsLoading => _reportsLoading;
+
+  /// The real community reports shown on the home page. Empty while the first
+  /// page is loading or when the ward has no reports yet.
+  List<SubmittedReport> reportsForWard(int? ward) {
+    if (ward == null) return _reports;
+    return [
+      for (final report in _reports)
+        if (report.ward == ward) report,
+    ];
+  }
 
   /// Whether the ward prompt may run (an account exists to store it on).
   bool get locationPromptEligible => AuthService.isConfigured;
@@ -121,6 +136,29 @@ class HomeViewModel extends ChangeNotifier {
     unawaitedReportFlush();
     loadProfile();
     loadVersion();
+    loadReports();
+  }
+
+  /// Pull-to-refresh: force the profile read and reload the ward reports.
+  Future<void> refresh() async {
+    await Future.wait([loadProfile(force: true), loadReports()]);
+  }
+
+  /// Loads the community reports behind the "Around you" list. Firestore's
+  /// offline cache answers instantly when it has a recent copy.
+  Future<void> loadReports() async {
+    _reportsLoading = true;
+    _notify();
+    try {
+      final reports = await ReportService.instance.allReports(limit: 12);
+      if (_disposed) return;
+      _reports = reports;
+    } catch (_) {
+      // Keep the previous list; an empty page is shown as "no reports yet".
+    }
+    if (_disposed) return;
+    _reportsLoading = false;
+    _notify();
   }
 
   void unawaitedReportFlush() {
@@ -133,13 +171,35 @@ class HomeViewModel extends ChangeNotifier {
     try {
       String? cachedName;
       String? cachedEmail;
+      String? cachedAvatarColor;
+      int? fetchedAt;
+      SharedPreferences? prefs;
       try {
-        final prefs = await SharedPreferences.getInstance();
+        prefs = await SharedPreferences.getInstance();
         cachedName = prefs.getString('cached_display_name');
         cachedEmail = prefs.getString('cached_email');
       } catch (_) {}
 
       final user = FirebaseAuth.instance.currentUser;
+
+      // Reuse the profile read for a few minutes. Without this, every tab
+      // revisit ran the same Firestore `get()` again.
+      if (user != null) {
+        cachedAvatarColor = prefs?.getString('cached_avatar_color_${user.uid}');
+        fetchedAt = prefs?.getInt('cached_home_profile_at_${user.uid}');
+        if (!_avatarLoaded && cachedAvatarColor != null) {
+          _avatarColor = CitizenAvatarColor.fromKey(cachedAvatarColor);
+          _avatarLoaded = true;
+        }
+      }
+      final cacheAge = fetchedAt == null
+          ? null
+          : DateTime.now().millisecondsSinceEpoch - fetchedAt;
+      final cacheFresh =
+          !force &&
+          cacheAge != null &&
+          cacheAge >= 0 &&
+          cacheAge < ProfileService.profileTtl.inMilliseconds;
       var name =
           initialName ?? _name ?? cachedName ?? user?.displayName?.trim();
       var email = initialEmail ?? _email ?? cachedEmail ?? user?.email?.trim();
@@ -171,15 +231,21 @@ class HomeViewModel extends ChangeNotifier {
         }
       }
 
-      if (user != null && (!_avatarLoaded || force)) {
+      if (user != null && !cacheFresh && (!_avatarLoaded || force)) {
         try {
           final doc = await FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)
               .get();
-          final stored = CitizenAvatarColor.fromKey(doc.data()?['avatarColor']);
+          final data = doc.data();
+          final stored = CitizenAvatarColor.fromKey(data?['avatarColor']);
           _avatarColor = stored;
           _avatarLoaded = true;
+          await prefs?.setString('cached_avatar_color_${user.uid}', stored.key);
+          await prefs?.setInt(
+            'cached_home_profile_at_${user.uid}',
+            DateTime.now().millisecondsSinceEpoch,
+          );
           _notify();
         } catch (_) {
           // Keep the default colour when the profile cannot be read.

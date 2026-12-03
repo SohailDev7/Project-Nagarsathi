@@ -34,6 +34,11 @@ class ProfileService {
 
   static const _users = 'users';
 
+  /// How long a Firestore profile read stays authoritative. Revisiting a tab
+  /// inside this window reuses the local/disk copy instead of spending a read,
+  /// which is what made Home → Profile → Home feel like a refresh.
+  static const profileTtl = Duration(minutes: 5);
+
   final ValueNotifier<UserProfile?> notifier = ValueNotifier<UserProfile?>(
     null,
   );
@@ -50,9 +55,21 @@ class ProfileService {
 
   /// Loads cached preferences + Firestore profile (if configured) and updates
   /// [notifier].
-  Future<UserProfile> loadProfile({String? fallbackName}) async {
+  Future<UserProfile> loadProfile({
+    String? fallbackName,
+    bool forceRefresh = false,
+  }) async {
     final uid = _currentUid();
     final prefs = await _safePrefs();
+    final fetchedAt = prefs?.getInt(_uidKey('cached_profile_at', uid));
+    final cacheAge = fetchedAt == null
+        ? null
+        : DateTime.now().millisecondsSinceEpoch - fetchedAt;
+    final cacheFresh =
+        !forceRefresh &&
+        cacheAge != null &&
+        cacheAge >= 0 &&
+        cacheAge < profileTtl.inMilliseconds;
 
     var profile = notifier.value?.uid == uid
         ? notifier.value!
@@ -127,7 +144,7 @@ class ProfileService {
       );
     }
 
-    if (AuthService.isConfigured) {
+    if (AuthService.isConfigured && !cacheFresh) {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         if (profile.displayName.isEmpty &&
@@ -157,6 +174,10 @@ class ProfileService {
                   : profile.notificationChannels,
             );
             if (prefs != null) {
+              await prefs.setInt(
+                _uidKey('cached_profile_at', user.uid),
+                DateTime.now().millisecondsSinceEpoch,
+              );
               if (profile.username != null && profile.username!.isNotEmpty) {
                 await prefs.setString(
                   _uidKey('cached_username', user.uid),

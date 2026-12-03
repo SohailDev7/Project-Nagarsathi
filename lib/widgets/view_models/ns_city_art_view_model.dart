@@ -44,8 +44,8 @@ class NsCityArtViewModel {
   }) {
     if (isDark) {
       return NsCityPalette(
-        fill: const Color(0xFF20332A),
-        line: const Color(0xFF3A5745),
+        fill: const Color(0xFF1D2A23),
+        line: const Color(0xFF31443A),
         sun: scheme.primary,
         mote: tokens.accentBright,
         window: tokens.accentBright,

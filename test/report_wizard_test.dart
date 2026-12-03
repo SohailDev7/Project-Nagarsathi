@@ -88,7 +88,29 @@ void main() {
     expect(_continueEnabled(tester), isFalse);
   });
 
-  testWidgets('a saved draft resumes at the review step', (tester) async {
+  testWidgets('leaving a filled report keeps no draft', (tester) async {
+    final service = ReportService();
+    await _pumpWizard(tester, service: service);
+
+    await tester.tap(find.byKey(const Key('report-category-pothole')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('report-description')),
+      'Deep pothole outside the school gate',
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+
+    // Walking away from the wizard must not leave anything behind.
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    await tester.pumpAndSettle();
+
+    expect(await service.loadDraft(), isNull);
+
+    await _pumpWizard(tester);
+    expect(find.text('What is the problem?'), findsOneWidget);
+  });
+
+  testWidgets('a draft left by an older build opens once', (tester) async {
     SharedPreferences.setMockInitialValues({
       ReportService.draftKey: jsonEncode(
         ReportDraft(
@@ -103,7 +125,6 @@ void main() {
 
     await _pumpWizard(tester);
 
-    expect(find.text('Draft restored'), findsOneWidget);
     expect(find.text('Check before sending'), findsOneWidget);
     expect(find.byKey(const Key('report-review-photo')), findsOneWidget);
     expect(find.text('Waste'), findsOneWidget);
@@ -252,17 +273,15 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets('the review renders in ${brightness.name} mode', (tester) async {
+    testWidgets('the review renders in ${brightness.name} mode', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({
         ReportService.draftKey: jsonEncode(
           ReportDraft(
             category: IssueCategory.sewer,
             description: 'Drain is blocked and spilling onto the lane',
-            media: [
-              _photo('a.png'),
-              _photo('b.png'),
-              _video('/tmp/clip.mp4'),
-            ],
+            media: [_photo('a.png'), _photo('b.png'), _video('/tmp/clip.mp4')],
             ward: 10,
             municipality: 'Kathmandu Metropolitan City',
             locationLabel: 'Behind the ward office',
@@ -274,7 +293,10 @@ void main() {
 
       expect(find.byKey(const Key('report-review-privacy')), findsOneWidget);
       expect(find.byKey(const Key('report-edit-location')), findsOneWidget);
-      expect(find.byKey(const Key('report-review-description')), findsOneWidget);
+      expect(
+        find.byKey(const Key('report-review-description')),
+        findsOneWidget,
+      );
       // Overflow or a failed colour lookup would surface as an exception.
       expect(tester.takeException(), isNull);
     });
@@ -343,10 +365,7 @@ void main() {
 
     expect(code, matches(RegExp(r'^NS-[0-9A-HJKMNP-TV-Z]{6}$')));
     expect(ReportTrackingCode.fromId('rep_1795869339123_42'), code);
-    expect(
-      ReportTrackingCode.fromId('rep_1795869339124_43'),
-      isNot(code),
-    );
+    expect(ReportTrackingCode.fromId('rep_1795869339124_43'), isNot(code));
   });
 
   test('the draft round-trips every attachment through the device', () async {
