@@ -321,12 +321,12 @@ class ReportIssueViewModel extends ChangeNotifier {
       _addressLabel = described.label;
     }
     final ward = zoneWard ?? described.ward;
-    if (ward != null && _ward == null) {
+    if (ward != null) {
       _ward = ward;
     }
     final resolvedMunicipality = zoneMunicipality ?? described.municipality;
     if (resolvedMunicipality != null &&
-        (_municipality == null || _municipality!.trim().isEmpty)) {
+        resolvedMunicipality.trim().isNotEmpty) {
       _municipality = resolvedMunicipality;
     }
     notifyListeners();
