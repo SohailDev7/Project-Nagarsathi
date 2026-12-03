@@ -18,6 +18,10 @@ abstract class AppStrings {
   // ── Common ────────────────────────────────────────────────────────────────
   String get appName;
   String get cancel;
+  String get reportCancelTitle;
+  String get reportCancelMessage;
+  String get reportKeepEditing;
+  String get reportDiscard;
   String get confirm;
   String get save;
   String get retry;
@@ -259,6 +263,17 @@ abstract class AppStrings {
   String get feedEmptyBody;
   String get feedFilterAll;
   String get feedFilterMyWard;
+  String get feedSearchHint;
+  String get feedSearchClear;
+  String get feedFilters;
+  String get feedNearMe;
+  String get feedCategoryFilter;
+  String get feedAllCategories;
+  String get feedNoMatchesTitle;
+  String get feedNoMatchesBody;
+  String get feedClearFilters;
+  String get feedLocationUnavailable;
+  String feedDistanceAway(double km);
   String get feedYou;
   String get feedCitizen;
   String get feedLoadFailed;
@@ -709,6 +724,15 @@ class EnglishStrings extends AppStrings {
   String get appName => 'NagarSathi';
   @override
   String get cancel => 'Cancel';
+  @override
+  String get reportCancelTitle => 'Discard this report?';
+  @override
+  String get reportCancelMessage =>
+      'Everything you entered in this form will be cleared.';
+  @override
+  String get reportKeepEditing => 'Keep editing';
+  @override
+  String get reportDiscard => 'Discard';
   @override
   String get confirm => 'Confirm';
   @override
@@ -1478,6 +1502,32 @@ class EnglishStrings extends AppStrings {
   @override
   String get feedFilterMyWard => 'My ward';
   @override
+  String get feedSearchHint => 'Search reports, places or #code';
+  @override
+  String get feedSearchClear => 'Clear search';
+  @override
+  String get feedFilters => 'Filters';
+  @override
+  String get feedNearMe => 'Near me';
+  @override
+  String get feedCategoryFilter => 'Category';
+  @override
+  String get feedAllCategories => 'All categories';
+  @override
+  String get feedNoMatchesTitle => 'No reports match';
+  @override
+  String get feedNoMatchesBody =>
+      'Try another area, category or search term.';
+  @override
+  String get feedClearFilters => 'Clear filters';
+  @override
+  String get feedLocationUnavailable =>
+      'Turn on location to see reports near you.';
+  @override
+  String feedDistanceAway(double km) => km < 1
+      ? '${(km * 1000).round()} m away'
+      : '${km.toStringAsFixed(1)} km away';
+  @override
   String get feedYou => 'You';
   @override
   String get feedCitizen => 'Citizen';
@@ -2119,6 +2169,14 @@ class NepaliStrings extends AppStrings {
   String get appName => 'नगरसाथी';
   @override
   String get cancel => 'रद्द गर्नुहोस्';
+  @override
+  String get reportCancelTitle => 'यो रिपोर्ट रद्द गर्ने हो?';
+  @override
+  String get reportCancelMessage => 'यो फारममा भर्नुभएको सबै जानकारी हटाइनेछ।';
+  @override
+  String get reportKeepEditing => 'सम्पादन जारी राख्नुहोस्';
+  @override
+  String get reportDiscard => 'रद्द गर्नुहोस्';
   @override
   String get confirm => 'पुष्टि गर्नुहोस्';
   @override
@@ -2896,6 +2954,32 @@ class NepaliStrings extends AppStrings {
   String get feedFilterAll => 'सबै';
   @override
   String get feedFilterMyWard => 'मेरो वडा';
+  @override
+  String get feedSearchHint => 'रिपोर्ट, स्थान वा #कोड खोज्नुहोस्';
+  @override
+  String get feedSearchClear => 'खोज खाली गर्नुहोस्';
+  @override
+  String get feedFilters => 'फिल्टरहरू';
+  @override
+  String get feedNearMe => 'मेरो नजिक';
+  @override
+  String get feedCategoryFilter => 'श्रेणी';
+  @override
+  String get feedAllCategories => 'सबै श्रेणी';
+  @override
+  String get feedNoMatchesTitle => 'कुनै रिपोर्ट भेटिएन';
+  @override
+  String get feedNoMatchesBody =>
+      'अर्को क्षेत्र, श्रेणी वा खोज शब्द प्रयास गर्नुहोस्।';
+  @override
+  String get feedClearFilters => 'फिल्टर हटाउनुहोस्';
+  @override
+  String get feedLocationUnavailable =>
+      'नजिकका रिपोर्ट हेर्न स्थान खोल्नुहोस्।';
+  @override
+  String feedDistanceAway(double km) => km < 1
+      ? '${(km * 1000).round()} मिटर टाढा'
+      : '${km.toStringAsFixed(1)} किमी टाढा';
   @override
   String get feedYou => 'तपाईं';
   @override

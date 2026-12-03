@@ -17,6 +17,8 @@ Firebase custom token so the app can call `signInWithCustomToken`.
 | `GET /data-export/download?token=...` | Encrypted AES-256-GCM token (`&format=zip\|json\|pdf`) | Encrypted-at-rest ZIP (JSON + PDF), JSON, or PDF download; expires in 48 hours |
 | `POST /reports/edit` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "category", "description", "photos": [{ "url", "thumbnailUrl" }] }` | `{ report: { id, status, revision, updatedAt, photoUrls, photoThumbnails } }` |
 | `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
+| `POST /reports/delete-media` | `Authorization: Bearer <firebaseIdToken>`, `{ "urls": ["https://res.cloudinary.com/..."] }` | `{ deleted, failed }` — destroys report photos/clips that no report references any more (a replaced picture, or uploads from a filing that never saved). Only the citizen who filed the report may remove its media. Needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`; without them it answers 503 and the app carries on. |
+| `GET /u/{username}` | none — public page | Shareable citizen profile: avatar photo (or initials), display name, handle, ward, verified badge and reports filed, plus Open Graph tags so the photo and name show in link previews. Deactivated or deleted accounts answer as not found. |
 
 The two `/admin/*` endpoints require an `Authorization: Bearer <Firebase ID token>`
 header from a verified super-admin (or an active staff manager) and are used by
@@ -123,7 +125,23 @@ open a session from it and falls back to the password/reset message.
    npx wrangler secret put FIREBASE_PRIVATE_KEY   # paste with \n escapes intact
    ```
 
-5. **Deploy**
+5. **Allow the worker to delete removed report photos (optional)**
+
+   Cloudinary only destroys an asset with a signed request, so the API secret
+   stays on the worker. Create a key pair in the Cloudinary console → *API
+   Keys*:
+
+   ```bash
+   npx wrangler secret put CLOUDINARY_CLOUD_NAME   # e.g. dci0jcm2v
+   npx wrangler secret put CLOUDINARY_API_KEY
+   npx wrangler secret put CLOUDINARY_API_SECRET
+   ```
+
+   With these set, `POST /reports/delete-media` removes report photos and clips
+   the app no longer references. Without them the endpoint answers 503 and the
+   app leaves the asset on the CDN, which the report flow tolerates.
+
+6. **Deploy**
 
    ```bash
    npx wrangler deploy

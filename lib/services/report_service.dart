@@ -84,6 +84,10 @@ class ReportService {
   /// The Firebase project is on the Spark plan, so Cloud Functions cannot be
   /// deployed; the Cloudflare worker holds the service account and performs
   /// these writes after verifying the citizen's ID token.
+  /// Bumped whenever a report is filed, edited or withdrawn, so any list that
+  /// is already on screen can refresh itself instead of showing a stale card.
+  static final ValueNotifier<int> reportsChanged = ValueNotifier<int>(0);
+
   static const backendUrl = String.fromEnvironment(
     'OTP_WORKER_URL',
     defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
@@ -153,6 +157,9 @@ class ReportService {
     );
 
     final uid = _currentUid();
+    // Assets uploaded for this attempt, so a failed save can remove them
+    // instead of leaving them orphaned on the CDN.
+    final uploadedUrls = <String>[];
     if (uid != null) {
       await _ensureAuthorProfile();
       try {
@@ -167,6 +174,7 @@ class ReportService {
           );
           photoUrls.add(uploaded.url);
           thumbnails.add(uploaded.thumbnailUrl);
+          uploadedUrls.add(uploaded.url);
         }
 
         String? videoUrl;
@@ -181,6 +189,7 @@ class ReportService {
               reportId: id,
             );
             videoUrl = uploaded.url;
+            uploadedUrls.add(uploaded.url);
           }
         }
 
@@ -194,6 +203,7 @@ class ReportService {
             .doc(id)
             .set(_reportDocument(report, uid));
         await clearDraft();
+        reportsChanged.value++;
         return ReportOutcome(report: report, queued: false);
       } on FirebaseException catch (error) {
         // A refused write (rules, bad data) fails again on every retry, so the
@@ -203,6 +213,7 @@ class ReportService {
             'Report ${report.id} was refused by the server: '
             '${error.code} — ${error.message}',
           );
+          await deleteUploadedMedia(uploadedUrls);
           throw ReportRejectedException(error.code);
         }
         // A transient failure falls through to the on-device queue.
@@ -210,6 +221,10 @@ class ReportService {
         // Fall through to the on-device queue.
       }
     }
+
+    // The queued copy re-uploads from the stored bytes, so anything already
+    // sent to Cloudinary for this attempt would only be an orphan.
+    await deleteUploadedMedia(uploadedUrls);
 
     report = report.copyWith(status: SubmittedReport.statusPending);
     await _enqueue(report, draft);
@@ -262,7 +277,10 @@ class ReportService {
       final reports = <SubmittedReport>[];
       for (final doc in snapshot.docs) {
         final report = _fromDocument(doc.id, doc.data());
-        if (report != null) reports.add(report);
+        // A withdrawn report stays in the author's own history but must never
+        // resurface in the community feed.
+        if (report == null || report.isCancelled) continue;
+        reports.add(report);
       }
       return await _withAuthorProfiles(reports);
     } catch (_) {
@@ -639,6 +657,7 @@ class ReportService {
 
     var photoUrls = current.photoUrls;
     var thumbnails = current.photoThumbnails;
+    final replacedPhotoUrl = photoUrls.isEmpty ? null : photoUrls.first;
     if (newPhotoBytes != null && newPhotoBytes.isNotEmpty) {
       final uploaded = await _cloudinary.uploadReportPhoto(
         newPhotoBytes,
@@ -663,6 +682,13 @@ class ReportService {
           },
       ],
     });
+
+    reportsChanged.value++;
+
+    // The picture this edit replaced is no longer referenced anywhere.
+    if (replacedPhotoUrl != null) {
+      await deleteUploadedMedia([replacedPhotoUrl]);
+    }
 
     return current.copyWith(
       category: category,
@@ -694,6 +720,7 @@ class ReportService {
       'reportId': id,
       if (hasReason) 'reason': cleanReason,
     });
+    reportsChanged.value++;
 
     return current.copyWith(
       status: result.status,
@@ -702,6 +729,25 @@ class ReportService {
       cancellationReason: result.cancellationReason,
       clearCancellationReason: result.cancellationReason == null,
     );
+  }
+
+  /// Asks the trusted backend to delete media no report points at any more.
+  ///
+  /// Destroying a Cloudinary asset needs the API secret, which never ships in
+  /// the app, so the worker signs the request. Best effort: a failure only
+  /// leaves the asset on the CDN, and nothing the citizen sees depends on it.
+  Future<void> deleteUploadedMedia(List<String> urls) async {
+    final targets = <String>{
+      for (final url in urls)
+        if (url.trim().isNotEmpty) url.trim(),
+    }.toList();
+    if (targets.isEmpty) return;
+
+    try {
+      await _postAuthorAction('/reports/delete-media', {'urls': targets});
+    } catch (_) {
+      // The report itself is already saved either way.
+    }
   }
 
   /// Calls the trusted backend for an author action and returns what it
