@@ -99,6 +99,15 @@ service cloud.firestore {
       }
     }
 
+    // The feed shows each author's name, handle, photo and avatar colour from
+    // this mirror. It holds nothing private, so any signed-in reader may read
+    // it; only its owner may write.
+    match /public_profiles/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if isCurrentCitizen(uid);
+      allow delete: if false;
+    }
+
     match /reports/{reportId} {
       // A community feed shows every report, so any signed-in citizen or
       // ward officer may read one. Writes stay locked down below.

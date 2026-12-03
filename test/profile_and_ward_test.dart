@@ -162,7 +162,7 @@ void main() {
       );
     });
 
-    testWidgets('HomeScreen defaults feed to saved homeWard and updates live', (
+    testWidgets('HomeScreen shows the saved homeWard and updates live', (
       tester,
     ) async {
       ProfileService.instance.setForTest(
@@ -174,8 +174,10 @@ void main() {
       );
       await tester.pump();
 
+      // The Around-you section scopes to the saved ward; the greeting uses the
+      // live profile name (the posts themselves are real reports now).
       expect(find.textContaining('Ward 10'), findsWidgets);
-      expect(find.textContaining('Preeti Tamg ·'), findsWidgets);
+      expect(find.textContaining('Preeti'), findsWidgets);
 
       // Simulate immediate profile update (US-09)
       ProfileService.instance.setForTest(
@@ -183,7 +185,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.textContaining('Prachi Shahi ·'), findsWidgets);
+      expect(find.textContaining('Prachi'), findsWidgets);
     });
   });
 }

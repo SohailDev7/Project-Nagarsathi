@@ -179,11 +179,13 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _card(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: tokens.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Listener(
@@ -201,11 +203,11 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                 viewModel.update.isPriority
                     ? 'Update required'
                     : 'Update available',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 25,
                   height: 1.15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+                  color: tokens.heading,
                   letterSpacing: -0.8,
                 ),
               ),
@@ -220,11 +222,11 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                           'install.'
                     : 'NagarSathi ${viewModel.update.version.display} is ready. '
                           'Download is ${viewModel.sizeLabel}.',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   height: 1.5,
                   fontWeight: FontWeight.w400,
-                  color: AppColors.muted,
+                  color: tokens.muted,
                 ),
               ),
               const SizedBox(height: 18),
@@ -241,10 +243,10 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.touch_app_outlined,
                       size: 14,
-                      color: AppColors.muted,
+                      color: tokens.muted,
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -252,7 +254,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.muted.withValues(alpha: 0.9),
+                        color: tokens.muted.withValues(alpha: 0.9),
                       ),
                     ),
                   ],
@@ -266,6 +268,8 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _header(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
+
     return Row(
       children: [
         const NsLogo(size: 44),
@@ -274,22 +278,22 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'NagarSathi',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+                  color: tokens.ink,
                   letterSpacing: -0.2,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 'Version ${viewModel.update.version.display}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w400,
-                  color: AppColors.muted,
+                  color: tokens.muted,
                 ),
               ),
             ],
@@ -304,30 +308,32 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _whatsNew(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
+
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: tokens.surfaceSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               Icon(
                 Icons.auto_awesome_outlined,
                 size: 14,
-                color: AppColors.primaryDeep,
+                color: tokens.accentText,
               ),
-              SizedBox(width: 7),
+              const SizedBox(width: 7),
               Text(
                 "What's new",
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDeep,
+                  color: tokens.accentText,
                   letterSpacing: 0.4,
                 ),
               ),
@@ -342,7 +348,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
               fontSize: 13,
               height: 1.55,
               fontWeight: FontWeight.w400,
-              color: AppColors.ink.withValues(alpha: 0.78),
+              color: tokens.ink.withValues(alpha: 0.78),
             ),
           ),
         ],
@@ -351,26 +357,28 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _downloadingBlock(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            const Text(
+            Text(
               'Downloading',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: tokens.ink,
               ),
             ),
             const Spacer(),
             Text(
               '${(viewModel.progress * 100).round()}%',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primaryDeep,
+                color: tokens.accentText,
               ),
             ),
           ],
@@ -381,7 +389,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           child: LinearProgressIndicator(
             value: viewModel.progress == 0 ? null : viewModel.progress,
             minHeight: 8,
-            backgroundColor: const Color(0xFFE7F0EA),
+            backgroundColor: tokens.hairline,
             color: AppColors.primary,
           ),
         ),
@@ -396,27 +404,29 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _installerBlock(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.07),
+            color: tokens.mint,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: AppColors.primary.withValues(alpha: 0.18),
+              color: tokens.accentText.withValues(alpha: 0.18),
             ),
           ),
-          child: const Row(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 Icons.check_circle_rounded,
                 size: 18,
-                color: AppColors.primary,
+                color: tokens.accentText,
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'The Android installer is open. Follow the prompts to finish '
@@ -425,7 +435,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                     fontSize: 12.5,
                     height: 1.45,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.primaryDeep,
+                    color: tokens.accentText,
                   ),
                 ),
               ),
@@ -440,13 +450,13 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
         ),
         if (viewModel.update.isPriority) ...[
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'This update is required to keep using NagarSathi.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.muted,
+              color: tokens.muted,
             ),
           ),
         ],
@@ -455,6 +465,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   List<Widget> _idleBlock(UpdateDialogViewModel viewModel) {
+    final tokens = NsColors.of(context);
     final hasError = viewModel.error != null;
     return [
       if (hasError) ...[
@@ -494,13 +505,13 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
               : Icons.download_rounded,
         ),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'This update is required to keep using NagarSathi.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            color: AppColors.muted,
+            color: tokens.muted,
           ),
         ),
       ] else
@@ -512,15 +523,11 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                 child: OutlinedButton(
                   onPressed: _later,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.ink,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: AppColors.border),
+                    foregroundColor: tokens.ink,
+                    backgroundColor: tokens.surfaceSoft,
+                    side: BorderSide(color: tokens.border),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   child: const Text('Later'),
@@ -551,6 +558,8 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   }
 
   Widget _holdIndicator() {
+    final tokens = NsColors.of(context);
+
     return AnimatedBuilder(
       animation: _hold,
       builder: (context, child) {
@@ -563,9 +572,9 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: tokens.surface,
                 borderRadius: BorderRadius.circular(30),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: tokens.border),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -576,17 +585,17 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                     child: CircularProgressIndicator(
                       value: value,
                       strokeWidth: 2.4,
-                      backgroundColor: AppColors.border,
+                      backgroundColor: tokens.border,
                       color: AppColors.primary,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Text(
                     value >= 1 ? 'Cancelling…' : 'Keep holding to cancel',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
+                      color: tokens.ink,
                     ),
                   ),
                 ],
@@ -607,12 +616,13 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: urgent
-            ? const Color(0xFFFFF1E0)
-            : AppColors.primary.withValues(alpha: 0.10),
+        color: urgent ? scheme.secondaryContainer : tokens.mint,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
@@ -620,7 +630,7 @@ class _Badge extends StatelessWidget {
         style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w700,
-          color: urgent ? const Color(0xFF8A3F00) : AppColors.primaryDeep,
+          color: urgent ? scheme.onSecondaryContainer : tokens.accentText,
           letterSpacing: 0.1,
         ),
       ),
@@ -641,17 +651,19 @@ class _NoticeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
     return Container(
       padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: tokens.background,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 17, color: AppColors.primaryDeep),
+          Icon(icon, size: 17, color: tokens.accentText),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -659,20 +671,20 @@ class _NoticeRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: tokens.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   detail,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     height: 1.4,
                     fontWeight: FontWeight.w400,
-                    color: AppColors.muted,
+                    color: tokens.muted,
                   ),
                 ),
               ],
@@ -691,29 +703,28 @@ class _ErrorBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final errorColor = tokens.errorBorder;
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
+        color: errorColor.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 18,
-            color: AppColors.error,
-          ),
+          Icon(Icons.error_outline_rounded, size: 18, color: errorColor),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
                 fontWeight: FontWeight.w500,
-                color: AppColors.error,
+                color: errorColor,
               ),
             ),
           ),

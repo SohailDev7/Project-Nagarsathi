@@ -71,8 +71,9 @@ Citizen sign-up, sign-in and password resets are wired to Firebase:
 - Citizen passwordless sign-in ("Try another way" → **Sign in with an email
   link**) uses Firebase Authentication email links. The app stores the requested
   email locally and completes the link when it opens on Android.
-- Sign-up email verification still uses the Cloudflare Worker in `otp-worker/`.
-  See [`otp-worker/README.md`](otp-worker/README.md) for deployment details.
+- Sign-up email verification still uses the Cloudflare Worker in
+  `workers/otp-worker/`. See [`workers/otp-worker/README.md`](workers/otp-worker/README.md)
+  for deployment details.
 
 Configure a project once:
 
@@ -139,9 +140,9 @@ The server removes the private profile and credentials, anonymizes public
 contributions, revokes sessions, and sends a final email when an email address
 is available. Interrupted cleanup and email delivery are retried hourly.
 
-The new Firebase functions, Firestore rules/indexes, and OTP worker retention
-schedule must be deployed before this workflow is available in a live build.
-See [deployment and data requirements](functions/README.md).
+The Firestore rules/indexes and the OTP worker's retention schedule must be
+deployed before this workflow is available in a live build. See the
+[OTP worker README](workers/otp-worker/README.md) for the deployment steps.
 
 ### Google sign-in
 
@@ -253,7 +254,7 @@ independently. `CloudinaryService.uploadReportPhoto` returns a
 
 Store the URLs on the report (`photos: [url, …]`) instead of uploading the bytes
 to Firestore, and keep `publicId` alongside them when the report form is built.
-Unsigned presets can only create assets; deletes belong in `otp-worker` with
+Unsigned presets can only create assets; deletes belong in `workers/otp-worker` with
 the API key/secret, never in the app.
 
 The avatar colour (`avatarColor`, one of `forest`, `lime`, `teal`, `sky`, `sun`,
@@ -363,7 +364,7 @@ shipping.
 #### Release feed proxy
 
 By default the app reads releases through the Cloudflare Worker in
-`release-proxy-worker/`, which keeps the GitHub token server-side and caches the
+`workers/release-proxy-worker/`, which keeps the GitHub token server-side and caches the
 list at the edge, so phones never hit GitHub's 60-requests-per-hour-per-IP limit
 (see that folder's README for deploy steps). Override the feed with
 `--dart-define=UPDATE_PROXY_URL=https://.../releases`.

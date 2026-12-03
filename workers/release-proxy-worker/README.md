@@ -28,7 +28,7 @@ to this Worker.
 ## Deploy
 
 ```sh
-cd release-proxy-worker
+cd workers/release-proxy-worker
 npx wrangler login                       # once, opens the browser
 npx wrangler secret put GITHUB_TOKEN     # paste a fine-grained token, Contents: Read-only
 npx wrangler deploy
@@ -62,7 +62,7 @@ works but is subject to the 60/hour IP limit.
 ## Local development
 
 ```sh
-cd release-proxy-worker
+cd workers/release-proxy-worker
 npx wrangler dev
 # then
 curl -s http://127.0.0.1:8787/releases
