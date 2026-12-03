@@ -20,6 +20,7 @@ import '../widgets/ns_confetti.dart';
 import '../widgets/ns_email_verification_gate.dart';
 import '../widgets/ns_deactivated_account_dialog.dart';
 import '../widgets/ns_entrance.dart';
+import '../widgets/ns_floating_mascot.dart';
 import '../widgets/ns_google_button.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
@@ -294,9 +295,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     final error = await vm.sendResetLink();
     if (!mounted || error != null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.passwordResetLinkSent(identifier)),
-      ),
+      SnackBar(content: Text(context.l10n.passwordResetLinkSent(identifier))),
     );
   }
 
@@ -521,21 +520,18 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
   }
 
   void _openSignUp() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const SignUpScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const SignUpScreen()));
   }
 
   void _openForgotPassword() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const ForgotPasswordScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const ForgotPasswordScreen()));
   }
 
   void _openStaffSignIn() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const StaffLoginScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const StaffLoginScreen()));
   }
 
   @override
@@ -544,14 +540,20 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     return Stack(
       children: [
         NsSplitHeroScaffold(
-          topBar: _buildTopBar(vm),
-          hero: _buildHero(vm),
-          sheetChild: NsEntrance(child: _buildSheetContent(vm)),
+          topBar: NsEntrance(
+            offset: const Offset(0, -10),
+            scale: 1,
+            child: _buildTopBar(vm),
+          ),
+          hero: NsEntrance(
+            delay: const Duration(milliseconds: 80),
+            offset: const Offset(0, 12),
+            child: _buildHero(vm),
+          ),
+          sheetChild: _buildSheetContent(vm),
         ),
         if (vm.celebrating)
-          Positioned.fill(
-            child: NsConfetti(onCompleted: vm.stopCelebration),
-          ),
+          Positioned.fill(child: NsConfetti(onCompleted: vm.stopCelebration)),
       ],
     );
   }
@@ -587,6 +589,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     );
   }
 
+  /// Locked height for the spoken bubble, tall enough for three lines.
+  static const double _bubbleHeight = 100;
+
   Widget _buildHero(LoginViewModel vm) {
     final strings = context.l10n;
     final msg = vm.messageFor(strings);
@@ -602,26 +607,45 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // Fixed box: the bubble keeps the same footprint whatever the
+          // message says, so a longer line never shifts the hero.
           Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Align(
-                alignment: Alignment.centerRight,
+            child: SizedBox(
+              height: _bubbleHeight,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeIn,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.94,
+                      end: 1,
+                    ).animate(animation),
+                    alignment: Alignment.centerRight,
+                    child: child,
+                  ),
+                ),
                 child: NsSpeechBubble(
+                  key: ValueKey<String>('$msg|${tone.name}'),
                   messages: [msg],
                   speaker: 'Sathi',
                   tailOnRight: true,
                   tone: tone,
+                  maxLines: 3,
+                  typewriter: true,
                 ),
               ),
             ),
           ),
           const SizedBox(width: 12),
-          NsMascot(
+          NsFloatingMascot(
             size: 88,
             mood: vm.mood,
             look: vm.look,
             wave: vm.celebrating,
+            focused: vm.identifierFocused || vm.passwordFocused,
           ),
         ],
       ),
@@ -635,167 +659,175 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          strings.welcomeBack,
-          style: TextStyle(
-            fontSize: 26,
-            height: 1.1,
-            fontWeight: FontWeight.w900,
-            color: tokens.heading,
-            letterSpacing: -0.8,
+        NsEntrance(
+          delay: const Duration(milliseconds: 90),
+          offset: const Offset(0, 10),
+          child: Text(
+            strings.welcomeBack,
+            style: TextStyle(
+              fontSize: 26,
+              height: 1.1,
+              fontWeight: FontWeight.w900,
+              color: tokens.heading,
+              letterSpacing: -0.8,
+            ),
           ),
         ),
         const SizedBox(height: 14),
-        NsShake(
-          controller: vm.shakeController,
-          child: AutofillGroup(
-            child: Form(
-              key: vm.formKey,
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (vm.showError && vm.errorMessage != null) ...[
-                      if (vm.isNotFoundErrorFor(strings))
-                        _buildNotFoundBanner(vm)
-                      else if (vm.showCredentialHelpFor(strings))
-                        _buildCredentialHelp(vm)
-                      else
-                        _buildInlineErrorBanner(vm),
-                      const SizedBox(height: 14),
-                    ],
-                    NsTextField(
-                      controller: vm.identifierController,
-                      label: strings.emailOrPhone,
-                      hint: strings.emailOrPhoneHint,
-                      icon: vm.kind == IdentifierKind.phone
-                          ? Icons.phone_iphone_rounded
-                          : Icons.alternate_email_rounded,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: vm.isEmailLinkMode
-                          ? TextInputAction.done
-                          : TextInputAction.next,
-                      validator: Validators.identifier,
-                      autocorrect: false,
-                      autofillHints: const [AutofillHints.username],
-                      onChanged: vm.onIdentifierChanged,
-                      onFieldSubmitted: (_) {
-                        if (vm.isEmailLinkMode) {
-                          _submitPrimary();
-                        } else {
-                          vm.passwordFocusNode.requestFocus();
-                        }
-                      },
-                      onFocusChange: vm.setIdentifierFocused,
-                      labelTrailing: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 160),
-                        child: vm.kind == IdentifierKind.email
-                            ? NsChip(
-                                key: const ValueKey('email'),
-                                label: strings.email,
-                                icon: Icons.mail_rounded,
-                                compact: true,
-                              )
-                            : vm.kind == IdentifierKind.phone
-                            ? NsChip(
-                                key: const ValueKey('phone'),
-                                label: strings.phone,
-                                icon: Icons.smartphone_rounded,
-                                tone: NsChipTone.sky,
-                                compact: true,
-                              )
-                            : const SizedBox.shrink(key: ValueKey('empty')),
-                      ),
-                    ),
-                    if (!vm.isEmailLinkMode) ...[
-                      const SizedBox(height: 14),
+        NsEntrance(
+          delay: const Duration(milliseconds: 150),
+          offset: const Offset(0, 14),
+          child: NsShake(
+            controller: vm.shakeController,
+            child: AutofillGroup(
+              child: Form(
+                key: vm.formKey,
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (vm.showError && vm.errorMessage != null) ...[
+                        if (vm.isNotFoundErrorFor(strings))
+                          _buildNotFoundBanner(vm)
+                        else if (vm.showCredentialHelpFor(strings))
+                          _buildCredentialHelp(vm)
+                        else
+                          _buildInlineErrorBanner(vm),
+                        const SizedBox(height: 14),
+                      ],
                       NsTextField(
-                        controller: vm.passwordController,
-                        focusNode: vm.passwordFocusNode,
-                        label: strings.password,
-                        hint: strings.passwordHint,
-                        icon: Icons.lock_rounded,
-                        obscureText: true,
-                        textInputAction: TextInputAction.done,
-                        validator: Validators.loginPassword,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _submitPrimary(),
-                        onChanged: (_) => vm.clearError(),
-                        onFocusChange: vm.setPasswordFocused,
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        children: [
-                          _AuthLink(
-                            label: strings.emailLinkAction,
-                            onPressed: _openTryAnotherWaySheet,
-                          ),
-                          _AuthLink(
-                            label: strings.forgotPassword,
-                            onPressed: _openForgotPassword,
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: tokens.surfaceSoft,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: tokens.border),
+                        controller: vm.identifierController,
+                        label: strings.emailOrPhone,
+                        hint: strings.emailOrPhoneHint,
+                        icon: vm.kind == IdentifierKind.phone
+                            ? Icons.phone_iphone_rounded
+                            : Icons.alternate_email_rounded,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: vm.isEmailLinkMode
+                            ? TextInputAction.done
+                            : TextInputAction.next,
+                        validator: Validators.identifier,
+                        autocorrect: false,
+                        autofillHints: const [AutofillHints.username],
+                        onChanged: vm.onIdentifierChanged,
+                        onFieldSubmitted: (_) {
+                          if (vm.isEmailLinkMode) {
+                            _submitPrimary();
+                          } else {
+                            vm.passwordFocusNode.requestFocus();
+                          }
+                        },
+                        onFocusChange: vm.setIdentifierFocused,
+                        labelTrailing: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          child: vm.kind == IdentifierKind.email
+                              ? NsChip(
+                                  key: const ValueKey('email'),
+                                  label: strings.email,
+                                  icon: Icons.mail_rounded,
+                                  compact: true,
+                                )
+                              : vm.kind == IdentifierKind.phone
+                              ? NsChip(
+                                  key: const ValueKey('phone'),
+                                  label: strings.phone,
+                                  icon: Icons.smartphone_rounded,
+                                  tone: NsChipTone.sky,
+                                  compact: true,
+                                )
+                              : const SizedBox.shrink(key: ValueKey('empty')),
                         ),
-                        child: Row(
+                      ),
+                      if (!vm.isEmailLinkMode) ...[
+                        const SizedBox(height: 14),
+                        NsTextField(
+                          controller: vm.passwordController,
+                          focusNode: vm.passwordFocusNode,
+                          label: strings.password,
+                          hint: strings.passwordHint,
+                          icon: Icons.lock_rounded,
+                          obscureText: true,
+                          textInputAction: TextInputAction.done,
+                          validator: Validators.loginPassword,
+                          autofillHints: const [AutofillHints.password],
+                          onFieldSubmitted: (_) => _submitPrimary(),
+                          onChanged: (_) => vm.clearError(),
+                          onFocusChange: vm.setPasswordFocused,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
                           children: [
-                            Icon(
-                              Icons.mark_email_read_rounded,
-                              size: 18,
-                              color: tokens.accentText,
+                            _AuthLink(
+                              label: strings.emailLinkAction,
+                              onPressed: _openTryAnotherWaySheet,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                vm.pendingEmailLink != null
-                                    ? strings.emailSignInLinkEnterEmail
-                                    : strings.emailSignInLinkSubtitle,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.35,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.ink,
-                                ),
-                              ),
+                            _AuthLink(
+                              label: strings.forgotPassword,
+                              onPressed: _openForgotPassword,
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _AuthLink(
-                          label: strings.usePassword,
-                          onPressed: vm.usePasswordMode,
+                      ] else ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceSoft,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: tokens.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.mark_email_read_rounded,
+                                size: 18,
+                                color: tokens.accentText,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  vm.pendingEmailLink != null
+                                      ? strings.emailSignInLinkEnterEmail
+                                      : strings.emailSignInLinkSubtitle,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: _AuthLink(
+                            label: strings.usePassword,
+                            onPressed: vm.usePasswordMode,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      NsPrimaryButton(
+                        label: vm.isEmailLinkMode
+                            ? strings.emailSignInLink
+                            : strings.signIn,
+                        isLoading: vm.isLoading,
+                        onPressed: _submitPrimary,
+                        icon: vm.isEmailLinkMode
+                            ? Icons.mark_email_read_rounded
+                            : Icons.arrow_forward_rounded,
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    NsPrimaryButton(
-                      label: vm.isEmailLinkMode
-                          ? strings.emailSignInLink
-                          : strings.signIn,
-                      isLoading: vm.isLoading,
-                      onPressed: _submitPrimary,
-                      icon: vm.isEmailLinkMode
-                          ? Icons.mark_email_read_rounded
-                          : Icons.arrow_forward_rounded,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -804,14 +836,22 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
         const SizedBox(height: 18),
         NsAuthDivider(label: strings.orContinueWith),
         const SizedBox(height: 12),
-        NsSocialAuthRow(
-          onGooglePressed: _signInWithGoogle,
-          onFacebookPressed: _signInWithFacebook,
-          googleLoading: vm.googleLoading,
-          facebookLoading: vm.facebookLoading,
+        NsEntrance(
+          delay: const Duration(milliseconds: 210),
+          offset: const Offset(0, 14),
+          child: NsSocialAuthRow(
+            onGooglePressed: _signInWithGoogle,
+            onFacebookPressed: _signInWithFacebook,
+            googleLoading: vm.googleLoading,
+            facebookLoading: vm.facebookLoading,
+          ),
         ),
         const SizedBox(height: 18),
-        _buildFooter(),
+        NsEntrance(
+          delay: const Duration(milliseconds: 270),
+          offset: const Offset(0, 14),
+          child: _buildFooter(),
+        ),
       ],
     );
   }
@@ -827,7 +867,11 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline_rounded, size: 18, color: tokens.errorBorder),
+          Icon(
+            Icons.error_outline_rounded,
+            size: 18,
+            color: tokens.errorBorder,
+          ),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
@@ -1001,11 +1045,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
                 spacing: 4,
                 runSpacing: 2,
                 children: [
-                  Icon(
-                    Icons.badge_outlined,
-                    size: 14.5,
-                    color: tokens.muted,
-                  ),
+                  Icon(Icons.badge_outlined, size: 14.5, color: tokens.muted),
                   Text(
                     strings.areYouStaff,
                     style: TextStyle(

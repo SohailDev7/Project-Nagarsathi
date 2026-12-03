@@ -203,8 +203,42 @@ class _ReportIssueView extends StatelessWidget {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _goBack(BuildContext context, ReportIssueViewModel vm) {
-    if (!vm.goBackStep()) Navigator.of(context).maybePop();
+  Future<void> _goBack(BuildContext context, ReportIssueViewModel vm) async {
+    if (vm.goBackStep()) return;
+    await _cancelWizard(context, vm);
+  }
+
+  /// Leaves the wizard and clears everything that was entered, asking first
+  /// when the form already holds something.
+  Future<void> _cancelWizard(
+    BuildContext context,
+    ReportIssueViewModel vm,
+  ) async {
+    if (vm.hasContent) {
+      final strings = context.l10n;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(strings.reportCancelTitle),
+          content: Text(strings.reportCancelMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(strings.reportKeepEditing),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(strings.reportDiscard),
+            ),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+
+    await vm.cancel();
+    if (!context.mounted) return;
+    Navigator.of(context).pop(false);
   }
 
   void _continue(ReportIssueViewModel vm) {
@@ -273,7 +307,11 @@ class _ReportIssueView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
       child: Row(
         children: [
-          NsBackButton(onPressed: () => Navigator.of(context).pop(done)),
+          NsBackButton(
+            onPressed: done
+                ? () => Navigator.of(context).pop(true)
+                : () => _goBack(context, vm),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -304,13 +342,22 @@ class _ReportIssueView extends StatelessWidget {
               ],
             ),
           ),
-          if (!done)
+          if (!done) ...[
             NsChip(
               label: strings.reportTimeBadge,
               tone: NsChipTone.muted,
               compact: true,
               icon: Icons.timer_outlined,
             ),
+            const SizedBox(width: 4),
+            IconButton(
+              key: const Key('report-cancel'),
+              tooltip: strings.cancel,
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _cancelWizard(context, vm),
+              icon: Icon(Icons.close_rounded, size: 20, color: tokens.muted),
+            ),
+          ],
         ],
       ),
     );

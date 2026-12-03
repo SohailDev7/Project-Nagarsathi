@@ -160,7 +160,9 @@ class _NagarSathiLauncherState extends State<_NagarSathiLauncher> {
 
   /// Built once so the curtain paints with the brand palette even before a
   /// MaterialApp exists (and without rebuilding a ThemeData every frame).
-  late final ThemeData _splashTheme = buildAppTheme(brightness: Brightness.light);
+  late final ThemeData _splashTheme = buildAppTheme(
+    brightness: Brightness.light,
+  );
 
   @override
   void initState() {

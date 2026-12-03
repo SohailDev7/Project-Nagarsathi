@@ -33,6 +33,11 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# iOS platform files are generated locally only. They are not committed, so
+# they never reach GitHub. Recreate them on any machine with:
+#   flutter create --platforms=ios --org com.softwarica.nagarsathi .
+/ios/
+
 # Symbolication related
 app.*.symbols
 
