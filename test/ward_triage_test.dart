@@ -6,6 +6,19 @@ import 'package:projectnagarsathi/features/staff/view_models/ward_triage_view_mo
 import 'package:projectnagarsathi/models/civic_report.dart';
 import 'package:projectnagarsathi/models/issue_category.dart';
 import 'package:projectnagarsathi/screens/staff_home_screen.dart';
+import 'package:projectnagarsathi/services/ward_triage_service.dart';
+
+class _FakeWardTriageService extends WardTriageService {
+  final List<({String reportId, String status})> updates = [];
+
+  @override
+  Future<void> updateReportStatus({
+    required String reportId,
+    required String status,
+  }) async {
+    updates.add((reportId: reportId, status: status));
+  }
+}
 
 SubmittedReport _makeReport({
   required String id,
@@ -252,6 +265,54 @@ void main() {
       await tester.tap(find.byKey(const Key('triage-mark-all-read')));
       await tester.pump();
       expect(find.byKey(const Key('triage-unread-badge')), findsNothing);
+    });
+
+    testWidgets('approving a submitted report moves status to under_review', (
+      tester,
+    ) async {
+      final fakeService = _FakeWardTriageService();
+      final viewModel = WardTriageViewModel(
+        service: fakeService,
+        onNewReportChime: () {},
+      );
+
+      viewModel.bindToWard(1);
+      viewModel.ingestReports([
+        _makeReport(
+          id: 'r-naksal',
+          ward: 1,
+          category: IssueCategory.fromStoredKey('pothole'),
+          priority: ReportPriority.high,
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StaffHomeScreen(
+            staffIdentifier: 'officer@nagarsathi.app',
+            triageViewModel: viewModel,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Reports'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('triage-report-r-naksal')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('triage-approve-btn')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('triage-approve-btn')));
+      await tester.pumpAndSettle();
+
+      expect(fakeService.updates, [
+        (reportId: 'r-naksal', status: SubmittedReport.statusUnderReview),
+      ]);
+      expect(
+        viewModel.filteredReports.first.status,
+        SubmittedReport.statusUnderReview,
+      );
     });
   });
 }
