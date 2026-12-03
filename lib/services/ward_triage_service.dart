@@ -33,4 +33,26 @@ class WardTriageService {
           return reports;
         });
   }
+
+  /// Advances a citizen report's triage status in Firestore (US-21).
+  Future<void> updateReportStatus({
+    required String reportId,
+    required String status,
+  }) async {
+    if (!FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+    const allowed = <String>{
+      SubmittedReport.statusUnderReview,
+      SubmittedReport.statusAssigned,
+      SubmittedReport.statusResolved,
+    };
+    if (!allowed.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
+    }
+    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
+      'status': status,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 }

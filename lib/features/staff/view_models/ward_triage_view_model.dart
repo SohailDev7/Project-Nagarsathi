@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -71,10 +72,13 @@ class WardTriageViewModel extends ChangeNotifier {
   final List<SubmittedReport> _allWardReports = [];
   final Set<String> _knownReportIds = {};
   final Set<String> _unreadIds = {};
+  final Set<String> _updatingReportIds = {};
+  String? _actionError;
 
   int? get wardNumber => _wardNumber;
   bool get isLoading => _loading;
   String? get error => _error;
+  String? get actionError => _actionError;
   WardTriageSort get sort => _sort;
   WardCategoryFilter get categoryFilter => _categoryFilter;
   ReportPriority? get priorityFilter => _priorityFilter;
@@ -83,6 +87,7 @@ class WardTriageViewModel extends ChangeNotifier {
   int get totalWardReports => _allWardReports.length;
 
   bool isUnread(String reportId) => _unreadIds.contains(reportId);
+  bool isUpdating(String reportId) => _updatingReportIds.contains(reportId);
 
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
@@ -212,6 +217,42 @@ class WardTriageViewModel extends ChangeNotifier {
     if (_unreadIds.isEmpty) return;
     _unreadIds.clear();
     notifyListeners();
+  }
+
+  /// Approves or advances a report's triage status (`under_review`,
+  /// `assigned`, or `resolved`).
+  Future<bool> updateReportStatus(String reportId, String nextStatus) async {
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      await _service.updateReportStatus(
+        reportId: reportId,
+        status: nextStatus,
+      );
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) {
+        _allWardReports[index] = _allWardReports[index].copyWith(
+          status: nextStatus,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      }
+      _unreadIds.remove(reportId);
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not update report status.');
+      return false;
+    } catch (_) {
+      _actionError = 'Could not update report status.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
   }
 
   static void _defaultChime() {

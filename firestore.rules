@@ -122,12 +122,16 @@ service cloud.firestore {
       // Author edits and withdrawals go through the trusted backend
       // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
       // re-reads the document and verifies ownership and the ward's
-      // acceptance before writing. The one change a client may make here is a
-      // like: add or remove its own uid in `likedBy`, nothing else.
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
-        && request.resource.data.likedBy is list
-        && request.resource.data.likedBy.size() <= 20000;
+      // acceptance before writing. Clients may only toggle `likedBy`, while
+      // active ward staff / super admins may advance triage `status`.
+      allow update: if (request.auth != null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+          && request.resource.data.likedBy is list
+          && request.resource.data.likedBy.size() <= 20000)
+        || ((isActiveStaff() || isVerifiedSuperAdmin())
+          && resource.data.status != 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status in ['under_review', 'assigned', 'resolved']);
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
