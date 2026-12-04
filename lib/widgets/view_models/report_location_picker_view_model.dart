@@ -14,19 +14,48 @@ class ReportLocationPickerViewModel extends ChangeNotifier {
   final searchController = TextEditingController();
   final searchFocus = FocusNode();
 
+  bool _satellite = false;
   bool _locating = false;
   bool _searching = false;
   bool _searched = false;
   List<MapSearchResult> _results = const [];
+  List<String> _nearbyLandmarks = const [];
+  int _landmarkRequestId = 0;
   bool _disposed = false;
 
+  bool get satellite => _satellite;
   bool get locating => _locating;
   bool get searching => _searching;
   bool get searched => _searched;
   List<MapSearchResult> get results => _results;
+  List<String> get nearbyLandmarks => _nearbyLandmarks;
 
   bool get hasResults => _results.isNotEmpty;
   bool get showEmpty => _searched && !_searching && !_results.isNotEmpty;
+
+  void toggleMapStyle() {
+    _satellite = !_satellite;
+    _notify();
+  }
+
+  Future<void> refreshLandmarks(double? latitude, double? longitude) async {
+    if (latitude == null || longitude == null) {
+      if (_nearbyLandmarks.isNotEmpty) {
+        _nearbyLandmarks = const [];
+        _notify();
+      }
+      return;
+    }
+    final requestId = ++_landmarkRequestId;
+    final landmarks = await locationService.nearbyLandmarks(
+      latitude,
+      longitude,
+      limit: 3,
+    );
+    if (_disposed || requestId != _landmarkRequestId) return;
+    _nearbyLandmarks = landmarks.take(3).toList();
+    _notify();
+  }
 
   /// Returns the phone's current fix, or null when location is unavailable.
   Future<({double latitude, double longitude})?> useCurrentLocation() async {

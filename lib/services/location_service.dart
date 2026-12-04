@@ -359,6 +359,41 @@ class LocationService {
     return parts.take(3).join(', ');
   }
 
+  /// Returns up to [limit] closest recognized local landmarks or street names
+  /// near ([latitude], [longitude]) for US-18.
+  Future<List<String>> nearbyLandmarks(
+    double latitude,
+    double longitude, {
+    int limit = 3,
+  }) async {
+    try {
+      final placemarks = await Geocoding().placemarkFromCoordinates(
+        latitude,
+        longitude,
+      );
+      final suggestions = <String>[];
+      for (final mark in placemarks) {
+        for (final candidate in [
+          mark.street,
+          mark.thoroughfare,
+          mark.name,
+          mark.subLocality,
+          mark.locality,
+        ]) {
+          final value = candidate?.trim();
+          if (value == null || value.isEmpty) continue;
+          if (!suggestions.contains(value)) {
+            suggestions.add(value);
+            if (suggestions.length >= limit) return suggestions;
+          }
+        }
+      }
+      return suggestions;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Last fix the device already has, without prompting for permission. Used to
   /// keep real coordinates when the citizen picks the ward by hand.
   Future<({double latitude, double longitude})?> lastKnownFix() async {

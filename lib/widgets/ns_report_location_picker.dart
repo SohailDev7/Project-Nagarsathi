@@ -94,11 +94,27 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
   bool _styleLoaded = false;
 
   @override
-  void didUpdateWidget(_ReportLocationPickerView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.latitude != widget.latitude ||
-        oldWidget.longitude != widget.longitude) {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<ReportLocationPickerViewModel>().refreshLandmarks(
+        widget.latitude,
+        widget.longitude,
+      );
+    });
+  }
+
+  @override
+  void didUpdateWidget(_ReportLocationPickerView original) {
+    super.didUpdateWidget(original);
+    if (original.latitude != widget.latitude ||
+        original.longitude != widget.longitude) {
       _syncCamera();
+      context.read<ReportLocationPickerViewModel>().refreshLandmarks(
+        widget.latitude,
+        widget.longitude,
+      );
     }
   }
 
@@ -193,7 +209,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
       children: [
         Positioned.fill(
           child: mapRenderingSupported
-              ? _buildMap(context)
+              ? _buildMap(context, viewModel)
               : _buildStaticCard(context, coordinates),
         ),
         if (mapRenderingSupported) ...[
@@ -235,28 +251,50 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
             child: _buildLocateButton(context, viewModel),
           ),
         ],
+        Positioned(
+          right: 10,
+          top: 104,
+          child: _buildLayerToggleButton(context, viewModel),
+        ),
         _buildSearch(context, viewModel),
       ],
     );
 
-    return ClipRRect(
+    final mapFrame = ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: widget.height == null
-          ? card
-          : SizedBox(height: widget.height, child: card),
+      child: card,
+    );
+
+    return Column(
+      mainAxisSize: widget.height == null ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.height == null)
+          Expanded(child: mapFrame)
+        else
+          SizedBox(height: widget.height, child: mapFrame),
+        if (viewModel.nearbyLandmarks.isNotEmpty)
+          _buildNearbyLandmarks(context, viewModel),
+      ],
     );
   }
 
-  Widget _buildMap(BuildContext context) {
+  Widget _buildMap(
+    BuildContext context,
+    ReportLocationPickerViewModel viewModel,
+  ) {
     final center = widget.latitude != null && widget.longitude != null
         ? Geographic(lat: widget.latitude!, lon: widget.longitude!)
         : _fallback;
 
     return MapLibreMap(
+      key: ValueKey('map-style-${viewModel.satellite ? 'satellite' : 'vector'}'),
       options: MapOptions(
-        style: MapStyle.url(
-          MapStyles.forBrightness(Theme.of(context).brightness),
-        ),
+        style: viewModel.satellite
+            ? MapStyle.json(MapStyles.satellite)
+            : MapStyle.url(
+                MapStyles.forBrightness(Theme.of(context).brightness),
+              ),
         initCamera: CameraUpdate.position(center: center, zoom: _zoom),
         minZoom: 3,
         maxZoom: 18,
@@ -338,6 +376,106 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                   color: scheme.primary,
                 ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLayerToggleButton(
+    BuildContext context,
+    ReportLocationPickerViewModel viewModel,
+  ) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isSatellite = viewModel.satellite;
+    return Tooltip(
+      message: isSatellite ? 'Switch to Vector Map' : 'Switch to Satellite',
+      child: Material(
+        color: (isDark ? tokens.surface : Colors.white).withValues(alpha: 0.94),
+        elevation: 2,
+        shadowColor: Colors.black26,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          key: const Key('map-layer-toggle'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: viewModel.toggleMapStyle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isSatellite ? Icons.map_outlined : Icons.satellite_alt_rounded,
+                  size: 16,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  isSatellite ? 'Vector' : 'Satellite',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.heading,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNearbyLandmarks(
+    BuildContext context,
+    ReportLocationPickerViewModel viewModel,
+  ) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final landmarks = viewModel.nearbyLandmarks;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Nearby landmarks',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: tokens.muted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (var i = 0; i < landmarks.length; i++)
+                ActionChip(
+                  key: Key('nearby-landmark-$i'),
+                  avatar: Icon(
+                    Icons.place_outlined,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                  label: Text(
+                    landmarks[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: () {
+                    widget.onPlaceSelected?.call(landmarks[i]);
+                  },
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
