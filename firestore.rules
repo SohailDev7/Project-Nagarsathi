@@ -29,10 +29,36 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/citizenDeletions/$(uid));
     }
 
+    // A citizen whose account no longer exists must not be able to write with a
+    // still-valid ID token: Firebase keeps that token working for up to an hour
+    // after the account is deleted. Report and comment writes therefore need
+    // the live profile they are filed from, and the deletion marker the worker
+    // writes (`citizenDeletions/{uid}`) blocks a token from recreating one.
+    function isLiveCitizen(uid) {
+      return isCurrentCitizen(uid)
+        && exists(/databases/$(database)/documents/users/$(uid));
+    }
+
     match /config/admins {
       // Only a listed admin may read or extend the list; deleting it would
       // fall back to the built-in pair, so that is refused.
       allow get, list: if isVerifiedSuperAdmin();
+      allow create, update: if isVerifiedSuperAdmin();
+      allow delete: if false;
+    }
+
+    // Municipal ward boundaries are public map data: one document per ward
+    // (`ward_zones/KMC_12`) holds its polygons, and `config/wardZones` records
+    // the active revision per municipality. Any reader may load them, but only
+    // a super admin may replace them from the admin console (KML/GeoJSON
+    // upload -> Apply boundaries), which writes both in one batch.
+    match /ward_zones/{zoneId} {
+      allow read: if true;
+      allow create, update, delete: if isVerifiedSuperAdmin();
+    }
+
+    match /config/wardZones {
+      allow read: if true;
       allow create, update: if isVerifiedSuperAdmin();
       allow delete: if false;
     }
@@ -104,7 +130,7 @@ service cloud.firestore {
     // it; only its owner may write.
     match /public_profiles/{uid} {
       allow read: if request.auth != null;
-      allow create, update: if isCurrentCitizen(uid);
+      allow create, update: if isLiveCitizen(uid);
       allow delete: if false;
     }
 
@@ -115,7 +141,7 @@ service cloud.firestore {
       // A citizen files a report under their own name. The owner and the
       // initial status are fixed on creation; only the trusted backend moves a
       // report forward from here.
-      allow create: if request.auth != null
+      allow create: if isLiveCitizen(request.auth.uid)
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.status == 'reported';
@@ -124,7 +150,7 @@ service cloud.firestore {
       // re-reads the document and verifies ownership and the ward's
       // acceptance before writing. The one change a client may make here is a
       // like: add or remove its own uid in `likedBy`, nothing else.
-      allow update: if request.auth != null
+      allow update: if isLiveCitizen(request.auth.uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
         && request.resource.data.likedBy is list
         && request.resource.data.likedBy.size() <= 20000;
@@ -134,7 +160,7 @@ service cloud.firestore {
       // read the thread and add a comment; only its author may remove one.
       match /comments/{commentId} {
         allow read: if request.auth != null;
-        allow create: if request.auth != null
+        allow create: if isLiveCitizen(request.auth.uid)
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
