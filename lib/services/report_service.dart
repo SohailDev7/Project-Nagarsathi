@@ -214,7 +214,14 @@ class ReportService {
             '${error.code} — ${error.message}',
           );
           await deleteUploadedMedia(uploadedUrls);
-          throw ReportRejectedException(error.code);
+          // A deleted account keeps a working ID token for up to an hour; the
+          // refused write is the first sign of it. End that session instead of
+          // letting the person keep trying with an account that is gone.
+          final accountRemoved =
+              error.code == 'permission-denied' && await _accountRemoved();
+          throw ReportRejectedException(
+            accountRemoved ? 'account-deleted' : error.code,
+          );
         }
         // A transient failure falls through to the on-device queue.
       } catch (_) {
@@ -990,6 +997,32 @@ class ReportService {
     } catch (_) {
       // Firebase is not initialised (offline demo or widget tests).
       return null;
+    }
+  }
+
+  /// Whether this phone is still signed in to an account that exists.
+  ///
+  /// Reloading a deleted or disabled account fails with `user-not-found` or
+  /// `user-disabled`; the session is cleared so the person is sent back to
+  /// sign-in instead of retrying with an account that is gone.
+  Future<bool> _accountRemoved() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return true;
+      await user.reload();
+      return false;
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'user-not-found' || error.code == 'user-disabled') {
+        try {
+          await FirebaseAuth.instance.signOut();
+        } catch (_) {
+          // Already signed out.
+        }
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 

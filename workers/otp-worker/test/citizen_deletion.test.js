@@ -69,7 +69,9 @@ function firestoreRequest({ staffExists = false, profileRole } = {}) {
           : new Response("", { status: 404 }),
       );
     }
-    if (url.includes("/documents/users/citizen-1") && method === "PATCH") {
+    // Any document patch: the profile fields and the deletion marker the
+    // purge writes for `citizenDeletions/{uid}`.
+    if (method === "PATCH") {
       return Promise.resolve(Response.json({}));
     }
     if (url.includes("/documents/users/citizen-1") && method === "GET") {

@@ -123,6 +123,85 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
         .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
+  /// Deletes a citizen account and every report it owns. The worker holds the
+  /// Firebase Admin credentials, so the console only asks for an email or uid.
+  Future<void> _deleteCitizenAccount(SuperAdminHomeViewModel vm) async {
+    HapticFeedback.selectionClick();
+    final strings = context.l10n;
+    final tokens = NsColors.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.deleteCitizenAccount),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              strings.deleteCitizenAccountWarning,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(
+                hintText: strings.deleteCitizenAccountHint,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.deleteCitizenConfirm),
+          ),
+        ],
+      ),
+    );
+
+    final target = controller.text.trim();
+    controller.dispose();
+    if (confirmed != true || !mounted) return;
+    if (target.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.deleteCitizenAccountHint)),
+      );
+      return;
+    }
+
+    final isEmail = target.contains('@');
+    try {
+      await vm.deleteCitizenAccount(
+        email: isEmail ? target : null,
+        uid: isEmail ? null : target,
+      );
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.deleteCitizenDone)),
+      );
+      await vm.loadOverview();
+    } on AdminOfficerException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.deleteCitizenFailed)),
+      );
+    }
+  }
+
   Future<void> _signOut(SuperAdminHomeViewModel vm) async {
     await vm.signOut();
     if (!mounted) return;
@@ -359,6 +438,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                           title: strings.categoryManagement,
                           body: strings.categoryManagementDesc,
                           onTap: _openCategories,
+                        ),
+                        const SizedBox(height: 10),
+                        _ConsoleAction(
+                          icon: Icons.person_remove_alt_1_rounded,
+                          title: strings.deleteCitizenAccount,
+                          body: strings.deleteCitizenAccountDesc,
+                          onTap: () => _deleteCitizenAccount(vm),
                         ),
                         const SizedBox(height: 24),
                         Row(

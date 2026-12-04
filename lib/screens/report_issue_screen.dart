@@ -253,7 +253,12 @@ class _ReportIssueView extends StatelessWidget {
   Future<void> _submit(BuildContext context, ReportIssueViewModel vm) async {
     final filed = await vm.submit();
     if (!context.mounted || filed) return;
-    _showMessage(context, context.l10n.reportSubmitFailed);
+    _showMessage(
+      context,
+      vm.accountRemoved
+          ? context.l10n.reportAccountRemoved
+          : context.l10n.reportSubmitFailed,
+    );
   }
 
   @override
