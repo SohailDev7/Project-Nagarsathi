@@ -543,6 +543,30 @@ class AdminOfficerService {
     });
   }
 
+  /// Permanently deletes a citizen account with everything it owns:
+  /// reports, comments, likes, uploaded media and the profile.
+  ///
+  /// The Firebase Admin SDK lives behind the worker
+  /// (`/admin/delete-citizen`), so the app never holds service-account
+  /// credentials. Returns how many reports were removed.
+  Future<int> deleteCitizenAccount({String? uid, String? email}) async {
+    final cleanUid = (uid ?? '').trim();
+    final cleanEmail = (email ?? '').trim().toLowerCase();
+    if (cleanUid.isEmpty && !_emailPattern.hasMatch(cleanEmail)) {
+      throw const AdminOfficerException(
+        'Enter the citizen email address or Firebase uid.',
+      );
+    }
+
+    final payload = await _postBackend('/admin/delete-citizen', {
+      'confirm': true,
+      if (cleanUid.isNotEmpty) 'uid': cleanUid,
+      if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+    });
+    final reports = payload['reports'];
+    return reports is int ? reports : 0;
+  }
+
   /// Calls an authenticated endpoint on the staff backend worker.
   Future<Map<String, dynamic>> _postBackend(
     String path,

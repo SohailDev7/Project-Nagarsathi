@@ -281,6 +281,11 @@ class ReportIssueViewModel extends ChangeNotifier {
   }
 
   /// Sends the report. Returns false when it could not be filed.
+  /// True when the last submission was refused because the account behind this
+  /// phone no longer exists (deleted by a super admin or in the console).
+  bool _accountRemoved = false;
+  bool get accountRemoved => _accountRemoved;
+
   Future<bool> submit() async {
     if (!canSubmit || _submitting) return false;
     _submitting = true;
@@ -290,6 +295,11 @@ class ReportIssueViewModel extends ChangeNotifier {
     ReportOutcome? outcome;
     try {
       outcome = await _service.submit(_snapshot(step: reviewStep));
+    } on ReportRejectedException catch (error) {
+      // The account behind this phone was deleted; the service has already
+      // ended the session, and the screen explains what happened.
+      _accountRemoved = error.code == 'account-deleted';
+      outcome = null;
     } catch (_) {
       outcome = null;
     }

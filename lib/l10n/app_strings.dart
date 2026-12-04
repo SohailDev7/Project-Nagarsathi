@@ -40,6 +40,16 @@ abstract class AppStrings {
   // ── Ward zones & categories (super admin) ────────────────────────────────
   String get wardZoneManagement;
   String get wardZoneManagementDesc;
+
+  // ── Citizen account deletion (super admin) ──────────────────────────────
+  String get deleteCitizenAccount;
+  String get deleteCitizenAccountDesc;
+  String get deleteCitizenAccountWarning;
+  String get deleteCitizenAccountHint;
+  String get deleteCitizenConfirm;
+  String get deleteCitizenDone;
+  String get deleteCitizenFailed;
+
   String get wardZonesTitle;
   String get wardZonesSubtitle;
   String get wardZoneUpload;
@@ -417,6 +427,7 @@ abstract class AppStrings {
   String get reportNext;
   String get reportSend;
   String get reportSubmitFailed;
+  String get reportAccountRemoved;
   String get reportSubmittedTitle;
   String reportSubmittedBody(String ward);
   String get reportSubmittedNoWard;
@@ -1365,6 +1376,10 @@ class EnglishStrings extends AppStrings {
   String get reportSubmitFailed =>
       "Couldn't send the report. Please try again.";
   @override
+  String get reportAccountRemoved =>
+      'Your account was deleted, so this report could not be sent. Sign in '
+      'again to continue.';
+  @override
   String get reportSubmittedTitle => 'Report sent';
   @override
   String reportSubmittedBody(String ward) =>
@@ -2051,6 +2066,24 @@ class EnglishStrings extends AppStrings {
   @override
   String get wardZoneManagementDesc =>
       'Upload KMC or LMC ward boundaries and validate them before activation.';
+  @override
+  String get deleteCitizenAccount => 'Delete citizen account';
+  @override
+  String get deleteCitizenAccountDesc =>
+      'Remove a citizen with their reports, comments and photos.';
+  @override
+  String get deleteCitizenAccountWarning =>
+      'This permanently deletes the sign-in account, profile, reports, '
+      'comments, likes and uploaded photos. It cannot be undone.';
+  @override
+  String get deleteCitizenAccountHint => 'Citizen email or Firebase uid';
+  @override
+  String get deleteCitizenConfirm => 'Delete permanently';
+  @override
+  String get deleteCitizenDone => 'Citizen account and reports deleted.';
+  @override
+  String get deleteCitizenFailed =>
+      'Could not delete that citizen account. Please try again.';
   @override
   String get wardZonesTitle => 'Ward zones';
   @override
@@ -2821,6 +2854,10 @@ class NepaliStrings extends AppStrings {
   String get reportSubmitFailed =>
       'रिपोर्ट पठाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
+  String get reportAccountRemoved =>
+      'तपाईंको खाता मेटिएको हुनाले रिपोर्ट पठाउन सकिएन। जारी राख्न फेरि साइन इन '
+      'गर्नुहोस्।';
+  @override
   String get reportSubmittedTitle => 'रिपोर्ट पठाइयो';
   @override
   String reportSubmittedBody(String ward) =>
@@ -3510,6 +3547,24 @@ class NepaliStrings extends AppStrings {
   @override
   String get wardZoneManagementDesc =>
       'KMC वा LMC का वडा सीमाहरू अपलोड गरी सक्रिय गर्नु अघि प्रमाणित गर्नुहोस्।';
+  @override
+  String get deleteCitizenAccount => 'नागरिक खाता मेटाउनुहोस्';
+  @override
+  String get deleteCitizenAccountDesc =>
+      'नागरिक र तिनका रिपोर्ट, टिप्पणी र फोटोहरू हटाउनुहोस्।';
+  @override
+  String get deleteCitizenAccountWarning =>
+      'यसले साइन-इन खाता, प्रोफाइल, रिपोर्ट, टिप्पणी, लाइक र अपलोड गरिएका '
+      'फोटोहरू स्थायी रूपमा मेटाउँछ। यो फिर्ता गर्न सकिँदैन।';
+  @override
+  String get deleteCitizenAccountHint => 'नागरिकको इमेल वा Firebase uid';
+  @override
+  String get deleteCitizenConfirm => 'स्थायी रूपमा मेटाउनुहोस्';
+  @override
+  String get deleteCitizenDone => 'नागरिक खाता र रिपोर्टहरू मेटाइयो।';
+  @override
+  String get deleteCitizenFailed =>
+      'त्यो नागरिक खाता मेटाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
   @override
   String get wardZonesTitle => 'वडा क्षेत्रहरू';
   @override

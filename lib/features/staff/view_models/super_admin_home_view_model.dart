@@ -49,6 +49,11 @@ class SuperAdminHomeViewModel extends ChangeNotifier {
     }
   }
 
+  /// Deletes a citizen account with everything it owns. The worker holds the
+  /// Firebase Admin credentials, so this only needs the citizen's email or uid.
+  Future<int> deleteCitizenAccount({String? uid, String? email}) =>
+      _service.deleteCitizenAccount(uid: uid, email: email);
+
   Future<void> signOut() async {
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();

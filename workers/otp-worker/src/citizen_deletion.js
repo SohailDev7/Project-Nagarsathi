@@ -1,3 +1,5 @@
+import { createCitizenPurge } from "./citizen_purge.js";
+
 // Citizen profile deletion on Cloudflare Workers.
 //
 // The Firebase project is on the Spark plan, so the equivalent Cloud Functions
@@ -10,7 +12,7 @@
 // 2. Signing in during that window offers to restore the account, which the
 //    /cancel-citizen-deletion endpoint performs.
 // 3. When the deadline passes (hourly cron) or the citizen asks for it, the
-//    cleanup runs: disable + revoke, anonymize public contributions, remove the
+//    cleanup runs: disable + revoke, delete every contribution and media, remove the
 //    Firestore profile tree, delete the Firebase Auth user, then email the
 //    confirmation.
 //
@@ -32,16 +34,6 @@ const AUTH_BASE = "https://identitytoolkit.googleapis.com/v1";
 const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
 const MAX_TREE_DEPTH = 6;
 const PAGE_SIZE = 200;
-const ANONYMIZED_AUTHOR = "Deleted citizen";
-const ANONYMIZED_FIELDS = [
-  "authorId",
-  "author",
-  "authorName",
-  "authorEmail",
-  "authorPhone",
-  "authorPhotoUrl",
-  "authorPhotoURL",
-];
 
 function documentPathFromName(name) {
   const marker = "/documents/";
@@ -186,10 +178,20 @@ export function createCitizenDeletionHandlers({
   accessToken,
   sendConfirmation,
   deleteOtpChallenges,
+  deleteMedia = null,
   fetch: fetchImpl = (...args) => fetch(...args),
   now = Date.now,
   logger = console,
 }) {
+  const purge = createCitizenPurge({
+    projectId,
+    accessToken,
+    deleteMedia,
+    fetch: fetchImpl,
+    now,
+    logger,
+  });
+
   function json(body, status = 200) {
     return new Response(JSON.stringify(body), {
       status,
@@ -369,52 +371,6 @@ export function createCitizenDeletionHandlers({
     );
   }
 
-  async function anonymizeContributions(env, token, uid, deadline) {
-    const fields = {
-      authorId: { nullValue: null },
-      author: {
-        mapValue: { fields: { name: { stringValue: ANONYMIZED_AUTHOR } } },
-      },
-      authorName: { stringValue: ANONYMIZED_AUTHOR },
-      authorEmail: { nullValue: null },
-      authorPhone: { nullValue: null },
-      authorPhotoUrl: { nullValue: null },
-      authorPhotoURL: { nullValue: null },
-    };
-
-    for (const collectionId of ["reports", "comments"]) {
-      while (now() < deadline) {
-        const rows = await firestoreRunQuery(env, token, {
-          structuredQuery: {
-            from: [{ collectionId, allDescendants: true }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: "authorId" },
-                op: "EQUAL",
-                value: { stringValue: uid },
-              },
-            },
-            limit: PAGE_SIZE,
-          },
-        });
-        const documents = rows
-          .map((row) => row?.document)
-          .filter((document) => document?.name);
-        if (!documents.length) break;
-        await firestoreCommit(
-          env,
-          token,
-          documents.map((document) => ({
-            update: { name: document.name, fields },
-            updateMask: { fieldPaths: ANONYMIZED_FIELDS },
-          })),
-        );
-      }
-      if (now() >= deadline) return false;
-    }
-    return true;
-  }
-
   async function updateAccount(env, token, body) {
     const response = await fetchImpl(
       `${AUTH_BASE}/projects/${projectId(env)}/accounts:update`,
@@ -559,18 +515,17 @@ export function createCitizenDeletionHandlers({
         });
         if (!disabled.ok) throw new Error("auth-disable-failed");
 
-        const finished = await anonymizeContributions(
-          env,
-          token,
-          uid,
-          now() + 35000,
-        );
-        if (!finished) {
+        // Hard delete: the profile, reports, comments and uploaded
+        // media go with the account, so nothing is left behind as an
+        // anonymous post in the community feed.
+        const purged = await purge.purgeCitizenAccount(env, uid, {
+          deleteAuth: false,
+          deadlineMs: 35000,
+        });
+        if (!purged.deleted) {
           await release(env, uid, now() + HOUR_MS);
           return await jobs.get(uid);
         }
-
-        await deleteDocumentTree(env, token, `users/${uid}`);
         if (job.email) await deleteOtpChallenges(env, job.email);
         await deleteAuthUser(env, token, uid);
 
@@ -817,5 +772,7 @@ export function createCitizenDeletionHandlers({
     deleteCitizenProfile,
     cancelCitizenDeletion,
     retryCitizenDeletions,
+    purgeCitizenAccount: purge.purgeCitizenAccount,
+    purgeOrphanedCitizens: purge.purgeOrphanedCitizens,
   };
 }
