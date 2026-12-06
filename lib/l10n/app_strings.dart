@@ -323,10 +323,6 @@ abstract class AppStrings {
   String get mapRefreshWards;
   String mapWardValue(int ward);
 
-  /// "3 reports in this ward" under the map's ward panel.
-  String mapReportsInWard(int count);
-  String get mapNoReportsInWard;
-
   // Map filters, heat, nearby and search.
   String get mapAllCategories;
   String get mapAllStatuses;
@@ -336,10 +332,8 @@ abstract class AppStrings {
   String get mapWindowAll;
   String get mapClearFilters;
   String get mapLegend;
-  String get mapLegendHeat;
   String get mapLegendMine;
   String get mapLegendHere;
-  String get mapLegendDismiss;
   String get mapNearby;
   String get mapNearbyEmpty;
   String mapAway(String distance);
@@ -367,7 +361,7 @@ abstract class AppStrings {
   /// Short tab label for the reports around the phone.
   String get mapNearbyShort;
 
-  /// "3 nearby" in the ward panel.
+  /// "3 nearby" beside the map settings sheet's nearby row.
   String mapNearbyCount(int count);
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
@@ -1235,11 +1229,6 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapRefreshWards => 'Reload ward boundaries';
   @override
-  String mapReportsInWard(int count) =>
-      count == 1 ? '1 report in this ward' : '$count reports in this ward';
-  @override
-  String get mapNoReportsInWard => 'No reports in this ward yet';
-  @override
   String get mapAllCategories => 'All categories';
   @override
   String get mapAllStatuses => 'All statuses';
@@ -1257,13 +1246,9 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapLegend => 'MAP LEGEND';
   @override
-  String get mapLegendHeat => 'Denser heat, more reports';
-  @override
   String get mapLegendMine => 'My ward';
   @override
   String get mapLegendHere => 'Ward you are in';
-  @override
-  String get mapLegendDismiss => 'Hide legend';
   @override
   String get mapNearby => 'NEARBY REPORTS';
   @override
@@ -2776,11 +2761,6 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapRefreshWards => 'वडा सीमा पुनः लोड गर्नुहोस्';
   @override
-  String mapReportsInWard(int count) =>
-      'यो वडामा ${AppLocale.ne.formatDigits(count)} रिपोर्ट';
-  @override
-  String get mapNoReportsInWard => 'यो वडामा अझै रिपोर्ट छैन';
-  @override
   String get mapAllCategories => 'सबै श्रेणी';
   @override
   String get mapAllStatuses => 'सबै अवस्था';
@@ -2798,13 +2778,9 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapLegend => 'नक्सा संकेत';
   @override
-  String get mapLegendHeat => 'गाढा रङ, धेरै रिपोर्ट';
-  @override
   String get mapLegendMine => 'मेरो वडा';
   @override
   String get mapLegendHere => 'तपाईं हुनुभएको वडा';
-  @override
-  String get mapLegendDismiss => 'संकेत लुकाउनुहोस्';
   @override
   String get mapNearby => 'नजिकका रिपोर्ट';
   @override

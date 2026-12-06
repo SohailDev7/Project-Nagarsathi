@@ -26,17 +26,15 @@ import 'report_issue_screen.dart';
 
 /// The citizen Map tab.
 ///
-/// The map runs edge to edge. A glass chip bar at the top carries the two wards
+/// The map runs edge to edge. One glass bar at the top carries the two wards
 /// that matter - the one the account is routed to and the one the phone is
-/// standing in - and a compact panel at the bottom summarises the ward the
-/// citizen is currently in. Tapping either one lights up that boundary and
-/// frames it.
+/// standing in. Tapping it lights up that boundary and frames it; two round
+/// buttons at the bottom open the map's settings and recentre on the phone.
 ///
 /// Report pins are only drawn once the camera is close enough
-/// ([_ReportPins.pinZoom]) that the pins mean something, and nearby reports
-/// collapse into a count bubble until the citizen zooms further in. Far out,
-/// where pins would be meaningless specks, a heat layer stands in for them so
-/// the citizen still sees where their reports cluster.
+/// ([_ReportPins.pinZoom]) that the pins mean something. Far out, where pins
+/// would be meaningless specks, a heat layer stands in for them and the map is
+/// left to the boundaries, so nothing on it competes with the reports.
 class MapScreen extends StatelessWidget {
   const MapScreen({
     super.key,
@@ -228,7 +226,7 @@ class _MapViewState extends State<_MapView> {
           24,
           96,
           24,
-          MediaQuery.paddingOf(context).bottom + 200,
+          MediaQuery.paddingOf(context).bottom + 132,
         ),
       ),
     );
@@ -265,7 +263,7 @@ class _MapViewState extends State<_MapView> {
           32,
           112,
           32,
-          MediaQuery.paddingOf(context).bottom + 190,
+          MediaQuery.paddingOf(context).bottom + 132,
         ),
       ),
       animation: const CameraAnimation.ease(
@@ -489,6 +487,10 @@ class _MapViewState extends State<_MapView> {
           Navigator.of(sheetContext).pop();
           unawaited(_openWards());
         },
+        onOpenReports: () {
+          Navigator.of(sheetContext).pop();
+          unawaited(_openWardReports(vm.currentZone ?? vm.myWardZone));
+        },
       ),
     );
   }
@@ -510,18 +512,21 @@ class _MapViewState extends State<_MapView> {
     );
   }
 
-  /// The reports the map is currently counting inside [zone], opened from a
-  /// ward count label.
-  Future<void> _openWardReports(WardZone zone) {
+  /// The reports the map counts inside [zone], with the ones around the phone
+  /// one tab away. Without a ward it opens straight on the nearby list.
+  Future<void> _openWardReports(WardZone? zone) {
     HapticFeedback.selectionClick();
     final vm = context.read<MapViewModel>();
-    _showBothWardHighlights();
-    unawaited(_focusZone(zone));
+    if (zone != null) {
+      _showBothWardHighlights();
+      unawaited(_focusZone(zone));
+    }
     return _showSheet(
       (sheetContext) => _WardReportsSheet(
-        title: zone.label,
-        reports: vm.reportsInZone(zone),
+        title: zone?.label ?? context.l10n.mapNearby,
+        reports: zone == null ? const [] : vm.reportsInZone(zone),
         nearby: vm.nearbyReports,
+        initialTab: zone == null ? 1 : 0,
         distanceOf: vm.distanceTo,
         onOpenReport: (report) {
           Navigator.of(sheetContext).pop();
@@ -631,13 +636,10 @@ class _MapViewState extends State<_MapView> {
     final here = vm.fix;
     final pins = vm.pinReports;
     final heat = vm.heatReports;
-    final wardCounts = vm.wardReportCounts;
-    final nearby = vm.nearbyReports;
     final filterCount =
         vm.categoryKeys.length +
         vm.statusGroups.length +
         (vm.window == MapReportWindow.all ? 0 : 1);
-    final showLegend = !vm.legendDismissed && heat.isNotEmpty;
     final filtersEmpty = vm.filtersActive && heat.isEmpty;
     final kmc = [
       for (final zone in vm.zones)
@@ -657,10 +659,6 @@ class _MapViewState extends State<_MapView> {
         ? (vm.locating ? strings.mapFindingYou : strings.mapNoWardHere)
         : '${currentZone.municipality.code} · '
               '${strings.mapWardValue(currentZone.ward)}';
-    final currentWardDetail = vm.reportsInCurrentZone == 0
-        ? strings.mapNoReportsInWard
-        : strings.mapReportsInWard(vm.reportsInCurrentZone);
-
     // Standing in the ward saved on the account would otherwise draw the same
     // ward twice, in two colours, so the two pills collapse into one.
     final sameWardZone =
@@ -762,24 +760,36 @@ class _MapViewState extends State<_MapView> {
                       ],
                       // Below pin zoom the pins are specks, so the reports are
                       // drawn as heat instead: a wide halo under a hot core,
-                      // both of which fade out as the pins take over.
+                      // both of which fade out as the pins take over. The
+                      // circle's blur is a fraction of its radius (1 spreads a
+                      // point to nothing at the edge), so the halos keep their
+                      // colour instead of washing out.
                       if (heat.isNotEmpty) ...[
                         CircleLayer(
                           id: 'map-report-heat-glow',
                           points: _reportPoints(heat),
-                          radius: const .literal(42),
-                          blur: const .literal(36),
+                          radius: const .literal(64),
+                          blur: const .literal(0.95),
                           color: const .literal(_heatGlow),
-                          opacity: const .literal(0.4),
+                          opacity: const .literal(0.26),
+                          maxZoom: _ReportPins.pinZoom,
+                        ),
+                        CircleLayer(
+                          id: 'map-report-heat-body',
+                          points: _reportPoints(heat),
+                          radius: const .literal(30),
+                          blur: const .literal(0.6),
+                          color: const .literal(_heatGlow),
+                          opacity: const .literal(0.34),
                           maxZoom: _ReportPins.pinZoom,
                         ),
                         CircleLayer(
                           id: 'map-report-heat-core',
                           points: _reportPoints(heat),
-                          radius: const .literal(15),
-                          blur: const .literal(13),
+                          radius: const .literal(13),
+                          blur: const .literal(0.28),
                           color: const .literal(_heatCore),
-                          opacity: const .literal(0.48),
+                          opacity: const .literal(0.6),
                           maxZoom: _ReportPins.pinZoom,
                         ),
                       ],
@@ -791,12 +801,6 @@ class _MapViewState extends State<_MapView> {
                           color: pinColor,
                           onOpenReport: _openReport,
                           onOpenCluster: _openCluster,
-                        ),
-                      if (mapRenderingSupported && wardCounts.isNotEmpty)
-                        _WardCounts(
-                          zones: vm.zones,
-                          counts: wardCounts,
-                          onTap: _openWardReports,
                         ),
                       if (mapRenderingSupported && here != null)
                         WidgetLayer(
@@ -812,10 +816,10 @@ class _MapViewState extends State<_MapView> {
                           ],
                         ),
                       SourceAttribution(
-                        // Clear of the floating nav and the bottom panel.
+                        // Clear of the floating nav and the map controls.
                         padding: EdgeInsets.only(
                           right: 10,
-                          bottom: bottomInset + 216,
+                          bottom: bottomInset + 104,
                         ),
                         backgroundColor: Colors.black.withValues(alpha: 0.42),
                         iconColor: Colors.white,
@@ -897,60 +901,28 @@ class _MapViewState extends State<_MapView> {
             ),
           ),
           Positioned(
-            left: 14,
             right: 14,
             bottom: bottomInset + 84,
-            child: Column(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (showLegend)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: MapLegendChip(onDismiss: vm.dismissLegend),
-                    ),
-                  ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    _RoundButton(
-                      icon: Icons.layers_rounded,
-                      tooltip: strings.mapLayers,
-                      onTap: _openLayers,
-                    ),
-                    const SizedBox(width: 8),
-                    _RoundButton(
-                      icon: vm.following
-                          ? Icons.gps_fixed_rounded
-                          : Icons.my_location_rounded,
-                      tooltip: vm.following
-                          ? strings.mapFollowing
-                          : strings.mapLocateMe,
-                      primary: true,
-                      busy: vm.locating && here == null,
-                      onTap: _toggleFollowing,
-                    ),
-                  ],
+                _RoundButton(
+                  icon: Icons.layers_rounded,
+                  tooltip: strings.mapLayers,
+                  onTap: _openLayers,
                 ),
-                // The panel only earns its place once there is a ward to count
-                // reports in; before that the bar above already says where the
-                // citizen is, so a second card would be a duplicate.
-                if (currentZone != null) ...[
-                  const SizedBox(height: 8),
-                  _WardPanel(
-                    title: currentWardLabel,
-                    detail: currentWardDetail,
-                    nearby: nearby.isEmpty
-                        ? null
-                        : strings.mapNearbyCount(nearby.length),
-                    tint: AppColors.sky,
-                    edge: _currentLine,
-                    loading: vm.locating,
-                    onTap: _showCurrentWard,
-                  ),
-                ],
+                const SizedBox(width: 8),
+                _RoundButton(
+                  icon: vm.following
+                      ? Icons.gps_fixed_rounded
+                      : Icons.my_location_rounded,
+                  tooltip: vm.following
+                      ? strings.mapFollowing
+                      : strings.mapLocateMe,
+                  primary: true,
+                  busy: vm.locating && here == null,
+                  onTap: _toggleFollowing,
+                ),
               ],
             ),
           ),
@@ -1098,135 +1070,6 @@ class _WardPill extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The compact card under the map: which ward the citizen is standing in and
-/// how many of their reports are filed there.
-class _WardPanel extends StatelessWidget {
-  const _WardPanel({
-    required this.title,
-    required this.detail,
-    required this.tint,
-    required this.edge,
-    required this.loading,
-    required this.onTap,
-    this.nearby,
-  });
-
-  final String title;
-  final String detail;
-
-  /// How many reports are within reach, or null when the phone has no fix.
-  final String? nearby;
-  final Color tint;
-  final Color edge;
-  final bool loading;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-          decoration: BoxDecoration(
-            color: tokens.surface.withValues(alpha: isDark ? 0.92 : 0.96),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.8),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.1),
-                offset: const Offset(0, 8),
-                blurRadius: 22,
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tint.withValues(alpha: isDark ? 0.3 : 0.22),
-                  border: Border.all(
-                    color: edge.withValues(alpha: 0.7),
-                    width: 1.2,
-                  ),
-                ),
-                child: loading
-                    ? Padding(
-                        padding: const EdgeInsets.all(11),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(edge),
-                        ),
-                      )
-                    : Icon(Icons.place_rounded, size: 19, color: edge),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.3,
-                        color: tokens.heading,
-                      ),
-                    ),
-                    if (detail.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 1.2,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.muted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (nearby != null) ...[
-                const SizedBox(width: 6),
-                Text(
-                  nearby!,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-              if (onTap != null)
-                Icon(Icons.expand_more_rounded, size: 20, color: tokens.muted),
-            ],
           ),
         ),
       ),
@@ -1894,51 +1737,6 @@ class _NoticePill extends StatelessWidget {
   }
 }
 
-/// Report counts drawn on each ward while the camera is too far out for pins.
-///
-/// Tapping one frames the ward and lists its reports, so a number on the map is
-/// always a way in.
-class _WardCounts extends StatelessWidget {
-  const _WardCounts({
-    required this.zones,
-    required this.counts,
-    required this.onTap,
-  });
-
-  final List<WardZone> zones;
-  final Map<String, int> counts;
-  final ValueChanged<WardZone> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final zoom = CameraPosition.maybeOf(context)?.zoom ?? 0;
-    if (zoom >= _ReportPins.pinZoom) return const SizedBox.shrink();
-
-    final markers = <Marker>[];
-    for (final zone in zones) {
-      final count = counts[zone.docId];
-      if (count == null) continue;
-      final box = zone.bbox;
-      markers.add(
-        Marker(
-          point: Geographic(
-            lon: (box[1] + box[3]) / 2,
-            lat: (box[0] + box[2]) / 2,
-          ),
-          size: const Size(44, 26),
-          child: MapWardCountLabel(
-            count: count,
-            ward: zone.ward,
-            onTap: () => onTap(zone),
-          ),
-        ),
-      );
-    }
-    if (markers.isEmpty) return const SizedBox.shrink();
-    return WidgetLayer(allowInteraction: true, markers: markers);
-  }
-}
-
 /// The sheet behind a count bubble: every report the bubble stands for, plus a
 /// shortcut that zooms until the bubble splits.
 class _ClusterSheet extends StatelessWidget {
@@ -1996,6 +1794,7 @@ class _WardReportsSheet extends StatefulWidget {
     required this.nearby,
     required this.distanceOf,
     required this.onOpenReport,
+    this.initialTab = 0,
   });
 
   final String title;
@@ -2004,12 +1803,15 @@ class _WardReportsSheet extends StatefulWidget {
   final double? Function(SubmittedReport report) distanceOf;
   final ValueChanged<SubmittedReport> onOpenReport;
 
+  /// 0 for the ward's reports, 1 for the ones around the phone.
+  final int initialTab;
+
   @override
   State<_WardReportsSheet> createState() => _WardReportsSheetState();
 }
 
 class _WardReportsSheetState extends State<_WardReportsSheet> {
-  int _tab = 0;
+  late int _tab = widget.initialTab;
 
   @override
   Widget build(BuildContext context) {
@@ -2501,11 +2303,13 @@ class _LayersSheet extends StatelessWidget {
     required this.viewModel,
     required this.onToggleSatellite,
     required this.onOpenWards,
+    required this.onOpenReports,
   });
 
   final MapViewModel viewModel;
   final VoidCallback onToggleSatellite;
   final VoidCallback onOpenWards;
+  final VoidCallback onOpenReports;
 
   @override
   Widget build(BuildContext context) {
@@ -2534,6 +2338,19 @@ class _LayersSheet extends StatelessWidget {
                 value: viewModel.satellite,
                 onChanged: (_) => onToggleSatellite(),
               ),
+            ),
+            _LayerRow(
+              icon: Icons.near_me_rounded,
+              label: strings.mapNearbyShort,
+              trailing: Text(
+                strings.mapNearbyCount(viewModel.nearbyReports.length),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: NsColors.of(context).muted,
+                ),
+              ),
+              onTap: onOpenReports,
             ),
             _LayerRow(
               icon: Icons.grid_view_rounded,
