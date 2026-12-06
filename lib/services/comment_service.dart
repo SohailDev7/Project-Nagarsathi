@@ -63,17 +63,89 @@ class CommentService {
 
   /// Live comments for [reportId], oldest first so the thread reads like a
   /// conversation with the composer at the bottom.
+  ///
+  /// Each emission refreshes the authors' current public profiles, so a photo
+  /// changed after a comment was written still shows on that older comment.
   Stream<List<ReportComment>> watch(String reportId) {
     return comments(reportId)
         .orderBy('createdAt')
         .limit(300)
         .snapshots()
-        .map(
-          (snapshot) => [
+        .asyncMap((snapshot) async {
+          final loaded = [
             for (final doc in snapshot.docs)
               ?ReportComment.fromDocument(reportId, doc.id, doc.data()),
-          ],
-        );
+          ];
+          return _withCurrentAuthors(loaded);
+        });
+  }
+
+  /// Replaces the author details a comment copied when it was posted with the
+  /// author's current public profile.
+  ///
+  /// A comment stores the writer's name, handle, photo and colour, so a citizen
+  /// who changes their avatar later would otherwise leave every older comment
+  /// on the previous picture. `public_profiles` mirrors only those public
+  /// fields and any signed-in citizen may read it, so a thread costs one
+  /// chunked query instead of one read per comment.
+  Future<List<ReportComment>> _withCurrentAuthors(
+    List<ReportComment> comments,
+  ) async {
+    if (comments.isEmpty) return comments;
+
+    final uids = <String>{for (final comment in comments) comment.authorId}
+        .toList(growable: false);
+    final profiles = <String, Map<String, dynamic>>{};
+    for (var start = 0; start < uids.length; start += 10) {
+      final end = start + 10 < uids.length ? start + 10 : uids.length;
+      try {
+        final snapshot = await _firestore
+            .collection('public_profiles')
+            .where(FieldPath.documentId, whereIn: uids.sublist(start, end))
+            .get();
+        for (final doc in snapshot.docs) {
+          profiles[doc.id] = doc.data();
+        }
+      } catch (_) {
+        // Offline or rules refuse the lookup: keep what the comment stored.
+      }
+    }
+    if (profiles.isEmpty) return comments;
+
+    return [
+      for (final comment in comments)
+        _withCurrentAuthor(comment, profiles[comment.authorId]),
+    ];
+  }
+
+  ReportComment _withCurrentAuthor(
+    ReportComment comment,
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null) return comment;
+    final name = (data['name'] as String?)?.trim() ?? '';
+    final username = (data['username'] as String?)?.trim() ?? '';
+    final photoUrl = (data['photoUrl'] as String?)?.trim() ?? '';
+    final avatarColor = (data['avatarColor'] as String?)?.trim() ?? '';
+    if (name.isEmpty &&
+        username.isEmpty &&
+        photoUrl.isEmpty &&
+        avatarColor.isEmpty) {
+      return comment;
+    }
+    return ReportComment(
+      id: comment.id,
+      reportId: comment.reportId,
+      authorId: comment.authorId,
+      body: comment.body,
+      createdAt: comment.createdAt,
+      authorName: name.isEmpty ? comment.authorName : name,
+      authorUsername: username.isEmpty ? comment.authorUsername : username,
+      authorPhotoUrl: photoUrl.isEmpty ? comment.authorPhotoUrl : photoUrl,
+      authorAvatarColor: avatarColor.isEmpty
+          ? comment.authorAvatarColor
+          : avatarColor,
+    );
   }
 
   /// The count and the newest comments for a feed card.

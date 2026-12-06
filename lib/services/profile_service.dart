@@ -75,6 +75,7 @@ class ProfileService {
         ? notifier.value!
         : UserProfile(uid: uid, displayName: fallbackName?.trim() ?? '');
 
+    String? cachedPhotoUrl;
     if (prefs != null) {
       final cachedName = prefs.getString('cached_display_name')?.trim();
       final cachedUsername = prefs
@@ -86,7 +87,7 @@ class ProfileService {
       final cachedAvatar = prefs
           .getString(_uidKey('cached_local_avatar', uid))
           ?.trim();
-      final cachedPhotoUrl = prefs
+      cachedPhotoUrl = prefs
           .getString(_uidKey('cached_cloud_avatar', uid))
           ?.trim();
       final cachedWard = prefs.getInt(_uidKey('cached_home_ward', uid));
@@ -173,6 +174,34 @@ class ProfileService {
                   ? remote.notificationChannels
                   : profile.notificationChannels,
             );
+
+            // The account's photo is the same on every phone. When it changed
+            // somewhere else, the cropped file kept on this device belongs to
+            // the older photo, so it is dropped instead of winning over the
+            // newer cloud one on the next launch.
+            final remotePhoto = remote.photoUrl;
+            if ((remotePhoto ?? '') != (cachedPhotoUrl ?? '')) {
+              final staleLocal = prefs
+                  ?.getString(_uidKey('cached_local_avatar', uid))
+                  ?.trim();
+              if (staleLocal != null && staleLocal.isNotEmpty) {
+                try {
+                  final staleFile = File(staleLocal);
+                  if (staleFile.existsSync()) staleFile.deleteSync();
+                } catch (_) {}
+              }
+              profile = profile.copyWith(clearLocalPhotoPath: true);
+              await prefs?.remove(_uidKey('cached_local_avatar', uid));
+              if (remotePhoto != null && remotePhoto.isNotEmpty) {
+                await prefs?.setString(
+                  _uidKey('cached_cloud_avatar', uid),
+                  remotePhoto,
+                );
+              } else {
+                await prefs?.remove(_uidKey('cached_cloud_avatar', uid));
+              }
+            }
+
             if (prefs != null) {
               await prefs.setInt(
                 _uidKey('cached_profile_at', user.uid),
