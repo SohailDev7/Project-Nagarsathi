@@ -2220,7 +2220,11 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _CommentAvatar(comment: c, size: 32),
+                            _CommentAvatar(
+                              comment: c,
+                              size: 32,
+                              isMine: isAuthor,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -2343,25 +2347,64 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 }
 
 class _CommentAvatar extends StatelessWidget {
-  const _CommentAvatar({required this.comment, required this.size});
+  const _CommentAvatar({
+    required this.comment,
+    required this.size,
+    this.isMine = false,
+  });
 
   final ReportComment comment;
   final double size;
 
+  /// The citizen's own comment also honours the crop saved on this device.
+  final bool isMine;
+
   @override
   Widget build(BuildContext context) {
-    final colorKey = comment.authorAvatarColor;
+    final stored = _storedProfile();
+    if (!isMine) return _avatar(stored);
+    // The thread already carries the author's current cloud photo; a crop kept
+    // on this device is only used while it still belongs to that same photo,
+    // so an older crop can never win over the shared avatar.
+    return ValueListenableBuilder<UserProfile?>(
+      valueListenable: ProfileService.instance.notifier,
+      builder: (context, live, _) {
+        final livePhoto = live?.photoUrl?.trim() ?? '';
+        final localPath = live?.localPhotoPath?.trim() ?? '';
+        final cloudPhoto = livePhoto.isNotEmpty
+            ? livePhoto
+            : (stored.photoUrl?.trim() ?? '');
+        final deviceCrop = localPath.isNotEmpty && livePhoto == cloudPhoto
+            ? localPath
+            : null;
+        final profile = stored.copyWith(
+          photoUrl: cloudPhoto.isEmpty ? null : cloudPhoto,
+          clearPhotoUrl: cloudPhoto.isEmpty,
+          localPhotoPath: deviceCrop,
+          clearLocalPhotoPath: deviceCrop == null,
+        );
+        return _avatar(profile);
+      },
+    );
+  }
+
+  /// The comment's author details, refreshed from the public profile when the
+  /// thread loads, so an avatar changed later still reaches old comments.
+  UserProfile _storedProfile() => UserProfile(
+    uid: comment.authorId,
+    displayName: comment.authorName.isNotEmpty
+        ? comment.authorName
+        : comment.authorId,
+    username: comment.authorUsername,
+    avatarColor: comment.authorAvatarColor,
+    photoUrl: comment.authorPhotoUrl,
+  );
+
+  Widget _avatar(UserProfile profile) {
+    final colorKey = profile.avatarColor ?? comment.authorAvatarColor;
     final avatarColor = colorKey != null
         ? CitizenAvatarColor.fromKey(colorKey)
         : _deterministicColor(comment.authorId);
-    final profile = UserProfile(
-      uid: comment.authorId,
-      displayName: comment.authorName.isNotEmpty
-          ? comment.authorName
-          : comment.authorId,
-      username: comment.authorUsername,
-      photoUrl: comment.authorPhotoUrl,
-    );
     return NsUserAvatar(
       profile: profile,
       size: size,
