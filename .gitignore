@@ -60,6 +60,9 @@ skills-lock.json
 # Widget Preview related
 .widget_preview/
 
+# Firebase Functions dependencies
+functions/node_modules/
+
 # Cloudflare Workers: local state, dependencies and build output
 workers/*/.wrangler/
 workers/*/node_modules/
