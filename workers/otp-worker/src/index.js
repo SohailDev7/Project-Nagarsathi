@@ -2243,6 +2243,9 @@ export default {
     if (url.pathname === "/reports/withdraw") {
       return reportEdits.withdrawReport(request, env);
     }
+    if (url.pathname === "/reports/restore") {
+      return reportEdits.restoreReport(request, env);
+    }
     return json({ error: "Not found." }, 404);
   },
 };

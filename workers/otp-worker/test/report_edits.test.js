@@ -262,3 +262,87 @@ test("a concurrent change is reported as a conflict instead of overwriting", asy
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, "conflict");
 });
+
+function cancelledReportFields(overrides = {}) {
+  return reportFields({
+    status: { stringValue: "cancelled" },
+    cancellationReason: { stringValue: "Duplicate of another report" },
+    cancelledAt: { timestampValue: "2026-11-20T10:00:00.000Z" },
+    revision: { integerValue: "1" },
+    ...overrides,
+  });
+}
+
+test("the author can restore a report withdrawn inside the window", async () => {
+  const f = fixture({ fields: cancelledReportFields() });
+  const response = await f.restoreReport(
+    request("/reports/restore", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.report.status, "reported");
+  assert.equal(payload.report.revision, 2);
+  assert.equal(payload.report.cancelledAt, null);
+  assert.equal(payload.report.cancellationReason, null);
+
+  const fields = f.commits[0].writes[0].update.fields;
+  assert.equal(fields.status.stringValue, "reported");
+  assert.deepEqual(fields.cancelledAt, { nullValue: null });
+  assert.deepEqual(fields.cancellationReason, { nullValue: null });
+  assert.equal(fields.revision.integerValue, "2");
+});
+
+test("restoring after the 30-day window is refused", async () => {
+  const f = fixture({
+    fields: cancelledReportFields({
+      cancelledAt: { timestampValue: "2026-10-01T10:00:00.000Z" },
+    }),
+  });
+  const response = await f.restoreReport(
+    request("/reports/restore", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "expired");
+  assert.equal(f.commits.length, 0);
+});
+
+test("a report that is not withdrawn cannot be restored", async () => {
+  const f = fixture();
+  const response = await f.restoreReport(
+    request("/reports/restore", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal(f.commits.length, 0);
+});
+
+test("another citizen cannot restore the report", async () => {
+  const f = fixture({
+    fields: cancelledReportFields({
+      reporterId: { stringValue: "citizen-2" },
+      userId: { stringValue: "citizen-2" },
+      authorId: { stringValue: "citizen-2" },
+    }),
+  });
+  const response = await f.restoreReport(
+    request("/reports/restore", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 403);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a withdrawal stamps the moment the restore window starts", async () => {
+  const f = fixture();
+  const response = await f.withdrawReport(
+    request("/reports/withdraw", { reportId: "rep_1" }),
+    {},
+  );
+  const payload = await response.json();
+  assert.equal(payload.report.cancelledAt, new Date(NOW).toISOString());
+  const fields = f.commits[0].writes[0].update.fields;
+  assert.equal(fields.cancelledAt.timestampValue, new Date(NOW).toISOString());
+});

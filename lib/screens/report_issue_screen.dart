@@ -14,7 +14,6 @@ import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
-import '../widgets/ns_chip.dart';
 import '../widgets/ns_confetti.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
@@ -348,13 +347,6 @@ class _ReportIssueView extends StatelessWidget {
             ),
           ),
           if (!done) ...[
-            NsChip(
-              label: strings.reportTimeBadge,
-              tone: NsChipTone.muted,
-              compact: true,
-              icon: Icons.timer_outlined,
-            ),
-            const SizedBox(width: 4),
             IconButton(
               key: const Key('report-cancel'),
               tooltip: strings.cancel,
