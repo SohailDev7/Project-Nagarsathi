@@ -11,6 +11,7 @@ import '../models/citizen_avatar.dart';
 import '../models/civic_report.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
+import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
@@ -22,6 +23,7 @@ import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
+import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'edit_profile_screen.dart';
 import 'edit_report_screen.dart';
@@ -113,6 +115,57 @@ class _CitizenProfileView extends StatelessWidget {
     }
   }
 
+  /// Three-dot menu for a report, so Edit and Withdraw stay out of the card
+  /// and a long list of reports reads as a calm stack.
+  Future<void> _openReportMenu(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    // Re-read the report so a ward acceptance that landed since the list was
+    // loaded hides Edit and Withdraw here as well.
+    final fresh = await ReportService.instance.fetchReport(report.id) ?? report;
+    if (!context.mounted) return;
+    final action = await showReportActionsSheet(context, report: fresh);
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case ReportAction.edit:
+        await _editReport(context, vm, fresh);
+      case ReportAction.withdraw:
+        await _withdrawReport(context, vm, fresh);
+      case ReportAction.restore:
+        await _restoreReport(context, vm, fresh);
+      case ReportAction.details:
+      case ReportAction.share:
+        break;
+    }
+  }
+
+  /// Puts a withdrawn report back on the community feed while its 30-day
+  /// restore window is still open.
+  Future<void> _restoreReport(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    try {
+      await ReportService.instance.restoreReport(report.id);
+      if (!context.mounted) return;
+      _showReportMessage(context, context.l10n.reportRestored);
+      await vm.loadReports();
+    } catch (error) {
+      if (!context.mounted) return;
+      _showReportMessage(
+        context,
+        error is ReportActionException
+            ? error.message
+            : context.l10n.reportRestoreFailed,
+      );
+    }
+  }
+
   /// Withdraws (deletes) a report after the citizen confirms.
   Future<void> _withdrawReport(
     BuildContext context,
@@ -120,6 +173,12 @@ class _CitizenProfileView extends StatelessWidget {
     SubmittedReport report,
   ) async {
     HapticFeedback.selectionClick();
+    // The worker refuses an accepted report too; this keeps the confirmation
+    // sheet from opening for one in the first place.
+    if (!report.canEditOrWithdraw) {
+      _showReportMessage(context, context.l10n.reportLockedHint);
+      return;
+    }
     final confirmed = await showReportWithdrawSheet(context, report);
     if (confirmed != true || !context.mounted) return;
 
@@ -375,9 +434,8 @@ class _CitizenProfileView extends StatelessWidget {
                               _ReportActivityCard(
                                 report: report,
                                 busy: vm.busyReportId == report.id,
-                                onEdit: () => _editReport(context, vm, report),
-                                onWithdraw: () =>
-                                    _withdrawReport(context, vm, report),
+                                onMenu: () =>
+                                    _openReportMenu(context, vm, report),
                               ),
                               const SizedBox(height: 10),
                             ],
@@ -988,20 +1046,18 @@ class _PendingReportsTile extends StatelessWidget {
 }
 
 /// One report the citizen filed: photo, category, live status and where it
-/// is. While the ward has not accepted it the card also offers Edit and
-/// Withdraw; afterwards it is read-only.
+/// is. While the ward has not accepted it the card carries a ⋯ button that
+/// opens Edit and Withdraw; afterwards it is read-only.
 class _ReportActivityCard extends StatelessWidget {
   const _ReportActivityCard({
     required this.report,
     required this.busy,
-    required this.onEdit,
-    required this.onWithdraw,
+    required this.onMenu,
   });
 
   final SubmittedReport report;
   final bool busy;
-  final VoidCallback onEdit;
-  final VoidCallback onWithdraw;
+  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -1016,16 +1072,23 @@ class _ReportActivityCard extends StatelessWidget {
 
     return Container(
       key: Key('profile-report-${report.id}'),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tokens.surface,
+            tokens.surfaceSoft.withValues(alpha: isDark ? 0.55 : 0.72),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.border, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
-            offset: const Offset(0, 5),
-            blurRadius: 14,
+            color: Colors.black.withValues(alpha: isDark ? 0.26 : 0.05),
+            offset: const Offset(0, 6),
+            blurRadius: 16,
           ),
         ],
       ),
@@ -1082,12 +1145,14 @@ class _ReportActivityCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        NsChip(
-                          label: statusLabel,
-                          tone: statusTone,
-                          compact: true,
-                        ),
+                        if (report.canEditOrWithdraw || report.canRestore) ...[
+                          const SizedBox(width: 4),
+                          _ReportMenuButton(
+                            key: Key('report-actions-${report.id}'),
+                            busy: busy,
+                            onPressed: onMenu,
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -1127,88 +1192,71 @@ class _ReportActivityCard extends StatelessWidget {
                         ],
                       ),
                     ],
-                    const SizedBox(height: 3),
-                    Text(
-                      '${created.day}/${created.month}/${created.year}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.muted,
-                      ),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        NsChip(
+                          label: statusLabel,
+                          tone: statusTone,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            _metaLine(strings, created),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.muted,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    if (report.wasEdited && report.updatedAt != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        strings.reportEditedNote(
-                          _formatDate(report.updatedAt!),
-                        ),
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.muted,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ],
           ),
-          if (report.canEditOrWithdraw) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: NsOutlineButton(
-                    key: Key('report-edit-${report.id}'),
-                    label: strings.reportEdit,
-                    icon: Icons.edit_outlined,
-                    height: 40,
-                    onPressed: busy ? null : onEdit,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: NsOutlineButton(
-                    key: Key('report-withdraw-${report.id}'),
-                    label: strings.reportWithdraw,
-                    icon: Icons.delete_outline_rounded,
-                    height: 40,
-                    tone: NsOutlineTone.danger,
-                    onPressed: busy ? null : onWithdraw,
-                  ),
+          if (!report.canEditOrWithdraw) ...[
+            if (report.isCancelled) ...[
+              if (reason != null && reason.isNotEmpty) ...[
+                const SizedBox(height: 9),
+                _CardNote(
+                  icon: Icons.block_rounded,
+                  text: '\u201c$reason\u201d',
+                  italic: true,
                 ),
               ],
-            ),
-          ] else if (report.isCancelled) ...[
-            if (reason != null && reason.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                '\u201c$reason\u201d',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.35,
-                  fontStyle: FontStyle.italic,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
+              const SizedBox(height: 9),
+              _CardNote(
+                icon: report.canRestore
+                    ? Icons.restore_rounded
+                    : Icons.lock_outline_rounded,
+                text: report.canRestore
+                    ? strings.reportRestoreHint(report.restoreDaysLeft)
+                    : strings.reportRestoreExpired,
+              ),
+            ] else if (!report.isPending) ...[
+              const SizedBox(height: 9),
+              _CardNote(
+                icon: Icons.lock_outline_rounded,
+                text: strings.reportLockedHint,
               ),
             ],
-          ] else if (!report.isPending) ...[
-            const SizedBox(height: 8),
-            Text(
-              strings.reportLockedHint,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
           ],
         ],
       ),
     );
+  }
+
+  String _metaLine(AppStrings strings, DateTime created) {
+    final filed = '${created.day}/${created.month}/${created.year}';
+    final editedAt = report.updatedAt;
+    if (!report.wasEdited || editedAt == null) return filed;
+    return '$filed · ${strings.reportEditedNote(_formatDate(editedAt))}';
   }
 
   static String _formatDate(DateTime date) {
@@ -1240,6 +1288,95 @@ class _ReportActivityCard extends StatelessWidget {
       ),
       _ => (strings.reportStatusSubmitted, NsChipTone.sun),
     };
+  }
+}
+
+/// The ⋯ button tucked into a report card. It opens the actions sheet.
+class _ReportMenuButton extends StatelessWidget {
+  const _ReportMenuButton({
+    super.key,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Material(
+      color: tokens.surface,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: busy ? null : onPressed,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: tokens.border, width: 1.1),
+          ),
+          child: busy
+              ? Padding(
+                  padding: const EdgeInsets.all(9),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.accentText,
+                  ),
+                )
+              : Icon(Icons.more_horiz_rounded, size: 19, color: tokens.heading),
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet tinted strip for a withdrawn reason or a locked-report note.
+class _CardNote extends StatelessWidget {
+  const _CardNote({
+    required this.icon,
+    required this.text,
+    this.italic = false,
+  });
+
+  final IconData icon;
+  final String text;
+  final bool italic;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 7, 10, 7),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSoft.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.hairline, width: 1),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 13, color: tokens.muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -285,6 +285,7 @@ class SubmittedReport {
     this.updatedAt,
     this.revision = 0,
     this.cancellationReason,
+    this.cancelledAt,
     this.reporterId,
     this.authorName,
     this.authorUsername,
@@ -361,6 +362,9 @@ class SubmittedReport {
   /// The author's optional note when they withdrew the report.
   final String? cancellationReason;
 
+  /// When the author withdrew the report, when stored.
+  final DateTime? cancelledAt;
+
   /// Firebase UID of the citizen who filed the report, when known.
   final String? reporterId;
 
@@ -415,6 +419,31 @@ class SubmittedReport {
   /// report. Under review, assigned and resolved are read-only.
   bool get canEditOrWithdraw => status == statusReported;
 
+  /// How long a withdrawn report stays restorable from My reports.
+  static const restoreWindow = Duration(days: 30);
+
+  /// The last moment a withdrawn report can be put back on the feed.
+  DateTime? get restorableUntil => cancelledAt?.add(restoreWindow);
+
+  /// True while a withdrawn report can still be restored from My reports.
+  bool get canRestore {
+    final until = restorableUntil;
+    return isCancelled && until != null && DateTime.now().isBefore(until);
+  }
+
+  /// Whole days left in the restore window, rounded up.
+  int get restoreDaysLeft {
+    final until = restorableUntil;
+    if (until == null) return 0;
+    final left = until.difference(DateTime.now());
+    if (left.isNegative) return 0;
+    final days = (left.inHours / Duration.hoursPerDay).ceil();
+    return days > restoreWindow.inDays ? restoreWindow.inDays : days;
+  }
+
+  /// The author withdrew the report and its restore window has closed.
+  bool get isRestoreExpired => isCancelled && !canRestore;
+
   bool get hasLocation => latitude != null && longitude != null;
 
   /// Short code shown after filing, so the citizen never has to read out the
@@ -437,6 +466,8 @@ class SubmittedReport {
     int? revision,
     String? cancellationReason,
     bool clearCancellationReason = false,
+    DateTime? cancelledAt,
+    bool clearCancelledAt = false,
     String? reporterId,
     String? authorName,
     String? authorUsername,
@@ -466,6 +497,7 @@ class SubmittedReport {
       cancellationReason: clearCancellationReason
           ? null
           : (cancellationReason ?? this.cancellationReason),
+      cancelledAt: clearCancelledAt ? null : (cancelledAt ?? this.cancelledAt),
       reporterId: reporterId ?? this.reporterId,
       authorName: authorName ?? this.authorName,
       authorUsername: authorUsername ?? this.authorUsername,
@@ -497,6 +529,7 @@ class SubmittedReport {
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
     'revision': revision,
     'cancellationReason': cancellationReason,
+    'cancelledAt': cancelledAt?.toUtc().toIso8601String(),
     'reporterId': reporterId,
     'authorName': authorName,
     'authorUsername': authorUsername,
@@ -560,6 +593,7 @@ class SubmittedReport {
       cancellationReason: raw['cancellationReason'] is String
           ? raw['cancellationReason'] as String
           : null,
+      cancelledAt: DateTime.tryParse('${raw['cancelledAt']}'),
       reporterId: raw['reporterId'] is String
           ? raw['reporterId'] as String
           : null,
