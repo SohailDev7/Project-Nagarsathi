@@ -63,6 +63,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The issue-category catalogue contains public labels; only super admins
+    // may change it.
+    match /config/categories {
+      allow read: if true;
+      allow create, update: if isVerifiedSuperAdmin();
+      allow delete: if false;
+    }
+
     function isActiveStaffManager() {
       return isVerifiedSuperAdmin() ||
         (request.auth != null &&

@@ -36,6 +36,69 @@ class _FakeFeedReportService extends ReportService {
 }
 
 void main() {
+  test('a report can only be edited or withdrawn before a ward accepts it', () {
+    SubmittedReport build(String status) => SubmittedReport(
+      id: 'rep_status',
+      category: IssueCategory.pothole,
+      description: 'Deep pothole near Patan Durbar Square.',
+      createdAt: DateTime.now(),
+      status: status,
+    );
+
+    expect(build(SubmittedReport.statusReported).canEditOrWithdraw, isTrue);
+    for (final status in [
+      SubmittedReport.statusPending,
+      SubmittedReport.statusUnderReview,
+      SubmittedReport.statusAssigned,
+      SubmittedReport.statusResolved,
+      SubmittedReport.statusCancelled,
+    ]) {
+      expect(
+        build(status).canEditOrWithdraw,
+        isFalse,
+        reason: '$status must be read-only for the author',
+      );
+    }
+  });
+
+  testWidgets('an accepted report offers no edit or withdraw', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final service = _FakeFeedReportService([
+      SubmittedReport(
+        id: 'rep_accepted',
+        category: IssueCategory.pothole,
+        description: 'Deep pothole near Patan Durbar Square.',
+        createdAt: DateTime.now().subtract(const Duration(minutes: 10)),
+        municipality: 'LMC',
+        ward: 11,
+        reporterId: 'user_a',
+        authorName: 'Sohail',
+        authorUsername: 'sohail',
+        authorAvatarColor: 'forest',
+        status: SubmittedReport.statusUnderReview,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: FeedScreen(reportService: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('feed-report-rep_accepted')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('feed-report-rep_accepted')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Withdraw'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
+    expect(service.deletedIds, isEmpty);
+  });
+
   testWidgets('FeedScreen shows all users reports and deletes on withdraw', (
     tester,
   ) async {

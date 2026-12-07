@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../../../models/civic_report.dart';
+import '../../../models/issue_category.dart';
 import '../../../models/municipality.dart';
 import '../../../models/ward_zone.dart';
 import '../../../services/auth_service.dart';
@@ -10,8 +12,20 @@ import '../../../services/location_service.dart';
 import '../../../services/report_service.dart';
 import '../../../services/ward_zone_service.dart';
 
-/// Owns the ward map data: saved ward, activated boundaries, the live fix and
-/// the citizen's report pins.
+/// How far back the map looks when it filters and heats reports.
+enum MapReportWindow {
+  week(Duration(days: 7)),
+  month(Duration(days: 30)),
+  all(null);
+
+  const MapReportWindow(this.span);
+
+  /// How old a report may be and still count, or null for no limit.
+  final Duration? span;
+}
+
+/// Owns the ward map data: saved ward, activated boundaries, the live fix, the
+/// citizen's report pins and the community reports the heat layer draws.
 ///
 /// The map controller, camera moves and sheets stay in the view; the view sets
 /// [_onFitRequested] so it can frame the map once the data is ready.
@@ -26,6 +40,16 @@ class MapViewModel extends ChangeNotifier {
   /// report history.
   static const reportLimit = 50;
 
+  /// Community reports the heat, the ward counts and the nearby list draw
+  /// from. Far more than the pins, far less than the whole history.
+  static const heatLimit = 300;
+
+  /// The status groups the filter offers. A report's raw status is mapped onto
+  /// one of these so the filter has three choices instead of six.
+  static const statusGroupPending = 'pending';
+  static const statusGroupReview = 'review';
+  static const statusGroupResolved = 'resolved';
+
   final AuthService authService;
   final ReportService _reportService;
   final LocationService locationService;
@@ -38,6 +62,11 @@ class MapViewModel extends ChangeNotifier {
   ({double latitude, double longitude})? _fix;
   List<WardZone> _zones = const [];
   List<SubmittedReport> _reports = const [];
+  List<SubmittedReport> _communityReports = const [];
+  Map<String, int> _wardCounts = const {};
+  final Set<String> _categoryKeys = {};
+  final Set<String> _statusGroups = {};
+  MapReportWindow _window = MapReportWindow.all;
   bool _styleLoaded = false;
   bool _styleFailed = false;
   bool _wardsLoaded = false;
@@ -45,6 +74,9 @@ class MapViewModel extends ChangeNotifier {
   bool _refreshingWards = false;
   bool _highlightMyWard = true;
   bool _highlightCurrentWard = true;
+  bool _satellite = false;
+  bool _following = false;
+  bool _legendDismissed = false;
   bool _disposed = false;
 
   String? get savedMunicipality => _savedMunicipality;
@@ -59,11 +91,24 @@ class MapViewModel extends ChangeNotifier {
   bool get refreshingWards => _refreshingWards;
   bool get highlightMyWard => _highlightMyWard;
   bool get highlightCurrentWard => _highlightCurrentWard;
+  bool get satellite => _satellite;
+  bool get following => _following;
+  bool get legendDismissed => _legendDismissed;
+  MapReportWindow get window => _window;
+  Set<String> get categoryKeys => Set.unmodifiable(_categoryKeys);
+  Set<String> get statusGroups => Set.unmodifiable(_statusGroups);
+
+  /// True when anything is narrowing what the map draws.
+  bool get filtersActive =>
+      _categoryKeys.isNotEmpty ||
+      _statusGroups.isNotEmpty ||
+      _window != MapReportWindow.all;
 
   void start() {
     unawaited(loadWards());
     unawaited(loadFix());
     unawaited(loadReports());
+    unawaited(loadCommunityReports());
   }
 
   /// Reads the saved ward and every municipality's activated boundaries.
@@ -81,6 +126,7 @@ class MapViewModel extends ChangeNotifier {
     if (_disposed) return;
     _zones = zones;
     _wardsLoaded = true;
+    _recountWards();
     notifyListeners();
     onFitRequested?.call();
   }
@@ -115,8 +161,29 @@ class MapViewModel extends ChangeNotifier {
       for (final report in reports)
         if (report.hasLocation) report,
     ];
+    _recountWards();
     notifyListeners();
     onFitRequested?.call();
+  }
+
+  /// Every report the community feed can read, for the heat layer, the ward
+  /// counts and the nearby list. Reads from `reports` under the same rules as
+  /// the feed, so a signed-out citizen simply gets no heat.
+  Future<void> loadCommunityReports() async {
+    final reports = await _reportService.allReports(limit: heatLimit);
+    if (_disposed) return;
+    _communityReports = [
+      for (final report in reports)
+        if (report.hasLocation) report,
+    ];
+    _recountWards();
+    notifyListeners();
+  }
+
+  /// Re-reads the pins and the community data, e.g. after filing a report from
+  /// a long press on the map.
+  Future<void> refreshReports() async {
+    await Future.wait([loadReports(), loadCommunityReports()]);
   }
 
   void markStyleLoaded() {
@@ -145,6 +212,163 @@ class MapViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleSatellite() {
+    _satellite = !_satellite;
+    notifyListeners();
+  }
+
+  /// Follow mode keeps the camera on the phone as the fix moves.
+  void setFollowing(bool value) {
+    if (_following == value) return;
+    _following = value;
+    notifyListeners();
+  }
+
+  void stopFollowing() => setFollowing(false);
+
+  void dismissLegend() {
+    if (_legendDismissed) return;
+    _legendDismissed = true;
+    notifyListeners();
+  }
+
+  void toggleCategory(String key) {
+    if (!_categoryKeys.remove(key)) _categoryKeys.add(key);
+    _recountWards();
+    notifyListeners();
+  }
+
+  void toggleStatusGroup(String group) {
+    if (!_statusGroups.remove(group)) _statusGroups.add(group);
+    _recountWards();
+    notifyListeners();
+  }
+
+  void setWindow(MapReportWindow window) {
+    if (_window == window) return;
+    _window = window;
+    _recountWards();
+    notifyListeners();
+  }
+
+  /// Steps all time -> week -> month -> all time, the order the chip cycles in.
+  void cycleWindow() {
+    _window = switch (_window) {
+      MapReportWindow.all => MapReportWindow.week,
+      MapReportWindow.week => MapReportWindow.month,
+      MapReportWindow.month => MapReportWindow.all,
+    };
+    _recountWards();
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    if (!filtersActive) return;
+    _categoryKeys.clear();
+    _statusGroups.clear();
+    _window = MapReportWindow.all;
+    _recountWards();
+    notifyListeners();
+  }
+
+  /// The citizen's own pins, narrowed by the filters.
+  List<SubmittedReport> get pinReports => _visible(_reports);
+
+  /// The community heat, narrowed by the filters. Falls back to the citizen's
+  /// own reports when the community query came back empty, so the heat still
+  /// means something to a signed-out citizen.
+  List<SubmittedReport> get heatReports =>
+      _visible(_communityReports.isEmpty ? _reports : _communityReports);
+
+  /// Categories present in the loaded reports, for the filter sheet.
+  List<IssueCategory> get categoriesInPlay {
+    final seen = <String>{};
+    final categories = <IssueCategory>[];
+    for (final report in [..._communityReports, ..._reports]) {
+      if (seen.add(report.category.key)) categories.add(report.category);
+    }
+    categories.sort(
+      (a, b) =>
+          a.labelFor(language: 'en').compareTo(b.labelFor(language: 'en')),
+    );
+    return categories;
+  }
+
+  /// Reports per ward, keyed by [WardZone.docId], from what is on the map now.
+  ///
+  /// Recounted when the data or the filters change rather than on every build:
+  /// a polygon hit test is far too expensive to repeat per frame.
+  Map<String, int> get wardReportCounts => _wardCounts;
+
+  void _recountWards() {
+    final counts = <String, int>{};
+    final reports = heatReports;
+    for (final report in reports) {
+      final zone = _zoneAt(report.latitude!, report.longitude!);
+      if (zone == null) continue;
+      counts[zone.docId] = (counts[zone.docId] ?? 0) + 1;
+    }
+    _wardCounts = counts;
+  }
+
+  /// The reports of the map's current data that sit inside [zone].
+  List<SubmittedReport> reportsInZone(WardZone zone) => [
+    for (final report in heatReports)
+      if (zone.contains(report.latitude!, report.longitude!)) report,
+  ];
+
+  /// The closest reports to the phone, for the nearby card. Empty without a
+  /// fix, so the card simply stays away.
+  List<SubmittedReport> get nearbyReports {
+    final fix = _fix;
+    if (fix == null) return const [];
+    final reports = [...heatReports];
+    reports.sort((a, b) => distanceTo(a)!.compareTo(distanceTo(b)!));
+    return reports.take(3).toList();
+  }
+
+  /// Metres from the phone to [report], or null without a fix.
+  double? distanceTo(SubmittedReport report) {
+    final fix = _fix;
+    if (fix == null || !report.hasLocation) return null;
+    const metersPerDegree = 111320.0;
+    final north = (report.latitude! - fix.latitude) * metersPerDegree;
+    final east =
+        (report.longitude! - fix.longitude) *
+        metersPerDegree *
+        math.cos(fix.latitude * math.pi / 180);
+    return math.sqrt(north * north + east * east);
+  }
+
+  /// Wards whose name, municipality or number matches [query].
+  ///
+  /// The map only carries Kathmandu and Lalitpur, so the search never leaves
+  /// those two cities.
+  List<WardZone> searchZones(String query) {
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return const [];
+    final matches = <WardZone>[];
+    for (final zone in _zones) {
+      final haystack = [
+        zone.municipality.code,
+        zone.municipality.name,
+        'ward ${zone.ward}',
+        '${zone.ward}',
+        zone.name,
+      ].join(' ').toLowerCase();
+      if (haystack.contains(needle)) matches.add(zone);
+    }
+    // Exact ward numbers first, then the rest by city and ward number.
+    matches.sort((a, b) {
+      final aExact = '${a.ward}' == needle ? 0 : 1;
+      final bExact = '${b.ward}' == needle ? 0 : 1;
+      if (aExact != bExact) return aExact - bExact;
+      final city = a.municipality.index.compareTo(b.municipality.index);
+      return city != 0 ? city : a.ward.compareTo(b.ward);
+    });
+    return matches;
+  }
+
   /// The zone the saved ward belongs to, used for the amber highlight.
   WardZone? get myWardZone {
     final ward = _savedWard;
@@ -160,10 +384,7 @@ class MapViewModel extends ChangeNotifier {
   WardZone? get currentZone {
     final fix = _fix;
     if (fix == null) return null;
-    for (final zone in _zones) {
-      if (zone.contains(fix.latitude, fix.longitude)) return zone;
-    }
-    return null;
+    return _zoneAt(fix.latitude, fix.longitude);
   }
 
   /// How many of the citizen's reports sit inside the ward they stand in.
@@ -176,6 +397,37 @@ class MapViewModel extends ChangeNotifier {
     }
     return count;
   }
+
+  WardZone? _zoneAt(double latitude, double longitude) {
+    for (final zone in _zones) {
+      if (zone.contains(latitude, longitude)) return zone;
+    }
+    return null;
+  }
+
+  /// Applies the window, the categories and the status groups.
+  List<SubmittedReport> _visible(List<SubmittedReport> source) {
+    if (!filtersActive) return List.unmodifiable(source);
+    final cutoff = _window.span == null
+        ? null
+        : DateTime.now().subtract(_window.span!);
+    return [
+      for (final report in source)
+        if ((_categoryKeys.isEmpty ||
+                _categoryKeys.contains(report.category.key)) &&
+            (_statusGroups.isEmpty ||
+                _statusGroups.contains(_statusGroupOf(report.status))) &&
+            (cutoff == null || !report.createdAt.isBefore(cutoff)))
+          report,
+    ];
+  }
+
+  static String _statusGroupOf(String status) => switch (status) {
+    SubmittedReport.statusResolved => statusGroupResolved,
+    SubmittedReport.statusUnderReview ||
+    SubmittedReport.statusAssigned => statusGroupReview,
+    _ => statusGroupPending,
+  };
 
   @override
   void dispose() {

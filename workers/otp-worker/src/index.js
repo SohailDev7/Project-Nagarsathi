@@ -2271,6 +2271,9 @@ export default {
     if (url.pathname === "/ai/classify-issue") {
       return issueClassifier.classifyIssue(request, env);
     }
+    if (url.pathname === "/reports/restore") {
+      return reportEdits.restoreReport(request, env);
+    }
     return json({ error: "Not found." }, 404);
   },
 };
