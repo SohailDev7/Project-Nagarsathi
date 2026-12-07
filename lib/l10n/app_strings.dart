@@ -312,6 +312,10 @@ abstract class AppStrings {
   String get mapUnavailable;
   String get mapMyWard;
   String get mapCurrentWard;
+
+  /// Label for the single top pill shown when the saved ward and the ward the
+  /// phone stands in are the same ward.
+  String get mapWardSameHere;
   String get mapFindingYou;
   String get mapNoWardHere;
   String get mapWardUnknown;
@@ -319,9 +323,46 @@ abstract class AppStrings {
   String get mapRefreshWards;
   String mapWardValue(int ward);
 
-  /// "3 reports in this ward" under the map's ward panel.
-  String mapReportsInWard(int count);
-  String get mapNoReportsInWard;
+  // Map filters, heat, nearby and search.
+  String get mapAllCategories;
+  String get mapAllStatuses;
+  String mapFilterCount(int count);
+  String get mapWindowWeek;
+  String get mapWindowMonth;
+  String get mapWindowAll;
+  String get mapClearFilters;
+  String get mapLegend;
+  String get mapLegendMine;
+  String get mapLegendHere;
+  String get mapNearby;
+  String get mapNearbyEmpty;
+  String mapAway(String distance);
+  String get mapWardsTitle;
+  String get mapSearchHint;
+  String get mapSearchEmpty;
+  String get mapWardReportsEmpty;
+  String get mapNoMatches;
+  String get mapZoomIn;
+  String mapReportsHere(int count);
+  String get mapReportHere;
+  String get mapSatellite;
+  String get mapStandard;
+  String get mapFollowing;
+
+  /// Title of the sheet that holds every map filter.
+  String get mapFilters;
+
+  /// Title of the sheet that holds the basemap and boundary controls.
+  String get mapLayers;
+
+  /// Label over the filter sheet's time window rows.
+  String get mapWindowLabel;
+
+  /// Short tab label for the reports around the phone.
+  String get mapNearbyShort;
+
+  /// "3 nearby" beside the map settings sheet's nearby row.
+  String mapNearbyCount(int count);
 
   // ── Staff dashboard & super admin ─────────────────────────────────────────
   String get staffWardReports;
@@ -364,7 +405,6 @@ abstract class AppStrings {
 
   // ── Report wizard ─────────────────────────────────────────────────────────
   String get reportWizardTitle;
-  String get reportTimeBadge;
   String reportStepOf(int step);
   String get reportStepCategory;
   String get reportStepDetails;
@@ -486,6 +526,9 @@ abstract class AppStrings {
   String get reportEdit;
   String get reportWithdraw;
   String get reportLockedHint;
+  String get reportActionsTitle;
+  String get reportActionsWithdrawHint;
+  String get feedViewDetails;
   String get reportEditTitle;
   String get reportEditHelp;
   String get reportEditSaved;
@@ -497,6 +540,11 @@ abstract class AppStrings {
   String get reportWithdrawConfirm;
   String get reportWithdrawn;
   String get reportWithdrawFailed;
+  String get reportRestore;
+  String reportRestoreHint(int days);
+  String get reportRestoreExpired;
+  String get reportRestored;
+  String get reportRestoreFailed;
   String reportEditedNote(String when);
   String get profileActivityOpen;
   String get profileActivityHint;
@@ -1183,6 +1231,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapCurrentWard => 'Current ward';
   @override
+  String get mapWardSameHere => 'My ward · here';
+  @override
   String get mapFindingYou => 'Finding you…';
   @override
   String get mapNoWardHere => 'No ward here';
@@ -1195,10 +1245,65 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapRefreshWards => 'Reload ward boundaries';
   @override
-  String mapReportsInWard(int count) =>
-      count == 1 ? '1 report in this ward' : '$count reports in this ward';
+  String get mapAllCategories => 'All categories';
   @override
-  String get mapNoReportsInWard => 'No reports in this ward yet';
+  String get mapAllStatuses => 'All statuses';
+  @override
+  String mapFilterCount(int count) =>
+      count == 1 ? '1 filter' : '$count filters';
+  @override
+  String get mapWindowWeek => 'Last 7 days';
+  @override
+  String get mapWindowMonth => 'Last 30 days';
+  @override
+  String get mapWindowAll => 'All time';
+  @override
+  String get mapClearFilters => 'Clear';
+  @override
+  String get mapLegend => 'MAP LEGEND';
+  @override
+  String get mapLegendMine => 'My ward';
+  @override
+  String get mapLegendHere => 'Ward you are in';
+  @override
+  String get mapNearby => 'NEARBY REPORTS';
+  @override
+  String get mapNearbyEmpty => 'No reports near you yet';
+  @override
+  String mapAway(String distance) => '$distance away';
+  @override
+  String get mapWardsTitle => 'Wards';
+  @override
+  String get mapSearchHint => 'Search a ward, e.g. Ward 10';
+  @override
+  String get mapSearchEmpty => 'No ward matches that search';
+  @override
+  String get mapWardReportsEmpty => 'No reports in this ward';
+  @override
+  String get mapNoMatches => 'No reports match these filters';
+  @override
+  String get mapZoomIn => 'Zoom in';
+  @override
+  String mapReportsHere(int count) =>
+      count == 1 ? '1 report here' : '$count reports here';
+  @override
+  String get mapReportHere => 'Hold the map to report a problem there';
+  @override
+  String get mapSatellite => 'Satellite view';
+  @override
+  String get mapStandard => 'Standard map';
+  @override
+  String get mapFollowing => 'Following your location';
+  @override
+  String get mapFilters => 'Filters';
+  @override
+  String get mapLayers => 'Map settings';
+  @override
+  String get mapWindowLabel => 'TIME WINDOW';
+  @override
+  String get mapNearbyShort => 'Nearby';
+  @override
+  String mapNearbyCount(int count) => count == 1 ? '1 nearby' : '$count nearby';
   @override
   String get somethingBrokenNearby => 'Something broken nearby?';
   @override
@@ -1244,8 +1349,6 @@ class EnglishStrings extends AppStrings {
 
   @override
   String get reportWizardTitle => 'Report an issue';
-  @override
-  String get reportTimeBadge => 'Under 2 min';
   @override
   String reportStepOf(int step) => 'Step $step of 4';
   @override
@@ -1529,6 +1632,13 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportEditTitle => 'Edit report';
   @override
+  String get reportActionsTitle => 'Manage report';
+  @override
+  String get reportActionsWithdrawHint =>
+      'Hide it from the feed — restorable for 30 days';
+  @override
+  String get feedViewDetails => 'View details';
+  @override
   String get reportEditHelp =>
       'Update the category, photo or details before the ward accepts it.';
   @override
@@ -1564,8 +1674,7 @@ class EnglishStrings extends AppStrings {
   @override
   String get feedNoMatchesTitle => 'No reports match';
   @override
-  String get feedNoMatchesBody =>
-      'Try another area, category or search term.';
+  String get feedNoMatchesBody => 'Try another area, category or search term.';
   @override
   String get feedClearFilters => 'Clear filters';
   @override
@@ -1624,18 +1733,33 @@ class EnglishStrings extends AppStrings {
   String get reportWithdrawTitle => 'Withdraw this report?';
   @override
   String get reportWithdrawBody =>
-      'This permanently deletes the report. You can only withdraw before the ward accepts it.';
+      'It leaves the community feed right away and stays in My reports for 30 days, where you can restore or edit it. You can only withdraw before the ward accepts it.';
   @override
   String get reportWithdrawReasonLabel => 'Reason (optional)';
   @override
   String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
   @override
-  String get reportWithdrawConfirm => 'Withdraw & delete';
+  String get reportWithdrawConfirm => 'Withdraw report';
   @override
-  String get reportWithdrawn => 'Report withdrawn and deleted.';
+  String get reportWithdrawn =>
+      'Report withdrawn. You can restore it from My reports for 30 days.';
   @override
   String get reportWithdrawFailed =>
       "Couldn't withdraw the report. Please try again.";
+  @override
+  String get reportRestore => 'Restore to feed';
+  @override
+  String reportRestoreHint(int days) => days == 1
+      ? 'Back on the feed — 1 day left'
+      : 'Back on the feed — $days days left';
+  @override
+  String get reportRestoreExpired =>
+      'Withdrawn. The 30-day restore window has ended.';
+  @override
+  String get reportRestored => 'Report restored to the feed.';
+  @override
+  String get reportRestoreFailed =>
+      "Couldn't restore the report. Please try again.";
   @override
   String reportEditedNote(String when) => 'Edited $when';
   @override
@@ -2683,6 +2807,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapCurrentWard => 'हालको वडा';
   @override
+  String get mapWardSameHere => 'मेरो वडा · यहीँ';
+  @override
   String get mapFindingYou => 'तपाईंको स्थान खोजिँदै…';
   @override
   String get mapNoWardHere => 'वडा भेटिएन';
@@ -2695,10 +2821,66 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapRefreshWards => 'वडा सीमा पुनः लोड गर्नुहोस्';
   @override
-  String mapReportsInWard(int count) =>
-      'यो वडामा ${AppLocale.ne.formatDigits(count)} रिपोर्ट';
+  String get mapAllCategories => 'सबै श्रेणी';
   @override
-  String get mapNoReportsInWard => 'यो वडामा अझै रिपोर्ट छैन';
+  String get mapAllStatuses => 'सबै अवस्था';
+  @override
+  String mapFilterCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} फिल्टर';
+  @override
+  String get mapWindowWeek => 'पछिल्लो ७ दिन';
+  @override
+  String get mapWindowMonth => 'पछिल्लो ३० दिन';
+  @override
+  String get mapWindowAll => 'सबै समय';
+  @override
+  String get mapClearFilters => 'हटाउनुहोस्';
+  @override
+  String get mapLegend => 'नक्सा संकेत';
+  @override
+  String get mapLegendMine => 'मेरो वडा';
+  @override
+  String get mapLegendHere => 'तपाईं हुनुभएको वडा';
+  @override
+  String get mapNearby => 'नजिकका रिपोर्ट';
+  @override
+  String get mapNearbyEmpty => 'नजिकै अझै रिपोर्ट छैन';
+  @override
+  String mapAway(String distance) => '$distance टाढा';
+  @override
+  String get mapWardsTitle => 'वडाहरू';
+  @override
+  String get mapSearchHint => 'वडा खोज्नुहोस्, जस्तै वडा १०';
+  @override
+  String get mapSearchEmpty => 'त्यो खोजसँग मिल्ने वडा छैन';
+  @override
+  String get mapWardReportsEmpty => 'यो वडामा रिपोर्ट छैन';
+  @override
+  String get mapNoMatches => 'यी फिल्टरसँग मिल्ने रिपोर्ट छैन';
+  @override
+  String get mapZoomIn => 'जुम इन';
+  @override
+  String mapReportsHere(int count) =>
+      'यहाँ ${AppLocale.ne.formatDigits(count)} रिपोर्ट';
+  @override
+  String get mapReportHere => 'समस्या रिपोर्ट गर्न नक्सा होल्ड गर्नुहोस्';
+  @override
+  String get mapSatellite => 'स्याटेलाइट दृश्य';
+  @override
+  String get mapStandard => 'सामान्य नक्सा';
+  @override
+  String get mapFollowing => 'तपाईंको स्थान पछ्याउँदै';
+  @override
+  String get mapFilters => 'फिल्टर';
+  @override
+  String get mapLayers => 'नक्सा सेटिङ';
+  @override
+  String get mapWindowLabel => 'समय अवधि';
+  @override
+  String get mapNearbyShort => 'नजिकका';
+  @override
+  String mapNearbyCount(int count) =>
+      'नजिकै ${AppLocale.ne.formatDigits(count)}';
   @override
   String get somethingBrokenNearby => 'वरिपरि केही बिग्रिएको छ?';
   @override
@@ -2745,8 +2927,6 @@ class NepaliStrings extends AppStrings {
 
   @override
   String get reportWizardTitle => 'समस्या रिपोर्ट गर्नुहोस्';
-  @override
-  String get reportTimeBadge => '२ मिनेटभित्र';
   @override
   String reportStepOf(int step) => 'चरण ${AppLocale.ne.formatDigits(step)} / ४';
   @override
@@ -3028,6 +3208,13 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportEditTitle => 'रिपोर्ट सम्पादन';
   @override
+  String get reportActionsTitle => 'रिपोर्ट व्यवस्थापन';
+  @override
+  String get reportActionsWithdrawHint =>
+      'फिडबाट हटाउनुहोस् — ३० दिनसम्म फर्काउन सकिन्छ';
+  @override
+  String get feedViewDetails => 'विस्तार हेर्नुहोस्';
+  @override
   String get reportEditHelp =>
       'वडाले स्वीकार गर्नुअघि श्रेणी, फोटो वा विवरण अद्यावधिक गर्नुहोस्।';
   @override
@@ -3126,18 +3313,32 @@ class NepaliStrings extends AppStrings {
   String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
   @override
   String get reportWithdrawBody =>
-      'यसले रिपोर्ट स्थायी रूपमा मेटाउनेछ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
+      'यो रिपोर्ट तुरुन्तै सामुदायिक फिडबाट हट्छ र ३० दिनसम्म “मेरा रिपोर्ट” मा रहन्छ, जहाँबाट फर्काउन वा सम्पादन गर्न सक्नुहुन्छ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
   @override
   String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
   @override
   String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
   @override
-  String get reportWithdrawConfirm => 'फिर्ता लिनुहोस् र मेटाउनुहोस्';
+  String get reportWithdrawConfirm => 'रिपोर्ट फिर्ता लिनुहोस्';
   @override
-  String get reportWithdrawn => 'रिपोर्ट फिर्ता लिई मेटाइयो।';
+  String get reportWithdrawn =>
+      'रिपोर्ट फिर्ता लिइयो। ३० दिनसम्म “मेरा रिपोर्ट” बाट फर्काउन सक्नुहुन्छ।';
   @override
   String get reportWithdrawFailed =>
       'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportRestore => 'फिडमा फर्काउनुहोस्';
+  @override
+  String reportRestoreHint(int days) =>
+      'फिडमा फर्काउनुहोस् — ${AppLocale.ne.formatDigits(days)} दिन बाँकी';
+  @override
+  String get reportRestoreExpired =>
+      'फिर्ता लिइयो। ३० दिनको पुनःस्थापन अवधि सकियो।';
+  @override
+  String get reportRestored => 'रिपोर्ट फिडमा फर्काइयो।';
+  @override
+  String get reportRestoreFailed =>
+      'रिपोर्ट फर्काउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
   String reportEditedNote(String when) => '$when मा सम्पादित';
   @override

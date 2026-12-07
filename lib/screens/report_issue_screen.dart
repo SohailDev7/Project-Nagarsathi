@@ -15,17 +15,20 @@ import '../theme/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
-import '../widgets/ns_confetti.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_report_location_picker.dart';
 
-/// Guided three-step report wizard: category, photos & details, review & send.
+/// Guided report wizard: category, photos & details, location, review & send.
 ///
 /// A report carries up to five photos and one short clip. Photos are downscaled
 /// before they are stored. Nothing is drafted: leaving the screen discards the
 /// form, and a report that cannot be sent is queued on the phone instead of
 /// being lost.
+///
+/// The visual language is the app's civic green, kept calm: one accent per
+/// screen, airy spacing, hairline cards, and a slim progress bar in place of the
+/// old numbered rail.
 class ReportIssueScreen extends StatelessWidget {
   const ReportIssueScreen({
     super.key,
@@ -79,6 +82,22 @@ class ReportIssueScreen extends StatelessWidget {
 /// One row of the attachment sheet.
 enum _MediaAction { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
 
+/// A soft, desk-specific accent so each category reads at a glance. Kept muted
+/// enough to sit quietly beside the forest-green brand colour.
+Color _deskTint(BuildContext context, String desk) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final (light, dark) = switch (desk) {
+    'roads' => (const Color(0xFFB4701E), const Color(0xFFE7B273)),
+    'sanitation' => (const Color(0xFF3F8A28), const Color(0xFFA9D884)),
+    'electricity' => (const Color(0xFFA68200), const Color(0xFFEBD873)),
+    'water' => (const Color(0xFF2A72B5), const Color(0xFF8FC6EE)),
+    'drainage' => (const Color(0xFF1B8181), const Color(0xFF7FD3D3)),
+    'parks' => (const Color(0xFF357F3A), const Color(0xFF9BD59E)),
+    _ => (const Color(0xFF5E6B74), const Color(0xFFB0BEC5)),
+  };
+  return isDark ? dark : light;
+}
+
 class _ReportIssueView extends StatelessWidget {
   const _ReportIssueView();
 
@@ -101,71 +120,78 @@ class _ReportIssueView extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                strings.reportAddMedia,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: NsColors.of(context).heading,
+      builder: (sheetContext) {
+        final tokens = NsColors.of(context);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  strings.reportAddMedia,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: tokens.heading,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                strings.reportMediaCounter(
-                  vm.photoCount,
-                  ReportMediaPolicy.maxPhotos,
-                  ReportMediaPolicy.videoCount(vm.media),
+                const SizedBox(height: 3),
+                Text(
+                  strings.reportMediaCounter(
+                    vm.photoCount,
+                    ReportMediaPolicy.maxPhotos,
+                    ReportMediaPolicy.videoCount(vm.media),
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
                 ),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: NsColors.of(context).muted,
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (canAddPhoto) ...[
-                _PhotoSourceTile(
-                  icon: Icons.photo_camera_rounded,
-                  label: strings.reportPhotoCamera,
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(_MediaAction.cameraPhoto),
-                ),
-                const SizedBox(height: 10),
-                _PhotoSourceTile(
-                  icon: Icons.photo_library_rounded,
-                  label: strings.reportChoosePhotos,
-                  onTap: () =>
-                      Navigator.of(sheetContext)
-                          .pop(_MediaAction.galleryPhotos),
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
+                if (canAddPhoto) ...[
+                  _SourceTile(
+                    icon: Icons.photo_camera_rounded,
+                    label: strings.reportPhotoCamera,
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.cameraPhoto),
+                  ),
+                  const SizedBox(height: 10),
+                  _SourceTile(
+                    icon: Icons.photo_library_rounded,
+                    label: strings.reportChoosePhotos,
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.galleryPhotos),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (canAddVideo) ...[
+                  _SourceTile(
+                    icon: Icons.videocam_rounded,
+                    label: strings.reportRecordVideo,
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.cameraVideo),
+                  ),
+                  const SizedBox(height: 10),
+                  _SourceTile(
+                    icon: Icons.video_library_rounded,
+                    label: strings.reportChooseVideo,
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.galleryVideo),
+                  ),
+                ],
               ],
-              if (canAddVideo) ...[
-                _PhotoSourceTile(
-                  icon: Icons.videocam_rounded,
-                  label: strings.reportRecordVideo,
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(_MediaAction.cameraVideo),
-                ),
-                const SizedBox(height: 10),
-                _PhotoSourceTile(
-                  icon: Icons.video_library_rounded,
-                  label: strings.reportChooseVideo,
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(_MediaAction.galleryVideo),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
     if (action == null || !context.mounted) return;
 
@@ -277,15 +303,26 @@ class _ReportIssueView extends StatelessWidget {
           child: Column(
             children: [
               _buildHeader(context, strings, vm),
+              if (vm.outcome == null && vm.loaded)
+                _WizardProgress(
+                  step: vm.step,
+                  stepLabel: switch (vm.step) {
+                    0 => strings.reportStepCategory,
+                    1 => strings.reportStepDetails,
+                    2 => strings.reportStepLocation,
+                    _ => strings.reportStepReview,
+                  },
+                  caption: strings.reportStepOf(vm.step + 1),
+                ),
               Expanded(
                 child: mapStep
                     ? _buildMapStep(context, strings, vm)
                     : SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
                         child: Center(
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 430),
+                            constraints: const BoxConstraints(maxWidth: 460),
                             child: _buildBody(context, strings, vm),
                           ),
                         ),
@@ -309,7 +346,7 @@ class _ReportIssueView extends StatelessWidget {
     final done = vm.outcome != null;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
+      padding: const EdgeInsets.fromLTRB(14, 8, 12, 0),
       child: Row(
         children: [
           NsBackButton(
@@ -317,44 +354,21 @@ class _ReportIssueView extends StatelessWidget {
                 ? () => Navigator.of(context).pop(true)
                 : () => _goBack(context, vm),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  done
-                      ? strings.reportSubmittedTitle
-                      : strings.reportWizardTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                if (!done)
-                  Text(
-                    strings.reportStepOf(vm.step + 1),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.muted,
-                    ),
-                  ),
-              ],
+            child: Text(
+              done ? strings.reportSubmittedTitle : strings.reportWizardTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: tokens.heading,
+                letterSpacing: -0.4,
+              ),
             ),
           ),
-          if (!done) ...[
-            NsChip(
-              label: strings.reportTimeBadge,
-              tone: NsChipTone.muted,
-              compact: true,
-              icon: Icons.timer_outlined,
-            ),
-            const SizedBox(width: 4),
+          if (!done)
             IconButton(
               key: const Key('report-cancel'),
               tooltip: strings.cancel,
@@ -362,7 +376,6 @@ class _ReportIssueView extends StatelessWidget {
               onPressed: () => _cancelWizard(context, vm),
               icon: Icon(Icons.close_rounded, size: 20, color: tokens.muted),
             ),
-          ],
         ],
       ),
     );
@@ -389,61 +402,46 @@ class _ReportIssueView extends StatelessWidget {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildStepRail(strings, vm),
-        const SizedBox(height: 22),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOut,
-          child: KeyedSubtree(
-            key: ValueKey(vm.step),
-            child: switch (vm.step) {
-              0 => _buildCategoryStep(context, strings, vm),
-              1 => _buildDetailsStep(context, strings, vm),
-              2 => _buildLocationStep(context, strings, vm),
-              _ => _buildReviewStep(context, strings, vm),
-            },
-          ),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.02),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
         ),
-      ],
-    );
-  }
-
-  Widget _buildStepRail(AppStrings strings, ReportIssueViewModel vm) {
-    return _StepRail(
-      current: vm.step,
-      labels: [
-        strings.reportStepCategory,
-        strings.reportStepDetails,
-        strings.reportStepLocation,
-        strings.reportStepReview,
-      ],
+      ),
+      child: KeyedSubtree(
+        key: ValueKey(vm.step),
+        child: switch (vm.step) {
+          0 => _buildCategoryStep(context, strings, vm),
+          1 => _buildDetailsStep(context, strings, vm),
+          2 => _buildLocationStep(context, strings, vm),
+          _ => _buildReviewStep(context, strings, vm),
+        },
+      ),
     );
   }
 
   /// The location step takes the space the ward and municipality boxes used to
-  /// fill: the search bar sits on the map, and the one caption under it names
-  /// the spot. The ward is read from the pin, never typed.
+  /// fill: the map fills the step and one floating card names the spot. The
+  /// ward is read from the pin, never typed.
   Widget _buildMapStep(
     BuildContext context,
     AppStrings strings,
     ReportIssueViewModel vm,
   ) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildStepRail(strings, vm),
-              const SizedBox(height: 14),
-              Expanded(child: _buildLocationStep(context, strings, vm)),
-            ],
-          ),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: _buildLocationStep(context, strings, vm),
         ),
       ),
     );
@@ -460,18 +458,10 @@ class _ReportIssueView extends StatelessWidget {
       children: [
         _SmartCaptureCard(strings: strings, vm: vm),
         const SizedBox(height: 18),
-        _FieldLabel(text: strings.reportSelectCategoryTitle, required: true),
-        const SizedBox(height: 4),
-        Text(
-          strings.reportSelectCategoryHelp,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.4,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
-        ),
-        const SizedBox(height: 14),
+        _StepTitle(text: strings.reportSelectCategoryTitle),
+        const SizedBox(height: 6),
+        _HelpText(strings.reportSelectCategoryHelp),
+        const SizedBox(height: 20),
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
@@ -495,9 +485,9 @@ class _ReportIssueView extends StatelessWidget {
               itemCount: categories.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.45,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 2.25,
               ),
               itemBuilder: (context, index) {
                 final category = categories[index];
@@ -537,8 +527,10 @@ class _ReportIssueView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel(text: strings.reportMediaLabel, required: true),
-        const SizedBox(height: 8),
+        _StepTitle(text: strings.reportMediaLabel),
+        const SizedBox(height: 4),
+        _HelpText(strings.reportMediaHint),
+        const SizedBox(height: 16),
         _MediaEditor(
           media: vm.media,
           onAdd: () => _addMedia(context, vm, strings),
@@ -550,50 +542,78 @@ class _ReportIssueView extends StatelessWidget {
             ReportMediaPolicy.maxPhotos,
             ReportMediaPolicy.videoCount(vm.media),
           ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          photoMissing && vm.showErrors
+          errorLabel: photoMissing && vm.showErrors
               ? strings.reportMediaMissing
-              : strings.reportMediaHint,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.35,
-            fontWeight: FontWeight.w700,
-            color: photoMissing && vm.showErrors
-                ? Theme.of(context).colorScheme.error
-                : tokens.muted,
-          ),
+              : null,
         ),
-        const SizedBox(height: 22),
-        _FieldLabel(text: strings.reportDetailsLabel, required: true),
-        const SizedBox(height: 8),
+        const SizedBox(height: 28),
+        _StepTitle(text: strings.reportDetailsLabel),
+        const SizedBox(height: 10),
         TextField(
           key: const Key('report-description'),
           controller: vm.description,
           maxLength: ReportDraft.maxDescriptionLength,
-          maxLines: 5,
-          minLines: 4,
+          maxLines: 6,
+          minLines: 5,
           textCapitalization: TextCapitalization.sentences,
           style: TextStyle(
             fontSize: 14.5,
-            height: 1.45,
+            height: 1.5,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
           ),
           decoration: InputDecoration(
             hintText: strings.reportDetailsHint,
+            hintStyle: TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+              color: tokens.muted.withValues(alpha: 0.85),
+            ),
+            filled: true,
+            fillColor: tokens.surface,
+            contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide(color: tokens.hairline, width: 1.2),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide(
+                color: Theme.of(context).colorScheme.primary,
+                width: 1.6,
+              ),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide(
+                color: Theme.of(context).colorScheme.error,
+                width: 1.2,
+              ),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide(
+                color: Theme.of(context).colorScheme.error,
+                width: 1.6,
+              ),
+            ),
             counterStyle: TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: tokens.muted,
+            ),
+            errorStyle: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.error,
             ),
             errorText: showDescriptionError
                 ? strings.reportDetailsTooShort
                 : null,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           strings.reportMandatoryHint,
           style: TextStyle(
@@ -612,58 +632,56 @@ class _ReportIssueView extends StatelessWidget {
     ReportIssueViewModel vm,
   ) {
     final tokens = NsColors.of(context);
-    final address = vm.addressLabel?.trim() ?? '';
-    final coordinates = vm.coordinatesLabel;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: NsReportLocationPicker(
-            key: const Key('report-location-map'),
-            height: null,
-            latitude: vm.latitudeValue,
-            longitude: vm.longitudeValue,
-            locationService: vm.locationService,
-            onChanged: vm.onSpotPicked,
-            onPlaceSelected: vm.onLandmarkSelected,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: NsReportLocationPicker(
+              key: const Key('report-location-map'),
+              height: null,
+              latitude: vm.latitudeValue,
+              longitude: vm.longitudeValue,
+              locationService: vm.locationService,
+              onChanged: vm.onSpotPicked,
+              onPlaceSelected: vm.onLandmarkSelected,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.place_rounded, size: 14, color: tokens.muted),
-            const SizedBox(width: 5),
-            Expanded(
-              child: Text(
-                address.isNotEmpty ? address : strings.reportLocationPickerHelp,
-                key: const Key('report-location-address'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.35,
-                  fontWeight: FontWeight.w700,
-                  color: address.isNotEmpty ? tokens.ink : tokens.muted,
+          // A soft scrim so the floating card always reads over the map.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 140,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      tokens.background.withValues(alpha: 0),
+                      tokens.background.withValues(alpha: 0.55),
+                    ],
+                  ),
                 ),
               ),
             ),
-            if (coordinates != null) ...[
-              const SizedBox(width: 8),
-              Text(
-                coordinates,
-                key: const Key('report-coordinates'),
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.muted,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ],
+          ),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: _LocationCard(
+              strings: strings,
+              address: vm.addressLabel?.trim() ?? '',
+              ward: vm.wardNumber,
+              municipality: vm.municipalityName?.trim() ?? '',
+              coordinates: vm.coordinatesLabel,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -691,18 +709,10 @@ class _ReportIssueView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _FieldLabel(text: strings.reportReviewTitle, required: false),
+        _StepTitle(text: strings.reportReviewTitle),
         const SizedBox(height: 6),
-        Text(
-          strings.reportReviewEditHint,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.4,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
-        ),
-        const SizedBox(height: 14),
+        _HelpText(strings.reportReviewEditHint),
+        const SizedBox(height: 20),
         _ReviewCard(
           icon: category.icon,
           title: strings.reportStepCategory,
@@ -719,6 +729,7 @@ class _ReportIssueView extends StatelessWidget {
                   fontSize: 15.5,
                   fontWeight: FontWeight.w900,
                   color: tokens.heading,
+                  letterSpacing: -0.2,
                 ),
               ),
               if (vm.suggestionApplied && vm.suggestion != null) ...[
@@ -738,7 +749,7 @@ class _ReportIssueView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _ReviewCard(
           icon: Icons.photo_library_rounded,
           title: strings.reportMediaLabel,
@@ -762,14 +773,14 @@ class _ReportIssueView extends StatelessWidget {
                 key: const Key('report-review-media'),
                 style: TextStyle(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: tokens.muted,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _ReviewCard(
           icon: Icons.place_rounded,
           title: strings.reportReviewLocation,
@@ -784,17 +795,17 @@ class _ReportIssueView extends StatelessWidget {
                 key: const Key('report-review-location'),
                 style: TextStyle(
                   fontSize: 14.5,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: tokens.heading,
                 ),
               ),
               if (municipality.isNotEmpty) ...[
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   municipality,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: tokens.muted,
                   ),
                 ),
@@ -807,7 +818,7 @@ class _ReportIssueView extends StatelessWidget {
                 key: const Key('report-review-address'),
                 style: TextStyle(
                   fontSize: 12,
-                  height: 1.4,
+                  height: 1.45,
                   fontWeight: FontWeight.w600,
                   color: locationLine.isEmpty ? tokens.muted : tokens.ink,
                 ),
@@ -815,7 +826,7 @@ class _ReportIssueView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _ReviewCard(
           icon: Icons.notes_rounded,
           title: strings.reportReviewDescription,
@@ -827,7 +838,7 @@ class _ReportIssueView extends StatelessWidget {
             key: const Key('report-review-description'),
             style: TextStyle(
               fontSize: 13.5,
-              height: 1.45,
+              height: 1.5,
               fontWeight: FontWeight.w600,
               color: tokens.ink,
             ),
@@ -848,6 +859,7 @@ class _ReportIssueView extends StatelessWidget {
     AppStrings strings,
     ReportIssueViewModel vm,
   ) {
+    final tokens = NsColors.of(context);
     final canAct = vm.canContinue && !vm.submitting;
     final onReview = vm.step == ReportIssueViewModel.reviewStep;
     return SafeArea(
@@ -855,41 +867,137 @@ class _ReportIssueView extends StatelessWidget {
       minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: Row(
-            children: [
-              if (vm.step > 0) ...[
-                SizedBox(
-                  width: 104,
-                  child: NsOutlineButton(
-                    label: strings.back,
-                    height: 52,
-                    onPressed: vm.submitting
-                        ? null
-                        : () => _goBack(context, vm),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Container(
+            padding: const EdgeInsets.only(top: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: tokens.hairline.withValues(alpha: 0.8),
+                  width: 1,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                if (vm.step > 0) ...[
+                  SizedBox(
+                    width: 104,
+                    child: NsOutlineButton(
+                      label: strings.back,
+                      height: 52,
+                      onPressed: vm.submitting
+                          ? null
+                          : () => _goBack(context, vm),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: NsPrimaryButton(
+                    key: onReview
+                        ? const Key('report-submit')
+                        : const Key('report-continue'),
+                    label: onReview
+                        ? strings.reportSend
+                        : (vm.returnToReview
+                              ? strings.reportBackToReview
+                              : strings.reportNext),
+                    icon: onReview
+                        ? Icons.send_rounded
+                        : Icons.arrow_forward_rounded,
+                    isLoading: vm.submitting,
+                    onPressed: canAct
+                        ? (onReview
+                              ? () => _submit(context, vm)
+                              : () => _continue(vm))
+                        : null,
                   ),
                 ),
-                const SizedBox(width: 10),
               ],
-              Expanded(
-                child: NsPrimaryButton(
-                  key: onReview
-                      ? const Key('report-submit')
-                      : const Key('report-continue'),
-                  label: onReview
-                      ? strings.reportSend
-                      : (vm.returnToReview
-                            ? strings.reportBackToReview
-                            : strings.reportNext),
-                  icon: onReview
-                      ? Icons.send_rounded
-                      : Icons.arrow_forward_rounded,
-                  isLoading: vm.submitting,
-                  onPressed: canAct
-                      ? (onReview
-                            ? () => _submit(context, vm)
-                            : () => _continue(vm))
-                      : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Slim progress bar: the current step's name on the left, "Step 2 of 4" on
+/// the right, one hairline track underneath.
+class _WizardProgress extends StatelessWidget {
+  const _WizardProgress({
+    required this.step,
+    required this.stepLabel,
+    required this.caption,
+  });
+
+  final int step;
+  final String stepLabel;
+  final String caption;
+
+  static const _steps = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: Text(
+                      stepLabel,
+                      key: ValueKey(stepLabel),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.2,
+                        color: tokens.heading,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    caption,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: Container(
+                  height: 5,
+                  color: tokens.surfaceSoft,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedFractionallySizedBox(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      widthFactor: (step + 1) / _steps,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [scheme.primary, tokens.accentText],
+                          ),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -900,115 +1008,43 @@ class _ReportIssueView extends StatelessWidget {
   }
 }
 
-class _StepRail extends StatelessWidget {
-  const _StepRail({required this.current, required this.labels});
+class _StepTitle extends StatelessWidget {
+  const _StepTitle({required this.text});
 
-  final int current;
-  final List<String> labels;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var index = 0; index < labels.length; index++)
-          Expanded(
-            child: Column(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: index < current
-                        ? tokens.mint
-                        : index == current
-                        ? scheme.primary
-                        : tokens.surfaceSoft,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: index <= current
-                          ? scheme.primary.withValues(alpha: 0.7)
-                          : tokens.border,
-                      width: 1.4,
-                    ),
-                  ),
-                  child: index < current
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: 16,
-                          color: tokens.accentText,
-                        )
-                      : Text(
-                          '${index + 1}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w900,
-                            color: index == current
-                                ? scheme.onPrimary
-                                : tokens.muted,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  labels[index],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: index == current
-                        ? FontWeight.w900
-                        : FontWeight.w700,
-                    color: index == current ? tokens.heading : tokens.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+        letterSpacing: -0.5,
+        color: tokens.heading,
+      ),
     );
   }
 }
 
-class _FieldLabel extends StatelessWidget {
-  const _FieldLabel({required this.text, required this.required});
+class _HelpText extends StatelessWidget {
+  const _HelpText(this.text);
 
   final String text;
-  final bool required;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    return Row(
-      children: [
-        Flexible(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-              color: tokens.heading,
-              letterSpacing: -0.2,
-            ),
-          ),
-        ),
-        if (required) ...[
-          const SizedBox(width: 3),
-          Text(
-            '*',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: Theme.of(context).colorScheme.error,
-            ),
-          ),
-        ],
-      ],
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 12.5,
+        height: 1.5,
+        fontWeight: FontWeight.w600,
+        color: tokens.muted,
+      ),
     );
   }
 }
@@ -1265,46 +1301,45 @@ class _CategoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tint = _deskTint(context, category.desk);
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
             color: selected
                 ? Color.alphaBlend(
-                    scheme.primary.withValues(alpha: isDark ? 0.22 : 0.16),
+                    tint.withValues(alpha: isDark ? 0.18 : 0.12),
                     tokens.surface,
                   )
                 : tokens.surface,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: selected ? scheme.primary : tokens.border,
-              width: selected ? 2.2 : 1.2,
+              color: selected
+                  ? tint.withValues(alpha: isDark ? 0.8 : 0.65)
+                  : tokens.hairline,
+              width: selected ? 1.6 : 1.2,
             ),
           ),
           child: Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: selected ? tokens.mint : tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(11),
+                  color: tint.withValues(alpha: isDark ? 0.22 : 0.14),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(
-                  category.icon,
-                  size: 18,
-                  color: selected
-                      ? tokens.accentText
-                      : (isDark ? tokens.heading : AppColors.forest),
-                ),
+                child: Icon(category.icon, size: 19, color: tint),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1314,18 +1349,18 @@ class _CategoryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    height: 1.2,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.ink,
+                    height: 1.25,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                    color: tokens.heading,
                   ),
                 ),
               ),
-              if (selected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 17,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
+              const SizedBox(width: 2),
+              AnimatedScale(
+                duration: const Duration(milliseconds: 160),
+                scale: selected ? 1 : 0,
+                child: Icon(Icons.check_circle_rounded, size: 18, color: tint),
+              ),
             ],
           ),
         ),
@@ -1334,8 +1369,9 @@ class _CategoryCard extends StatelessWidget {
   }
 }
 
-/// The attachment strip: one tile per picked file plus a tile that opens the
-/// picker, and a caption telling the citizen how much room is left.
+/// The attachment area: the first file previews large, the rest sit in a
+/// compact row with one add tile. With nothing picked the whole zone invites
+/// the first photo.
 class _MediaEditor extends StatelessWidget {
   const _MediaEditor({
     required this.media,
@@ -1344,6 +1380,7 @@ class _MediaEditor extends StatelessWidget {
     required this.addLabel,
     required this.videoBadge,
     required this.counterLabel,
+    required this.errorLabel,
   });
 
   final List<ReportMedia> media;
@@ -1352,6 +1389,7 @@ class _MediaEditor extends StatelessWidget {
   final String addLabel;
   final String videoBadge;
   final String counterLabel;
+  final String? errorLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1360,41 +1398,74 @@ class _MediaEditor extends StatelessWidget {
         ReportMediaPolicy.canAddPhoto(media) ||
         ReportMediaPolicy.canAddVideo(media);
 
+    if (media.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _EmptyMediaZone(label: addLabel, onTap: onAdd),
+          const SizedBox(height: 8),
+          _caption(context, tokens),
+        ],
+      );
+    }
+
+    final hero = media.first;
+    final rest = [
+      for (var index = 1; index < media.length; index++)
+        (index: index, media: media[index]),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var index = 0; index < media.length; index++)
-              _MediaThumb(
-                key: ValueKey('report-media-$index'),
-                media: media[index],
-                index: index,
-                videoBadge: videoBadge,
-                onRemove: () => onRemove(index),
-              ),
-            if (canAdd) _AddMediaTile(label: addLabel, onTap: onAdd),
-          ],
+        _HeroMedia(
+          key: const Key('report-media-0'),
+          media: hero,
+          videoBadge: videoBadge,
+          onRemove: () => onRemove(0),
         ),
-        const SizedBox(height: 8),
-        Text(
-          counterLabel,
-          key: const Key('report-media-counter'),
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: tokens.muted,
+        if (rest.isNotEmpty || canAdd) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final entry in rest)
+                _MediaThumb(
+                  key: ValueKey('report-media-${entry.index}'),
+                  media: entry.media,
+                  index: entry.index,
+                  videoBadge: videoBadge,
+                  onRemove: () => onRemove(entry.index),
+                ),
+              if (canAdd) _AddTile(label: addLabel, onTap: onAdd),
+            ],
           ),
-        ),
+        ],
+        const SizedBox(height: 10),
+        _caption(context, tokens),
       ],
+    );
+  }
+
+  Widget _caption(BuildContext context, NsColors tokens) {
+    final error = errorLabel;
+    return Text(
+      error ?? counterLabel,
+      key: const Key('report-media-counter'),
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: error == null ? FontWeight.w600 : FontWeight.w700,
+        color: error == null
+            ? tokens.muted
+            : Theme.of(context).colorScheme.error,
+      ),
     );
   }
 }
 
-class _AddMediaTile extends StatelessWidget {
-  const _AddMediaTile({required this.label, required this.onTap});
+class _EmptyMediaZone extends StatelessWidget {
+  const _EmptyMediaZone({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -1402,52 +1473,125 @@ class _AddMediaTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         key: const Key('report-photo'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         child: Container(
-          width: 92,
-          height: 92,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 30),
           decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.inputBorder, width: 1.4),
+            color: Color.alphaBlend(
+              scheme.primary.withValues(alpha: 0.05),
+              tokens.surface,
+            ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: tokens.hairline, width: 1.2),
           ),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 54,
+                height: 54,
                 decoration: BoxDecoration(
-                  color: tokens.mint,
-                  borderRadius: BorderRadius.circular(11),
+                  color: Color.alphaBlend(
+                    scheme.primary.withValues(alpha: 0.14),
+                    tokens.surface,
+                  ),
+                  shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  Icons.add_a_photo_rounded,
-                  size: 17,
-                  color: tokens.accentText,
+                  Icons.add_a_photo_outlined,
+                  size: 24,
+                  color: scheme.primary,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 12),
               Text(
                 label,
                 textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 9.5,
-                  height: 1.2,
+                  fontSize: 14,
                   fontWeight: FontWeight.w800,
                   color: tokens.heading,
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroMedia extends StatelessWidget {
+  const _HeroMedia({
+    super.key,
+    required this.media,
+    required this.videoBadge,
+    required this.onRemove,
+  });
+
+  final ReportMedia media;
+  final String videoBadge;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final bytes = media.bytes;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: AspectRatio(
+        aspectRatio: 16 / 9.6,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (media.isVideo || bytes == null)
+              Container(
+                key: const Key('report-video-0'),
+                color: tokens.surfaceSoft,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: 42,
+                      color: tokens.heading,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      videoBadge,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Image.memory(
+                bytes,
+                key: const Key('report-photo-preview'),
+                fit: BoxFit.cover,
+              ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: _RemoveButton(
+                key: const Key('report-media-remove-0'),
+                onTap: onRemove,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1474,8 +1618,8 @@ class _MediaThumb extends StatelessWidget {
     final bytes = media.bytes;
 
     return SizedBox(
-      width: 92,
-      height: 92,
+      width: 78,
+      height: 78,
       child: Stack(
         children: [
           Positioned.fill(
@@ -1490,15 +1634,15 @@ class _MediaThumb extends StatelessWidget {
                         children: [
                           Icon(
                             Icons.play_circle_fill_rounded,
-                            size: 30,
+                            size: 26,
                             color: tokens.heading,
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Text(
                             videoBadge,
                             style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
+                              fontSize: 8,
+                              fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
                               color: tokens.muted,
                             ),
@@ -1511,8 +1655,8 @@ class _MediaThumb extends StatelessWidget {
                       key: index == 0
                           ? const Key('report-photo-preview')
                           : null,
-                      width: 92,
-                      height: 92,
+                      width: 78,
+                      height: 78,
                       fit: BoxFit.cover,
                     ),
             ),
@@ -1520,22 +1664,10 @@ class _MediaThumb extends StatelessWidget {
           Positioned(
             top: 4,
             right: 4,
-            child: Material(
-              color: Colors.black.withValues(alpha: 0.55),
-              shape: const CircleBorder(),
-              child: InkWell(
-                key: Key('report-media-remove-$index'),
-                customBorder: const CircleBorder(),
-                onTap: onRemove,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
+            child: _RemoveButton(
+              key: Key('report-media-remove-$index'),
+              onTap: onRemove,
+              compact: true,
             ),
           ),
         ],
@@ -1544,8 +1676,67 @@ class _MediaThumb extends StatelessWidget {
   }
 }
 
-class _PhotoSourceTile extends StatelessWidget {
-  const _PhotoSourceTile({
+class _RemoveButton extends StatelessWidget {
+  const _RemoveButton({super.key, required this.onTap, this.compact = false});
+
+  final VoidCallback onTap;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.55),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 3 : 5),
+          child: Icon(
+            Icons.close_rounded,
+            size: compact ? 13 : 16,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddTile extends StatelessWidget {
+  const _AddTile({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('report-photo'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: 78,
+          height: 78,
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline, width: 1.2),
+          ),
+          child: Icon(Icons.add_rounded, size: 24, color: scheme.primary),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -1558,6 +1749,8 @@ class _PhotoSourceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1568,18 +1761,18 @@ class _PhotoSourceTile extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surfaceSoft,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.border, width: 1.2),
+            border: Border.all(color: tokens.hairline, width: 1.1),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 19, color: tokens.heading),
-              const SizedBox(width: 10),
+              Icon(icon, size: 19, color: scheme.primary),
+              const SizedBox(width: 11),
               Expanded(
                 child: Text(
                   label,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -1593,8 +1786,122 @@ class _PhotoSourceTile extends StatelessWidget {
   }
 }
 
-/// A review section: a small icon, the section name, an inline "Edit" button
-/// that jumps back to the matching wizard step, and the value itself.
+/// Floating card over the map: the address, the ward it routes to and the
+/// pinned coordinates.
+class _LocationCard extends StatelessWidget {
+  const _LocationCard({
+    required this.strings,
+    required this.address,
+    required this.ward,
+    required this.municipality,
+    required this.coordinates,
+  });
+
+  final AppStrings strings;
+  final String address;
+  final int? ward;
+  final String municipality;
+  final String? coordinates;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairline, width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Color.alphaBlend(
+                scheme.primary.withValues(alpha: 0.12),
+                tokens.surface,
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.place_rounded, size: 18, color: scheme.primary),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ward == null
+                      ? strings.reportReviewNoLocation
+                      : strings.wardLabel('$ward'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.heading,
+                  ),
+                ),
+                if (municipality.isNotEmpty)
+                  Text(
+                    municipality,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.muted,
+                    ),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  address.isNotEmpty
+                      ? address
+                      : strings.reportLocationPickerHelp,
+                  key: const Key('report-location-address'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: address.isNotEmpty ? tokens.ink : tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (coordinates != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              coordinates!,
+              key: const Key('report-coordinates'),
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A review section: a small tinted icon, the section name, an inline "Edit"
+/// button that jumps back to the matching wizard step, and the value itself.
 class _ReviewCard extends StatelessWidget {
   const _ReviewCard({
     required this.icon,
@@ -1615,15 +1922,14 @@ class _ReviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 14),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: tokens.border.withValues(alpha: 0.9),
-          width: 1.2,
-        ),
+        border: Border.all(color: tokens.hairline, width: 1.1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1633,22 +1939,26 @@ class _ReviewCard extends StatelessWidget {
               Container(
                 width: 30,
                 height: 30,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(9),
+                  color: Color.alphaBlend(
+                    scheme.primary.withValues(alpha: 0.08),
+                    tokens.surfaceSoft,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 15, color: tokens.heading),
+                child: Icon(icon, size: 15, color: scheme.primary),
               ),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  title,
+                  title.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.7,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
                     color: tokens.muted,
                   ),
                 ),
@@ -1679,26 +1989,14 @@ class _ReviewEditButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              scheme.primary.withValues(alpha: 0.12),
-              tokens.surface,
-            ),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: scheme.primary.withValues(alpha: 0.35),
-              width: 1.1,
-            ),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1708,7 +2006,7 @@ class _ReviewEditButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: scheme.primary,
                 ),
               ),
@@ -1738,7 +2036,7 @@ class _ReviewMediaStrip extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 64,
+      height: 66,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
@@ -1748,10 +2046,10 @@ class _ReviewMediaStrip extends StatelessWidget {
           final item = media[index];
           final bytes = item.bytes;
           return ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             child: SizedBox(
-              width: 64,
-              height: 64,
+              width: 66,
+              height: 66,
               child: item.isVideo || bytes == null
                   ? Container(
                       key: Key('report-review-video-$index'),
@@ -1769,7 +2067,7 @@ class _ReviewMediaStrip extends StatelessWidget {
                             videoBadge,
                             style: TextStyle(
                               fontSize: 8,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               letterSpacing: 0.5,
                               color: tokens.muted,
                             ),
@@ -1780,8 +2078,8 @@ class _ReviewMediaStrip extends StatelessWidget {
                   : Image.memory(
                       bytes,
                       key: index == 0 ? const Key('report-review-photo') : null,
-                      width: 64,
-                      height: 64,
+                      width: 66,
+                      height: 66,
                       fit: BoxFit.cover,
                     ),
             ),
@@ -1802,29 +2100,18 @@ class _PrivacyNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.border, width: 1.1),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline, width: 1.1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: tokens.mint,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.lock_outline_rounded,
-              size: 16,
-              color: tokens.accentText,
-            ),
-          ),
+          Icon(Icons.lock_outline_rounded, size: 17, color: scheme.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1834,7 +2121,7 @@ class _PrivacyNote extends StatelessWidget {
                   title,
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: tokens.heading,
                   ),
                 ),
@@ -1843,7 +2130,7 @@ class _PrivacyNote extends StatelessWidget {
                   note,
                   style: TextStyle(
                     fontSize: 11.5,
-                    height: 1.45,
+                    height: 1.5,
                     fontWeight: FontWeight.w600,
                     color: tokens.muted,
                   ),
@@ -1883,38 +2170,28 @@ class _TrackingCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Color.alphaBlend(
-          scheme.primary.withValues(alpha: 0.08),
+          scheme.primary.withValues(alpha: 0.06),
           tokens.surface,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: scheme.primary.withValues(alpha: 0.4),
-          width: 1.4,
+          color: scheme.primary.withValues(alpha: 0.28),
+          width: 1.2,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.confirmation_number_outlined,
-                size: 15,
-                color: tokens.muted,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                  color: tokens.muted,
-                ),
-              ),
-            ],
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+              color: tokens.muted,
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
@@ -1922,8 +2199,8 @@ class _TrackingCard extends StatelessWidget {
                   code,
                   key: const Key('report-tracking-id'),
                   style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: 2,
                     color: tokens.heading,
                   ),
@@ -1931,7 +2208,7 @@ class _TrackingCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Material(
-                color: tokens.surface,
+                color: tokens.surfaceSoft,
                 borderRadius: BorderRadius.circular(12),
                 child: InkWell(
                   key: const Key('report-tracking-copy'),
@@ -1955,7 +2232,7 @@ class _TrackingCard extends StatelessWidget {
                           copyLabel,
                           style: TextStyle(
                             fontSize: 11.5,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: tokens.heading,
                           ),
                         ),
@@ -1971,7 +2248,7 @@ class _TrackingCard extends StatelessWidget {
             hint,
             style: TextStyle(
               fontSize: 11.5,
-              height: 1.4,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: tokens.muted,
             ),
@@ -1982,8 +2259,8 @@ class _TrackingCard extends StatelessWidget {
   }
 }
 
-/// Animated confirmation: a check that springs in, a confetti burst, the
-/// tracking code, and the privacy reminder.
+/// Calm confirmation: a soft check that settles in, the tracking code, and the
+/// privacy reminder. No confetti — the report is a civic act, not a win.
 class _SuccessPanel extends StatefulWidget {
   const _SuccessPanel({
     required this.outcome,
@@ -2003,15 +2280,15 @@ class _SuccessPanelState extends State<_SuccessPanel>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 640),
+    duration: const Duration(milliseconds: 420),
   );
   late final Animation<double> _scale = CurvedAnimation(
     parent: _controller,
-    curve: Curves.elasticOut,
+    curve: Curves.easeOutBack,
   );
   late final Animation<double> _fade = CurvedAnimation(
     parent: _controller,
-    curve: const Interval(0, 0.5, curve: Curves.easeOut),
+    curve: const Interval(0, 0.6, curve: Curves.easeOut),
   );
   bool _started = false;
 
@@ -2057,50 +2334,48 @@ class _SuccessPanelState extends State<_SuccessPanel>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 136,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              if (!queued) const Positioned.fill(child: NsConfetti()),
-              ScaleTransition(
-                scale: _scale,
-                child: Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: queued ? tokens.surfaceSoft : tokens.mint,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: queued
-                          ? tokens.border
-                          : scheme.primary.withValues(alpha: 0.5),
-                      width: 2,
-                    ),
-                  ),
-                  child: FadeTransition(
-                    opacity: _fade,
-                    child: Icon(
-                      queued ? Icons.cloud_off_rounded : Icons.check_rounded,
-                      size: 42,
-                      color: queued ? tokens.muted : tokens.accentText,
-                    ),
-                  ),
+        const SizedBox(height: 10),
+        Center(
+          child: ScaleTransition(
+            scale: _scale,
+            child: Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(
+                color: queued
+                    ? tokens.surfaceSoft
+                    : Color.alphaBlend(
+                        scheme.primary.withValues(alpha: 0.14),
+                        tokens.surface,
+                      ),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: queued
+                      ? tokens.hairline
+                      : scheme.primary.withValues(alpha: 0.35),
+                  width: 1.4,
                 ),
               ),
-            ],
+              child: FadeTransition(
+                opacity: _fade,
+                child: Icon(
+                  queued ? Icons.cloud_off_rounded : Icons.check_rounded,
+                  size: 38,
+                  color: queued ? tokens.muted : scheme.primary,
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 18),
         Text(
           queued ? strings.reportQueuedTitle : strings.reportSubmittedTitle,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 23,
-            fontWeight: FontWeight.w900,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
             color: tokens.heading,
-            letterSpacing: -0.6,
           ),
         ),
         const SizedBox(height: 8),
@@ -2112,13 +2387,13 @@ class _SuccessPanelState extends State<_SuccessPanel>
               : strings.reportSubmittedBody(strings.wardLabel('$ward')),
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 13.5,
-            height: 1.45,
+            fontSize: 13,
+            height: 1.5,
             fontWeight: FontWeight.w600,
             color: tokens.muted,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         _TrackingCard(
           code: report.trackingCode,
           label: strings.reportTrackingLabel,
@@ -2128,34 +2403,31 @@ class _SuccessPanelState extends State<_SuccessPanel>
         ),
         const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
             color: tokens.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.border, width: 1.2),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: tokens.hairline, width: 1.1),
           ),
           child: Row(
             children: [
-              Icon(report.category.icon, size: 19, color: tokens.heading),
+              Icon(report.category.icon, size: 19, color: scheme.primary),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   report.category.label(strings),
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                     color: tokens.ink,
                   ),
                 ),
               ),
               if (ward != null)
-                Text(
-                  strings.wardLabel('$ward'),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.muted,
-                  ),
+                NsChip(
+                  label: strings.wardLabel('$ward'),
+                  tone: NsChipTone.muted,
+                  compact: true,
                 ),
             ],
           ),
@@ -2166,7 +2438,7 @@ class _SuccessPanelState extends State<_SuccessPanel>
           title: strings.reportReviewPrivacyTitle,
           note: strings.reportReviewPrivacyNote,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         NsPrimaryButton(
           key: const Key('report-done'),
           label: strings.reportDone,

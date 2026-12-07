@@ -275,7 +275,11 @@ class ReportService {
   ///
   /// Signed-in citizens may read the whole collection (see `firestore.rules`),
   /// which is what makes the feed a community feed rather than a personal
-  /// history.
+  /// history. Withdrawn reports stay out of the feed; their author still sees
+  /// them under My reports until the 30-day restore window closes.
+  ///
+  /// Returns up to [limit] visible posts, reading past withdrawn documents, so
+  /// a batch that happens to contain them still fills the page.
   Future<List<SubmittedReport>> allReports({int limit = 50}) async {
     try {
       final snapshot = await _firestore()
@@ -294,6 +298,24 @@ class ReportService {
       return await _withAuthorProfiles(reports);
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// Re-reads one report from Firestore.
+  ///
+  /// A ward acceptance can land after a list was loaded, which takes the
+  /// author's edit and withdrawal away. The screens re-read through this before
+  /// offering those actions, so a stale copy never shows a button whose write
+  /// the backend would refuse. Returns null when the document cannot be read;
+  /// the caller then keeps the copy it already has.
+  Future<SubmittedReport?> fetchReport(String id) async {
+    try {
+      final snapshot = await _firestore().collection('reports').doc(id).get();
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) return null;
+      return _fromDocument(snapshot.id, data);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -390,24 +412,7 @@ class ReportService {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
   }) async {
     try {
-      var query = _firestore()
-          .collection('reports')
-          .orderBy('createdAt', descending: true)
-          .limit(limit + 1);
-      if (startAfter != null) {
-        query = query.startAfterDocument(startAfter);
-      }
-      final snapshot = await query.get();
-      final docs = snapshot.docs;
-      final hasMore = docs.length > limit;
-      final pageDocs = hasMore ? docs.take(limit).toList() : docs;
-      final reports = <SubmittedReport>[];
-      for (final doc in pageDocs) {
-        final report = _fromDocument(doc.id, doc.data());
-        if (report != null) reports.add(report);
-      }
-      final last = pageDocs.isEmpty ? null : pageDocs.last;
-      return (reports: reports, lastDocument: last, hasMore: hasMore);
+      return await _readFeedPage(limit, startAfter: startAfter);
     } catch (_) {
       return (
         reports: const <SubmittedReport>[],
@@ -415,6 +420,59 @@ class ReportService {
         hasMore: false,
       );
     }
+  }
+
+  /// Reads up to [limit] feed-visible reports, newest first.
+  ///
+  /// Withdrawn reports are filtered out after the query, so a batch of stored
+  /// documents can hold fewer posts than it asked for. Returning that short
+  /// batch would look like the end of the collection — the feed would stop
+  /// loading early and the older posts behind the withdrawn ones would never
+  /// appear. This keeps reading from the last document it saw until it has
+  /// [limit] visible posts or the collection runs out. Every round advances the
+  /// cursor over at least one document, so the loop ends with the collection.
+  Future<
+    ({
+      List<SubmittedReport> reports,
+      DocumentSnapshot<Map<String, dynamic>>? lastDocument,
+      bool hasMore,
+    })
+  >
+  _readFeedPage(
+    int limit, {
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+  }) async {
+    final reports = <SubmittedReport>[];
+    var cursor = startAfter;
+    var hasMore = false;
+
+    while (reports.length < limit) {
+      final remaining = limit - reports.length;
+      var query = _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          // One extra document tells us whether anything follows this batch.
+          .limit(remaining + 1);
+      if (cursor != null) {
+        query = query.startAfterDocument(cursor);
+      }
+      final snapshot = await query.get();
+      final docs = snapshot.docs;
+      if (docs.isEmpty) {
+        hasMore = false;
+        break;
+      }
+      hasMore = docs.length > remaining;
+      final batch = hasMore ? docs.take(remaining).toList() : docs;
+      for (final doc in batch) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report != null && !report.isCancelled) reports.add(report);
+      }
+      cursor = batch.last;
+      if (!hasMore) break;
+    }
+
+    return (reports: reports, lastDocument: cursor, hasMore: hasMore);
   }
 
   /// How many reports the citizen has filed, for the profile stat.
@@ -548,6 +606,11 @@ class ReportService {
       cancellationReason: data['cancellationReason'] is String
           ? data['cancellationReason'] as String
           : null,
+      cancelledAt: switch (data['cancelledAt']) {
+        final Timestamp value => value.toDate(),
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
     );
   }
 
@@ -712,6 +775,9 @@ class ReportService {
 
   /// Withdraws a report the ward has not accepted yet, optionally recording
   /// the author's reason.
+  ///
+  /// The report leaves the community feed immediately but stays in the author's
+  /// own list, restorable for [SubmittedReport.restoreWindow].
   Future<SubmittedReport> withdrawReport(String id, {String? reason}) async {
     final uid = _currentUid();
     if (uid == null) {
@@ -737,6 +803,37 @@ class ReportService {
       updatedAt: result.updatedAt,
       cancellationReason: result.cancellationReason,
       clearCancellationReason: result.cancellationReason == null,
+      cancelledAt: result.cancelledAt ?? DateTime.now(),
+    );
+  }
+
+  /// Puts a withdrawn report back on the feed while its restore window is open.
+  ///
+  /// The window is enforced again by the trusted backend, so a modified app
+  /// cannot revive a report the author gave up on weeks ago.
+  Future<SubmittedReport> restoreReport(String id) async {
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to restore a report.');
+    }
+
+    final current = await _restorableReport(
+      _firestore().collection('reports').doc(id),
+      uid,
+    );
+
+    final result = await _postAuthorAction('/reports/restore', {
+      'reportId': id,
+    });
+
+    return current.copyWith(
+      status: result.status == SubmittedReport.statusCancelled
+          ? SubmittedReport.statusReported
+          : result.status,
+      revision: result.revision,
+      updatedAt: result.updatedAt,
+      clearCancellationReason: true,
+      clearCancelledAt: true,
     );
   }
 
@@ -771,6 +868,7 @@ class ReportService {
       DateTime updatedAt,
       String status,
       String? cancellationReason,
+      DateTime? cancelledAt,
     })
   >
   _postAuthorAction(String path, Map<String, Object?> body) async {
@@ -829,11 +927,15 @@ class ReportService {
     final revision = report['revision'];
     final status = report['status'];
     final reason = report['cancellationReason'];
+    final cancelledAt = report['cancelledAt'];
     return (
       revision: revision is num ? revision.toInt() : 0,
       updatedAt: DateTime.tryParse('${report['updatedAt']}') ?? DateTime.now(),
       status: status is String ? status : SubmittedReport.statusReported,
       cancellationReason: reason is String && reason.isNotEmpty ? reason : null,
+      cancelledAt: cancelledAt is String
+          ? DateTime.tryParse(cancelledAt)
+          : null,
     );
   }
 
@@ -882,6 +984,38 @@ class ReportService {
         FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
     if (authName.isNotEmpty) return authName;
     return report.authorName?.trim() ?? '';
+  }
+
+  /// Re-reads a withdrawn report and refuses the restore when it is not the
+  /// caller's or its restore window has closed.
+  Future<SubmittedReport> _restorableReport(
+    DocumentReference<Map<String, dynamic>> ref,
+    String uid,
+  ) async {
+    final snapshot = await ref.get();
+    final data = snapshot.data();
+    final report = snapshot.exists ? _fromDocument(snapshot.id, data!) : null;
+    if (report == null || data == null) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    final mine =
+        data['reporterId'] == uid ||
+        data['userId'] == uid ||
+        data['authorId'] == uid;
+    if (!mine) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!report.isCancelled) {
+      throw const ReportActionException(
+        'Only a withdrawn report can be restored.',
+      );
+    }
+    if (!report.canRestore) {
+      throw const ReportActionException(
+        'The 30-day restore window for this report has ended.',
+      );
+    }
+    return report;
   }
 
   Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {

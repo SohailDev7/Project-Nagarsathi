@@ -57,8 +57,15 @@ app.*.map.json
 .agents/
 skills-lock.json
 
+# One-off provisioning scripts keep their service account keys out of git
+*.firebase-adminsdk*.json
+tools/service-account*.json
+
 # Widget Preview related
 .widget_preview/
+
+# Firebase Functions dependencies
+functions/node_modules/
 
 # Cloudflare Workers: local state, dependencies and build output
 workers/*/.wrangler/
@@ -75,3 +82,6 @@ test/failures/
 # Recreate with `flutterfire configure` or keep them out of the repo and use
 # --dart-define=FIREBASE_* values instead.
 /android/app/google-services.json
+
+# IPA artifacts downloaded from the iOS workflow
+/ipa_builds/
