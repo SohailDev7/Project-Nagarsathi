@@ -25,6 +25,7 @@ import '../widgets/ns_logo.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
+import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
@@ -145,6 +146,39 @@ class _FeedViewState extends State<_FeedView> {
     }
   }
 
+  /// The post's menu: details for everyone, plus Edit and Withdraw for your
+  /// own report while the ward has not accepted it.
+  Future<void> _openReportMenu(
+    FeedViewModel vm,
+    SubmittedReport report,
+    UserProfile? liveProfile,
+  ) async {
+    HapticFeedback.selectionClick();
+    // Re-read the report: once a ward has accepted it, the menu must not offer
+    // Edit or Withdraw any more, even if the feed list is a stale copy.
+    final fresh = await vm.reportService.fetchReport(report.id) ?? report;
+    if (!mounted) return;
+    final action = await showReportActionsSheet(
+      context,
+      report: fresh,
+      showDetails: true,
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case ReportAction.details:
+        _openDetail(vm, fresh, liveProfile);
+      case ReportAction.edit:
+        await _editReport(vm, fresh);
+      case ReportAction.withdraw:
+        await _withdrawReport(vm, fresh);
+      case ReportAction.share:
+      case ReportAction.restore:
+        // Withdrawn reports are not part of the feed; restoring happens in
+        // My reports. Share is not offered from the feed.
+        break;
+    }
+  }
+
   Future<void> _editReport(FeedViewModel vm, SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final saved = await Navigator.of(context).push<bool>(
@@ -158,6 +192,12 @@ class _FeedViewState extends State<_FeedView> {
 
   Future<void> _withdrawReport(FeedViewModel vm, SubmittedReport report) async {
     HapticFeedback.selectionClick();
+    // Belt and braces: the worker refuses an accepted report too, but the
+    // confirmation sheet must never even open for one.
+    if (!report.canEditOrWithdraw) {
+      _showMessage(context.l10n.reportLockedHint);
+      return;
+    }
     final confirmed = await showReportWithdrawSheet(context, report);
     if (confirmed != true || !mounted) return;
 
@@ -285,13 +325,17 @@ class _FeedViewState extends State<_FeedView> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _openDetail(
+  Future<void> _openDetail(
     FeedViewModel vm,
     SubmittedReport report,
     UserProfile? liveProfile,
-  ) {
+  ) async {
     HapticFeedback.selectionClick();
-    final mine = vm.isMine(report);
+    // A ward acceptance since the last load takes Edit and Withdraw away, so
+    // re-read the report before the sheet decides what to offer.
+    final fresh = await vm.reportService.fetchReport(report.id) ?? report;
+    if (!mounted) return;
+    final mine = vm.isMine(fresh);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -301,21 +345,21 @@ class _FeedViewState extends State<_FeedView> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetContext) => _FeedDetailSheet(
-        report: report,
+        report: fresh,
         isMine: mine,
         liveProfile: mine ? liveProfile : null,
-        busy: vm.busyReportId == report.id,
+        busy: vm.busyReportId == fresh.id,
         onOpenPhoto: (index) {
           Navigator.of(sheetContext).pop();
-          _openLightbox(report.photoUrls, index);
+          _openLightbox(fresh.photoUrls, index);
         },
         onEdit: () {
           Navigator.of(sheetContext).pop();
-          _editReport(vm, report);
+          _editReport(vm, fresh);
         },
         onWithdraw: () {
           Navigator.of(sheetContext).pop();
-          _withdrawReport(vm, report);
+          _withdrawReport(vm, fresh);
         },
       ),
     );
@@ -483,8 +527,7 @@ class _FeedViewState extends State<_FeedView> {
                                     icon: Icons.cloud_off_rounded,
                                     title: strings.feedLoadFailed,
                                     actionLabel: strings.retry,
-                                    onAction: () =>
-                                        vm.load(showSpinner: true),
+                                    onAction: () => vm.load(showSpinner: true),
                                   ),
                                 )
                               else if (filtered.isEmpty)
@@ -509,11 +552,7 @@ class _FeedViewState extends State<_FeedView> {
                                   ),
                                 )
                               else
-                                for (
-                                  var i = 0;
-                                  i < filtered.length;
-                                  i++
-                                ) ...[
+                                for (var i = 0; i < filtered.length; i++) ...[
                                   if (i > 0)
                                     Divider(
                                       height: 1,
@@ -526,16 +565,17 @@ class _FeedViewState extends State<_FeedView> {
                                     liveProfile: vm.isMine(filtered[i])
                                         ? profile
                                         : null,
-                                    busy: vm.busyReportId == filtered[i].id,
                                     onTap: () =>
                                         _openDetail(vm, filtered[i], profile),
                                     onOpenPhoto: (index) => _openLightbox(
                                       filtered[i].photoUrls,
                                       index,
                                     ),
-                                    onEdit: () => _editReport(vm, filtered[i]),
-                                    onWithdraw: () =>
-                                        _withdrawReport(vm, filtered[i]),
+                                    onMore: () => _openReportMenu(
+                                      vm,
+                                      filtered[i],
+                                      profile,
+                                    ),
                                     distanceLabel: _distanceLabel(
                                       vm,
                                       filtered[i],
@@ -552,11 +592,8 @@ class _FeedViewState extends State<_FeedView> {
                                       filtered[i].id,
                                     ),
                                     onLike: () => _toggleLike(vm, filtered[i]),
-                                    onComment: () => _openComments(
-                                      vm,
-                                      filtered[i],
-                                      profile,
-                                    ),
+                                    onComment: () =>
+                                        _openComments(vm, filtered[i], profile),
                                   ),
                                 ],
                               if (vm.loadingMore)
@@ -673,8 +710,7 @@ class FeedFilterBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 _FilterPill(
                   icon: category?.icon ?? Icons.grid_view_rounded,
-                  label:
-                      category?.label(strings) ?? strings.feedCategoryFilter,
+                  label: category?.label(strings) ?? strings.feedCategoryFilter,
                   active: category != null,
                   trailing: Icons.expand_more_rounded,
                   onTap: onOpenCategories,
@@ -981,11 +1017,7 @@ class _CollapsedFilterBar extends StatelessWidget {
                       color: tokens.muted,
                     ),
                   ),
-                Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: tokens.muted,
-                ),
+                Icon(Icons.expand_more_rounded, size: 20, color: tokens.muted),
               ],
             ),
           ),
@@ -1049,7 +1081,9 @@ class _FeedUtilityBar extends StatelessWidget {
           ),
           _UtilityIconButton(
             icon: searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
-            tooltip: searchOpen ? strings.feedSearchClear : strings.feedSearchHint,
+            tooltip: searchOpen
+                ? strings.feedSearchClear
+                : strings.feedSearchHint,
             active: searchOpen,
             onTap: onToggleSearch,
           ),
@@ -1545,18 +1579,14 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
   }
 }
 
-enum _PostMenuAction { edit, withdraw }
-
 class _InstagramPostCard extends StatefulWidget {
   const _InstagramPostCard({
     required this.report,
     required this.isMine,
     required this.liveProfile,
-    required this.busy,
     required this.onTap,
     required this.onOpenPhoto,
-    required this.onEdit,
-    required this.onWithdraw,
+    required this.onMore,
     required this.liked,
     required this.likeCount,
     required this.commentCount,
@@ -1569,11 +1599,9 @@ class _InstagramPostCard extends StatefulWidget {
   final SubmittedReport report;
   final bool isMine;
   final UserProfile? liveProfile;
-  final bool busy;
   final VoidCallback onTap;
   final ValueChanged<int> onOpenPhoto;
-  final VoidCallback onEdit;
-  final VoidCallback onWithdraw;
+  final VoidCallback onMore;
   final bool liked;
   final int likeCount;
   final int commentCount;
@@ -1593,7 +1621,6 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
     final report = widget.report;
     final author = _resolveAuthor(
       report,
@@ -1727,8 +1754,10 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
                             ),
                           ],
                           Text(
-                            _relativeTime(report.createdAt, strings)
-                                .toUpperCase(),
+                            _relativeTime(
+                              report.createdAt,
+                              strings,
+                            ).toUpperCase(),
                             style: TextStyle(
                               fontSize: 10,
                               letterSpacing: 0.3,
@@ -1744,49 +1773,15 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
                 const SizedBox(width: 4),
                 NsChip(label: statusLabel, tone: statusTone, compact: true),
                 if (showMenu)
-                  PopupMenuButton<_PostMenuAction>(
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: strings.feedFilters,
+                    onPressed: widget.onMore,
                     icon: Icon(
                       Icons.more_horiz_rounded,
                       size: 20,
                       color: tokens.muted,
                     ),
-                    onSelected: (action) {
-                      if (action == _PostMenuAction.edit) {
-                        widget.onEdit();
-                      } else {
-                        widget.onWithdraw();
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: _PostMenuAction.edit,
-                        child: Row(
-                          children: [
-                            const Icon(Icons.edit_outlined, size: 18),
-                            const SizedBox(width: 8),
-                            Text(strings.reportEdit),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: _PostMenuAction.withdraw,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                              color: scheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              strings.reportWithdraw,
-                              style: TextStyle(color: scheme.error),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   )
                 else
                   const SizedBox(width: 6),
@@ -1889,8 +1884,7 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
                           TextSpan(
                             children: [
                               TextSpan(
-                                text:
-                                    '${c.captionName(strings.feedCitizen)}  ',
+                                text: '${c.captionName(strings.feedCitizen)}  ',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w900,
@@ -1913,8 +1907,7 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
                         ),
                       ),
                   ],
-                  if (widget.commentCount >
-                      widget.commentPreview.latest.length)
+                  if (widget.commentCount > widget.commentPreview.latest.length)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: GestureDetector(

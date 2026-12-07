@@ -63,11 +63,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // The issue-category catalogue citizen clients listen to. It holds only
-    // public labels (no personal data), so any reader may load it, while the
-    // super-admin console is the only writer. Without this rule every
-    // `config/categories` read and write is denied, which is what surfaced in
-    // the console as "Missing or insufficient permissions".
+    // The issue-category catalogue contains public labels; only super admins
+    // may change it.
     match /config/categories {
       allow read: if true;
       allow create, update: if isVerifiedSuperAdmin();

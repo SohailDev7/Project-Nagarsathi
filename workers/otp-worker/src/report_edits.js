@@ -21,6 +21,10 @@ const CLOUDINARY_HOST = "res.cloudinary.com";
 const STATUS_REPORTED = "reported";
 const STATUS_CANCELLED = "cancelled";
 
+// A withdrawn report stays restorable from My reports for this long. The app
+// shows the same window, and this is the side that actually enforces it.
+const RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 // Mirrors ReportCategory in lib/models/civic_report.dart. The desk is chosen
 // here, so a modified app cannot route a report to a different ward desk.
 const CATEGORY_DESKS = new Map([
@@ -415,12 +419,13 @@ export function createReportEditHandlers({
     if (refused) return refused;
 
     const revision = Number(loaded.data.revision || 0) + 1;
+    const cancelledAt = new Date(now()).toISOString();
     const fields = {
       status: { stringValue: STATUS_CANCELLED },
       cancellationReason: reason
         ? { stringValue: reason }
         : { nullValue: null },
-      cancelledAt: { timestampValue: new Date(now()).toISOString() },
+      cancelledAt: { timestampValue: cancelledAt },
       revision: { integerValue: String(revision) },
     };
 
@@ -459,9 +464,107 @@ export function createReportEditHandlers({
           ? loaded.data.photoThumbnails
           : [],
         cancellationReason: reason || null,
+        cancelledAt,
       },
     });
   }
 
-  return { editReport, withdrawReport };
+  // A withdrawn report can be put back on the feed by its author, but only
+  // while the restore window is open. The window is measured on the stored
+  // cancelledAt, so it cannot be extended from the app.
+  async function restoreReport(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The change could not be read." }, 400);
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const loaded = await loadReport(caller, reportId);
+    if (loaded.missing) {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (!loaded.data) {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+
+    const mine =
+      loaded.data.reporterId === caller.uid ||
+      loaded.data.userId === caller.uid ||
+      loaded.data.authorId === caller.uid;
+    if (!mine) {
+      return json({ error: "This report is not yours." }, 403);
+    }
+    if (loaded.data.status !== STATUS_CANCELLED) {
+      return json({ error: "This report is not withdrawn." }, 409);
+    }
+
+    const cancelledAtMs = Date.parse(loaded.data.cancelledAt || "");
+    if (!Number.isFinite(cancelledAtMs)) {
+      return json({ error: "This report can no longer be restored." }, 409);
+    }
+    if (now() - cancelledAtMs > RESTORE_WINDOW_MS) {
+      return json(
+        {
+          error: "The 30-day restore window for this report has ended.",
+          code: "expired",
+        },
+        409,
+      );
+    }
+
+    const revision = Number(loaded.data.revision || 0) + 1;
+    const fields = {
+      status: { stringValue: STATUS_REPORTED },
+      cancellationReason: { nullValue: null },
+      cancelledAt: { nullValue: null },
+      restoredAt: { timestampValue: new Date(now()).toISOString() },
+      revision: { integerValue: String(revision) },
+    };
+
+    let written;
+    try {
+      written = await writeReport(
+        env,
+        caller,
+        reportId,
+        loaded.document,
+        fields,
+      );
+    } catch (error) {
+      logger.error("Report restore failed.", {
+        code: String(error?.message || error),
+      });
+      return json({ error: "Could not save the change. Try again." }, 502);
+    }
+    if (written.conflict) {
+      return json(
+        { error: "This report changed. Refresh and try again.", code: "conflict" },
+        409,
+      );
+    }
+
+    return json({
+      report: {
+        id: reportId,
+        status: STATUS_REPORTED,
+        revision,
+        updatedAt: written.updatedAt,
+        photoUrls: Array.isArray(loaded.data.photoUrls)
+          ? loaded.data.photoUrls
+          : [],
+        photoThumbnails: Array.isArray(loaded.data.photoThumbnails)
+          ? loaded.data.photoThumbnails
+          : [],
+        cancellationReason: null,
+        cancelledAt: null,
+      },
+    });
+  }
+
+  return { editReport, withdrawReport, restoreReport };
 }
