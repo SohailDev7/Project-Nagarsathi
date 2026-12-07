@@ -229,8 +229,8 @@ class ReportDraft {
     }
 
     return ReportDraft(
-      category: raw['category'] is String &&
-              (raw['category'] as String).isNotEmpty
+      category:
+          raw['category'] is String && (raw['category'] as String).isNotEmpty
           ? IssueCategory.fromStoredKey(raw['category'])
           : null,
       description: raw['description'] is String
@@ -275,6 +275,9 @@ class SubmittedReport {
     this.photoUrls = const [],
     this.photoThumbnails = const [],
     this.videoUrl,
+    this.voiceNoteUrl,
+    this.voiceNoteDurationMs,
+    this.voiceNoteWaveform = const [],
     this.ward,
     this.municipality,
     this.latitude,
@@ -285,11 +288,15 @@ class SubmittedReport {
     this.updatedAt,
     this.revision = 0,
     this.cancellationReason,
+    this.cancelledAt,
     this.reporterId,
     this.authorName,
     this.authorUsername,
     this.authorPhotoUrl,
     this.authorAvatarColor,
+    this.contactPhone,
+    this.contactEmail,
+    this.isAnonymous = false,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.upvoteCount = 0,
@@ -339,6 +346,15 @@ class SubmittedReport {
   /// Delivery URL of the uploaded clip, when the report has one.
   final String? videoUrl;
 
+  /// Delivery URL of the citizen's voice note, when the report has one.
+  final String? voiceNoteUrl;
+
+  /// Length of the voice note in milliseconds, when stored.
+  final int? voiceNoteDurationMs;
+
+  /// Normalised 0..1 amplitude samples for the waveform, when stored.
+  final List<double> voiceNoteWaveform;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
@@ -361,6 +377,9 @@ class SubmittedReport {
   /// The author's optional note when they withdrew the report.
   final String? cancellationReason;
 
+  /// When the author withdrew the report, when stored.
+  final DateTime? cancelledAt;
+
   /// Firebase UID of the citizen who filed the report, when known.
   final String? reporterId;
 
@@ -375,6 +394,15 @@ class SubmittedReport {
 
   /// Chosen [CitizenAvatarColor] key of the author, when stored.
   final String? authorAvatarColor;
+
+  /// Phone number the citizen left for callbacks, when stored.
+  final String? contactPhone;
+
+  /// Email the citizen left for callbacks, when stored.
+  final String? contactEmail;
+
+  /// True when the citizen filed the report without showing their identity.
+  final bool isAnonymous;
 
   /// UIDs of the citizens who liked this report.
   ///
@@ -403,6 +431,17 @@ class SubmittedReport {
 
   bool get hasVideo => videoUrl != null && videoUrl!.trim().isNotEmpty;
 
+  bool get hasVoiceNote =>
+      voiceNoteUrl != null && voiceNoteUrl!.trim().isNotEmpty;
+
+  /// Stored voice-note length, or zero when the report did not record one.
+  Duration get voiceNoteDuration =>
+      Duration(milliseconds: voiceNoteDurationMs ?? 0);
+
+  /// The officer sees the anonymous badge instead of contact details.
+  bool get isAnonymousCitizen =>
+      isAnonymous || (authorName?.trim().isEmpty ?? true);
+
   bool get isPending => status == statusPending;
 
   /// The author withdrew this report, so no ward will work on it.
@@ -414,6 +453,31 @@ class SubmittedReport {
   /// Edit and withdraw are offered only while the ward has not accepted the
   /// report. Under review, assigned and resolved are read-only.
   bool get canEditOrWithdraw => status == statusReported;
+
+  /// How long a withdrawn report stays restorable from My reports.
+  static const restoreWindow = Duration(days: 30);
+
+  /// The last moment a withdrawn report can be put back on the feed.
+  DateTime? get restorableUntil => cancelledAt?.add(restoreWindow);
+
+  /// True while a withdrawn report can still be restored from My reports.
+  bool get canRestore {
+    final until = restorableUntil;
+    return isCancelled && until != null && DateTime.now().isBefore(until);
+  }
+
+  /// Whole days left in the restore window, rounded up.
+  int get restoreDaysLeft {
+    final until = restorableUntil;
+    if (until == null) return 0;
+    final left = until.difference(DateTime.now());
+    if (left.isNegative) return 0;
+    final days = (left.inHours / Duration.hoursPerDay).ceil();
+    return days > restoreWindow.inDays ? restoreWindow.inDays : days;
+  }
+
+  /// The author withdrew the report and its restore window has closed.
+  bool get isRestoreExpired => isCancelled && !canRestore;
 
   bool get hasLocation => latitude != null && longitude != null;
 
@@ -432,16 +496,24 @@ class SubmittedReport {
     List<String>? photoUrls,
     List<String>? photoThumbnails,
     String? videoUrl,
+    String? voiceNoteUrl,
+    int? voiceNoteDurationMs,
+    List<double>? voiceNoteWaveform,
     String? status,
     DateTime? updatedAt,
     int? revision,
     String? cancellationReason,
     bool clearCancellationReason = false,
+    DateTime? cancelledAt,
+    bool clearCancelledAt = false,
     String? reporterId,
     String? authorName,
     String? authorUsername,
     String? authorPhotoUrl,
     String? authorAvatarColor,
+    String? contactPhone,
+    String? contactEmail,
+    bool? isAnonymous,
     List<String>? likedBy,
     ReportPriority? priority,
     int? upvoteCount,
@@ -454,6 +526,9 @@ class SubmittedReport {
       photoUrls: photoUrls ?? this.photoUrls,
       photoThumbnails: photoThumbnails ?? this.photoThumbnails,
       videoUrl: videoUrl ?? this.videoUrl,
+      voiceNoteUrl: voiceNoteUrl ?? this.voiceNoteUrl,
+      voiceNoteDurationMs: voiceNoteDurationMs ?? this.voiceNoteDurationMs,
+      voiceNoteWaveform: voiceNoteWaveform ?? this.voiceNoteWaveform,
       ward: ward,
       municipality: municipality,
       latitude: latitude,
@@ -466,11 +541,15 @@ class SubmittedReport {
       cancellationReason: clearCancellationReason
           ? null
           : (cancellationReason ?? this.cancellationReason),
+      cancelledAt: clearCancelledAt ? null : (cancelledAt ?? this.cancelledAt),
       reporterId: reporterId ?? this.reporterId,
       authorName: authorName ?? this.authorName,
       authorUsername: authorUsername ?? this.authorUsername,
       authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
+      contactPhone: contactPhone ?? this.contactPhone,
+      contactEmail: contactEmail ?? this.contactEmail,
+      isAnonymous: isAnonymous ?? this.isAnonymous,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
       upvoteCount: upvoteCount ?? this.upvoteCount,
@@ -487,6 +566,9 @@ class SubmittedReport {
     'photoUrls': photoUrls,
     'photoThumbnails': photoThumbnails,
     'videoUrl': videoUrl,
+    'voiceNoteUrl': voiceNoteUrl,
+    'voiceNoteDurationMs': voiceNoteDurationMs,
+    'voiceNoteWaveform': voiceNoteWaveform,
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
@@ -497,11 +579,15 @@ class SubmittedReport {
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
     'revision': revision,
     'cancellationReason': cancellationReason,
+    'cancelledAt': cancelledAt?.toUtc().toIso8601String(),
     'reporterId': reporterId,
     'authorName': authorName,
     'authorUsername': authorUsername,
     'authorPhotoUrl': authorPhotoUrl,
     'authorAvatarColor': authorAvatarColor,
+    'contactPhone': contactPhone,
+    'contactEmail': contactEmail,
+    'isAnonymous': isAnonymous,
     'likedBy': likedBy,
     'priority': priority.key,
     'upvoteCount': upvoteCount,
@@ -538,6 +624,15 @@ class SubmittedReport {
           raw['videoUrl'] is String && (raw['videoUrl'] as String).isNotEmpty
           ? raw['videoUrl'] as String
           : null,
+      voiceNoteUrl:
+          raw['voiceNoteUrl'] is String &&
+              (raw['voiceNoteUrl'] as String).isNotEmpty
+          ? raw['voiceNoteUrl'] as String
+          : null,
+      voiceNoteDurationMs: raw['voiceNoteDurationMs'] is num
+          ? (raw['voiceNoteDurationMs'] as num).toInt()
+          : null,
+      voiceNoteWaveform: _doubleList(raw['voiceNoteWaveform']),
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
@@ -560,6 +655,7 @@ class SubmittedReport {
       cancellationReason: raw['cancellationReason'] is String
           ? raw['cancellationReason'] as String
           : null,
+      cancelledAt: DateTime.tryParse('${raw['cancelledAt']}'),
       reporterId: raw['reporterId'] is String
           ? raw['reporterId'] as String
           : null,
@@ -575,6 +671,15 @@ class SubmittedReport {
       authorAvatarColor: raw['authorAvatarColor'] is String
           ? raw['authorAvatarColor'] as String
           : null,
+      contactPhone: switch (raw['contactPhone'] ?? raw['phone']) {
+        final String value when value.trim().isNotEmpty => value.trim(),
+        _ => null,
+      },
+      contactEmail: switch (raw['contactEmail'] ?? raw['email']) {
+        final String value when value.trim().isNotEmpty => value.trim(),
+        _ => null,
+      },
+      isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       upvoteCount: raw['upvoteCount'] is num
@@ -589,5 +694,11 @@ class SubmittedReport {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  static List<double> _doubleList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num) (value.toDouble()).clamp(0.0, 1.0).toDouble(),
   ];
 }

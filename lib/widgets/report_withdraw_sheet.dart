@@ -6,8 +6,10 @@ import '../theme/app_theme.dart';
 import 'ns_primary_button.dart';
 import 'view_models/report_withdraw_sheet_view_model.dart';
 
-/// Asks the author to confirm withdrawing (deleting) a report before a ward
-/// accepts it.
+/// Asks the author to confirm withdrawing a report before a ward accepts it.
+///
+/// A withdrawal hides the report from the community feed and keeps it in My
+/// reports, restorable for 30 days.
 ///
 /// Returns `true` when confirmed, or `null` when dismissed.
 Future<bool?> showReportWithdrawSheet(
@@ -17,61 +19,227 @@ Future<bool?> showReportWithdrawSheet(
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: NsColors.of(context).surface,
-    showDragHandle: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    builder: (_) => const _ReportWithdrawSheet(),
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    builder: (_) => _ReportWithdrawSheet(report: report),
   );
 }
 
 class _ReportWithdrawSheet extends StatelessWidget {
-  const _ReportWithdrawSheet();
+  const _ReportWithdrawSheet({required this.report});
+
+  final SubmittedReport report;
 
   @override
   Widget build(BuildContext context) {
     final viewModel = ReportWithdrawSheetViewModel(strings: context.l10n);
+    final strings = viewModel.strings;
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              viewModel.title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: tokens.heading,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              viewModel.body,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
-            const SizedBox(height: 18),
-            NsPrimaryButton(
-              key: const Key('report-withdraw-confirm'),
-              label: viewModel.confirmLabel,
-              icon: Icons.delete_outline_rounded,
-              onPressed: () => Navigator.of(context).pop(true),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(viewModel.cancelLabel),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: tokens.border, width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
+              offset: const Offset(0, 14),
+              blurRadius: 34,
             ),
           ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(27),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        tokens.errorBorder.withValues(
+                          alpha: isDark ? 0.2 : 0.13,
+                        ),
+                        tokens.surface,
+                      ],
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 42,
+                          height: 4.5,
+                          decoration: BoxDecoration(
+                            color: tokens.border,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color.lerp(scheme.error, Colors.white, 0.12)!,
+                              scheme.error,
+                            ],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: scheme.error.withValues(alpha: 0.32),
+                              offset: const Offset(0, 6),
+                              blurRadius: 16,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 26,
+                          color: scheme.onError,
+                        ),
+                      ),
+                      const SizedBox(height: 13),
+                      Text(
+                        strings.reportWithdrawTitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 19,
+                          height: 1.2,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.5,
+                          color: tokens.heading,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        strings.reportWithdrawBody,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSoft,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: tokens.hairline,
+                            width: 1.1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: tokens.mint,
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Icon(
+                                report.category.icon,
+                                size: 18,
+                                color: tokens.accentText,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    report.category.label(strings),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: tokens.heading,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    report.description,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      NsPrimaryButton(
+                        key: const Key('report-withdraw-confirm'),
+                        label: strings.reportWithdrawConfirm,
+                        icon: Icons.delete_forever_rounded,
+                        height: 50,
+                        color: scheme.error,
+                        borderColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                        gradientColors: [
+                          Color.lerp(scheme.error, Colors.white, 0.1)!,
+                          scheme.error,
+                        ],
+                        onPressed: () => Navigator.of(context).pop(true),
+                      ),
+                      const SizedBox(height: 2),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        style: TextButton.styleFrom(
+                          foregroundColor: tokens.heading,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        child: Text(
+                          strings.cancel,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

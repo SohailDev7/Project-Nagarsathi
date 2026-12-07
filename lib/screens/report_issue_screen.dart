@@ -157,15 +157,16 @@ class _ReportIssueView extends StatelessWidget {
                     icon: Icons.photo_camera_rounded,
                     label: strings.reportPhotoCamera,
                     onTap: () =>
-                        Navigator.of(sheetContext).pop(_MediaAction.cameraPhoto),
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.cameraPhoto),
                   ),
                   const SizedBox(height: 10),
                   _SourceTile(
                     icon: Icons.photo_library_rounded,
                     label: strings.reportChoosePhotos,
-                    onTap: () => Navigator.of(
-                      sheetContext,
-                    ).pop(_MediaAction.galleryPhotos),
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.galleryPhotos),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -174,15 +175,16 @@ class _ReportIssueView extends StatelessWidget {
                     icon: Icons.videocam_rounded,
                     label: strings.reportRecordVideo,
                     onTap: () =>
-                        Navigator.of(sheetContext).pop(_MediaAction.cameraVideo),
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.cameraVideo),
                   ),
                   const SizedBox(height: 10),
                   _SourceTile(
                     icon: Icons.video_library_rounded,
                     label: strings.reportChooseVideo,
-                    onTap: () => Navigator.of(
-                      sheetContext,
-                    ).pop(_MediaAction.galleryVideo),
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_MediaAction.galleryVideo),
                   ),
                 ],
               ],
@@ -355,9 +357,7 @@ class _ReportIssueView extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              done
-                  ? strings.reportSubmittedTitle
-                  : strings.reportWizardTitle,
+              done ? strings.reportSubmittedTitle : strings.reportWizardTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -970,10 +970,7 @@ class _WizardProgress extends StatelessWidget {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [
-                              scheme.primary,
-                              tokens.accentText,
-                            ],
+                            colors: [scheme.primary, tokens.accentText],
                           ),
                           borderRadius: BorderRadius.circular(99),
                         ),
@@ -1106,11 +1103,7 @@ class _CategoryCard extends StatelessWidget {
               AnimatedScale(
                 duration: const Duration(milliseconds: 160),
                 scale: selected ? 1 : 0,
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  size: 18,
-                  color: tint,
-                ),
+                child: Icon(Icons.check_circle_rounded, size: 18, color: tint),
               ),
             ],
           ),
@@ -1428,11 +1421,7 @@ class _MediaThumb extends StatelessWidget {
 }
 
 class _RemoveButton extends StatelessWidget {
-  const _RemoveButton({
-    super.key,
-    required this.onTap,
-    this.compact = false,
-  });
+  const _RemoveButton({super.key, required this.onTap, this.compact = false});
 
   final VoidCallback onTap;
   final bool compact;
@@ -1483,11 +1472,7 @@ class _AddTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: tokens.hairline, width: 1.2),
           ),
-          child: Icon(
-            Icons.add_rounded,
-            size: 24,
-            color: scheme.primary,
-          ),
+          child: Icon(Icons.add_rounded, size: 24, color: scheme.primary),
         ),
       ),
     );
@@ -1595,11 +1580,7 @@ class _LocationCard extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(
-              Icons.place_rounded,
-              size: 18,
-              color: scheme.primary,
-            ),
+            child: Icon(Icons.place_rounded, size: 18, color: scheme.primary),
           ),
           const SizedBox(width: 11),
           Expanded(
@@ -1874,11 +1855,7 @@ class _PrivacyNote extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.lock_outline_rounded,
-            size: 17,
-            color: scheme.primary,
-          ),
+          Icon(Icons.lock_outline_rounded, size: 17, color: scheme.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
