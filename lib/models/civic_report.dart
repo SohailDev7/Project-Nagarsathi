@@ -275,6 +275,9 @@ class SubmittedReport {
     this.photoUrls = const [],
     this.photoThumbnails = const [],
     this.videoUrl,
+    this.voiceNoteUrl,
+    this.voiceNoteDurationMs,
+    this.voiceNoteWaveform = const [],
     this.ward,
     this.municipality,
     this.latitude,
@@ -291,6 +294,9 @@ class SubmittedReport {
     this.authorUsername,
     this.authorPhotoUrl,
     this.authorAvatarColor,
+    this.contactPhone,
+    this.contactEmail,
+    this.isAnonymous = false,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.upvoteCount = 0,
@@ -340,6 +346,15 @@ class SubmittedReport {
   /// Delivery URL of the uploaded clip, when the report has one.
   final String? videoUrl;
 
+  /// Delivery URL of the citizen's voice note, when the report has one.
+  final String? voiceNoteUrl;
+
+  /// Length of the voice note in milliseconds, when stored.
+  final int? voiceNoteDurationMs;
+
+  /// Normalised 0..1 amplitude samples for the waveform, when stored.
+  final List<double> voiceNoteWaveform;
+
   final int? ward;
   final String? municipality;
   final double? latitude;
@@ -380,6 +395,15 @@ class SubmittedReport {
   /// Chosen [CitizenAvatarColor] key of the author, when stored.
   final String? authorAvatarColor;
 
+  /// Phone number the citizen left for callbacks, when stored.
+  final String? contactPhone;
+
+  /// Email the citizen left for callbacks, when stored.
+  final String? contactEmail;
+
+  /// True when the citizen filed the report without showing their identity.
+  final bool isAnonymous;
+
   /// UIDs of the citizens who liked this report.
   ///
   /// A report is liked by a handful of neighbours, so the list lives on the
@@ -406,6 +430,17 @@ class SubmittedReport {
   int get photoCount => photoUrls.length;
 
   bool get hasVideo => videoUrl != null && videoUrl!.trim().isNotEmpty;
+
+  bool get hasVoiceNote =>
+      voiceNoteUrl != null && voiceNoteUrl!.trim().isNotEmpty;
+
+  /// Stored voice-note length, or zero when the report did not record one.
+  Duration get voiceNoteDuration =>
+      Duration(milliseconds: voiceNoteDurationMs ?? 0);
+
+  /// The officer sees the anonymous badge instead of contact details.
+  bool get isAnonymousCitizen =>
+      isAnonymous || (authorName?.trim().isEmpty ?? true);
 
   bool get isPending => status == statusPending;
 
@@ -461,6 +496,9 @@ class SubmittedReport {
     List<String>? photoUrls,
     List<String>? photoThumbnails,
     String? videoUrl,
+    String? voiceNoteUrl,
+    int? voiceNoteDurationMs,
+    List<double>? voiceNoteWaveform,
     String? status,
     DateTime? updatedAt,
     int? revision,
@@ -473,6 +511,9 @@ class SubmittedReport {
     String? authorUsername,
     String? authorPhotoUrl,
     String? authorAvatarColor,
+    String? contactPhone,
+    String? contactEmail,
+    bool? isAnonymous,
     List<String>? likedBy,
     ReportPriority? priority,
     int? upvoteCount,
@@ -485,6 +526,9 @@ class SubmittedReport {
       photoUrls: photoUrls ?? this.photoUrls,
       photoThumbnails: photoThumbnails ?? this.photoThumbnails,
       videoUrl: videoUrl ?? this.videoUrl,
+      voiceNoteUrl: voiceNoteUrl ?? this.voiceNoteUrl,
+      voiceNoteDurationMs: voiceNoteDurationMs ?? this.voiceNoteDurationMs,
+      voiceNoteWaveform: voiceNoteWaveform ?? this.voiceNoteWaveform,
       ward: ward,
       municipality: municipality,
       latitude: latitude,
@@ -503,6 +547,9 @@ class SubmittedReport {
       authorUsername: authorUsername ?? this.authorUsername,
       authorPhotoUrl: authorPhotoUrl ?? this.authorPhotoUrl,
       authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
+      contactPhone: contactPhone ?? this.contactPhone,
+      contactEmail: contactEmail ?? this.contactEmail,
+      isAnonymous: isAnonymous ?? this.isAnonymous,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
       upvoteCount: upvoteCount ?? this.upvoteCount,
@@ -519,6 +566,9 @@ class SubmittedReport {
     'photoUrls': photoUrls,
     'photoThumbnails': photoThumbnails,
     'videoUrl': videoUrl,
+    'voiceNoteUrl': voiceNoteUrl,
+    'voiceNoteDurationMs': voiceNoteDurationMs,
+    'voiceNoteWaveform': voiceNoteWaveform,
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
@@ -535,6 +585,9 @@ class SubmittedReport {
     'authorUsername': authorUsername,
     'authorPhotoUrl': authorPhotoUrl,
     'authorAvatarColor': authorAvatarColor,
+    'contactPhone': contactPhone,
+    'contactEmail': contactEmail,
+    'isAnonymous': isAnonymous,
     'likedBy': likedBy,
     'priority': priority.key,
     'upvoteCount': upvoteCount,
@@ -571,6 +624,15 @@ class SubmittedReport {
           raw['videoUrl'] is String && (raw['videoUrl'] as String).isNotEmpty
           ? raw['videoUrl'] as String
           : null,
+      voiceNoteUrl:
+          raw['voiceNoteUrl'] is String &&
+              (raw['voiceNoteUrl'] as String).isNotEmpty
+          ? raw['voiceNoteUrl'] as String
+          : null,
+      voiceNoteDurationMs: raw['voiceNoteDurationMs'] is num
+          ? (raw['voiceNoteDurationMs'] as num).toInt()
+          : null,
+      voiceNoteWaveform: _doubleList(raw['voiceNoteWaveform']),
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
@@ -609,6 +671,15 @@ class SubmittedReport {
       authorAvatarColor: raw['authorAvatarColor'] is String
           ? raw['authorAvatarColor'] as String
           : null,
+      contactPhone: switch (raw['contactPhone'] ?? raw['phone']) {
+        final String value when value.trim().isNotEmpty => value.trim(),
+        _ => null,
+      },
+      contactEmail: switch (raw['contactEmail'] ?? raw['email']) {
+        final String value when value.trim().isNotEmpty => value.trim(),
+        _ => null,
+      },
+      isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       upvoteCount: raw['upvoteCount'] is num
@@ -623,5 +694,11 @@ class SubmittedReport {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  static List<double> _doubleList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num) (value.toDouble()).clamp(0.0, 1.0).toDouble(),
   ];
 }
