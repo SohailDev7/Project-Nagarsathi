@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import '../utils/tracking_code.dart';
 import 'issue_category.dart';
+import 'issue_suggestion.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -101,6 +102,8 @@ class ReportDraft {
     this.longitude,
     this.locationLabel,
     this.locationSource,
+    this.priority,
+    this.aiSuggestion,
     this.step = 0,
   });
 
@@ -126,6 +129,12 @@ class ReportDraft {
 
   /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
   final String? locationSource;
+
+  /// Severity the photo classifier read, or null while none is set.
+  final ReportPriority? priority;
+
+  /// The classifier's answer, so the filed report records what was suggested.
+  final AiSuggestion? aiSuggestion;
 
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
@@ -171,6 +180,8 @@ class ReportDraft {
     double? longitude,
     String? locationLabel,
     String? locationSource,
+    ReportPriority? priority,
+    AiSuggestion? aiSuggestion,
     int? step,
   }) {
     return ReportDraft(
@@ -183,6 +194,8 @@ class ReportDraft {
       longitude: longitude ?? this.longitude,
       locationLabel: locationLabel ?? this.locationLabel,
       locationSource: locationSource ?? this.locationSource,
+      priority: priority ?? this.priority,
+      aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       step: step ?? this.step,
     );
   }
@@ -197,6 +210,8 @@ class ReportDraft {
     'longitude': longitude,
     'locationLabel': locationLabel,
     'locationSource': locationSource,
+    'priority': priority?.key,
+    if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'step': step,
   };
 
@@ -253,6 +268,10 @@ class ReportDraft {
       locationSource: raw['locationSource'] is String
           ? raw['locationSource'] as String
           : null,
+      priority: raw['priority'] is String
+          ? ReportPriority.fromValue(raw['priority'])
+          : null,
+      aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -292,6 +311,7 @@ class SubmittedReport {
     this.authorAvatarColor,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
+    this.aiSuggestion,
     this.upvoteCount = 0,
   });
 
@@ -390,6 +410,9 @@ class SubmittedReport {
   /// Triage urgency / severity level for ward officers.
   final ReportPriority priority;
 
+  /// What the photo classifier suggested, when the citizen scanned a photo.
+  final AiSuggestion? aiSuggestion;
+
   /// Number of citizen upvotes supporting this report.
   final int upvoteCount;
 
@@ -444,6 +467,7 @@ class SubmittedReport {
     String? authorAvatarColor,
     List<String>? likedBy,
     ReportPriority? priority,
+    AiSuggestion? aiSuggestion,
     int? upvoteCount,
   }) {
     return SubmittedReport(
@@ -473,6 +497,7 @@ class SubmittedReport {
       authorAvatarColor: authorAvatarColor ?? this.authorAvatarColor,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
+      aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       upvoteCount: upvoteCount ?? this.upvoteCount,
     );
   }
@@ -504,6 +529,7 @@ class SubmittedReport {
     'authorAvatarColor': authorAvatarColor,
     'likedBy': likedBy,
     'priority': priority.key,
+    if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
   };
 
@@ -577,6 +603,7 @@ class SubmittedReport {
           : null,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
+      aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       upvoteCount: raw['upvoteCount'] is num
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num

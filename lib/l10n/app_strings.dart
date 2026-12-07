@@ -372,6 +372,15 @@ abstract class AppStrings {
   String get reportStepReview;
   String get reportSelectCategoryTitle;
   String get reportSelectCategoryHelp;
+  String get reportSmartCaptureTitle;
+  String get reportSmartCaptureHelp;
+  String get reportSmartCapturePrivacy;
+  String get reportSmartCaptureScanning;
+  String get reportSmartCaptureSeverity;
+  String get reportSmartCaptureOverride;
+  String get reportSmartCaptureUnclear;
+  String reportSmartCaptureSuggestion(String category, int confidence);
+  String reportSmartCaptureReviewTag(int confidence);
   String get reportCategoryOther;
   String get reportPhotoLabel;
   String get reportAddPhoto;
@@ -1250,6 +1259,30 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportSelectCategoryHelp =>
       'Pick the closest match. It decides which ward desk handles it.';
+  @override
+  String get reportSmartCaptureTitle => 'Auto-fill from a photo';
+  @override
+  String get reportSmartCaptureHelp =>
+      'Start with a clear photo and AI will suggest the category and severity.';
+  @override
+  String get reportSmartCapturePrivacy =>
+      'The photo goes to our AI service only to suggest a category.';
+  @override
+  String get reportSmartCaptureScanning => 'Reading your photo…';
+  @override
+  String get reportSmartCaptureSeverity => 'Severity';
+  @override
+  String get reportSmartCaptureOverride =>
+      'Not right? Pick another category below.';
+  @override
+  String get reportSmartCaptureUnclear =>
+      "Couldn't read this photo. Choose a category below.";
+  @override
+  String reportSmartCaptureSuggestion(String category, int confidence) =>
+      'AI suggests $category · $confidence% confident';
+  @override
+  String reportSmartCaptureReviewTag(int confidence) =>
+      'AI suggested · $confidence%';
   @override
   String get reportCategoryOther => 'Something else';
   @override
@@ -2727,6 +2760,30 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportSelectCategoryHelp =>
       'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
+  @override
+  String get reportSmartCaptureTitle => 'फोटोबाट स्वतः भर्नुहोस्';
+  @override
+  String get reportSmartCaptureHelp =>
+      'पहिले स्पष्ट फोटो खिच्नुहोस्, AI ले वर्ग र गम्भीरता सुझाव दिन्छ।';
+  @override
+  String get reportSmartCapturePrivacy =>
+      'फोटो वर्ग सुझावका लागि मात्र हाम्रो AI सेवामा पठाइन्छ।';
+  @override
+  String get reportSmartCaptureScanning => 'तपाईंको फोटो पढ्दैछ…';
+  @override
+  String get reportSmartCaptureSeverity => 'गम्भीरता';
+  @override
+  String get reportSmartCaptureOverride =>
+      'मिलेन? तलबाट अर्को वर्ग छान्नुहोस्।';
+  @override
+  String get reportSmartCaptureUnclear =>
+      'यो फोटो पढ्न सकिएन। तलबाट वर्ग छान्नुहोस्।';
+  @override
+  String reportSmartCaptureSuggestion(String category, int confidence) =>
+      'AI सुझाव: $category · $confidence% विश्वास';
+  @override
+  String reportSmartCaptureReviewTag(int confidence) =>
+      'AI सुझाव · $confidence%';
   @override
   String get reportCategoryOther => 'अन्य';
   @override
