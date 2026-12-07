@@ -154,6 +154,8 @@ class ReportService {
       longitude: draft.longitude,
       locationLabel: draft.locationLabel,
       locationSource: draft.locationSource,
+      priority: draft.priority ?? ReportPriority.medium,
+      aiSuggestion: draft.aiSuggestion,
     );
 
     final uid = _currentUid();
@@ -909,6 +911,11 @@ class ReportService {
       'longitude': report.longitude,
       'locationLabel': report.locationLabel,
       'locationSource': report.locationSource,
+      // The severity the citizen accepted (or the AI read) is what ward triage
+      // sorts by, so it belongs on the document, not only on the device.
+      'priority': report.priority.key,
+      if (report.aiSuggestion != null)
+        'aiSuggestion': report.aiSuggestion!.toJson(),
       'status': SubmittedReport.statusReported,
       'createdAt': Timestamp.fromDate(report.createdAt),
       'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),

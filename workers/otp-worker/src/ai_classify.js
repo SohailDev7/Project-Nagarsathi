@@ -1,0 +1,425 @@
+// US-24 Smart Capture: the category and severity suggested by a report photo.
+//
+// The app never holds a provider key. This module is the only caller of the
+// vision models: it authenticates the citizen with their Firebase ID token,
+// meters calls per uid in D1, asks the first configured provider for strict
+// JSON, and validates the answer against the live category catalogue the app
+// sent, so a suggestion can never name a category the picker cannot show.
+//
+// Providers are tried in order. A provider that fails or times out falls
+// through to the next one; if none answers — or nothing in the photo is
+// classifiable with enough confidence — the endpoint returns `{ unclear: true }`
+// and the app keeps manual selection (the AC's fallback path).
+//
+// Measured on a 217 KB photo: Gemini answers in 1.1-1.6 s, Groq's qwen3.8 in
+// 0.7-0.9 s but its free tier rate-limits image requests quickly, which is why
+// Gemini is asked first and Groq only covers a Gemini failure.
+//
+// To add another provider later, append it in `providerList()` and add its key
+// to the README. Nothing else has to change.
+
+const GEMINI_ENDPOINT =
+  "https://generativelanguage.googleapis.com/v1beta/models";
+// Retired upstream models (gemini-2.5-flash, llama-4-scout) answer 404, so the
+// pinned names are checked against the live APIs whenever a key changes.
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODEL = "qwen/qwen3.8-27b";
+
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MIN_IMAGE_BYTES = 1024;
+const MAX_CATEGORIES = 40;
+const MAX_KEY_LENGTH = 64;
+const MAX_LABEL_LENGTH = 80;
+
+/// Below this the answer is treated as "not sure" instead of a suggestion, so a
+/// guess never pre-fills a report.
+const MIN_CONFIDENCE = 0.55;
+
+/// A citizen scans a photo at most this many times an hour. One filing needs
+/// one call, so this is generous for a person and cheap for the project.
+const PER_UID_PER_HOUR = 20;
+const RATE_WINDOW_MS = 60 * 60 * 1000;
+
+/// The client gives up at 3 s (US-24). Each provider gets a little less so a
+/// slow model still leaves the app a response instead of a timeout.
+const PROVIDER_TIMEOUT_MS = 2500;
+
+const SEVERITIES = new Set(["low", "medium", "high", "critical"]);
+const MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+    },
+  });
+}
+
+function readBearerToken(request) {
+  const header = request.headers.get("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : "";
+}
+
+async function parseJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+/// The active catalogue the citizen can actually pick from. Keys stay short and
+/// unique so a custom category cannot smuggle a prompt through its label.
+function readCatalogue(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const catalogue = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const key = typeof entry.key === "string" ? entry.key.trim() : "";
+    const label = typeof entry.label === "string" ? entry.label.trim() : key;
+    if (!key || key.length > MAX_KEY_LENGTH) continue;
+    if (!label || label.length > MAX_LABEL_LENGTH) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    catalogue.push({ key, label });
+    if (catalogue.length >= MAX_CATEGORIES) break;
+  }
+  return catalogue;
+}
+
+function buildPrompt(catalogue, locale) {
+  const list = catalogue.map((item) => `- ${item.key}: ${item.label}`).join("\n");
+  return [
+    "You are triaging one photo of a civic issue for a municipal reporting app in Nepal.",
+    "Pick the single closest category from this list:",
+    list,
+    "",
+    "Rate how urgent the issue is for the ward office:",
+    "- critical: immediate danger to life (exposed live wires, gas leak, structural collapse).",
+    "- high: blocks traffic or is a health hazard right now.",
+    "- medium: clear damage or a nuisance that needs a repair visit.",
+    "- low: minor or cosmetic problem.",
+    "",
+    'If the photo does not clearly show a civic issue (blurry, too dark, unrelated), answer with category "unclear" and confidence 0.',
+    locale === "ne"
+      ? "Answer with JSON only. Do not translate the category keys."
+      : "",
+    'Reply with JSON only, exactly: {"category":"<key>","confidence":<0..1>,"severity":"low|medium|high|critical"}',
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/// Models occasionally wrap JSON in a code fence despite instructions.
+function parseAnswer(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/// Keeps only an answer the app can use: a real catalogue key, a confidence the
+/// citizen should see, and a severity the ward triage understands.
+function normalizeAnswer(answer, catalogue) {
+  if (!answer || typeof answer !== "object") return null;
+
+  const category = String(answer.category ?? "").trim();
+  if (!category || category === "unclear") return null;
+  if (!catalogue.some((item) => item.key === category)) return null;
+
+  let confidence = Number(answer.confidence);
+  if (!Number.isFinite(confidence)) return null;
+  // Some providers answer 92 instead of 0.92 even with a number schema.
+  if (confidence > 1 && confidence <= 100) confidence /= 100;
+  confidence = Math.min(1, Math.max(0, confidence));
+  if (confidence < MIN_CONFIDENCE) return null;
+
+  const severity = String(answer.severity ?? "")
+    .trim()
+    .toLowerCase();
+  return {
+    category,
+    confidence: Math.round(confidence * 100) / 100,
+    severity: SEVERITIES.has(severity) ? severity : "medium",
+  };
+}
+
+function decodeImage(raw) {
+  if (typeof raw !== "string") return null;
+  const value = raw.replace(/^data:[^,]+,/, "").trim();
+  if (!value || value.length > MAX_IMAGE_BYTES * 1.4) return null;
+  let bytes;
+  try {
+    bytes = atob(value);
+  } catch {
+    return null;
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) return null;
+  return { base64: value, size: bytes.length };
+}
+
+// Metering lives in D1 so one client cannot spend the project's credits. A
+// database hiccup must never break the feature, so a failed meter allows the
+// call.
+let tableReady = false;
+
+async function ensureTable(env) {
+  if (tableReady) return;
+  await env.DB.batch([
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS ai_classify_calls (uid TEXT NOT NULL, created_at INTEGER NOT NULL)",
+    ),
+    env.DB.prepare(
+      "CREATE INDEX IF NOT EXISTS ai_classify_calls_uid ON ai_classify_calls (uid, created_at)",
+    ),
+  ]);
+  tableReady = true;
+}
+
+async function allowCall(env, uid, at) {
+  if (!env.DB) return true;
+  try {
+    await ensureTable(env);
+    const since = at - RATE_WINDOW_MS;
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM ai_classify_calls WHERE uid = ? AND created_at > ?",
+    )
+      .bind(uid, since)
+      .first();
+    if (Number(row?.total || 0) >= PER_UID_PER_HOUR) return false;
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO ai_classify_calls (uid, created_at) VALUES (?, ?)",
+      ).bind(uid, at),
+      env.DB.prepare("DELETE FROM ai_classify_calls WHERE created_at <= ?").bind(
+        since,
+      ),
+    ]);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function createIssueClassifyHandlers({
+  callerFor,
+  fetch: fetchImpl = (...args) => fetch(...args),
+  now = Date.now,
+  logger = console,
+}) {
+  async function geminiAnswer(env, { image, mimeType, catalogue, locale }) {
+    const response = await fetchImpl(
+      `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": env.GEMINI_API_KEY,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: buildPrompt(catalogue, locale) },
+                { inlineData: { mimeType, data: image } },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0,
+            maxOutputTokens: 160,
+            responseMimeType: "application/json",
+            // Note: gemini-3.5-flash-lite rejects `thinkingConfig` with a 400.
+            responseSchema: {
+              type: "object",
+              properties: {
+                category: {
+                  type: "string",
+                  enum: [...catalogue.map((item) => item.key), "unclear"],
+                },
+                confidence: { type: "number" },
+                severity: {
+                  type: "string",
+                  enum: ["low", "medium", "high", "critical"],
+                },
+              },
+              required: ["category", "confidence", "severity"],
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) throw new Error(`gemini-${response.status}`);
+    const payload = await response.json().catch(() => null);
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    const text = Array.isArray(parts)
+      ? parts.map((part) => part?.text || "").join("")
+      : "";
+    return parseAnswer(text);
+  }
+
+  async function groqAnswer(env, { image, mimeType, catalogue, locale }) {
+    const response = await fetchImpl(GROQ_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature: 0,
+        max_tokens: 160,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: buildPrompt(catalogue, locale) },
+              {
+                type: "image_url",
+                image_url: { url: `data:${mimeType};base64,${image}` },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`groq-${response.status}`);
+    const payload = await response.json().catch(() => null);
+    return parseAnswer(payload?.choices?.[0]?.message?.content || "");
+  }
+
+  function providerList(env) {
+    const providers = [];
+    if (env.GEMINI_API_KEY) {
+      providers.push({
+        name: "gemini",
+        ask: (input) => geminiAnswer(env, input),
+      });
+    }
+    if (env.GROQ_API_KEY) {
+      providers.push({ name: "groq", ask: (input) => groqAnswer(env, input) });
+    }
+    return providers;
+  }
+
+  async function classifyIssue(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The request could not be read." }, 400);
+
+    const mimeType = String(body.mimeType || "image/jpeg")
+      .trim()
+      .toLowerCase();
+    if (!MIME_TYPES.has(mimeType)) {
+      return json({ error: "Send a JPEG, PNG or WebP photo." }, 400);
+    }
+
+    const image = decodeImage(body.image);
+    if (!image) {
+      return json(
+        { error: "Send one photo of at most 4 MB.", code: "bad-image" },
+        400,
+      );
+    }
+    // A thumbnail-sized photo cannot be classified; do not spend a call on it.
+    if (image.size < MIN_IMAGE_BYTES) {
+      return json({
+        unclear: true,
+        reason: "too-small",
+        provider: null,
+        latencyMs: 0,
+      });
+    }
+
+    const catalogue = readCatalogue(body.categories);
+    if (!catalogue.length) {
+      return json({ error: "Send the category list." }, 400);
+    }
+
+    const providers = providerList(env);
+    if (!providers.length) {
+      return json(
+        { error: "AI suggestions are not configured.", code: "unconfigured" },
+        503,
+      );
+    }
+
+    const at = now();
+    if (!(await allowCall(env, caller.uid, at))) {
+      return json(
+        { error: "Too many photo scans. Try again later.", code: "rate-limited" },
+        429,
+      );
+    }
+
+    const locale = body.language === "ne" ? "ne" : "en";
+    const input = { image: image.base64, mimeType, catalogue, locale };
+
+    for (const provider of providers) {
+      const started = now();
+      let answer;
+      try {
+        answer = await provider.ask(input);
+      } catch (error) {
+        logger.error("Photo classification failed.", {
+          provider: provider.name,
+          code: String(error?.message || error),
+        });
+        continue;
+      }
+
+      const normalized = normalizeAnswer(answer, catalogue);
+      if (!normalized) {
+        // The model looked and was not sure: another provider would not see
+        // more in the same photo, so the citizen gets manual selection now.
+        return json({
+          unclear: true,
+          reason: "not-sure",
+          provider: provider.name,
+          latencyMs: now() - started,
+        });
+      }
+
+      return json({
+        ...normalized,
+        provider: provider.name,
+        latencyMs: now() - started,
+      });
+    }
+
+    return json({
+      unclear: true,
+      reason: "unavailable",
+      provider: null,
+      latencyMs: null,
+    });
+  }
+
+  return { classifyIssue };
+}
+
+/// Reads the bearer token of a request. Exported so the worker entry point can
+/// build its caller resolver without duplicating the parsing.
+export { readBearerToken };

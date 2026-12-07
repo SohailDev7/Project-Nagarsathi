@@ -20,6 +20,7 @@ import {
   encryptExportBundle,
   fetchUserExportData,
 } from "./export.js";
+import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -1844,6 +1845,30 @@ const reportEdits = createReportEditHandlers({
   logger: console,
 });
 
+// US-24: one photo in, a category and severity out. The provider keys live only
+// here, and the caller's uid comes from the verified ID token.
+const issueClassifier = createIssueClassifyHandlers({
+  callerFor: async (request, env) => {
+    const authHeader = request.headers.get("Authorization") || "";
+    const idToken = authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    if (!idToken) {
+      return {
+        response: json({ error: "Sign in to scan a photo." }, 401),
+      };
+    }
+    const verified = await verifyFirebaseIdToken(env, idToken);
+    if (verified.error) {
+      return {
+        response: json({ error: verified.error }, verified.status || 401),
+      };
+    }
+    return { uid: verified.user.uid };
+  },
+  logger: console,
+});
+
 const citizenDeletion = createCitizenDeletionHandlers({
   jobsFor: (env) => createD1Jobs(env.DB),
   projectId: (env) => readServiceAccount(env)?.project_id || "",
@@ -2242,6 +2267,9 @@ export default {
     }
     if (url.pathname === "/reports/withdraw") {
       return reportEdits.withdrawReport(request, env);
+    }
+    if (url.pathname === "/ai/classify-issue") {
+      return issueClassifier.classifyIssue(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

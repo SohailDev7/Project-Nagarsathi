@@ -5,7 +5,7 @@ independent Worker with its own `wrangler.toml`, so deploy them one at a time.
 
 | Folder | Worker name | Purpose | App setting |
 | --- | --- | --- | --- |
-| [`otp-worker/`](otp-worker/README.md) | `nagarsathi-otp` | Email OTP sign-in, staff invites/deletion, citizen profile deletion, data export, public profile links, report edit/withdraw | `OTP_WORKER_URL` |
+| [`otp-worker/`](otp-worker/README.md) | `nagarsathi-otp` | Email OTP sign-in, staff invites/deletion, citizen profile deletion, data export, public profile links, report edit/withdraw, AI photo category suggestions | `OTP_WORKER_URL` |
 | [`admin-mail-worker/`](admin-mail-worker/) | `nagarsathi-admin-mail` | Sends officer emails and deletes Firebase Auth accounts for the ward-officer screen | `ADMIN_MAIL_WORKER_URL` |
 | [`release-proxy-worker/`](release-proxy-worker/README.md) | `nagarsathi-releases` | Caches the GitHub release feed so the updater never hits GitHub's rate limit | `UPDATE_PROXY_URL` |
 
