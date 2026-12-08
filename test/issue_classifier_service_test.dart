@@ -42,6 +42,7 @@ void main() {
           'severity': 'high',
           'provider': 'gemini',
           'latencyMs': 1200,
+          'description': 'A deep pothole in the middle of the road is holding water.',
         }),
         200,
       );
@@ -56,6 +57,30 @@ void main() {
     expect(suggestion.confidencePercent, 92);
     expect(suggestion.severity, ReportPriority.high);
     expect(suggestion.provider, 'gemini');
+    expect(
+      suggestion.description,
+      'A deep pothole in the middle of the road is holding water.',
+    );
+  });
+
+  test('an answer with no summary carries no description', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'category': 'pothole',
+          'confidence': 0.9,
+          'severity': 'high',
+        }),
+        200,
+      ),
+    );
+
+    final suggestion = await _service(
+      client,
+    ).classify(photo: _photo, categories: IssueCategory.builtIns);
+
+    expect(suggestion, isNotNull);
+    expect(suggestion!.description, isNull);
   });
 
   test('an unclear photo falls back to manual selection', () async {

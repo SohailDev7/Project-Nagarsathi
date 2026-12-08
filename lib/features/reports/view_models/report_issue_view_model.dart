@@ -317,6 +317,15 @@ class ReportIssueViewModel extends ChangeNotifier {
     return status;
   }
 
+  /// Reads the photo already attached to the report, for the citizen who took
+  /// the picture first and only then asked for a suggestion.
+  void scanAttachedPhoto() {
+    if (_scanning) return;
+    final bytes = _media.isEmpty ? null : _media.last.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    unawaited(_classify(bytes));
+  }
+
   Future<void> _classify(Uint8List bytes) async {
     final token = ++_scanToken;
     _scanning = true;
@@ -353,7 +362,18 @@ class ReportIssueViewModel extends ChangeNotifier {
     _priority = suggestion.severity;
     _category = match;
     _showErrors = false;
+    _applySuggestedDescription(suggestion);
     notifyListeners();
+  }
+
+  /// Pre-fills "What is wrong?" with the model's short summary of the photo, so
+  /// the citizen only has to read and adjust it. Words already typed are never
+  /// replaced, and a scan without a summary leaves the field as it was.
+  void _applySuggestedDescription(AiSuggestion suggestion) {
+    final text = suggestion.description?.trim() ?? '';
+    if (text.isEmpty) return;
+    if (description.text.trim().isNotEmpty) return;
+    description.text = text;
   }
 
   /// Jumps back to the step behind an inline review "Edit" button and remembers

@@ -25,8 +25,8 @@ class IssueClassifierService {
     this.client,
     String? backendUrl,
     this.idTokenReader,
-    this.timeout = const Duration(seconds: 3),
-  }) : _backendUrl = (backendUrl ?? defaultBackendUrl).trim();
+    this.timeout = const Duration(seconds: 60),
+  }) : _backendUrl = (backendUrl ?? defaultAiBackendUrl).trim();
 
   /// Same worker the rest of the app already calls.
   static const defaultBackendUrl = String.fromEnvironment(
@@ -34,8 +34,17 @@ class IssueClassifierService {
     defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
   );
 
-  /// US-24 promises a suggestion within 3 seconds; an answer that arrives later
-  /// is dropped rather than being shown after the citizen moved on.
+  /// Photograph reading runs on its own worker (`workers/ai-worker`), so the
+  /// OTP worker is untouched by it. Point both at the OTP worker with
+  /// `--dart-define=AI_WORKER_URL=...` when testing one deployment.
+  static const defaultAiBackendUrl = String.fromEnvironment(
+    'AI_WORKER_URL',
+    defaultValue: 'https://nagarsathi-ai.sohailk2064.workers.dev',
+  );
+
+  /// There is no deadline on the answer: the card shows a spinner for as long
+  /// as the model takes. This ceiling only stops a wedged request from spinning
+  /// forever.
   final Duration timeout;
 
   static final IssueClassifierService instance = IssueClassifierService();
@@ -81,10 +90,17 @@ class IssueClassifierService {
           )
           .timeout(timeout);
 
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        _debug('http ${response.statusCode}: ${response.body}');
+        return null;
+      }
 
       final decoded = jsonDecode(response.body);
-      if (decoded is! Map || decoded['unclear'] == true) return null;
+      if (decoded is! Map || decoded['unclear'] == true) {
+        // A reason only shows on the console: the wizard stays quiet.
+        _debug('no suggestion: ${response.body}');
+        return null;
+      }
 
       final suggestion = AiSuggestion.tryFromJson(decoded);
       if (suggestion == null || !suggestion.isConfident) return null;
@@ -95,11 +111,21 @@ class IssueClassifierService {
         (category) => category.active && category.key == suggestion.categoryKey,
       );
       return known ? suggestion : null;
-    } catch (_) {
+    } catch (error) {
+      _debug('request failed: $error');
       return null;
     } finally {
       if (client == null) httpClient.close();
     }
+  }
+
+  /// Development-only breadcrumb: a silent fallback is otherwise impossible to
+  /// tell apart from a photo the model could not read.
+  static void _debug(String message) {
+    assert(() {
+      debugPrint('[classify-issue] $message');
+      return true;
+    }());
   }
 
   Future<String?> _readToken() async {
