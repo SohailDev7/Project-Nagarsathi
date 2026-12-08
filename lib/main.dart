@@ -160,6 +160,10 @@ class _NagarSathiLauncherState extends State<_NagarSathiLauncher> {
 
   /// Built once so the curtain paints with the brand palette even before a
   /// MaterialApp exists (and without rebuilding a ThemeData every frame).
+  ///
+  /// The cold-start splash is deliberately not theme responsive: it always
+  /// plays the normal light brand palette, so a dark-mode launch opens on the
+  /// same splash as a light one and only the screen behind it is dark.
   late final ThemeData _splashTheme = buildAppTheme(
     brightness: Brightness.light,
   );

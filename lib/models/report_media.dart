@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Whether an attachment is a still photo or a short video clip.
-enum ReportMediaKind { photo, video }
+/// Whether an attachment is a still photo, a short video clip, or the citizen's
+/// spoken description.
+enum ReportMediaKind { photo, video, voice }
 
 /// One attachment on a report.
 ///
@@ -34,6 +35,8 @@ class ReportMedia {
 
   bool get isVideo => kind == ReportMediaKind.video;
 
+  bool get isVoice => kind == ReportMediaKind.voice;
+
   int get byteSize => bytes?.length ?? 0;
 
   Map<String, Object?> toJson() => {
@@ -47,12 +50,17 @@ class ReportMedia {
   static ReportMedia? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
     final name = raw['name'] is String ? raw['name'] as String : '';
-    if (raw['kind'] == ReportMediaKind.video.name) {
+    final kind = raw['kind'] == ReportMediaKind.video.name
+        ? ReportMediaKind.video
+        : raw['kind'] == ReportMediaKind.voice.name
+        ? ReportMediaKind.voice
+        : null;
+    if (kind != null) {
       final path = raw['path'] is String ? raw['path'] as String : '';
       if (path.isEmpty) return null;
       final duration = raw['duration'];
       return ReportMedia(
-        kind: ReportMediaKind.video,
+        kind: kind,
         name: name.isEmpty ? path.split(RegExp(r'[\\/]')).last : name,
         path: path,
         durationSeconds: duration is num ? duration.toInt() : null,
@@ -76,8 +84,8 @@ class ReportMedia {
   }
 }
 
-/// Attachment rules for one report: up to five photos, or five photos and one
-/// short video.
+/// Attachment rules for one report: up to five photos, one short video, and one
+/// voice note.
 abstract final class ReportMediaPolicy {
   static const maxPhotos = 5;
 
@@ -85,6 +93,12 @@ abstract final class ReportMediaPolicy {
   static const maxVideoSeconds = 15;
 
   static const maxVideoBytes = 20 * 1024 * 1024;
+
+  /// Longest voice note, matching the speech service's synchronous limit.
+  static const maxVoiceSeconds = 60;
+
+  /// Ceiling for one 16 kHz WAV note (a full minute is about 1.9 MB).
+  static const maxVoiceBytes = 4 * 1024 * 1024;
 
   /// Ceiling for one *compressed* photo.
   static const maxPhotoBytes = 5 * 1024 * 1024;
@@ -100,7 +114,23 @@ abstract final class ReportMediaPolicy {
 
   static bool canAddVideo(Iterable<ReportMedia> media) => videoCount(media) < 1;
 
+  static int voiceCount(Iterable<ReportMedia> media) =>
+      media.where((item) => item.isVoice).length;
+
+  static bool canAddVoiceNote(Iterable<ReportMedia> media) =>
+      voiceCount(media) < 1;
+
+  /// The report's single voice note, when one is attached.
+  static ReportMedia? voiceNote(Iterable<ReportMedia> media) {
+    for (final item in media) {
+      if (item.isVoice) return item;
+    }
+    return null;
+  }
+
   static bool photoFits(int bytes) => bytes <= maxPhotoBytes;
 
   static bool videoFits(int bytes) => bytes <= maxVideoBytes;
+
+  static bool voiceFits(int bytes) => bytes <= maxVoiceBytes;
 }

@@ -446,6 +446,25 @@ abstract class AppStrings {
   String get reportVideoBadge;
   String get reportMediaFailed;
   String reportMediaCounter(int photos, int maxPhotos, int videos);
+  String get reportVoiceNoteTitle;
+  String get reportVoiceNoteHint;
+  String get reportVoiceNoteTapStop;
+  String get reportVoiceNoteReady;
+  String get reportVoiceNoteTranscribing;
+  String get reportVoiceNoteDelete;
+  String get reportVoiceNoteRetry;
+  String get reportVoiceNoteLimit;
+  String get reportVoiceNotePermission;
+  String get reportVoiceNoteRecordFailed;
+  String get reportVoiceNoteTranscriptFailed;
+  String get reportVoiceNoteUnavailable;
+  String get reportVoiceNoteEmptyTranscript;
+  String get reportVoiceNoteLanguage;
+  String get reportVoiceNoteLanguageNepali;
+  String get reportVoiceNoteLanguageEnglish;
+  String get reportVoiceNoteTranscriptReady;
+  String get reportVoiceNoteDeleted;
+  String reportVoiceNoteDuration(int seconds);
   String get reportDetailsLabel;
   String get reportDetailsHint;
   String get reportDetailsTooShort;
@@ -484,6 +503,14 @@ abstract class AppStrings {
   String get reportQueuedTitle;
   String get reportQueuedBody;
   String get reportDone;
+
+  // ── Process splash ───────────────────────────────────────────────────────
+  String get processSigningIn;
+  String get processWelcomeBack;
+  String get processSendingReport;
+  String get processUploadingMedia;
+  String get processFindingWard;
+  String get processFinishing;
   String get reportLocationTitle;
   String get reportLocationHelp;
   String get reportLocationAdd;
@@ -1440,6 +1467,58 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportMediaFailed => "Couldn't read that file. Try another.";
   @override
+  String get reportVoiceNoteTitle => 'Add a voice note';
+  @override
+  String get reportVoiceNoteHint =>
+      'Say what you see. Up to 60 seconds, and Sathi writes it into your '
+      'description.';
+  @override
+  String get reportVoiceNoteTapStop => 'Tap the red button when you are done.';
+  @override
+  String get reportVoiceNoteReady =>
+      'Voice note attached. Edit the words above if you want.';
+  @override
+  String get reportVoiceNoteTranscribing => 'Writing out what you said…';
+  @override
+  String get reportVoiceNoteDelete => 'Remove voice note';
+  @override
+  String get reportVoiceNoteRetry => 'Try writing it out again';
+  @override
+  String get reportVoiceNoteLimit => 'One voice note per report.';
+  @override
+  String get reportVoiceNotePermission =>
+      'Microphone access is needed to record a note.';
+  @override
+  String get reportVoiceNoteRecordFailed =>
+      'That recording did not save. Try again.';
+  @override
+  String get reportVoiceNoteTranscriptFailed =>
+      'The audio is attached, but we could not write it out.';
+  @override
+  String get reportVoiceNoteUnavailable =>
+      'Transcription is not set up in this build, so only the audio is '
+      'attached.';
+  @override
+  String get reportVoiceNoteEmptyTranscript =>
+      'We could not hear any words. Try recording again.';
+  @override
+  String get reportVoiceNoteLanguage => 'Speaking';
+  @override
+  String get reportVoiceNoteLanguageNepali => 'नेपाली';
+  @override
+  String get reportVoiceNoteLanguageEnglish => 'English';
+  @override
+  String get reportVoiceNoteTranscriptReady => 'Written into your description';
+  @override
+  String get reportVoiceNoteDeleted =>
+      'Voice note removed, along with its transcript.';
+  @override
+  String reportVoiceNoteDuration(int seconds) {
+    final minutes = seconds ~/ 60;
+    final rest = (seconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$rest';
+  }
+  @override
   String reportMediaCounter(int photos, int maxPhotos, int videos) =>
       '$photos/$maxPhotos photos${videos > 0 ? ' · $videos video' : ''}';
   @override
@@ -1533,6 +1612,19 @@ class EnglishStrings extends AppStrings {
       "You're offline. This report is saved and will be sent automatically when you're back online.";
   @override
   String get reportDone => 'Done';
+
+  @override
+  String get processSigningIn => 'Signing you in';
+  @override
+  String get processWelcomeBack => 'Welcome back';
+  @override
+  String get processSendingReport => 'Sending your report';
+  @override
+  String get processUploadingMedia => 'Uploading your photos';
+  @override
+  String get processFindingWard => 'Finding your ward office';
+  @override
+  String get processFinishing => 'Almost there…';
   @override
   String get reportLocationTitle => 'Location';
   @override
@@ -3021,6 +3113,57 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
   @override
+  String get reportVoiceNoteTitle => 'आवाज टिप्पणी थप्नुहोस्';
+  @override
+  String get reportVoiceNoteHint =>
+      'तपाईंले देखेको कुरा बोल्नुहोस्। ६० सेकेन्डसम्म, साथीले विवरणमा '
+      'लेखिदिन्छ।';
+  @override
+  String get reportVoiceNoteTapStop => 'सकिएपछि रातो बटन थिच्नुहोस्।';
+  @override
+  String get reportVoiceNoteReady =>
+      'आवाज टिप्पणी जोडियो। माथिको पाठ चाहेमा सम्पादन गर्न सक्नुहुन्छ।';
+  @override
+  String get reportVoiceNoteTranscribing => 'तपाईंले भनेको लेख्दै…';
+  @override
+  String get reportVoiceNoteDelete => 'आवाज टिप्पणी हटाउनुहोस्';
+  @override
+  String get reportVoiceNoteRetry => 'फेरि लेख्ने प्रयास गर्नुहोस्';
+  @override
+  String get reportVoiceNoteLimit => 'एक रिपोर्टमा एउटा मात्र आवाज टिप्पणी हुन्छ।';
+  @override
+  String get reportVoiceNotePermission =>
+      'आवाज टिप्पणी रेकर्ड गर्न माइक्रोफोन अनुमति चाहिन्छ।';
+  @override
+  String get reportVoiceNoteRecordFailed =>
+      'रेकर्डिङ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get reportVoiceNoteTranscriptFailed =>
+      'आवाज जोडियो, तर लेख्न सकिएन।';
+  @override
+  String get reportVoiceNoteUnavailable =>
+      'यो बिल्डमा स्वतः लेख्ने सुविधा छैन, आवाज मात्र जोडिनेछ।';
+  @override
+  String get reportVoiceNoteEmptyTranscript =>
+      'कुनै शब्द सुनिएन। फेरि रेकर्ड गर्नुहोस्।';
+  @override
+  String get reportVoiceNoteLanguage => 'बोल्ने भाषा';
+  @override
+  String get reportVoiceNoteLanguageNepali => 'नेपाली';
+  @override
+  String get reportVoiceNoteLanguageEnglish => 'English';
+  @override
+  String get reportVoiceNoteTranscriptReady => 'तपाईंको विवरणमा लेखियो';
+  @override
+  String get reportVoiceNoteDeleted =>
+      'आवाज टिप्पणी र यसको पाठ हटाइयो।';
+  @override
+  String reportVoiceNoteDuration(int seconds) {
+    final minutes = seconds ~/ 60;
+    final rest = (seconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$rest';
+  }
+  @override
   String reportMediaCounter(int photos, int maxPhotos, int videos) =>
       '$photos/$maxPhotos फोटो${videos > 0 ? ' · $videos भिडियो' : ''}';
   @override
@@ -3114,6 +3257,19 @@ class NepaliStrings extends AppStrings {
       'तपाईं अफलाइन हुनुहुन्छ। रिपोर्ट यहीँ सुरक्षित छ र इन्टरनेट आएपछि स्वतः पठाइनेछ।';
   @override
   String get reportDone => 'भयो';
+
+  @override
+  String get processSigningIn => 'तपाईंलाई साइन इन गर्दै';
+  @override
+  String get processWelcomeBack => 'पुन: स्वागत छ';
+  @override
+  String get processSendingReport => 'तपाईंको रिपोर्ट पठाइँदै';
+  @override
+  String get processUploadingMedia => 'तपाईंका फोटो अपलोड हुँदै';
+  @override
+  String get processFindingWard => 'तपाईंको वार्ड कार्यालय खोज्दै';
+  @override
+  String get processFinishing => 'लगभग सकियो…';
   @override
   String get reportLocationTitle => 'स्थान';
   @override

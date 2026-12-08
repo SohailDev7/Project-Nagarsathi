@@ -26,6 +26,7 @@ import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_process_splash.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_shake.dart';
 import '../widgets/ns_speech_bubble.dart';
@@ -86,6 +87,11 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
 
   StreamSubscription<Uri>? _emailLinkSubscription;
   bool _wiredEmailLinks = false;
+
+  /// Set once sign-in succeeds and kept true, so the splash stays up until the
+  /// home screen replaces this route. The form must never flash back between
+  /// "Signing you in" and the home screen.
+  bool _leaving = false;
 
   ThemeController get _themeController =>
       widget.themeController ?? ThemeController.instance;
@@ -215,6 +221,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     }
 
     vm.startCelebration();
+    if (mounted) setState(() => _leaving = true);
     await Future<void>.delayed(const Duration(milliseconds: 520));
     if (!mounted) return;
 
@@ -554,6 +561,13 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
         ),
         if (vm.celebrating)
           Positioned.fill(child: NsConfetti(onCompleted: vm.stopCelebration)),
+        Positioned.fill(
+          child: NsProcessSplash(
+            visible: vm.isBusy || _leaving,
+            title: context.l10n.processSigningIn,
+            subtitle: context.l10n.welcomeBack,
+          ),
+        ),
       ],
     );
   }
