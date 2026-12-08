@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
@@ -148,16 +150,18 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
                     duration: _fadeDuration,
                     curve: Curves.easeInOutCubic,
                     onEnd: _viewModel.finishExit,
-                    child: _LaunchCurtain(
-                      controller: _controller,
-                      logoOpacity: _logoOpacity,
-                      logoScale: _logoScale,
-                      logoTilt: _logoTilt,
-                      innerRing: _innerRing,
-                      outerRing: _outerRing,
-                      wordmark: _wordmark,
-                      tagline: _tagline,
-                      progress: _progress,
+                    child: AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, _) => NsSplashCurtain(
+                        logoOpacity: _logoOpacity.value,
+                        logoScale: _logoScale.value,
+                        logoTilt: _logoTilt.value,
+                        innerRing: _innerRing.value,
+                        outerRing: _outerRing.value,
+                        wordmark: _wordmark.value,
+                        tagline: _tagline.value,
+                        progress: _progress.value,
+                      ),
                     ),
                   ),
                 ),
@@ -170,105 +174,202 @@ class _NsLaunchAnimationState extends State<NsLaunchAnimation>
   }
 }
 
-/// The painted curtain itself: warm paper backdrop, springy sticker mark, and
-/// a staggered wordmark that lands before the hand-over.
-class _LaunchCurtain extends StatelessWidget {
-  const _LaunchCurtain({
-    required this.controller,
-    required this.logoOpacity,
-    required this.logoScale,
-    required this.logoTilt,
-    required this.innerRing,
-    required this.outerRing,
-    required this.wordmark,
-    required this.tagline,
-    required this.progress,
+/// The curtain's painted surface, shared by the cold-start animation and the
+/// process splash so both look like the same screen.
+///
+/// Every reveal value defaults to the fully-revealed final frame, so a static
+/// splash is just `NsSplashCurtain(indeterminate: true, message: …)`. Colours
+/// come from [NsColors], so the backdrop gradient, glows and loader follow the
+/// light or dark theme.
+class NsSplashCurtain extends StatefulWidget {
+  const NsSplashCurtain({
+    super.key,
+    this.logoOpacity = 1,
+    this.logoScale = 1,
+    this.logoTilt = 0,
+    this.innerRing = 1,
+    this.outerRing = 1,
+    this.wordmark = 1,
+    this.tagline = 1,
+    this.progress = 1,
+    this.indeterminate = false,
+    this.message,
+    this.subtitle,
+    this.status,
   });
 
-  final AnimationController controller;
-  final Animation<double> logoOpacity;
-  final Animation<double> logoScale;
-  final Animation<double> logoTilt;
-  final Animation<double> innerRing;
-  final Animation<double> outerRing;
-  final Animation<double> wordmark;
-  final Animation<double> tagline;
-  final Animation<double> progress;
+  final double logoOpacity;
+  final double logoScale;
+  final double logoTilt;
+  final double innerRing;
+  final double outerRing;
+  final double wordmark;
+  final double tagline;
+  final double progress;
+
+  /// A working splash shows a live orbit loader; the launch animation fills its
+  /// own progress bar instead.
+  final bool indeterminate;
+
+  /// Optional line under the tagline, e.g. "Signing you in".
+  final String? message;
+  final String? subtitle;
+
+  /// Optional live status, e.g. "Uploading your photos".
+  final String? status;
+
+  @override
+  State<NsSplashCurtain> createState() => _NsSplashCurtainState();
+}
+
+class _NsSplashCurtainState extends State<NsSplashCurtain>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _loop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1700),
+  );
+
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!reduceMotion) _loop.repeat();
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    super.dispose();
+  }
+
+  bool get _isDark => NsColors.of(context).background.computeLuminance() < 0.25;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final dark = _isDark;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.2),
-          radius: 1.15,
-          colors: [
-            Color.lerp(tokens.mint, tokens.background, 0.35)!,
-            tokens.background,
-          ],
-        ),
+    // Everything the curtain paints derives from the active token set, so the
+    // same gradient reads as morning light in light mode and midnight forest in
+    // dark mode.
+    final topLeft = dark
+        ? Color.lerp(tokens.mint, tokens.surface, 0.55)!
+        : Color.lerp(tokens.surface, tokens.mint, 0.7)!;
+    final middle = tokens.background;
+    final bottomRight = dark
+        ? Color.lerp(tokens.background, tokens.primaryStrong, 0.22)!
+        : Color.lerp(tokens.mint, tokens.accentBright, 0.16)!;
+
+    return DefaultTextStyle(
+      style: TextStyle(
+        decoration: TextDecoration.none,
+        color: tokens.heading,
+        fontSize: 14,
       ),
-      child: _MaybeSafeArea(
-        child: AnimatedBuilder(
-          animation: controller,
-          builder: (context, _) {
-            return Stack(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [topLeft, middle, bottomRight],
+            stops: const [0, 0.55, 1],
+          ),
+        ),
+        child: _MaybeSafeArea(
+          child: ClipRect(
+            child: Stack(
               children: [
-                _ring(tokens, innerRing.value, 208, 0.32),
-                _ring(tokens, outerRing.value, 292, 0.18),
+                // The dark surface stays clean: no blooms, only the gradient
+                // and the arcs, so night launches do not glow.
+                if (!dark) ...[
+                  Positioned(
+                    top: -130,
+                    right: -90,
+                    child: _Glow(
+                      size: 400,
+                      color: tokens.accentBright.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: -150,
+                    left: -120,
+                    child: _Glow(
+                      size: 440,
+                      color: tokens.primaryStrong.withValues(alpha: 0.14),
+                    ),
+                  ),
+                ],
+                _ring(tokens, widget.innerRing, 212, 0.4),
+                _ring(tokens, widget.outerRing, 300, 0.24),
                 Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Opacity(
-                        opacity: logoOpacity.value,
-                        child: Transform.rotate(
-                          angle: logoTilt.value,
-                          child: Transform.scale(
-                            scale: logoScale.value,
-                            child: const NsLogo(size: 104, depth: 6),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 26),
-                      _wordmark(context, tokens),
-                      const SizedBox(height: 10),
-                      _taglineText(tokens),
-                    ],
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.bottomCenter,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(40, 0, 40, 46),
-                    child: _progressBar(tokens),
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _mark(tokens, dark),
+                        const SizedBox(height: 26),
+                        _wordmarkText(tokens, dark),
+                        const SizedBox(height: 12),
+                        _taglineText(tokens),
+                        if (widget.message != null) ...[
+                          const SizedBox(height: 24),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            child: Text(
+                              widget.message!,
+                              key: ValueKey(widget.message),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                height: 1.3,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                                color: tokens.heading,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (widget.subtitle != null) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            widget.subtitle!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.muted,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ],
+                        if (widget.status != null) ...[
+                          const SizedBox(height: 14),
+                          _StatusChip(label: widget.status!),
+                        ],
+                        if (widget.indeterminate) ...[
+                          const SizedBox(height: 28),
+                          _OrbitLoader(tokens: tokens, progress: _loop),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
+                if (!widget.indeterminate)
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(48, 0, 48, 52),
+                      child: _progressBar(tokens),
+                    ),
+                  ),
               ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _ring(NsColors tokens, double t, double size, double strength) {
-    return Center(
-      child: Opacity(
-        opacity: (1 - t) * strength,
-        child: Transform.scale(
-          scale: 0.55 + t * 0.75,
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: tokens.accentBright.withValues(alpha: 0.9),
-                width: 2.5,
-              ),
             ),
           ),
         ),
@@ -276,20 +377,78 @@ class _LaunchCurtain extends StatelessWidget {
     );
   }
 
-  Widget _wordmark(BuildContext context, NsColors tokens) {
+  Widget _mark(NsColors tokens, bool dark) {
     return Opacity(
-      opacity: wordmark.value,
+      opacity: widget.logoOpacity,
+      child: Transform.rotate(
+        angle: widget.logoTilt,
+        child: Transform.scale(
+          scale: widget.logoScale,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (!dark)
+                _Glow(
+                  size: 250,
+                  color: tokens.accentBright.withValues(alpha: 0.26),
+                ),
+              const NsLogo(size: 104, depth: 6),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ring(NsColors tokens, double t, double size, double strength) {
+    // Peak the ring in the middle of its life so it blooms out of the halo
+    // instead of starting already visible.
+    final alpha = strength * math.sin(math.pi * t.clamp(0.0, 1.0));
+    if (alpha <= 0.001) return const SizedBox.shrink();
+
+    return Center(
+      child: Transform.scale(
+        scale: 0.55 + t * 0.8,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _GradientRingPainter(
+              start: tokens.primaryStrong.withValues(alpha: alpha * 0.25),
+              end: tokens.accentBright.withValues(alpha: alpha),
+              strokeWidth: 2.2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _wordmarkText(NsColors tokens, bool dark) {
+    return Opacity(
+      opacity: widget.wordmark,
       child: Transform.translate(
-        offset: Offset(0, 14 * (1 - wordmark.value)),
-        child: Text(
-          'NagarSathi',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 34,
-            height: 1.05,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -0.8,
-            color: tokens.heading,
+        offset: Offset(0, 14 * (1 - widget.wordmark)),
+        child: ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (rect) => LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? [tokens.heading, tokens.accentBright]
+                : [tokens.heading, tokens.primaryStrong],
+          ).createShader(rect),
+          child: Text(
+            'NagarSathi',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 36,
+              height: 1.02,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -1.1,
+              color: tokens.heading,
+              decoration: TextDecoration.none,
+            ),
           ),
         ),
       ),
@@ -298,7 +457,7 @@ class _LaunchCurtain extends StatelessWidget {
 
   Widget _taglineText(NsColors tokens) {
     return Opacity(
-      opacity: tagline.value,
+      opacity: widget.tagline,
       child: Text(
         'YOUR CITY, BY YOUR SIDE',
         textAlign: TextAlign.center,
@@ -307,7 +466,8 @@ class _LaunchCurtain extends StatelessWidget {
           height: 1.2,
           fontWeight: FontWeight.w900,
           color: tokens.accentText,
-          letterSpacing: 1.4 + 2.2 * (1 - tagline.value),
+          letterSpacing: 1.4 + 2.2 * (1 - widget.tagline),
+          decoration: TextDecoration.none,
         ),
       ),
     );
@@ -315,25 +475,244 @@ class _LaunchCurtain extends StatelessWidget {
 
   Widget _progressBar(NsColors tokens) {
     return Opacity(
-      opacity: tagline.value,
+      opacity: widget.tagline,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(99),
-        child: Container(
-          height: 5,
-          color: tokens.surfaceSoft,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: 0.06 + 0.94 * progress.value,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.primaryStrong,
-                  borderRadius: BorderRadius.circular(99),
+        child: SizedBox(
+          height: 6,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                  color: tokens.surfaceSoft.withValues(alpha: 0.9),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: 0.06 + 0.94 * widget.progress,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      gradient: LinearGradient(
+                        colors: [tokens.primaryStrong, tokens.accentBright],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A soft radial bloom used behind the mark, the corners and as a vignette.
+class _Glow extends StatelessWidget {
+  const _Glow({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [color, color.withValues(alpha: 0)],
+            stops: const [0, 1],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Two counter-rotating gradient arcs: the curtain's "working" animation.
+class _OrbitLoader extends StatelessWidget {
+  const _OrbitLoader({required this.tokens, required this.progress});
+
+  final NsColors tokens;
+  final Animation<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: progress,
+      builder: (context, _) => SizedBox(
+        width: 46,
+        height: 46,
+        child: CustomPaint(
+          painter: _OrbitLoaderPainter(t: progress.value, tokens: tokens),
+        ),
+      ),
+    );
+  }
+}
+
+class _OrbitLoaderPainter extends CustomPainter {
+  _OrbitLoaderPainter({required this.t, required this.tokens});
+
+  final double t;
+  final NsColors tokens;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = math.min(size.width, size.height) / 2 - 3;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = tokens.border.withValues(alpha: 0.45);
+    canvas.drawCircle(center, radius, track);
+
+    // Long leading arc with the brand gradient sweeping around the ring.
+    final head = t * 2 * math.pi;
+    const sweep = math.pi * 1.35;
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        colors: [
+          tokens.primaryStrong.withValues(alpha: 0.0),
+          tokens.primaryStrong,
+          tokens.accentBright,
+        ],
+        stops: const [0, 0.55, 1],
+        transform: GradientRotation(head),
+      ).createShader(rect);
+    canvas.drawArc(rect, head, sweep, false, arc);
+
+    // A second, shorter arc trailing behind it gives the ring depth.
+    final tail = head - math.pi * 0.9;
+    final trail = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..color = tokens.accentText.withValues(alpha: 0.35);
+    canvas.drawArc(rect, tail, math.pi * 0.45, false, trail);
+
+    // Bright head so the rotation reads even on a still frame.
+    final headAngle = head + sweep;
+    final headPoint = Offset(
+      center.dx + radius * math.cos(headAngle),
+      center.dy + radius * math.sin(headAngle),
+    );
+    canvas.drawCircle(
+      headPoint,
+      2.4,
+      Paint()..color = tokens.accentBright,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _OrbitLoaderPainter oldDelegate) {
+    return oldDelegate.t != t || oldDelegate.tokens != tokens;
+  }
+}
+
+class _GradientRingPainter extends CustomPainter {
+  _GradientRingPainter({
+    required this.start,
+    required this.end,
+    required this.strokeWidth,
+  });
+
+  final Color start;
+  final Color end;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = math.min(size.width, size.height) / 2 - strokeWidth / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = SweepGradient(
+        colors: [start, end, start.withValues(alpha: 0)],
+        stops: const [0, 0.55, 1],
+      ).createShader(rect);
+    canvas.drawCircle(center, radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GradientRingPainter oldDelegate) {
+    return oldDelegate.start != start || oldDelegate.end != end;
+  }
+}
+
+/// A small theme-aware capsule for the live status line.
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final dark = tokens.background.computeLuminance() < 0.25;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: tokens.border.withValues(alpha: 0.9),
+          width: 1.1,
+        ),
+        boxShadow: dark
+            ? null
+            : [
+                BoxShadow(
+                  color: tokens.shadow.withValues(alpha: 0.35),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: tokens.accentText,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: Text(
+                label,
+                key: ValueKey(label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.1,
+                  color: tokens.ink,
+                  decoration: TextDecoration.none,
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -17,6 +17,7 @@ import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_otp_input.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_process_splash.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_shake.dart';
 import '../widgets/ns_speech_bubble.dart';
@@ -127,9 +128,14 @@ class _SignUpView extends StatelessWidget {
             sheetChild: NsEntrance(child: _buildSheetContent(context, vm)),
           ),
           if (vm.celebrating)
-            Positioned.fill(
-              child: NsConfetti(onCompleted: vm.stopCelebrating),
+            Positioned.fill(child: NsConfetti(onCompleted: vm.stopCelebrating)),
+          Positioned.fill(
+            child: NsProcessSplash(
+              visible: vm.isLoading || vm.googleLoading || vm.celebrating,
+              title: context.l10n.processSigningIn,
+              subtitle: context.l10n.createAccount,
             ),
+          ),
         ],
       ),
     );

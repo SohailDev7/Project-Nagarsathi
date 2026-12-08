@@ -1,0 +1,20 @@
+name = "nagarsathi-transcribe"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Workers AI binding: free on the Workers Free plan, 10,000 Neurons per day.
+[ai]
+binding = "AI"
+
+# Public (non-secret) configuration.
+#
+# FIREBASE_API_KEY is the web API key already shipped in the app; it is only
+# used here to validate the caller's Firebase ID token so the free daily quota
+# belongs to this app's citizens.
+#
+# Accuracy for Nepali comes from Sarvam Saaras v4. Add the key as a secret (it
+# must not live in this file):
+#   npx wrangler secret put SARVAM_API_KEY
+# Without it the worker falls back to the free Workers AI Whisper model.
+[vars]
+FIREBASE_API_KEY = "AIzaSyDOkcMhw7gpQWvHhbecJsOtvp-ToEYXwxU"

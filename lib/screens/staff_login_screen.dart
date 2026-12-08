@@ -15,6 +15,7 @@ import '../widgets/ns_confetti.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_otp_input.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_process_splash.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_shake.dart';
 import '../widgets/ns_text_field.dart';
@@ -45,6 +46,10 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
   final _formKey = GlobalKey<FormState>();
   final _passwordFocusNode = FocusNode();
   final _shakeController = NsShakeController();
+
+  /// Kept true from a successful sign-in until the workspace route replaces this
+  /// one, so the splash covers the whole hand-over.
+  bool _leaving = false;
 
   @override
   void dispose() {
@@ -174,6 +179,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
 
     if (!mounted || !_isCurrentRoute) return;
     vm.setCelebrating(true);
+    if (mounted) setState(() => _leaving = true);
     HapticFeedback.mediumImpact();
 
     await Future<void>.delayed(const Duration(milliseconds: 520));
@@ -501,6 +507,13 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                 },
               ),
             ),
+          Positioned.fill(
+            child: NsProcessSplash(
+              visible: vm.isLoading || vm.celebrating || _leaving,
+              title: context.l10n.processSigningIn,
+              subtitle: context.l10n.staffSignInTitle,
+            ),
+          ),
         ],
       ),
     );
