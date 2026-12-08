@@ -92,6 +92,48 @@ test("a percentage confidence is read as a fraction", async () => {
   assert.equal(payload.confidence, 0.88);
 });
 
+test("the model's summary comes back as one clean paragraph", async () => {
+  const handlers = harness(async () =>
+    geminiReply({
+      category: "pothole",
+      confidence: 0.9,
+      severity: "high",
+      description:
+        "  A deep pothole in the middle of the road\nis holding water.  ",
+    }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.equal(
+    payload.description,
+    "A deep pothole in the middle of the road is holding water.",
+  );
+});
+
+test("a summary without a sentence end is cut, never halved", async () => {
+  const handlers = harness(async () =>
+    geminiReply({
+      category: "pothole",
+      confidence: 0.9,
+      severity: "high",
+      description: `Deep pothole. ${"and more damage ".repeat(40)}`,
+    }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.ok(payload.description.length <= 241);
+  assert.equal(payload.description, "Deep pothole.");
+});
+
+test("an answer without a summary leaves the field to the citizen", async () => {
+  const handlers = harness(async () =>
+    geminiReply({ category: "pothole", confidence: 0.9, severity: "high" }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.equal("description" in payload, false);
+});
+
 test("a failed provider falls through to the next one", async () => {
   const calls = [];
   const handlers = harness(

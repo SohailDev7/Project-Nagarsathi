@@ -456,8 +456,6 @@ class _ReportIssueView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SmartCaptureCard(strings: strings, vm: vm),
-        const SizedBox(height: 18),
         _StepTitle(text: strings.reportSelectCategoryTitle),
         const SizedBox(height: 6),
         _HelpText(strings.reportSelectCategoryHelp),
@@ -530,6 +528,11 @@ class _ReportIssueView extends StatelessWidget {
         _StepTitle(text: strings.reportMediaLabel),
         const SizedBox(height: 4),
         _HelpText(strings.reportMediaHint),
+        const SizedBox(height: 14),
+        // Smart Capture lives here, on the step where the photo is added: the
+        // wizard skips the category step whenever a category was already picked
+        // on the home feed, so a card there would never be seen.
+        _SmartCaptureCard(strings: strings, vm: vm),
         const SizedBox(height: 16),
         _MediaEditor(
           media: vm.media,
@@ -1212,6 +1215,16 @@ class _SmartCaptureCard extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    // The citizen often takes the photo first and only then asks
+                    // what it is, so a photo already in the report can be read
+                    // without picking it a second time.
+                    if (vm.hasPhoto)
+                      _ScanAction(
+                        key: const Key('report-scan-attached'),
+                        icon: Icons.auto_awesome_rounded,
+                        label: strings.reportSmartCaptureScanPhoto,
+                        onTap: vm.scanAttachedPhoto,
+                      ),
                     _ScanAction(
                       key: const Key('report-scan-camera'),
                       icon: Icons.photo_camera_rounded,

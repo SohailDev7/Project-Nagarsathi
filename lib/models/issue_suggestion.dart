@@ -12,6 +12,7 @@ class AiSuggestion {
     required this.confidence,
     required this.severity,
     this.provider,
+    this.description,
   });
 
   /// Catalog key the model picked (`pothole`, `waste`, …).
@@ -25,6 +26,11 @@ class AiSuggestion {
 
   /// Which backend provider answered, kept for auditing.
   final String? provider;
+
+  /// One or two sentences about what the photo shows, written to pre-fill the
+  /// report's "What is wrong?" field. Null when the model wrote nothing usable,
+  /// in which case the field is left to the citizen.
+  final String? description;
 
   /// A suggestion below this is treated as no suggestion at all, which is the
   /// AC's "fallback to manual selection" path.
@@ -52,6 +58,10 @@ class AiSuggestion {
       confidence: confidence.toDouble().clamp(0.0, 1.0).toDouble(),
       severity: ReportPriority.fromValue(raw['severity']),
       provider: raw['provider'] is String ? raw['provider'] as String : null,
+      description: switch (raw['description']) {
+        final String text when text.trim().isNotEmpty => text.trim(),
+        _ => null,
+      },
     );
   }
 }

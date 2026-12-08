@@ -32,6 +32,10 @@ const MAX_CATEGORIES = 40;
 const MAX_KEY_LENGTH = 64;
 const MAX_LABEL_LENGTH = 80;
 
+/// The citizen's "What is wrong?" field holds two sentences, so the model's
+/// summary is cut to something that fits it.
+const MAX_DESCRIPTION_LENGTH = 240;
+
 /// Below this the answer is treated as "not sure" instead of a suggestion, so a
 /// guess never pre-fills a report.
 const MIN_CONFIDENCE = 0.55;
@@ -41,9 +45,10 @@ const MIN_CONFIDENCE = 0.55;
 const PER_UID_PER_HOUR = 20;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 
-/// The client gives up at 3 s (US-24). Each provider gets a little less so a
-/// slow model still leaves the app a response instead of a timeout.
-const PROVIDER_TIMEOUT_MS = 2500;
+/// There is no deadline on a suggestion; the app waits with a spinner. This is
+/// only the ceiling for one provider attempt, so a hung request still falls
+/// through to the next provider instead of holding the caller.
+const PROVIDER_TIMEOUT_MS = 20000;
 
 const SEVERITIES = new Set(["low", "medium", "high", "critical"]);
 const MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -102,6 +107,14 @@ function buildPrompt(catalogue, locale) {
     "Pick the single closest category from this list:",
     list,
     "",
+    "Also write the description the citizen would type into the report's \"What is wrong?\" field:",
+    "- One or two short sentences, at most 240 characters, describing only what the photo shows.",
+    "- Plain report language the ward can act on, for example: \"A deep pothole in the middle of the road is holding water and forcing scooters to swerve into traffic.\"",
+    "- No greeting, no advice, no request, no guess about how long it has been there.",
+    locale === "ne"
+      ? "- Write the description in Nepali."
+      : "- Write the description in English.",
+    "",
     "Rate how urgent the issue is for the ward office:",
     "- critical: immediate danger to life (exposed live wires, gas leak, structural collapse).",
     "- high: blocks traffic or is a health hazard right now.",
@@ -112,7 +125,7 @@ function buildPrompt(catalogue, locale) {
     locale === "ne"
       ? "Answer with JSON only. Do not translate the category keys."
       : "",
-    'Reply with JSON only, exactly: {"category":"<key>","confidence":<0..1>,"severity":"low|medium|high|critical"}',
+    'Reply with JSON only, exactly: {"category":"<key>","confidence":<0..1>,"severity":"low|medium|high|critical","description":"<one or two sentences>"}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -153,11 +166,36 @@ function normalizeAnswer(answer, catalogue) {
   const severity = String(answer.severity ?? "")
     .trim()
     .toLowerCase();
+  const description = readDescription(answer.description);
   return {
     category,
     confidence: Math.round(confidence * 100) / 100,
     severity: SEVERITIES.has(severity) ? severity : "medium",
+    // Omitted when the model wrote nothing usable, so the app leaves the
+    // citizen's own words alone instead of clearing the field.
+    ...(description ? { description } : {}),
   };
+}
+
+/// The model's summary, cleaned into the one paragraph the app's text field
+/// expects. Anything longer than two sentences is cut at the sentence end so a
+/// half-sentence never reaches the form.
+function readDescription(raw) {
+  if (typeof raw !== "string") return "";
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  if (text.length <= MAX_DESCRIPTION_LENGTH) return text;
+  const head = text.slice(0, MAX_DESCRIPTION_LENGTH);
+  const sentenceEnd = Math.max(
+    head.lastIndexOf(". "),
+    head.lastIndexOf("! "),
+    head.lastIndexOf("? "),
+  );
+  if (sentenceEnd > 0) return head.slice(0, sentenceEnd + 1).trim();
+  // No sentence end inside the limit: cut at the last whole word instead of
+  // leaving a half-word in the form.
+  const space = head.lastIndexOf(" ");
+  return `${(space > 0 ? head.slice(0, space) : head).trim()}…`;
 }
 
 function decodeImage(raw) {
@@ -244,7 +282,7 @@ export function createIssueClassifyHandlers({
           ],
           generationConfig: {
             temperature: 0,
-            maxOutputTokens: 160,
+            maxOutputTokens: 320,
             responseMimeType: "application/json",
             // Note: gemini-3.5-flash-lite rejects `thinkingConfig` with a 400.
             responseSchema: {
@@ -259,8 +297,14 @@ export function createIssueClassifyHandlers({
                   type: "string",
                   enum: ["low", "medium", "high", "critical"],
                 },
+                description: { type: "string" },
               },
-              required: ["category", "confidence", "severity"],
+              required: [
+                "category",
+                "confidence",
+                "severity",
+                "description",
+              ],
             },
           },
         }),
@@ -286,7 +330,7 @@ export function createIssueClassifyHandlers({
       body: JSON.stringify({
         model: GROQ_MODEL,
         temperature: 0,
-        max_tokens: 160,
+        max_tokens: 320,
         response_format: { type: "json_object" },
         messages: [
           {

@@ -417,6 +417,7 @@ abstract class AppStrings {
   String get reportSmartCapturePrivacy;
   String get reportSmartCaptureScanning;
   String get reportSmartCaptureSeverity;
+  String get reportSmartCaptureScanPhoto;
   String get reportSmartCaptureOverride;
   String get reportSmartCaptureUnclear;
   String reportSmartCaptureSuggestion(String category, int confidence);
@@ -1375,11 +1376,13 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportSmartCaptureSeverity => 'Severity';
   @override
+  String get reportSmartCaptureScanPhoto => 'Read the photo I added';
+  @override
   String get reportSmartCaptureOverride =>
-      'Not right? Pick another category below.';
+      'Not right? Pick a different category instead.';
   @override
   String get reportSmartCaptureUnclear =>
-      "Couldn't read this photo. Choose a category below.";
+      "Couldn't read this photo. Choose the category yourself.";
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
       'AI suggests $category · $confidence% confident';
@@ -2953,11 +2956,13 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportSmartCaptureSeverity => 'गम्भीरता';
   @override
+  String get reportSmartCaptureScanPhoto => 'मैले थपेको फोटो पढ्नुहोस्';
+  @override
   String get reportSmartCaptureOverride =>
-      'मिलेन? तलबाट अर्को वर्ग छान्नुहोस्।';
+      'मिलेन? अर्को वर्ग छान्नुहोस्।';
   @override
   String get reportSmartCaptureUnclear =>
-      'यो फोटो पढ्न सकिएन। तलबाट वर्ग छान्नुहोस्।';
+      'यो फोटो पढ्न सकिएन। वर्ग आफैं छान्नुहोस्।';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
       'AI सुझाव: $category · $confidence% विश्वास';
