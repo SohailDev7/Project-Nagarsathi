@@ -14,6 +14,7 @@ import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_process_splash.dart';
 
 /// Edits a report the ward has not accepted yet.
 ///
@@ -51,10 +52,7 @@ class EditReportScreen extends StatelessWidget {
 class _EditReportView extends StatelessWidget {
   const _EditReportView();
 
-  Future<void> _pickPhoto(
-    BuildContext context,
-    EditReportViewModel vm,
-  ) async {
+  Future<void> _pickPhoto(BuildContext context, EditReportViewModel vm) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: NsColors.of(context).surface,
@@ -137,202 +135,206 @@ class _EditReportView extends StatelessWidget {
     final tokens = NsColors.of(context);
     final vm = context.watch<EditReportViewModel>();
 
-    return Scaffold(
-      body: NsBackground(
-        ambientGlow: true,
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
-                child: Row(
-                  children: [
-                    const NsBackButton(),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        strings.reportEditTitle,
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          color: tokens.heading,
-                          letterSpacing: -0.4,
+    return NsSplashHost(
+      visible: vm.saving,
+      title: strings.processSendingReport,
+      child: Scaffold(
+        body: NsBackground(
+          ambientGlow: true,
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
+                  child: Row(
+                    children: [
+                      const NsBackButton(),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          strings.reportEditTitle,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.heading,
+                            letterSpacing: -0.4,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 430),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            strings.reportEditHelp,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              height: 1.4,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            strings.reportSelectCategoryTitle,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final category
-                                  in CategoryService.instance.active)
-                                _CategoryChip(
-                                  key: Key('edit-category-${category.key}'),
-                                  category: category,
-                                  label: category.label(strings),
-                                  selected: vm.category.key == category.key,
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    vm.selectCategory(category);
-                                  },
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            strings.reportPhotoLabel,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: SizedBox(
-                              height: 180,
-                              width: double.infinity,
-                              child: vm.photo != null
-                                  ? Image.memory(
-                                      vm.photo!,
-                                      key: const Key('edit-report-photo'),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : _RemotePhoto(
-                                      url:
-                                          vm.report.photoUrl ??
-                                          vm.report.thumbnailUrl,
-                                      fallbackIcon: vm.category.icon,
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          NsOutlineButton(
-                            key: const Key('edit-report-change-photo'),
-                            label: strings.reportChangePhoto,
-                            icon: Icons.swap_horiz_rounded,
-                            height: 44,
-                            onPressed: () => _pickPhoto(context, vm),
-                          ),
-                          if (vm.showErrors && !vm.hasPhoto) ...[
-                            const SizedBox(height: 6),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 430),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                             Text(
-                              strings.reportPhotoMissing,
+                              strings.reportEditHelp,
                               style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Theme.of(context).colorScheme.error,
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Text(
+                              strings.reportSelectCategoryTitle,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: tokens.heading,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final category
+                                    in CategoryService.instance.active)
+                                  _CategoryChip(
+                                    key: Key('edit-category-${category.key}'),
+                                    category: category,
+                                    label: category.label(strings),
+                                    selected: vm.category.key == category.key,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      vm.selectCategory(category);
+                                    },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              strings.reportPhotoLabel,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: tokens.heading,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: SizedBox(
+                                height: 180,
+                                width: double.infinity,
+                                child: vm.photo != null
+                                    ? Image.memory(
+                                        vm.photo!,
+                                        key: const Key('edit-report-photo'),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : _RemotePhoto(
+                                        url:
+                                            vm.report.photoUrl ??
+                                            vm.report.thumbnailUrl,
+                                        fallbackIcon: vm.category.icon,
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            NsOutlineButton(
+                              key: const Key('edit-report-change-photo'),
+                              label: strings.reportChangePhoto,
+                              icon: Icons.swap_horiz_rounded,
+                              height: 44,
+                              onPressed: () => _pickPhoto(context, vm),
+                            ),
+                            if (vm.showErrors && !vm.hasPhoto) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                strings.reportPhotoMissing,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            Text(
+                              strings.reportDetailsLabel,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: tokens.heading,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              key: const Key('edit-report-description'),
+                              controller: vm.description,
+                              maxLength: ReportDraft.maxDescriptionLength,
+                              maxLines: 6,
+                              minLines: 4,
+                              textCapitalization: TextCapitalization.sentences,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                height: 1.45,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.ink,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: strings.reportDetailsHint,
+                                counterStyle: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.muted,
+                                ),
+                                errorText: vm.showErrors && !vm.descriptionValid
+                                    ? strings.reportDetailsTooShort
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              strings.reportMandatoryHint,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
                               ),
                             ),
                           ],
-                          const SizedBox(height: 20),
-                          Text(
-                            strings.reportDetailsLabel,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const Key('edit-report-description'),
-                            controller: vm.description,
-                            maxLength: ReportDraft.maxDescriptionLength,
-                            maxLines: 6,
-                            minLines: 4,
-                            textCapitalization: TextCapitalization.sentences,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              height: 1.45,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.ink,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: strings.reportDetailsHint,
-                              counterStyle: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: tokens.muted,
-                              ),
-                              errorText:
-                                  vm.showErrors && !vm.descriptionValid
-                                  ? strings.reportDetailsTooShort
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            strings.reportMandatoryHint,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              SafeArea(
-                top: false,
-                minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 430),
-                    child: NsPrimaryButton(
-                      key: const Key('edit-report-save'),
-                      label: strings.save,
-                      icon: Icons.check_rounded,
-                      isLoading: vm.saving,
-                      onPressed: vm.canSave ? () => _save(context, vm) : null,
+                SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 430),
+                      child: NsPrimaryButton(
+                        key: const Key('edit-report-save'),
+                        label: strings.save,
+                        icon: Icons.check_rounded,
+                        isLoading: vm.saving,
+                        onPressed: vm.canSave ? () => _save(context, vm) : null,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
 class _CategoryChip extends StatelessWidget {
   const _CategoryChip({
     super.key,

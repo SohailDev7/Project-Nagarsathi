@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../features/staff/view_models/ward_triage_view_model.dart';
@@ -14,6 +16,7 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_case_location_map.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_route.dart';
 import '../widgets/ns_voice_note_player.dart';
 
 /// One report, everything on one screen (US-25).
@@ -22,6 +25,9 @@ import '../widgets/ns_voice_note_player.dart';
 /// video clip and the voice note - next to the pinpoint map, the suggested
 /// category and either the citizen's callback details or their anonymous
 /// status, so the issue can be judged without calling anyone.
+///
+/// The location section also opens the report on a fullscreen map, so the pin
+/// can be checked against the streets around it before triaging.
 class WardCaseDetailScreen extends StatefulWidget {
   const WardCaseDetailScreen({
     super.key,
@@ -89,6 +95,28 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     }
   }
 
+  /// Opens the report's pin edge to edge, with the ward outline, the nearest
+  /// landmarks and the address carried over from this screen.
+  void _openMap(SubmittedReport report) {
+    final latitude = report.latitude;
+    final longitude = report.longitude;
+    if (latitude == null || longitude == null) return;
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => CaseLocationMapScreen(
+          latitude: latitude,
+          longitude: longitude,
+          zone: _zone,
+          subtitle: '${report.trackingCode} · Ward ${report.ward ?? '-'}',
+          ward: report.ward,
+          address: report.locationLabel,
+          landmarks: _landmarks,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
@@ -113,51 +141,63 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 20, 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NsBackButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Case detail',
-                                style: TextStyle(
-                                  fontSize: 19,
-                                  height: 1.2,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.4,
-                                  color: tokens.heading,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${report.trackingCode} · Ward ${report.ward ?? '-'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.muted,
-                                ),
-                              ),
-                            ],
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: tokens.border, width: 1.4),
+                        boxShadow: [
+                          BoxShadow(
+                            color: tokens.shadow.withValues(alpha: 0.7),
+                            offset: const Offset(0, 3),
+                            blurRadius: 14,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        NsChip(
-                          key: const Key('case-detail-status'),
-                          label: status.label,
-                          tone: status.tone,
-                          compact: true,
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          NsBackButton(
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Case detail',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.4,
+                                    color: tokens.heading,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                _TrackingChip(
+                                  code: report.trackingCode,
+                                  onCopy: () => _copyValue(
+                                    context,
+                                    report.trackingCode,
+                                    'Tracking code copied to clipboard.',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          NsChip(
+                            key: const Key('case-detail-status'),
+                            label: status.label,
+                            tone: status.tone,
+                            compact: true,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   Expanded(
@@ -165,41 +205,64 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       physics: const BouncingScrollPhysics(
                         parent: AlwaysScrollableScrollPhysics(),
                       ),
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 560),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _SummaryCard(report: report),
-                              const SizedBox(height: 18),
+                              _CaseHero(report: report),
+                              const SizedBox(height: 14),
+                              _StatusTracker(
+                                key: const Key('case-status-timeline'),
+                                status: report.status,
+                              ),
+                              const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Evidence',
                                 icon: Icons.perm_media_rounded,
+                                count: _evidenceCountLabel(report),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               _Evidence(
                                 report: report,
                                 locationService: widget.locationService,
                               ),
-                              const SizedBox(height: 18),
+                              const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Location',
                                 icon: Icons.map_rounded,
+                                trailing: report.hasLocation
+                                    ? _SectionAction(
+                                        label: 'Fullscreen',
+                                        icon: Icons.open_in_full_rounded,
+                                        onTap: () => _openMap(report),
+                                      )
+                                    : null,
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               _LocationCard(
                                 report: report,
                                 zone: _zone,
                                 landmarks: _landmarks,
+                                onExpand: () => _openMap(report),
                               ),
-                              const SizedBox(height: 18),
+                              const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Citizen',
                                 icon: Icons.person_rounded,
+                                trailing: NsChip(
+                                  label: report.isAnonymousCitizen
+                                      ? 'Anonymous'
+                                      : 'Contactable',
+                                  tone: report.isAnonymousCitizen
+                                      ? NsChipTone.muted
+                                      : NsChipTone.green,
+                                  compact: true,
+                                ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               _CitizenCard(report: report),
                             ],
                           ),
@@ -217,6 +280,13 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                         border: Border(
                           top: BorderSide(color: tokens.border, width: 1.2),
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: tokens.shadow.withValues(alpha: 0.6),
+                            offset: const Offset(0, -6),
+                            blurRadius: 18,
+                          ),
+                        ],
                       ),
                       child: SafeArea(
                         top: false,
@@ -235,6 +305,28 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
+                            ],
+                            if (action != null) ...[
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    size: 14,
+                                    color: tokens.accentText,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'NEXT STEP',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      letterSpacing: 0.7,
+                                      fontWeight: FontWeight.w900,
+                                      color: tokens.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
                             ],
                             if (action != null)
                               FilledButton.icon(
@@ -354,19 +446,52 @@ caseNextAction(String status) => switch (status) {
   _ => null,
 };
 
+/// Short count for the Evidence heading, or null when nothing was attached.
+String? _evidenceCountLabel(SubmittedReport report) {
+  final total =
+      report.photoUrls.length +
+      (report.hasVideo ? 1 : 0) +
+      (report.hasVoiceNote ? 1 : 0);
+  if (total == 0) return null;
+  return '$total ${total == 1 ? 'item' : 'items'}';
+}
+
 // ── Sections ────────────────────────────────────────────────────────────────
 
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.report});
+/// The case at a glance: category, urgency, the citizen's words and the three
+/// numbers an officer checks first, on a soft mint gradient.
+class _CaseHero extends StatelessWidget {
+  const _CaseHero({required this.report});
 
   final SubmittedReport report;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return NsCard(
-      padding: const EdgeInsets.all(16),
+    return Container(
+      key: const Key('case-hero'),
+      margin: const EdgeInsets.only(bottom: NsTokens.cardDepth),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(NsTokens.cardRadius),
+        border: Border.all(color: tokens.border, width: NsTokens.borderWidth),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(tokens.mint, tokens.surface, isDark ? 0.35 : 0.1)!,
+            tokens.surface,
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadow,
+            offset: const Offset(0, NsTokens.cardDepth),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -374,15 +499,19 @@ class _SummaryCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 50,
+                height: 50,
                 decoration: BoxDecoration(
                   color: tokens.mint,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.accentText.withValues(alpha: 0.35),
+                    width: 1.4,
+                  ),
                 ),
                 child: Icon(
                   report.category.icon,
-                  size: 22,
+                  size: 25,
                   color: tokens.accentText,
                 ),
               ),
@@ -395,7 +524,7 @@ class _SummaryCard extends StatelessWidget {
                       'SUGGESTED CATEGORY',
                       style: TextStyle(
                         fontSize: 10,
-                        letterSpacing: 0.7,
+                        letterSpacing: 0.8,
                         fontWeight: FontWeight.w900,
                         color: tokens.muted,
                       ),
@@ -405,8 +534,10 @@ class _SummaryCard extends StatelessWidget {
                       report.category.label(context.l10n),
                       key: const Key('case-category'),
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: 18,
+                        height: 1.2,
                         fontWeight: FontWeight.w900,
+                        letterSpacing: -0.35,
                         color: tokens.heading,
                       ),
                     ),
@@ -421,40 +552,40 @@ class _SummaryCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             report.description,
             style: TextStyle(
-              fontSize: 14,
-              height: 1.45,
+              fontSize: 14.5,
+              height: 1.5,
               fontWeight: FontWeight.w600,
               color: tokens.ink,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
-              Icon(
-                Icons.thumb_up_alt_rounded,
-                size: 15,
-                color: tokens.accentText,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                '${report.upvoteCount} upvotes',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.heading,
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.thumb_up_alt_rounded,
+                  value: '${report.upvoteCount}',
+                  label: 'Upvotes',
                 ),
               ),
-              const Spacer(),
-              Text(
-                'Filed ${_filedOn(report.createdAt)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.muted,
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.event_rounded,
+                  value: _filedOn(report.createdAt),
+                  label: 'Filed',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.where_to_vote_rounded,
+                  value: report.ward == null ? '—' : 'Ward ${report.ward}',
+                  label: 'Ward',
                 ),
               ),
             ],
@@ -467,6 +598,304 @@ class _SummaryCard extends StatelessWidget {
   static String _filedOn(DateTime value) {
     final local = value.toLocal();
     return '${local.day}/${local.month}/${local.year}';
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+      decoration: BoxDecoration(
+        color: tokens.surface.withValues(alpha: isDark ? 0.55 : 0.85),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: tokens.border.withValues(alpha: 0.85),
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 15, color: tokens.accentText),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.1,
+              fontWeight: FontWeight.w900,
+              color: tokens.heading,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 8.6,
+              letterSpacing: 0.6,
+              fontWeight: FontWeight.w900,
+              color: tokens.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Reported → Review → Assigned → Resolved, with everything up to the current
+/// stage lit so an officer sees at a glance how far the case has travelled.
+class _StatusTracker extends StatelessWidget {
+  const _StatusTracker({super.key, required this.status});
+
+  final String status;
+
+  static const _steps = <({String status, String label, IconData icon})>[
+    (
+      status: SubmittedReport.statusReported,
+      label: 'Reported',
+      icon: Icons.flag_rounded,
+    ),
+    (
+      status: SubmittedReport.statusUnderReview,
+      label: 'Review',
+      icon: Icons.search_rounded,
+    ),
+    (
+      status: SubmittedReport.statusAssigned,
+      label: 'Assigned',
+      icon: Icons.engineering_rounded,
+    ),
+    (
+      status: SubmittedReport.statusResolved,
+      label: 'Resolved',
+      icon: Icons.task_alt_rounded,
+    ),
+  ];
+
+  int get _current {
+    for (var index = 0; index < _steps.length; index++) {
+      if (_steps[index].status == status) return index;
+    }
+    return 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final current = _current;
+    final closed = current == _steps.length - 1;
+    final next = caseNextAction(status)?.label;
+
+    return NsCard(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 11),
+      radius: 20,
+      depth: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.route_rounded, size: 16, color: tokens.accentText),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Progress',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+              NsChip(
+                label: closed
+                    ? 'Closed'
+                    : 'Step ${current + 1} of ${_steps.length}',
+                compact: true,
+                tone: closed ? NsChipTone.green : NsChipTone.muted,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var index = 0; index < _steps.length; index++)
+                Expanded(
+                  child: _StepNode(
+                    step: _steps[index],
+                    index: index,
+                    current: current,
+                    last: index == _steps.length - 1,
+                  ),
+                ),
+            ],
+          ),
+          if (next != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tokens.hairline, width: 1),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.bolt_rounded, size: 14, color: tokens.accentText),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Next: $next',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        fontWeight: FontWeight.w900,
+                        color: tokens.heading,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StepNode extends StatelessWidget {
+  const _StepNode({
+    required this.step,
+    required this.index,
+    required this.current,
+    required this.last,
+  });
+
+  final ({String status, String label, IconData icon}) step;
+  final int index;
+  final int current;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final done = index < current;
+    final active = index == current;
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 30,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: index == 0
+                        ? const SizedBox.shrink()
+                        : AnimatedContainer(
+                            duration: const Duration(milliseconds: 260),
+                            height: 3.4,
+                            color: index <= current
+                                ? tokens.accentText
+                                : tokens.hairline,
+                          ),
+                  ),
+                  const SizedBox(width: 28),
+                  Expanded(
+                    child: last
+                        ? const SizedBox.shrink()
+                        : AnimatedContainer(
+                            duration: const Duration(milliseconds: 260),
+                            height: 3.4,
+                            color: index < current
+                                ? tokens.accentText
+                                : tokens.hairline,
+                          ),
+                  ),
+                ],
+              ),
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: done
+                      ? AppColors.primary
+                      : active
+                      ? tokens.mint
+                      : tokens.surfaceSoft,
+                  border: Border.all(
+                    color: done
+                        ? AppColors.primaryDark
+                        : active
+                        ? tokens.accentText
+                        : tokens.border,
+                    width: active ? 2 : 1.4,
+                  ),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(alpha: 0.45),
+                            blurRadius: 10,
+                            spreadRadius: 1,
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Icon(
+                  done ? Icons.check_rounded : step.icon,
+                  size: 14,
+                  color: done
+                      ? AppColors.forest
+                      : active
+                      ? tokens.accentText
+                      : tokens.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          step.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 9.5,
+            height: 1.1,
+            fontWeight: FontWeight.w900,
+            color: active || done ? tokens.heading : tokens.muted,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -509,16 +938,36 @@ class _Evidence extends StatelessWidget {
           const SizedBox(height: 8),
           SizedBox(
             key: const Key('case-photo-gallery'),
-            height: 132,
+            height: 140,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
               itemCount: report.photoUrls.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) => _CasePhoto(
                 key: Key('case-photo-$index'),
                 url: report.photoUrls[index],
+                index: index,
               ),
             ),
+          ),
+          Row(
+            children: [
+              Icon(Icons.touch_app_rounded, size: 13, color: tokens.muted),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  'Tap a photo to open it full size.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
         ],
@@ -552,11 +1001,13 @@ class _LocationCard extends StatelessWidget {
     required this.report,
     required this.zone,
     required this.landmarks,
+    this.onExpand,
   });
 
   final SubmittedReport report;
   final WardZone? zone;
   final List<String> landmarks;
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -587,11 +1038,34 @@ class _LocationCard extends StatelessWidget {
       );
     }
 
+    final coordinateText =
+        '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NsCaseLocationMap(latitude: latitude, longitude: longitude, zone: zone),
-        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: tokens.border,
+              width: NsTokens.borderWidth,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.shadow,
+                offset: const Offset(0, NsTokens.cardDepth - 2),
+              ),
+            ],
+          ),
+          child: NsCaseLocationMap(
+            latitude: latitude,
+            longitude: longitude,
+            zone: zone,
+            onExpand: onExpand,
+          ),
+        ),
+        const SizedBox(height: 10),
         NsCard(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -600,10 +1074,13 @@ class _LocationCard extends StatelessWidget {
               _InfoRow(
                 icon: Icons.my_location_rounded,
                 label: 'Pin',
-                value:
-                    '${latitude.toStringAsFixed(5)}, '
-                    '${longitude.toStringAsFixed(5)}',
+                value: coordinateText,
                 valueKey: const Key('case-coordinates'),
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: coordinateText));
+                  HapticFeedback.selectionClick();
+                  _toast(context, 'Coordinates copied to clipboard.');
+                },
               ),
               const SizedBox(height: 10),
               _InfoRow(
@@ -630,7 +1107,7 @@ class _LocationCard extends StatelessWidget {
                 value: report.ward == null
                     ? 'Not set'
                     : 'Ward ${report.ward}'
-                          '${zone == null ? '' : ' · outline shown on map'}',
+                          '${zone == null ? '' : ' · boundary drawn on map'}',
               ),
             ],
           ),
@@ -673,11 +1150,15 @@ class _CitizenCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  NsChip(
-                    label: 'Anonymous citizen',
-                    tone: NsChipTone.muted,
-                    compact: true,
-                    icon: Icons.person_off_rounded,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: NsChip(
+                      label: 'Anonymous citizen',
+                      tone: NsChipTone.muted,
+                      compact: true,
+                      icon: Icons.person_off_rounded,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -698,65 +1179,403 @@ class _CitizenCard extends StatelessWidget {
       );
     }
 
+    final phone = report.contactPhone?.trim() ?? '';
+    final email = report.contactEmail?.trim() ?? '';
+    final name = report.authorName?.trim() ?? '';
+    final nothingShared = phone.isEmpty && email.isEmpty;
+
     return NsCard(
       key: const Key('case-citizen-contact'),
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _InfoRow(
-            icon: Icons.badge_rounded,
-            label: 'Name',
-            value: report.authorName?.trim().isNotEmpty == true
-                ? report.authorName!
-                : 'Not provided',
+          Row(
+            children: [
+              _CitizenAvatar(name: name),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.isEmpty ? 'Citizen' : name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.15,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.2,
+                        color: tokens.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Filed this report from a signed-in account.',
+                      maxLines: 2,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          Divider(color: tokens.hairline, height: 1),
+          const SizedBox(height: 12),
           _InfoRow(
             icon: Icons.call_rounded,
             label: 'Phone',
-            value: report.contactPhone?.trim().isNotEmpty == true
-                ? report.contactPhone!
-                : 'Not provided',
+            value: phone.isNotEmpty ? phone : 'Not shared',
             valueKey: const Key('case-contact-phone'),
+            dimmed: phone.isEmpty,
+            onCopy: phone.isEmpty
+                ? null
+                : () => _copyValue(
+                    context,
+                    phone,
+                    'Phone number copied to clipboard.',
+                  ),
           ),
           const SizedBox(height: 10),
           _InfoRow(
             icon: Icons.alternate_email_rounded,
             label: 'Email',
-            value: report.contactEmail?.trim().isNotEmpty == true
-                ? report.contactEmail!
-                : 'Not provided',
+            value: email.isNotEmpty ? email : 'Not shared',
             valueKey: const Key('case-contact-email'),
+            dimmed: email.isEmpty,
+            onCopy: email.isEmpty
+                ? null
+                : () => _copyValue(
+                    context,
+                    email,
+                    'Email address copied to clipboard.',
+                  ),
           ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _ContactAction(
+                  icon: Icons.call_rounded,
+                  label: 'Call',
+                  onTap: phone.isEmpty
+                      ? null
+                      : () => _openContactUri(context, 'tel:$phone'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ContactAction(
+                  icon: Icons.mail_rounded,
+                  label: 'Email',
+                  onTap: email.isEmpty
+                      ? null
+                      : () => _openContactUri(context, 'mailto:$email'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ContactAction(
+                  icon: Icons.copy_all_rounded,
+                  label: 'Copy all',
+                  onTap: nothingShared
+                      ? null
+                      : () => _copyValue(
+                          context,
+                          [
+                            if (name.isNotEmpty) name,
+                            if (phone.isNotEmpty) phone,
+                            if (email.isNotEmpty) email,
+                          ].join('\n'),
+                          'Citizen contact details copied.',
+                        ),
+                ),
+              ),
+            ],
+          ),
+          if (nothingShared || email.isEmpty) ...[
+            const SizedBox(height: 9),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 13, color: tokens.muted),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    nothingShared
+                        ? 'The citizen did not share a callback email or phone '
+                              'number with the ward.'
+                        : 'No email is on file for this report, so email the '
+                              'citizen through their phone number instead.',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
+/// Section heading with a tinted icon tile, an optional count and an optional
+/// action such as the fullscreen map shortcut.
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.label, required this.icon});
+  const _SectionTitle({
+    required this.label,
+    required this.icon,
+    this.count,
+    this.trailing,
+  });
 
   final String label;
   final IconData icon;
+  final String? count;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     return Row(
       children: [
-        Icon(icon, size: 17, color: tokens.accentText),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
-            color: tokens.heading,
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: tokens.mint,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: tokens.border, width: 1.1),
+          ),
+          child: Icon(icon, size: 15, color: tokens.accentText),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.2,
+              color: tokens.heading,
+            ),
           ),
         ),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          NsChip(label: count!, compact: true, tone: NsChipTone.muted),
+        ],
+        ?trailing,
       ],
+    );
+  }
+}
+
+class _SectionAction extends StatelessWidget {
+  const _SectionAction({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Material(
+      color: tokens.mint,
+      shape: StadiumBorder(side: BorderSide(color: tokens.border, width: 1.2)),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: tokens.accentText),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: tokens.accentText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The report's tracking code, tappable so it can be pasted into a call note or
+/// the ward register without retyping it.
+class _TrackingChip extends StatelessWidget {
+  const _TrackingChip({required this.code, required this.onCopy});
+
+  final String code;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Material(
+      color: tokens.surfaceSoft,
+      shape: StadiumBorder(side: BorderSide(color: tokens.border, width: 1.1)),
+      child: InkWell(
+        onTap: onCopy,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.confirmation_number_rounded,
+                size: 12,
+                color: tokens.muted,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  code,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    letterSpacing: 0.3,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.copy_rounded, size: 11, color: tokens.accentText),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round initials tile so the citizen section reads as a person, not a table.
+class _CitizenAvatar extends StatelessWidget {
+  const _CitizenAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final initials = name
+        .split(RegExp(r'\s+'))
+        .where((part) => part.trim().isNotEmpty)
+        .take(2)
+        .map((part) => part.trim()[0].toUpperCase())
+        .join();
+
+    return Container(
+      width: 42,
+      height: 42,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tokens.mint,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border, width: 1.3),
+      ),
+      child: initials.isEmpty
+          ? Icon(Icons.person_rounded, size: 20, color: tokens.accentText)
+          : Text(
+              initials,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: tokens.accentText,
+              ),
+            ),
+    );
+  }
+}
+
+/// One pill in the citizen card's action row; greyed out when the detail it
+/// needs was not shared.
+class _ContactAction extends StatelessWidget {
+  const _ContactAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final enabled = onTap != null;
+
+    return Material(
+      color: enabled ? tokens.mint : tokens.surfaceSoft,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: enabled
+              ? tokens.accentText.withValues(alpha: 0.35)
+              : tokens.border,
+          width: 1.2,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: enabled ? tokens.accentText : tokens.muted,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: enabled ? tokens.accentText : tokens.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -793,12 +1612,19 @@ class _InfoRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.valueKey,
+    this.onCopy,
+    this.dimmed = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final Key? valueKey;
+  final VoidCallback? onCopy;
+
+  /// Shows a placeholder value in the quieter ink so a missing detail reads as
+  /// absent instead of competing with the details that are there.
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
@@ -826,61 +1652,182 @@ class _InfoRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.35,
-              fontWeight: FontWeight.w800,
-              color: tokens.heading,
+              fontWeight: dimmed ? FontWeight.w700 : FontWeight.w800,
+              color: dimmed ? tokens.muted : tokens.heading,
             ),
           ),
         ),
+        if (onCopy != null) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'Copy',
+            child: InkWell(
+              onTap: onCopy,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(
+                  Icons.copy_rounded,
+                  size: 14,
+                  color: tokens.accentText,
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _CasePhoto extends StatelessWidget {
-  const _CasePhoto({super.key, required this.url});
+void _toast(BuildContext context, String message) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.clearSnackBars();
+  messenger.showSnackBar(SnackBar(content: Text(message)));
+}
+
+void _copyValue(BuildContext context, String value, String message) {
+  Clipboard.setData(ClipboardData(text: value));
+  HapticFeedback.selectionClick();
+  _toast(context, message);
+}
+
+/// Hands a `tel:` or `mailto:` link to the phone's own dialer or mail app, and
+/// says so when no app on the device can take it.
+Future<void> _openContactUri(BuildContext context, String uri) async {
+  try {
+    final opened = await launchUrl(
+      Uri.parse(uri),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && context.mounted) {
+      _toast(context, 'No app on this device can open that link.');
+    }
+  } catch (_) {
+    if (context.mounted) {
+      _toast(context, 'No app on this device can open that link.');
+    }
+  }
+}
+
+class _CasePhoto extends StatefulWidget {
+  const _CasePhoto({super.key, required this.url, required this.index});
 
   final String url;
+  final int index;
+
+  @override
+  State<_CasePhoto> createState() => _CasePhotoState();
+}
+
+class _CasePhotoState extends State<_CasePhoto> {
+  bool _pressed = false;
+
+  void _open() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              maxScale: 4,
+              child: Image.network(widget.url, fit: BoxFit.contain),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     return GestureDetector(
-      onTap: () => showDialog<void>(
-        context: context,
-        builder: (dialogContext) => Dialog(
-          backgroundColor: Colors.black,
-          insetPadding: const EdgeInsets.all(12),
-          child: Stack(
-            children: [
-              InteractiveViewer(
-                maxScale: 4,
-                child: Image.network(url, fit: BoxFit.contain),
-              ),
-              Positioned(
-                top: 4,
-                right: 4,
-                child: IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.white),
-                  onPressed: () => Navigator.of(dialogContext).pop(),
+      onTap: _open,
+      onTapDown: (_) => _setPressed(true),
+      onTapUp: (_) => _setPressed(false),
+      onTapCancel: () => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.95 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: SizedBox(
+          width: 186,
+          height: 140,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.network(
+                  widget.url,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    color: tokens.mint,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: tokens.muted,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Image.network(
-          url,
-          width: 176,
-          height: 132,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            width: 176,
-            height: 132,
-            color: tokens.mint,
-            alignment: Alignment.center,
-            child: Icon(Icons.broken_image_outlined, color: tokens.muted),
+                Positioned(
+                  left: 7,
+                  top: 7,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${widget.index + 1}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        height: 1,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 7,
+                  bottom: 7,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.zoom_in_rounded,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -12,6 +13,8 @@ import '../../../services/category_service.dart';
 import '../../../services/issue_classifier_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/report_service.dart';
+import '../../../services/transcription_service.dart';
+import '../../../services/voice_recorder.dart';
 import '../../../services/ward_zone_service.dart';
 import '../../../utils/image_compress.dart';
 
@@ -34,8 +37,11 @@ class ReportIssueViewModel extends ChangeNotifier {
     this.latitude,
     this.longitude,
     this.locationService = const LocationService(),
+    this.voiceRecorder,
+    TranscriptionService? transcriptionService,
   }) : _service = reportService ?? ReportService.instance,
        _classifier = classifier ?? IssueClassifierService.instance,
+       transcription = transcriptionService ?? TranscriptionService(),
        _ward = ward,
        _municipality = municipality,
        _latitude = latitude,
@@ -57,7 +63,17 @@ class ReportIssueViewModel extends ChangeNotifier {
   final double? longitude;
   final LocationService locationService;
 
+  /// Overridable for tests so no microphone plugin is touched.
+  final ReportVoiceRecorder? voiceRecorder;
+
+  /// Turns the recorded note into description text.
+  final TranscriptionService transcription;
+
   final TextEditingController description = TextEditingController();
+
+  ReportVoiceRecorder? _recorderInstance;
+  ReportVoiceRecorder get recorder =>
+      voiceRecorder ?? (_recorderInstance ??= RecordPackageVoiceRecorder());
 
   IssueCategory? _category;
   List<ReportMedia> _media = const [];
@@ -84,6 +100,21 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _submitting = false;
   ReportOutcome? _outcome;
   bool _disposed = false;
+
+  bool _recording = false;
+  int _recordSeconds = 0;
+  bool _transcribing = false;
+  String? _voiceError;
+  Timer? _recordTimer;
+
+  /// Spoken language for the note. Whisper's own detection kept choosing
+  /// English for Nepali takes, so the citizen states it here instead.
+  String _voiceLanguage = 'ne';
+
+  /// Exactly the text the current note wrote into the description, so removing
+  /// the note can take its words back out without touching what the citizen
+  /// typed themselves.
+  String? _transcriptText;
 
   /// True while the address label is a landmark the citizen searched for, so
   /// reverse geocoding does not replace the name they picked.
@@ -128,6 +159,30 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool get hasPhoto => photoCount > 0;
   bool get canAddPhoto => ReportMediaPolicy.canAddPhoto(_media);
   bool get canAddVideo => ReportMediaPolicy.canAddVideo(_media);
+
+  ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
+  bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
+
+  /// True while the microphone is capturing the note.
+  bool get recording => _recording;
+
+  /// Whole seconds captured so far, for the live timer.
+  int get recordSeconds => _recordSeconds;
+
+  /// True while the note is being turned into text.
+  bool get transcribing => _transcribing;
+
+  /// Why the last voice-note action failed, as a short code the view turns into
+  /// a localized line; null when everything is fine.
+  String? get voiceError => _voiceError;
+
+  /// `ne` or `en` — the language the note is transcribed in.
+  String get voiceLanguage => _voiceLanguage;
+
+  /// The text the attached note added to the description, or null.
+  String? get voiceTranscript => _transcriptText;
+
+  bool get hasTranscript => (_transcriptText ?? '').isNotEmpty;
 
   bool get descriptionValid =>
       description.text.trim().length >= ReportDraft.minDescriptionLength;
@@ -194,6 +249,14 @@ class ReportIssueViewModel extends ChangeNotifier {
     _showErrors = false;
     _restored = false;
     _outcome = null;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    if (_recording) {
+      _recording = false;
+      unawaited(recorder.cancel());
+    }
+    _transcribing = false;
+    _voiceError = null;
     notifyListeners();
     try {
       await _service.clearDraft();
@@ -603,13 +666,234 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   void removeMediaAt(int index) {
     if (index < 0 || index >= _media.length) return;
+    final removed = _media[index];
     _media = [..._media]..removeAt(index);
+    if (removed.isVoice) {
+      _removeTranscriptText();
+      _voiceError = null;
+      _transcribing = false;
+    }
     notifyListeners();
+  }
+
+  // ── Voice note ───────────────────────────────────────────────────
+
+  /// Picks the language the next take (or retry) is written out in.
+  void setVoiceLanguage(String code) {
+    final next = code == 'en' ? 'en' : 'ne';
+    if (next == _voiceLanguage) return;
+    _voiceLanguage = next;
+    notifyListeners();
+  }
+
+  /// Asks for the microphone and starts a take.
+  ///
+  /// Returns false when the permission was refused, the recorder failed, or a
+  /// note is already attached.
+  Future<bool> startVoiceNote() async {
+    if (_recording || _submitting || !canAddVoiceNote) return false;
+    _voiceError = null;
+    try {
+      if (!await recorder.hasPermission()) {
+        _voiceError = 'permission';
+        notifyListeners();
+        return false;
+      }
+      await recorder.start();
+    } catch (_) {
+      _voiceError = 'recordFailed';
+      notifyListeners();
+      return false;
+    }
+    if (_disposed) return false;
+
+    _recording = true;
+    _recordSeconds = 0;
+    _recordTimer?.cancel();
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_disposed || !_recording) return;
+      _recordSeconds += 1;
+      notifyListeners();
+      // The service only accepts a minute, so the take stops itself there.
+      if (_recordSeconds >= ReportMediaPolicy.maxVoiceSeconds) {
+        unawaited(stopVoiceNote());
+      }
+    });
+    notifyListeners();
+    return true;
+  }
+
+  /// Stops the take, attaches the audio, and starts transcribing it.
+  Future<void> stopVoiceNote() async {
+    if (!_recording) return;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    _recording = false;
+    final elapsed = _recordSeconds;
+    notifyListeners();
+
+    RecordedVoiceNote? note;
+    try {
+      note = await recorder.stop();
+    } catch (_) {
+      note = null;
+    }
+    if (_disposed) return;
+    if (note == null) {
+      _voiceError = 'recordFailed';
+      notifyListeners();
+      return;
+    }
+
+    final seconds = note.duration.inSeconds > 0
+        ? note.duration.inSeconds
+        : elapsed;
+    // A new take replaces the attached note, so its old words go with it.
+    _removeTranscriptText();
+    _media = [
+      ..._media.where((item) => !item.isVoice),
+      ReportMedia(
+        kind: ReportMediaKind.voice,
+        name: 'voice-note.wav',
+        path: note.path,
+        durationSeconds: seconds < 1 ? 1 : seconds,
+      ),
+    ];
+    _showErrors = false;
+    notifyListeners();
+
+    unawaited(transcribeVoiceNote(note.bytes));
+  }
+
+  /// Turns the attached note into text and appends it to the description.
+  ///
+  /// Public so the UI can offer a retry after a failed transcription. The text
+  /// lands in the normal description field, where the citizen can edit or clear
+  /// it before sending.
+  Future<void> transcribeVoiceNote([Uint8List? audio]) async {
+    if (_transcribing) return;
+    final bytes = audio ?? await _readVoiceBytes();
+    if (_disposed) return;
+    if (bytes == null) {
+      _voiceError = 'recordFailed';
+      notifyListeners();
+      return;
+    }
+
+    _transcribing = true;
+    _voiceError = null;
+    notifyListeners();
+    try {
+      final result = await transcription.transcribe(
+        bytes,
+        languageCode: _voiceLanguage == 'en'
+            ? TranscriptionService.english
+            : TranscriptionService.nepali,
+        alternativeLanguageCode: _voiceLanguage == 'en'
+            ? TranscriptionService.nepali
+            : TranscriptionService.english,
+      );
+      if (_disposed) return;
+      if (result.isEmpty) {
+        _voiceError = 'empty';
+      } else {
+        _appendTranscript(result.text);
+      }
+    } on TranscriptionException catch (error) {
+      _voiceError = error.code;
+    } catch (_) {
+      _voiceError = 'failed';
+    }
+    if (_disposed) return;
+    _transcribing = false;
+    notifyListeners();
+  }
+
+  /// Throws the attached note, its transcript and its audio file away.
+  ///
+  /// Only text this note wrote is removed: anything the citizen typed stays,
+  /// and an edited transcript is left alone because it no longer matches.
+  void removeVoiceNote() {
+    final path = voiceNote?.path;
+    _media = [..._media.where((item) => !item.isVoice)];
+    _removeTranscriptText();
+    _voiceError = null;
+    _transcribing = false;
+    notifyListeners();
+    if (path != null && path.isNotEmpty) unawaited(_deleteFile(path));
+  }
+
+  Future<Uint8List?> _readVoiceBytes() async {
+    final path = voiceNote?.path;
+    if (path == null || path.isEmpty) return null;
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Appends the transcript to whatever the citizen already wrote, keeping the
+  /// field inside its length limit.
+  ///
+  /// A retry first takes out the words the previous attempt added, so the note
+  /// never stacks two transcripts on top of each other.
+  void _appendTranscript(String text) {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    _removeTranscriptText();
+
+    final existing = description.text.trimRight();
+    final prefix = existing.isEmpty ? '' : '$existing\n';
+    final room = ReportDraft.maxDescriptionLength - prefix.length;
+    if (room <= 0) return;
+
+    final inserted = cleaned.length > room
+        ? cleaned.substring(0, room).trimRight()
+        : cleaned;
+    if (inserted.isEmpty) return;
+
+    description.text = '$prefix$inserted';
+    _transcriptText = inserted;
+  }
+
+  /// Takes this note's transcript back out of the description, leaving every
+  /// other word where it is.
+  void _removeTranscriptText() {
+    final appended = _transcriptText;
+    _transcriptText = null;
+    if (appended == null || appended.isEmpty) return;
+    final current = description.text;
+    if (!current.contains(appended)) return;
+    final next = current
+        .replaceFirst(appended, '')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+    description.text = next;
+  }
+
+  static Future<void> _deleteFile(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // A temp file that cannot be removed is harmless.
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    final instance = _recorderInstance;
+    if (instance != null) {
+      if (_recording) unawaited(instance.cancel());
+      unawaited(instance.dispose());
+    }
     description.removeListener(_onDescriptionChanged);
     description.dispose();
     super.dispose();

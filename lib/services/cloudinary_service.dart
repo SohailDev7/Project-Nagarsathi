@@ -42,6 +42,17 @@ class CloudinaryVideo {
   final String publicId;
 }
 
+/// A report voice note that was uploaded to Cloudinary.
+///
+/// Audio is stored through Cloudinary's video endpoint, which is the one that
+/// serves playable media URLs.
+class CloudinaryVoiceNote {
+  const CloudinaryVoiceNote({required this.url, required this.publicId});
+
+  final String url;
+  final String publicId;
+}
+
 /// Uploads citizen images to Cloudinary and returns delivery URLs.
 ///
 /// Two unsigned upload presets keep each upload path separate:
@@ -106,6 +117,9 @@ class CloudinaryService {
 
   /// Clips are re-encoded on delivery; mp4 stays the source of truth.
   static const reportVideoTransformation = 'q_auto';
+
+  /// Voice notes keep their WAV source and are delivered as-is.
+  static const reportVoiceTransformation = 'q_auto';
 
   static final CloudinaryService instance = CloudinaryService();
 
@@ -179,6 +193,34 @@ class CloudinaryService {
     );
     return CloudinaryVideo(
       url: _deliver(upload, reportVideoTransformation, resourceType: 'video'),
+      publicId: upload.publicId,
+    );
+  }
+
+  /// Uploads the citizen's voice note.
+  ///
+  /// Audio takes the same unsigned preset as photos but goes to Cloudinary's
+  /// video endpoint with a `.wav` filename, so the report can store a plain
+  /// playback URL like it does for photos and clips.
+  Future<CloudinaryVoiceNote> uploadReportVoiceNote(
+    Uint8List bytes, {
+    required String reportId,
+  }) async {
+    final upload = await _upload(
+      bytes,
+      preset: reportUploadPreset,
+      publicIdPrefix: 'report_${_safeId(reportId)}',
+      filename: 'report.wav',
+      configured: isReportUploadConfigured,
+      resourceType: 'video',
+      timeout: const Duration(seconds: 180),
+    );
+    return CloudinaryVoiceNote(
+      url: _deliver(
+        upload,
+        reportVoiceTransformation,
+        resourceType: 'video',
+      ),
       publicId: upload.publicId,
     );
   }
