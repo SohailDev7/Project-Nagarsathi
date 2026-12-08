@@ -193,10 +193,31 @@ class ReportService {
           }
         }
 
+        String? voiceNoteUrl;
+        int? voiceNoteDurationMs;
+        final voice = draft.voiceNote;
+        if (voice != null) {
+          final bytes = await _readVoiceNote(voice);
+          // A restored draft can outlive its temp file; the report still goes
+          // out, just without the audio.
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVoiceNote(
+              bytes,
+              reportId: id,
+            );
+            voiceNoteUrl = uploaded.url;
+            voiceNoteDurationMs =
+                (voice.durationSeconds ?? 0) * Duration.millisecondsPerSecond;
+            uploadedUrls.add(uploaded.url);
+          }
+        }
+
         report = report.copyWith(
           photoUrls: photoUrls,
           photoThumbnails: thumbnails,
           videoUrl: videoUrl,
+          voiceNoteUrl: voiceNoteUrl,
+          voiceNoteDurationMs: voiceNoteDurationMs,
         );
         await _firestore()
             .collection('reports')
@@ -565,6 +586,14 @@ class ReportService {
       photoUrls: photoUrls,
       photoThumbnails: thumbnails,
       videoUrl: videoUrl is String && videoUrl.isNotEmpty ? videoUrl : null,
+      voiceNoteUrl: switch (data['voiceNoteUrl']) {
+        final String value when value.trim().isNotEmpty => value,
+        _ => null,
+      },
+      voiceNoteDurationMs: data['voiceNoteDurationMs'] is num
+          ? (data['voiceNoteDurationMs'] as num).toInt()
+          : null,
+      voiceNoteWaveform: _doubleList(data['voiceNoteWaveform']),
       ward: data['ward'] is num ? (data['ward'] as num).toInt() : null,
       municipality: data['municipality'] is String
           ? data['municipality'] as String
@@ -616,6 +645,12 @@ class ReportService {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  static List<double> _doubleList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num) value.toDouble().clamp(0.0, 1.0),
   ];
 
   /// Sends reports that were queued while offline.
@@ -677,10 +712,29 @@ class ReportService {
           }
         }
 
+        String? voiceNoteUrl;
+        var voiceNoteDurationMs = report.voiceNoteDurationMs;
+        final voicePath = entry['voiceNotePath'];
+        if (voicePath is String && voicePath.isNotEmpty) {
+          final bytes = await _readFile(voicePath);
+          if (bytes != null) {
+            final uploaded = await _cloudinary.uploadReportVoiceNote(
+              bytes,
+              reportId: report.id,
+            );
+            voiceNoteUrl = uploaded.url;
+            voiceNoteDurationMs ??=
+                report.voiceNoteDurationMs ??
+                report.voiceNoteDuration.inMilliseconds;
+          }
+        }
+
         final ready = report.copyWith(
           photoUrls: photoUrls,
           photoThumbnails: thumbnails,
           videoUrl: videoUrl,
+          voiceNoteUrl: voiceNoteUrl,
+          voiceNoteDurationMs: voiceNoteDurationMs,
           status: SubmittedReport.statusReported,
         );
         await _firestore()
@@ -1037,6 +1091,10 @@ class ReportService {
       'photoCount': report.photoCount,
       'videoUrl': report.videoUrl,
       'hasVideo': report.hasVideo,
+      'voiceNoteUrl': report.voiceNoteUrl,
+      'voiceNoteDurationMs': report.voiceNoteDurationMs,
+      'voiceNoteWaveform': report.voiceNoteWaveform,
+      'hasVoiceNote': report.hasVoiceNote,
       'ward': report.ward,
       'municipality': report.municipality,
       'latitude': report.latitude,
@@ -1058,16 +1116,24 @@ class ReportService {
         if (photo.bytes != null) base64Encode(photo.bytes!),
     ];
     final videoPath = draft.firstVideo?.path;
+    final voicePath = draft.voiceNote?.path;
     entries.add({
       ...report.copyWith(status: SubmittedReport.statusPending).toJson(),
       if (photos.isNotEmpty) 'photos': photos,
       if (videoPath != null && videoPath.isNotEmpty) 'videoPath': videoPath,
+      if (voicePath != null && voicePath.isNotEmpty) 'voiceNotePath': voicePath,
     });
     await _writeQueue(entries);
   }
 
   Future<Uint8List?> _readVideo(ReportMedia video) async {
     final path = video.path;
+    if (path == null || path.isEmpty) return null;
+    return _readFile(path);
+  }
+
+  Future<Uint8List?> _readVoiceNote(ReportMedia voice) async {
+    final path = voice.path;
     if (path == null || path.isEmpty) return null;
     return _readFile(path);
   }

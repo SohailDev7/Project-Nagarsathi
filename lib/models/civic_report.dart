@@ -140,6 +140,9 @@ class ReportDraft {
 
   ReportMedia? get firstVideo => videos.isEmpty ? null : videos.first;
 
+  /// The citizen's spoken description, when one was recorded.
+  ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(media);
+
   int get photoCount => photos.length;
 
   int get videoCount => videos.length;
