@@ -1038,6 +1038,34 @@ class ReportService {
     return report.authorName?.trim() ?? '';
   }
 
+  /// Callback email the ward office can use for this report.
+  ///
+  /// The wizard never asks for contact details: the citizen files from a signed
+  /// in account, so the account's email is the one the ward should call on.
+  /// Without it the case screen had nothing to show but "Not provided".
+  String? _contactEmail(SubmittedReport report) {
+    final stored = report.contactEmail?.trim() ?? '';
+    if (stored.isNotEmpty) return stored;
+    try {
+      final email = FirebaseAuth.instance.currentUser?.email?.trim() ?? '';
+      return email.isEmpty ? null : email;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _contactPhone(SubmittedReport report) {
+    final stored = report.contactPhone?.trim() ?? '';
+    if (stored.isNotEmpty) return stored;
+    try {
+      final phone =
+          FirebaseAuth.instance.currentUser?.phoneNumber?.trim() ?? '';
+      return phone.isEmpty ? null : phone;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Re-reads a withdrawn report and refuses the restore when it is not the
   /// caller's or its restore window has closed.
   Future<SubmittedReport> _restorableReport(
@@ -1080,6 +1108,9 @@ class ReportService {
       'authorUsername': profile?.username,
       'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
       'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
+      'contactPhone': _contactPhone(report),
+      'contactEmail': _contactEmail(report),
+      'isAnonymous': report.isAnonymous,
       'category': report.category.key,
       'desk': report.category.desk,
       'trackingCode': report.trackingCode,
