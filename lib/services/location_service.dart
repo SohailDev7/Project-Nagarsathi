@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/citizen_location.dart';
@@ -46,6 +48,14 @@ class LocationService {
   static final Map<String, ({String? label, int? ward, String? municipality})>
   _describeCache = {};
   static final Map<String, String?> _labelCache = {};
+  static final Map<String, List<String>> _landmarkCache = {};
+
+  static final RegExp _plusCodePattern = RegExp(
+    r'^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}$',
+    caseSensitive: false,
+  );
+  static final RegExp _postalCodePattern = RegExp(r'\b\d{5}\b');
+  static const _overpassEndpoint = 'https://overpass-api.de/api/interpreter';
 
   static String _geocodeKey(double latitude, double longitude) =>
       '${latitude.toStringAsFixed(4)},${longitude.toStringAsFixed(4)}';
@@ -130,7 +140,7 @@ class LocationService {
   Future<String?> _labelFor(double latitude, double longitude) async {
     final key = _geocodeKey(latitude, longitude);
     if (_labelCache.containsKey(key)) return _labelCache[key];
-    final stored = await _readGeocode('label_$key');
+    final stored = await _readGeocode('label_v2_$key');
     if (stored != null) {
       final value = jsonDecode(stored);
       final label = value is String ? value : null;
@@ -143,9 +153,9 @@ class LocationService {
         longitude,
       );
       if (marks.isEmpty) return null;
-      final label = _addressLabel(marks.first);
+      final label = addressLabelFromPlacemark(marks.first);
       _labelCache[key] = label;
-      _writeGeocode('label_$key', label);
+      _writeGeocode('label_v2_$key', label);
       return label;
     } catch (_) {
       return null;
@@ -282,7 +292,7 @@ class LocationService {
     final key = _geocodeKey(latitude, longitude);
     final hit = _describeCache[key];
     if (hit != null) return hit;
-    final stored = await _readGeocode('describe_$key');
+    final stored = await _readGeocode('describe_v2_$key');
     if (stored != null) {
       try {
         final decoded = jsonDecode(stored);
@@ -309,7 +319,7 @@ class LocationService {
       }
 
       final mark = marks.first;
-      final label = _addressLabel(mark);
+      final label = addressLabelFromPlacemark(mark);
       final result = (
         label: label,
         ward:
@@ -330,7 +340,7 @@ class LocationService {
         ]),
       );
       _describeCache[key] = result;
-      _writeGeocode('describe_$key', {
+      _writeGeocode('describe_v2_$key', {
         'label': result.label,
         'ward': result.ward,
         'municipality': result.municipality,
@@ -341,57 +351,167 @@ class LocationService {
     }
   }
 
-  /// Joins the most specific address parts into one short line.
-  static String? _addressLabel(Placemark mark) {
+  /// Joins the most specific address parts into one short, readable line.
+  ///
+  /// Strips Google Plus Codes (e.g. `P88F+VHW`), postal codes, and `Nepal`,
+  /// keeps `Bagmati Province`, and shortens `Kathmandu` to `KMC`.
+  static String? addressLabelFromPlacemark(Placemark mark) {
     final parts = <String>[];
-    for (final part in [
+    final seenLower = <String>{};
+
+    for (final raw in [
       mark.name,
-      mark.street,
       mark.thoroughfare,
       mark.subLocality,
+      mark.street,
       mark.locality,
+      mark.administrativeArea,
     ]) {
-      final value = part?.trim();
-      if (value == null || value.isEmpty) continue;
-      if (!parts.contains(value)) parts.add(value);
+      if (raw == null || raw.trim().isEmpty) continue;
+      for (final segment in raw.split(',')) {
+        var cleaned = segment.trim();
+        if (cleaned.isEmpty) continue;
+        if (_plusCodePattern.hasMatch(cleaned)) continue;
+
+        cleaned = cleaned
+            .replaceAll(_postalCodePattern, '')
+            .replaceAll(RegExp(r'\s{2,}'), ' ')
+            .trim();
+        if (cleaned.isEmpty) continue;
+
+        final lower = cleaned.toLowerCase();
+        if (lower == 'nepal') continue;
+
+        if (lower == 'kathmandu' || lower == 'kathmandu metropolitan city') {
+          cleaned = 'KMC';
+        }
+
+        if (seenLower.add(cleaned.toLowerCase())) {
+          parts.add(cleaned);
+        }
+      }
     }
+
     if (parts.isEmpty) return null;
     return parts.take(3).join(', ');
   }
 
-  /// Returns up to [limit] closest recognized local landmarks or street names
-  /// near ([latitude], [longitude]) for US-18.
+  /// Returns up to [limit] nearest named buildings or landmarks (e.g. hospital,
+  /// school, plaza) near ([latitude], [longitude]).
+  ///
+  /// Returns an empty list if no named buildings are found nearby or on
+  /// network/timeout errors.
   Future<List<String>> nearbyLandmarks(
     double latitude,
     double longitude, {
-    int limit = 3,
+    int limit = 2,
   }) async {
+    final key = '${_geocodeKey(latitude, longitude)}:$limit';
+    final cached = _landmarkCache[key];
+    if (cached != null) return cached;
+
     try {
-      final placemarks = await Geocoding().placemarkFromCoordinates(
-        latitude,
-        longitude,
+      final query =
+          '[out:json][timeout:5];('
+          'nwr(around:250,$latitude,$longitude)["name"]["amenity"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["healthcare"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["building"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["shop"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["tourism"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["office"];'
+          'nwr(around:250,$latitude,$longitude)["name"]["historic"];'
+          ');out center 30;';
+      final response = await http
+          .post(
+            Uri.parse(_overpassEndpoint),
+            headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {'data': query},
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode != 200) return const [];
+      final buildings = parseOverpassNearbyBuildings(
+        response.body,
+        latitude: latitude,
+        longitude: longitude,
+        limit: limit,
       );
-      final suggestions = <String>[];
-      for (final mark in placemarks) {
-        for (final candidate in [
-          mark.street,
-          mark.thoroughfare,
-          mark.name,
-          mark.subLocality,
-          mark.locality,
-        ]) {
-          final value = candidate?.trim();
-          if (value == null || value.isEmpty) continue;
-          if (!suggestions.contains(value)) {
-            suggestions.add(value);
-            if (suggestions.length >= limit) return suggestions;
-          }
-        }
-      }
-      return suggestions;
+      _landmarkCache[key] = buildings;
+      return buildings;
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Parses an Overpass JSON response into up to [limit] closest unique
+  /// building/landmark names near ([latitude], [longitude]).
+  static List<String> parseOverpassNearbyBuildings(
+    String rawJson, {
+    required double latitude,
+    required double longitude,
+    int limit = 2,
+  }) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map) return const [];
+    final elements = decoded['elements'];
+    if (elements is! List) return const [];
+
+    final candidates = <({String name, double distanceMeters})>[];
+    for (final entry in elements) {
+      if (entry is! Map) continue;
+      final tags = entry['tags'];
+      if (tags is! Map) continue;
+      final rawName = tags['name'] ?? tags['name:en'];
+      if (rawName is! String) continue;
+      final name = rawName.trim();
+      if (name.isEmpty || _plusCodePattern.hasMatch(name)) continue;
+
+      final center = entry['center'];
+      final lat = switch (entry['lat'] ?? (center is Map ? center['lat'] : null)) {
+        final num value => value.toDouble(),
+        _ => null,
+      };
+      final lon = switch (entry['lon'] ?? (center is Map ? center['lon'] : null)) {
+        final num value => value.toDouble(),
+        _ => null,
+      };
+      if (lat == null || lon == null) continue;
+
+      candidates.add((
+        name: name,
+        distanceMeters: _approxDistanceMeters(latitude, longitude, lat, lon),
+      ));
+    }
+
+    candidates.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in candidates) {
+      if (seen.add(item.name.toLowerCase())) {
+        result.add(item.name);
+        if (result.length >= limit) break;
+      }
+    }
+    return result;
+  }
+
+  static double _approxDistanceMeters(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const earthRadius = 6371000.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLon = (lon2 - lon1) * math.pi / 180.0;
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return earthRadius * c;
   }
 
   /// Last fix the device already has, without prompting for permission. Used to
