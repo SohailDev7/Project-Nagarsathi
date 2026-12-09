@@ -72,6 +72,7 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   IssueCategory? _category;
   List<ReportMedia> _media = const [];
+  List<String> _quickTags = const [];
   int _step = 0;
   int? _ward;
   String? _municipality;
@@ -108,6 +109,16 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   IssueCategory? get category => _category;
   List<ReportMedia> get media => _media;
+  List<String> get quickTags => List.unmodifiable(_quickTags);
+  bool get canAddQuickTag => _quickTags.length < ReportDraft.maxQuickTags;
+
+  ReportPriority get priority =>
+      _quickTags.any(
+        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+      )
+      ? ReportPriority.high
+      : ReportPriority.medium;
+
   int get step => _step;
 
   /// Ward the wizard was opened with, kept for the success panel.
@@ -192,7 +203,8 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool get hasContent =>
       _category != null ||
       description.text.trim().isNotEmpty ||
-      _media.isNotEmpty;
+      _media.isNotEmpty ||
+      _quickTags.isNotEmpty;
 
   /// Throws away everything entered and leaves the wizard empty, then drops
   /// the stored draft so nothing survives the cancelled form.
@@ -200,6 +212,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _category = null;
     description.clear();
     _media = const [];
+    _quickTags = const [];
     _step = 0;
     _ward = ward;
     _municipality = municipality;
@@ -236,6 +249,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       _category = draft.category ?? initialCategory;
       description.text = draft.description;
       _media = List<ReportMedia>.of(draft.media);
+      _quickTags = List<String>.of(draft.quickTags);
       _ward = draft.ward ?? ward;
       _municipality = draft.municipality ?? municipality;
       _addressLabel = draft.locationLabel;
@@ -280,6 +294,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     category: _category,
     description: description.text,
     media: List<ReportMedia>.of(_media),
+    quickTags: List<String>.of(_quickTags),
     ward: _ward ?? ward,
     municipality: _municipality ?? municipality,
     latitude: _latitude,
@@ -292,6 +307,29 @@ class ReportIssueViewModel extends ChangeNotifier {
   void _onDescriptionChanged() {
     if (_disposed) return;
     notifyListeners();
+  }
+
+  /// Toggles a preset quick tag (US-23), enforcing [ReportDraft.maxQuickTags].
+  ///
+  /// Returns `true` if the tag was added or removed, or `false` if the maximum
+  /// number of tags is already selected.
+  bool toggleQuickTag(String tag) {
+    final normalized = tag.trim();
+    if (normalized.isEmpty) return false;
+    final next = List<String>.of(_quickTags);
+    if (next.contains(normalized)) {
+      next.remove(normalized);
+      _quickTags = next;
+      notifyListeners();
+      return true;
+    }
+    if (next.length >= ReportDraft.maxQuickTags) {
+      return false;
+    }
+    next.add(normalized);
+    _quickTags = next;
+    notifyListeners();
+    return true;
   }
 
   void selectCategory(IssueCategory category) {
