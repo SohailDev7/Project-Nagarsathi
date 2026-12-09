@@ -436,6 +436,10 @@ abstract class AppStrings {
   String get reportVideoBadge;
   String get reportMediaFailed;
   String reportMediaCounter(int photos, int maxPhotos, int videos);
+  String get reportQuickTagsTitle;
+  String get reportQuickTagsHint;
+  String get reportQuickTagsLimit;
+  String get reportQuickTagsUrgentNotice;
   String get reportVoiceNoteTitle;
   String get reportVoiceNoteHint;
   String get reportVoiceNoteTapStop;
@@ -1430,6 +1434,16 @@ class EnglishStrings extends AppStrings {
   String get reportVideoBadge => 'VIDEO';
   @override
   String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String get reportQuickTagsTitle => 'Quick tags (optional)';
+  @override
+  String get reportQuickTagsHint =>
+      'Pick up to 2 tags. Urgent Hazard flags this report as High priority.';
+  @override
+  String get reportQuickTagsLimit => 'You can select up to 2 quick tags.';
+  @override
+  String get reportQuickTagsUrgentNotice =>
+      'Flagged as High priority for ward triage';
   @override
   String get reportVoiceNoteTitle => 'Add a voice note';
   @override
@@ -3050,6 +3064,16 @@ class NepaliStrings extends AppStrings {
   String get reportVideoBadge => 'भिडियो';
   @override
   String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get reportQuickTagsTitle => 'द्रुत ट्यागहरू (ऐच्छिक)';
+  @override
+  String get reportQuickTagsHint =>
+      'अधिकतम २ ट्याग छान्नुहोस्। Urgent Hazard ले उच्च प्राथमिकता जनाउँछ।';
+  @override
+  String get reportQuickTagsLimit => 'अधिकतम २ द्रुत ट्याग मात्र छान्न सकिन्छ।';
+  @override
+  String get reportQuickTagsUrgentNotice =>
+      'वडा छनोटका लागि उच्च प्राथमिकतामा चिन्हित';
   @override
   String get reportVoiceNoteTitle => 'आवाज टिप्पणी थप्नुहोस्';
   @override
