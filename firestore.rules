@@ -181,6 +181,20 @@ service cloud.firestore {
         allow delete: if request.auth != null
           && resource.data.authorId == request.auth.uid;
       }
+
+      // Status milestones are readable by the report's owner only.
+      // The parent document is read again here because a subcollection
+      // rule cannot use the parent's `resource`. Writes are always
+      // refused: milestones come from the trusted back end. Staff read
+      // access is intentionally not granted yet.
+      match /timeline/{milestoneId} {
+        allow read: if request.auth != null && (
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
+        );
+        allow write: if false;
+      }
     }
 
     match /comments/{commentId} {

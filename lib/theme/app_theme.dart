@@ -74,6 +74,7 @@ class NsColors extends ThemeExtension<NsColors> {
     required this.primaryStrong,
     required this.errorBorder,
     required this.mint,
+    required this.progressOrange,
   });
 
   final Color background;
@@ -118,6 +119,9 @@ class NsColors extends ThemeExtension<NsColors> {
 
   final Color mint;
 
+  /// Status colour for a report that is in progress.
+  final Color progressOrange;
+
   static const light = NsColors(
     background: Color(0xFFF8F0DE),
     staffBackground: Color(0xFFEEF6E2),
@@ -136,6 +140,7 @@ class NsColors extends ThemeExtension<NsColors> {
     primaryStrong: Color(0xFF2D7A00),
     errorBorder: Color(0xFFC0392B),
     mint: Color(0xFFE9F7D2),
+    progressOrange: Color(0xFFE8730C),
   );
 
   static const dark = NsColors(
@@ -159,6 +164,7 @@ class NsColors extends ThemeExtension<NsColors> {
     primaryStrong: Color(0xFF4E9B2E),
     errorBorder: Color(0xFFE6A9A3),
     mint: Color(0xFF1E2B25),
+    progressOrange: Color(0xFFFFA94D),
   );
 
   /// The tokens for the nearest enclosing theme, falling back to light.
@@ -185,6 +191,7 @@ class NsColors extends ThemeExtension<NsColors> {
     Color? primaryStrong,
     Color? errorBorder,
     Color? mint,
+    Color? progressOrange,
   }) {
     return NsColors(
       background: background ?? this.background,
@@ -204,6 +211,7 @@ class NsColors extends ThemeExtension<NsColors> {
       primaryStrong: primaryStrong ?? this.primaryStrong,
       errorBorder: errorBorder ?? this.errorBorder,
       mint: mint ?? this.mint,
+      progressOrange: progressOrange ?? this.progressOrange,
     );
   }
 
@@ -228,6 +236,11 @@ class NsColors extends ThemeExtension<NsColors> {
       primaryStrong: Color.lerp(primaryStrong, other.primaryStrong, t)!,
       errorBorder: Color.lerp(errorBorder, other.errorBorder, t)!,
       mint: Color.lerp(mint, other.mint, t)!,
+      progressOrange: Color.lerp(
+        progressOrange,
+        other.progressOrange,
+        t,
+      )!,
     );
   }
 }
