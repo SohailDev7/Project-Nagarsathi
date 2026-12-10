@@ -291,6 +291,19 @@ List<double>? _interiorPoint(List<List<List<double>>> polygon) {
   return null;
 }
 
+/// A point that lies inside [polygons], suitable for placing a ward label.
+///
+/// Tries each polygon in turn, using the same centroid-then-grid strategy as
+/// the overlap checks so concave or donut-shaped wards still get a label that
+/// sits on land rather than in a hole.
+List<double>? interiorPointOfPolygons(List<List<List<List<double>>>> polygons) {
+  for (final polygon in polygons) {
+    final point = _interiorPoint(polygon);
+    if (point != null) return point;
+  }
+  return null;
+}
+
 bool _ringsCrossProperly(List<List<double>> a, List<List<double>> b) {
   final pointsA = _sample(a);
   final pointsB = _sample(b);

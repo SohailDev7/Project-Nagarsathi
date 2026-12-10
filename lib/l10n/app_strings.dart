@@ -316,6 +316,9 @@ abstract class AppStrings {
   /// Label for the single top pill shown when the saved ward and the ward the
   /// phone stands in are the same ward.
   String get mapWardSameHere;
+
+  /// Top-pill label when the phone is standing in its saved ("home") ward.
+  String get mapYouAreHome;
   String get mapFindingYou;
   String get mapNoWardHere;
   String get mapWardUnknown;
@@ -334,6 +337,9 @@ abstract class AppStrings {
   String get mapLegend;
   String get mapLegendMine;
   String get mapLegendHere;
+  String get mapLegendHomeSame;
+  String get mapLegendOtherWards;
+  String get mapLegendDensity;
   String get mapNearby;
   String get mapNearbyEmpty;
   String mapAway(String distance);
@@ -1265,6 +1271,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapWardSameHere => 'My ward · here';
   @override
+  String get mapYouAreHome => 'You are home';
+  @override
   String get mapFindingYou => 'Finding you…';
   @override
   String get mapNoWardHere => 'No ward here';
@@ -1296,7 +1304,13 @@ class EnglishStrings extends AppStrings {
   @override
   String get mapLegendMine => 'My ward';
   @override
-  String get mapLegendHere => 'Ward you are in';
+  String get mapLegendHere => 'Current ward';
+  @override
+  String get mapLegendHomeSame => 'Home + current ward';
+  @override
+  String get mapLegendOtherWards => 'Other wards (dashed)';
+  @override
+  String get mapLegendDensity => 'Report density';
   @override
   String get mapNearby => 'NEARBY REPORTS';
   @override
@@ -1532,6 +1546,7 @@ class EnglishStrings extends AppStrings {
     final rest = (seconds % 60).toString().padLeft(2, '0');
     return '$minutes:$rest';
   }
+
   @override
   String reportMediaCounter(int photos, int maxPhotos, int videos) =>
       '$photos/$maxPhotos photos${videos > 0 ? ' · $videos video' : ''}';
@@ -2918,6 +2933,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapWardSameHere => 'मेरो वडा · यहीँ';
   @override
+  String get mapYouAreHome => 'तपाईं आफ्नै वडामा हुनुहुन्छ';
+  @override
   String get mapFindingYou => 'तपाईंको स्थान खोजिँदै…';
   @override
   String get mapNoWardHere => 'वडा भेटिएन';
@@ -2949,7 +2966,13 @@ class NepaliStrings extends AppStrings {
   @override
   String get mapLegendMine => 'मेरो वडा';
   @override
-  String get mapLegendHere => 'तपाईं हुनुभएको वडा';
+  String get mapLegendHere => 'हालको वडा';
+  @override
+  String get mapLegendHomeSame => 'घर + हालको वडा';
+  @override
+  String get mapLegendOtherWards => 'अन्य वडाहरू (ड्यास)';
+  @override
+  String get mapLegendDensity => 'रिपोर्ट घनत्व';
   @override
   String get mapNearby => 'नजिकका रिपोर्ट';
   @override
@@ -3064,8 +3087,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportSmartCaptureScanPhoto => 'मैले थपेको फोटो पढ्नुहोस्';
   @override
-  String get reportSmartCaptureOverride =>
-      'मिलेन? अर्को वर्ग छान्नुहोस्।';
+  String get reportSmartCaptureOverride => 'मिलेन? अर्को वर्ग छान्नुहोस्।';
   @override
   String get reportSmartCaptureUnclear =>
       'यो फोटो पढ्न सकिएन। वर्ग आफैं छान्नुहोस्।';
@@ -3154,7 +3176,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportVoiceNoteRetry => 'फेरि लेख्ने प्रयास गर्नुहोस्';
   @override
-  String get reportVoiceNoteLimit => 'एक रिपोर्टमा एउटा मात्र आवाज टिप्पणी हुन्छ।';
+  String get reportVoiceNoteLimit =>
+      'एक रिपोर्टमा एउटा मात्र आवाज टिप्पणी हुन्छ।';
   @override
   String get reportVoiceNotePermission =>
       'आवाज टिप्पणी रेकर्ड गर्न माइक्रोफोन अनुमति चाहिन्छ।';
@@ -3162,8 +3185,7 @@ class NepaliStrings extends AppStrings {
   String get reportVoiceNoteRecordFailed =>
       'रेकर्डिङ सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।';
   @override
-  String get reportVoiceNoteTranscriptFailed =>
-      'आवाज जोडियो, तर लेख्न सकिएन।';
+  String get reportVoiceNoteTranscriptFailed => 'आवाज जोडियो, तर लेख्न सकिएन।';
   @override
   String get reportVoiceNoteUnavailable =>
       'यो बिल्डमा स्वतः लेख्ने सुविधा छैन, आवाज मात्र जोडिनेछ।';
@@ -3179,14 +3201,14 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportVoiceNoteTranscriptReady => 'तपाईंको विवरणमा लेखियो';
   @override
-  String get reportVoiceNoteDeleted =>
-      'आवाज टिप्पणी र यसको पाठ हटाइयो।';
+  String get reportVoiceNoteDeleted => 'आवाज टिप्पणी र यसको पाठ हटाइयो।';
   @override
   String reportVoiceNoteDuration(int seconds) {
     final minutes = seconds ~/ 60;
     final rest = (seconds % 60).toString().padLeft(2, '0');
     return '$minutes:$rest';
   }
+
   @override
   String reportMediaCounter(int photos, int maxPhotos, int videos) =>
       '$photos/$maxPhotos फोटो${videos > 0 ? ' · $videos भिडियो' : ''}';

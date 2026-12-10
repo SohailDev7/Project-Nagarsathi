@@ -153,13 +153,14 @@ class MapViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The citizen's own reports that carry coordinates.
+  /// The citizen's own reports that carry coordinates and have not been
+  /// withdrawn.
   Future<void> loadReports() async {
     final reports = await _reportService.myReports(limit: reportLimit);
     if (_disposed) return;
     _reports = [
       for (final report in reports)
-        if (report.hasLocation) report,
+        if (report.hasLocation && !report.isCancelled) report,
     ];
     _recountWards();
     notifyListeners();
@@ -174,7 +175,7 @@ class MapViewModel extends ChangeNotifier {
     if (_disposed) return;
     _communityReports = [
       for (final report in reports)
-        if (report.hasLocation) report,
+        if (report.hasLocation && !report.isCancelled) report,
     ];
     _recountWards();
     notifyListeners();
@@ -271,8 +272,15 @@ class MapViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The citizen's own pins, narrowed by the filters.
-  List<SubmittedReport> get pinReports => _visible(_reports);
+  /// The pins the map draws once the citizen zooms in: the same community
+  /// reports that feed the heat, so every visible hotspot opens into exact
+  /// report pins. Falls back to the citizen's own reports when the community
+  /// query came back empty, so the map still means something when signed out.
+  ///
+  /// Withdrawn reports are filtered out here as well as in the service, so a
+  /// pending refresh can never put one back on the map.
+  List<SubmittedReport> get pinReports =>
+      _visible(_communityReports.isEmpty ? _reports : _communityReports);
 
   /// The community heat, narrowed by the filters. Falls back to the citizen's
   /// own reports when the community query came back empty, so the heat still
@@ -393,6 +401,7 @@ class MapViewModel extends ChangeNotifier {
     if (zone == null) return 0;
     var count = 0;
     for (final report in _reports) {
+      if (report.isCancelled) continue;
       if (zone.contains(report.latitude!, report.longitude!)) count++;
     }
     return count;
@@ -405,19 +414,23 @@ class MapViewModel extends ChangeNotifier {
     return null;
   }
 
-  /// Applies the window, the categories and the status groups.
+  /// Applies the window, the categories and the status groups. Withdrawn
+  /// reports are never drawn, even if an older cached list still holds one.
   List<SubmittedReport> _visible(List<SubmittedReport> source) {
-    if (!filtersActive) return List.unmodifiable(source);
     final cutoff = _window.span == null
         ? null
         : DateTime.now().subtract(_window.span!);
     return [
       for (final report in source)
-        if ((_categoryKeys.isEmpty ||
-                _categoryKeys.contains(report.category.key)) &&
-            (_statusGroups.isEmpty ||
-                _statusGroups.contains(_statusGroupOf(report.status))) &&
-            (cutoff == null || !report.createdAt.isBefore(cutoff)))
+        if (!report.isCancelled &&
+            (!filtersActive ||
+                ((_categoryKeys.isEmpty ||
+                        _categoryKeys.contains(report.category.key)) &&
+                    (_statusGroups.isEmpty ||
+                        _statusGroups.contains(
+                          _statusGroupOf(report.status),
+                        )) &&
+                    (cutoff == null || !report.createdAt.isBefore(cutoff)))))
           report,
     ];
   }

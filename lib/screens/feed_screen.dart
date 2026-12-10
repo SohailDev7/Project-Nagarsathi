@@ -277,6 +277,7 @@ class _FeedViewState extends State<_FeedView> {
   }
 
   Future<void> _toggleLike(FeedViewModel vm, SubmittedReport report) async {
+    HapticFeedback.selectionClick();
     final status = await vm.toggleLike(report);
     if (!mounted) return;
     if (status == FeedActionStatus.signedOut) {
@@ -505,7 +506,7 @@ class _FeedViewState extends State<_FeedView> {
                             physics: const BouncingScrollPhysics(
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
-                            padding: const EdgeInsets.only(bottom: 28),
+                            padding: const EdgeInsets.only(top: 4, bottom: 28),
                             children: [
                               if (vm.loading)
                                 const Padding(
@@ -552,50 +553,34 @@ class _FeedViewState extends State<_FeedView> {
                                   ),
                                 )
                               else
-                                for (var i = 0; i < filtered.length; i++) ...[
-                                  if (i > 0)
-                                    Divider(
-                                      height: 1,
-                                      thickness: 1,
-                                      color: NsColors.of(context).hairline,
-                                    ),
+                                for (final report in filtered)
                                   _InstagramPostCard(
-                                    report: filtered[i],
-                                    isMine: vm.isMine(filtered[i]),
-                                    liveProfile: vm.isMine(filtered[i])
+                                    report: report,
+                                    isMine: vm.isMine(report),
+                                    liveProfile: vm.isMine(report)
                                         ? profile
                                         : null,
                                     onTap: () =>
-                                        _openDetail(vm, filtered[i], profile),
-                                    onOpenPhoto: (index) => _openLightbox(
-                                      filtered[i].photoUrls,
-                                      index,
-                                    ),
-                                    onMore: () => _openReportMenu(
-                                      vm,
-                                      filtered[i],
-                                      profile,
-                                    ),
+                                        _openDetail(vm, report, profile),
+                                    onOpenPhoto: (index) =>
+                                        _openLightbox(report.photoUrls, index),
+                                    onMore: () =>
+                                        _openReportMenu(vm, report, profile),
                                     distanceLabel: _distanceLabel(
                                       vm,
-                                      filtered[i],
+                                      report,
                                       strings,
                                     ),
-                                    liked: filtered[i].isLikedBy(
-                                      vm.currentUserId,
-                                    ),
-                                    likeCount: filtered[i].likeCount,
+                                    liked: report.isLikedBy(vm.currentUserId),
+                                    likeCount: report.likeCount,
                                     commentCount: vm
-                                        .previewFor(filtered[i].id)
+                                        .previewFor(report.id)
                                         .count,
-                                    commentPreview: vm.previewFor(
-                                      filtered[i].id,
-                                    ),
-                                    onLike: () => _toggleLike(vm, filtered[i]),
+                                    commentPreview: vm.previewFor(report.id),
+                                    onLike: () => _toggleLike(vm, report),
                                     onComment: () =>
-                                        _openComments(vm, filtered[i], profile),
+                                        _openComments(vm, report, profile),
                                   ),
-                                ],
                               if (vm.loadingMore)
                                 const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 16),
@@ -659,66 +644,81 @@ class FeedFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final wardLabel = wardNumber == null
         ? strings.feedFilterMyWard
         : '${strings.feedFilterMyWard} $wardNumber';
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-      decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: 0.94),
-        border: Border(bottom: BorderSide(color: tokens.hairline)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _AreaSegmentedControl(
-                  selected: selected,
-                  onSelected: onSelect,
-                ),
-              ),
-              if (hasActiveFilters) ...[
-                const SizedBox(width: 8),
-                _ClearFilterButton(onTap: onClear),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                if (showMyWard) ...[
-                  _FilterPill(
-                    icon: Icons.home_rounded,
-                    label: wardLabel,
-                    active: myWardOnly,
-                    onTap: onToggleMyWard,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        decoration: BoxDecoration(
+          color: tokens.surface.withValues(alpha: isDark ? 0.82 : 0.9),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: tokens.hairline),
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: tokens.shadow.withValues(alpha: 0.16),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
                   ),
-                  const SizedBox(width: 8),
                 ],
-                _FilterPill(
-                  icon: Icons.near_me_rounded,
-                  label: strings.feedNearMe,
-                  active: nearMe,
-                  onTap: onToggleNearMe,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _AreaSegmentedControl(
+                    selected: selected,
+                    onSelected: onSelect,
+                  ),
                 ),
-                const SizedBox(width: 8),
-                _FilterPill(
-                  icon: category?.icon ?? Icons.grid_view_rounded,
-                  label: category?.label(strings) ?? strings.feedCategoryFilter,
-                  active: category != null,
-                  trailing: Icons.expand_more_rounded,
-                  onTap: onOpenCategories,
-                ),
+                if (hasActiveFilters) ...[
+                  const SizedBox(width: 8),
+                  _ClearFilterButton(onTap: onClear),
+                ],
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  if (showMyWard) ...[
+                    _FilterPill(
+                      icon: Icons.home_rounded,
+                      label: wardLabel,
+                      active: myWardOnly,
+                      onTap: onToggleMyWard,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _FilterPill(
+                    icon: Icons.near_me_rounded,
+                    label: strings.feedNearMe,
+                    active: nearMe,
+                    onTap: onToggleNearMe,
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterPill(
+                    icon: category?.icon ?? Icons.grid_view_rounded,
+                    label:
+                        category?.label(strings) ?? strings.feedCategoryFilter,
+                    active: category != null,
+                    trailing: Icons.expand_more_rounded,
+                    onTap: onOpenCategories,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -748,11 +748,11 @@ class _AreaSegmentedControl extends StatelessWidget {
     final baseStyle = DefaultTextStyle.of(context).style;
 
     return Container(
-      height: 42,
+      height: 38,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: tokens.hairline),
       ),
       child: LayoutBuilder(
@@ -875,8 +875,8 @@ class _FilterPill extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 38),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            constraints: const BoxConstraints(minHeight: 34),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: active
                   ? AppColors.primary.withValues(alpha: 0.14)
@@ -936,8 +936,8 @@ class _ClearFilterButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
           child: SizedBox(
-            width: 42,
-            height: 42,
+            width: 38,
+            height: 38,
             child: Icon(
               Icons.filter_alt_off_rounded,
               size: 18,
@@ -971,54 +971,64 @@ class _CollapsedFilterBar extends StatelessWidget {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: 0.94),
-        border: Border(bottom: BorderSide(color: tokens.hairline)),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onExpand,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
-            child: Row(
-              children: [
-                Icon(Icons.tune_rounded, size: 18, color: tokens.accentText),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: tokens.heading,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.surface.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tokens.hairline),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onExpand,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+              child: Row(
+                children: [
+                  Icon(Icons.tune_rounded, size: 18, color: tokens.accentText),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.heading,
+                      ),
                     ),
                   ),
-                ),
-                if (activeCount > 0) ...[
-                  NsChip(
-                    label: '$activeCount',
-                    compact: true,
-                    tone: NsChipTone.green,
+                  if (activeCount > 0) ...[
+                    NsChip(
+                      label: '$activeCount',
+                      compact: true,
+                      tone: NsChipTone.green,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (hasFilters)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: strings.feedClearFilters,
+                      onPressed: onClear,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: 20,
+                    color: tokens.muted,
                   ),
-                  const SizedBox(width: 4),
                 ],
-                if (hasFilters)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: strings.feedClearFilters,
-                    onPressed: onClear,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: tokens.muted,
-                    ),
-                  ),
-                Icon(Icons.expand_more_rounded, size: 20, color: tokens.muted),
-              ],
+              ),
             ),
           ),
         ),
@@ -1047,7 +1057,7 @@ class _FeedUtilityBar extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+      padding: const EdgeInsets.fromLTRB(14, 5, 10, 7),
       child: Row(
         children: [
           const NsLogo(size: 28, depth: 0),
@@ -1061,7 +1071,7 @@ class _FeedUtilityBar extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: 18,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.5,
                       color: tokens.heading,
@@ -1087,6 +1097,7 @@ class _FeedUtilityBar extends StatelessWidget {
             active: searchOpen,
             onTap: onToggleSearch,
           ),
+          const SizedBox(width: 2),
           _UtilityIconButton(
             icon: Icons.tune_rounded,
             tooltip: strings.feedFilters,
@@ -1116,18 +1127,23 @@ class _UtilityIconButton extends StatelessWidget {
     final tokens = NsColors.of(context);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: active ? tokens.mint : Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: 42,
-            height: 42,
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: active ? tokens.mint : tokens.surface.withValues(alpha: 0.72),
+          shape: BoxShape.circle,
+          border: Border.all(color: tokens.hairline),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
             child: Icon(
               icon,
-              size: 20,
+              size: 19,
               color: active ? tokens.accentText : tokens.heading,
             ),
           ),
@@ -1398,11 +1414,13 @@ class _FeedMediaCarousel extends StatefulWidget {
     required this.photoUrls,
     required this.fallbackIcon,
     required this.onTapPhoto,
+    this.onDoubleTap,
   });
 
   final List<String> photoUrls;
   final IconData fallbackIcon;
   final ValueChanged<int> onTapPhoto;
+  final VoidCallback? onDoubleTap;
 
   @override
   State<_FeedMediaCarousel> createState() => _FeedMediaCarouselState();
@@ -1440,7 +1458,12 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
 
   void _clearSubscriptions() {
     for (final (stream, listener) in _subscriptions) {
-      stream.removeListener(listener);
+      // A failed load can dispose the stream before the widget unmounts.
+      try {
+        stream.removeListener(listener);
+      } catch (_) {
+        // Nothing to detach from a stream that is already gone.
+      }
     }
     _subscriptions.clear();
   }
@@ -1494,6 +1517,7 @@ class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
                   onPageChanged: (index) => setState(() => _photoIndex = index),
                   itemBuilder: (_, index) => GestureDetector(
                     onTap: () => widget.onTapPhoto(index),
+                    onDoubleTap: widget.onDoubleTap,
                     child: Image.network(
                       widget.photoUrls[index],
                       fit: BoxFit.contain,
@@ -1616,11 +1640,29 @@ class _InstagramPostCard extends StatefulWidget {
 
 class _InstagramPostCardState extends State<_InstagramPostCard> {
   bool _expanded = false;
+  bool _bursting = false;
+  int _burstKey = 0;
+
+  /// Instagram's gesture: a double tap likes the post (never unlikes it) and
+  /// answers with a heart over the photo.
+  void _handleDoubleTap() {
+    HapticFeedback.mediumImpact();
+    if (!widget.liked) widget.onLike();
+    setState(() {
+      _bursting = true;
+      _burstKey++;
+    });
+  }
+
+  void _handleBurstEnd() {
+    if (mounted && _bursting) setState(() => _bursting = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final report = widget.report;
     final author = _resolveAuthor(
       report,
@@ -1634,47 +1676,341 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
     );
     final place = report.locationLabel ?? report.coordinates;
     final showMenu = widget.isMine && report.canEditOrWithdraw;
+    final radius = BorderRadius.circular(22);
 
-    return Container(
+    final media = report.photoUrls.isNotEmpty
+        ? Stack(
+            children: [
+              _FeedMediaCarousel(
+                photoUrls: report.photoUrls,
+                fallbackIcon: report.category.icon,
+                onTapPhoto: widget.onOpenPhoto,
+                onDoubleTap: _handleDoubleTap,
+              ),
+              Positioned(
+                left: 10,
+                bottom: 10,
+                child: _MediaChip(
+                  icon: report.category.icon,
+                  label: report.category.label(strings),
+                ),
+              ),
+            ],
+          )
+        : _CategoryHero(report: report, onTap: widget.onTap);
+
+    return Padding(
       key: Key('feed-report-${report.id}'),
-      color: tokens.surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Condensed author row: avatar + name + status, place/time below.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: tokens.shadow.withValues(alpha: 0.22),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            color: tokens.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _AuthorAvatarRing(author: author, size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
+                // Condensed author row: avatar + name + status, place/time below.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              author.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w900,
-                                color: tokens.heading,
+                      _AuthorAvatarRing(author: author, size: 40),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    author.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -0.2,
+                                      color: tokens.heading,
+                                    ),
+                                  ),
+                                ),
+                                if (author.handle != null &&
+                                    author.handle != author.displayName) ...[
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      author.handle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (widget.isMine) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.mint,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      strings.feedYou,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.accentText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                if (place.isNotEmpty) ...[
+                                  Icon(
+                                    Icons.place_outlined,
+                                    size: 11.5,
+                                    color: tokens.accentText,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Flexible(
+                                    child: Text(
+                                      place,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.muted,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '  ·  ',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: tokens.muted,
+                                    ),
+                                  ),
+                                ],
+                                if (widget.distanceLabel != null) ...[
+                                  Text(
+                                    widget.distanceLabel!,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: tokens.accentText,
+                                    ),
+                                  ),
+                                  Text(
+                                    '  ·  ',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: tokens.muted,
+                                    ),
+                                  ),
+                                ],
+                                Text(
+                                  _relativeTime(
+                                    report.createdAt,
+                                    strings,
+                                  ).toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    letterSpacing: 0.3,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      NsChip(
+                        label: statusLabel,
+                        tone: statusTone,
+                        compact: true,
+                      ),
+                      if (showMenu)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: strings.feedFilters,
+                          onPressed: widget.onMore,
+                          icon: Icon(
+                            Icons.more_horiz_rounded,
+                            size: 20,
+                            color: tokens.muted,
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 6),
+                    ],
+                  ),
+                ),
+
+                // Inset media card with the category floating over the photo. A
+                // double tap anywhere on it likes the report, like Instagram.
+                Padding(
+                  key: Key('feed-media-${report.id}'),
+                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        media,
+                        if (_bursting)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Center(
+                                child: _HeartBurst(
+                                  key: ValueKey(_burstKey),
+                                  onEnd: _handleBurstEnd,
+                                ),
                               ),
                             ),
                           ),
-                          if (author.handle != null &&
-                              author.handle != author.displayName) ...[
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                author.handle!,
-                                maxLines: 1,
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Icon actions with counts. Share was removed from the product.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
+                  child: Row(
+                    children: [
+                      _PostAction(
+                        icon: widget.liked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        color: widget.liked ? const Color(0xFFE53935) : null,
+                        count: widget.likeCount,
+                        tooltip: widget.liked
+                            ? strings.feedUnlike
+                            : strings.feedLike,
+                        scaleWhenActive: widget.liked,
+                        onTap: widget.onLike,
+                      ),
+                      _PostAction(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        count: widget.commentCount,
+                        tooltip: strings.feedComments,
+                        onTap: widget.onComment,
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Inline caption + two most recent comments.
+                GestureDetector(
+                  onTap: () {
+                    if (report.description.length > 110) {
+                      setState(() => _expanded = !_expanded);
+                    } else {
+                      widget.onTap();
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${author.captionName}  ',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: tokens.heading,
+                                ),
+                              ),
+                              TextSpan(
+                                text: report.description,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.42,
+                                  fontWeight: FontWeight.w500,
+                                  color: tokens.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                          maxLines: _expanded ? null : 3,
+                          overflow: _expanded ? null : TextOverflow.ellipsis,
+                        ),
+                        if (widget.commentPreview.latest.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          for (final c in widget.commentPreview.latest.take(2))
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text:
+                                          '${c.captionName(strings.feedCitizen)}  ',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: tokens.heading,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: c.body,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.35,
+                                        fontWeight: FontWeight.w500,
+                                        color: tokens.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        if (widget.commentCount >
+                            widget.commentPreview.latest.length)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: GestureDetector(
+                              onTap: widget.onComment,
+                              child: Text(
+                                strings.feedViewAllComments(
+                                  widget.commentCount,
+                                ),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -1682,252 +2018,80 @@ class _InstagramPostCardState extends State<_InstagramPostCard> {
                                 ),
                               ),
                             ),
-                          ],
-                          if (widget.isMine) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: tokens.mint,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                strings.feedYou,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: tokens.accentText,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          if (place.isNotEmpty) ...[
-                            Icon(
-                              Icons.place_outlined,
-                              size: 11.5,
-                              color: tokens.accentText,
-                            ),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: Text(
-                                place,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.muted,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '  ·  ',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: tokens.muted,
-                              ),
-                            ),
-                          ],
-                          if (widget.distanceLabel != null) ...[
-                            Text(
-                              widget.distanceLabel!,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: tokens.accentText,
-                              ),
-                            ),
-                            Text(
-                              '  ·  ',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: tokens.muted,
-                              ),
-                            ),
-                          ],
-                          Text(
-                            _relativeTime(
-                              report.createdAt,
-                              strings,
-                            ).toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 10,
-                              letterSpacing: 0.3,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.muted,
-                            ),
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                NsChip(label: statusLabel, tone: statusTone, compact: true),
-                if (showMenu)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: strings.feedFilters,
-                    onPressed: widget.onMore,
-                    icon: Icon(
-                      Icons.more_horiz_rounded,
-                      size: 20,
-                      color: tokens.muted,
-                    ),
-                  )
-                else
-                  const SizedBox(width: 6),
-              ],
-            ),
-          ),
-
-          // Full-bleed media with the category floating over the photo.
-          if (report.photoUrls.isNotEmpty)
-            Stack(
-              children: [
-                _FeedMediaCarousel(
-                  photoUrls: report.photoUrls,
-                  fallbackIcon: report.category.icon,
-                  onTapPhoto: widget.onOpenPhoto,
-                ),
-                Positioned(
-                  left: 10,
-                  bottom: 10,
-                  child: _MediaChip(
-                    icon: report.category.icon,
-                    label: report.category.label(strings),
-                  ),
-                ),
-              ],
-            )
-          else
-            _CategoryHero(report: report, onTap: widget.onTap),
-
-          // Icon actions with counts. Share was removed from the product.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-            child: Row(
-              children: [
-                _PostAction(
-                  icon: widget.liked
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  color: widget.liked ? const Color(0xFFE53935) : null,
-                  count: widget.likeCount,
-                  tooltip: widget.liked ? strings.feedUnlike : strings.feedLike,
-                  scaleWhenActive: widget.liked,
-                  onTap: widget.onLike,
-                ),
-                _PostAction(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  count: widget.commentCount,
-                  tooltip: strings.feedComments,
-                  onTap: widget.onComment,
-                ),
-              ],
-            ),
-          ),
-
-          // Inline caption + two most recent comments.
-          GestureDetector(
-            onTap: () {
-              if (report.description.length > 110) {
-                setState(() => _expanded = !_expanded);
-              } else {
-                widget.onTap();
-              }
-            },
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${author.captionName}  ',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w900,
-                            color: tokens.heading,
-                          ),
-                        ),
-                        TextSpan(
-                          text: report.description,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.42,
-                            fontWeight: FontWeight.w500,
-                            color: tokens.ink,
-                          ),
-                        ),
                       ],
                     ),
-                    maxLines: _expanded ? null : 3,
-                    overflow: _expanded ? null : TextOverflow.ellipsis,
                   ),
-                  if (widget.commentPreview.latest.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    for (final c in widget.commentPreview.latest.take(2))
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '${c.captionName(strings.feedCitizen)}  ',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: tokens.heading,
-                                ),
-                              ),
-                              TextSpan(
-                                text: c.body,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.35,
-                                  fontWeight: FontWeight.w500,
-                                  color: tokens.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  if (widget.commentCount > widget.commentPreview.latest.length)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: GestureDetector(
-                        onTap: widget.onComment,
-                        child: Text(
-                          strings.feedViewAllComments(widget.commentCount),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+/// A white heart that pops over the media on a double tap, then fades away.
+class _HeartBurst extends StatefulWidget {
+  const _HeartBurst({super.key, required this.onEnd});
+
+  final VoidCallback onEnd;
+
+  @override
+  State<_HeartBurst> createState() => _HeartBurstState();
+}
+
+class _HeartBurstState extends State<_HeartBurst>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 720),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) widget.onEnd();
+    });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        final scale =
+            0.5 + 0.7 * Curves.elasticOut.transform((t / 0.55).clamp(0.0, 1.0));
+        final opacity = t < 0.68 ? 1.0 : ((1 - t) / 0.32).clamp(0.0, 1.0);
+        return Opacity(
+          opacity: opacity,
+          child: Transform.scale(
+            scale: scale,
+            child: const Icon(
+              Icons.favorite_rounded,
+              size: 96,
+              color: Colors.white,
+              shadows: [
+                Shadow(
+                  color: Color(0x66000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
