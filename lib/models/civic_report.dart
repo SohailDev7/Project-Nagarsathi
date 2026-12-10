@@ -77,6 +77,39 @@ enum ReportPriority {
   }
 }
 
+/// Preset quick tags citizens can attach to a report (US-23).
+///
+/// Selecting [urgentHazard] automatically flags the report's priority as
+/// [ReportPriority.high].
+enum ReportQuickTag {
+  urgentHazard('urgent_hazard', 'Urgent Hazard', flagsHighPriority: true),
+  blockingTraffic('blocking_traffic', 'Blocking Traffic'),
+  healthRisk('health_risk', 'Health Risk'),
+  nearSchool('near_school', 'Near School'),
+  recurringIssue('recurring_issue', 'Recurring Issue');
+
+  const ReportQuickTag(
+    this.key,
+    this.label, {
+    this.flagsHighPriority = false,
+  });
+
+  final String key;
+  final String label;
+  final bool flagsHighPriority;
+
+  static ReportQuickTag? fromValue(Object? raw) {
+    if (raw is! String) return null;
+    final normalized = raw.trim().toLowerCase();
+    for (final tag in values) {
+      if (tag.key == normalized || tag.label.toLowerCase() == normalized) {
+        return tag;
+      }
+    }
+    return null;
+  }
+}
+
 /// How a report's location was established.
 abstract final class ReportLocationSource {
   /// The device reported where the citizen was standing.
@@ -95,6 +128,7 @@ class ReportDraft {
     this.category,
     this.description = '',
     this.media = const [],
+    this.quickTags = const [],
     this.ward,
     this.municipality,
     this.latitude,
@@ -110,11 +144,17 @@ class ReportDraft {
   /// Matches the counter on the details field.
   static const maxDescriptionLength = 500;
 
+  /// Maximum number of preset quick tags allowed on one report (US-23).
+  static const maxQuickTags = 2;
+
   final IssueCategory? category;
   final String description;
 
   /// Attachments in the order the citizen added them.
   final List<ReportMedia> media;
+
+  /// Up to [maxQuickTags] preset quick tags chosen by the citizen.
+  final List<String> quickTags;
 
   final int? ward;
   final String? municipality;
@@ -154,7 +194,18 @@ class ReportDraft {
   bool get canSubmit => category != null && hasPhoto && hasDescription;
 
   bool get isEmpty =>
-      category == null && description.trim().isEmpty && media.isEmpty;
+      category == null &&
+      description.trim().isEmpty &&
+      media.isEmpty &&
+      quickTags.isEmpty;
+
+  /// Priority derived from the selected [quickTags] (US-23).
+  ReportPriority get priority =>
+      quickTags.any(
+        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+      )
+      ? ReportPriority.high
+      : ReportPriority.medium;
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
@@ -168,6 +219,7 @@ class ReportDraft {
     IssueCategory? category,
     String? description,
     List<ReportMedia>? media,
+    List<String>? quickTags,
     int? ward,
     String? municipality,
     double? latitude,
@@ -180,6 +232,7 @@ class ReportDraft {
       category: category ?? this.category,
       description: description ?? this.description,
       media: media ?? this.media,
+      quickTags: quickTags ?? this.quickTags,
       ward: ward ?? this.ward,
       municipality: municipality ?? this.municipality,
       latitude: latitude ?? this.latitude,
@@ -194,6 +247,7 @@ class ReportDraft {
     'category': category?.key,
     'description': description,
     'media': [for (final item in media) item.toJson()],
+    'quickTags': quickTags,
     'ward': ward,
     'municipality': municipality,
     'latitude': latitude,
@@ -240,6 +294,9 @@ class ReportDraft {
           ? raw['description'] as String
           : '',
       media: media,
+      quickTags: SubmittedReport._stringList(
+        raw['quickTags'],
+      ).take(maxQuickTags).toList(growable: false),
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
@@ -302,6 +359,7 @@ class SubmittedReport {
     this.isAnonymous = false,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
+    this.quickTags = const [],
     this.upvoteCount = 0,
   });
 
@@ -414,6 +472,9 @@ class SubmittedReport {
   /// can never disagree with the list.
   final List<String> likedBy;
 
+  /// Preset quick tags attached to this report (US-23).
+  final List<String> quickTags;
+
   int get likeCount => likedBy.length;
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
@@ -519,6 +580,7 @@ class SubmittedReport {
     bool? isAnonymous,
     List<String>? likedBy,
     ReportPriority? priority,
+    List<String>? quickTags,
     int? upvoteCount,
   }) {
     return SubmittedReport(
@@ -555,6 +617,7 @@ class SubmittedReport {
       isAnonymous: isAnonymous ?? this.isAnonymous,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
+      quickTags: quickTags ?? this.quickTags,
       upvoteCount: upvoteCount ?? this.upvoteCount,
     );
   }
@@ -593,6 +656,7 @@ class SubmittedReport {
     'isAnonymous': isAnonymous,
     'likedBy': likedBy,
     'priority': priority.key,
+    'quickTags': quickTags,
     'upvoteCount': upvoteCount,
   };
 
@@ -685,6 +749,7 @@ class SubmittedReport {
       isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
+      quickTags: _stringList(raw['quickTags']),
       upvoteCount: raw['upvoteCount'] is num
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num
