@@ -75,12 +75,12 @@ class NsChipViewModel {
             border: scheme.primary.withValues(alpha: 0.34),
           ),
           NsChipTone.sun => (
-            background: const Color(0xFFF2D46B),
+            background: const Color(0xFFFBEFC4),
             foreground: _ChipPalette.sunText,
             border: scheme.secondary,
           ),
           NsChipTone.sky => (
-            background: const Color(0xFF9FD9F7),
+            background: const Color(0xFFDDF1FD),
             foreground: _ChipPalette.skyText,
             border: _ChipPalette.sky.withValues(alpha: 0.6),
           ),

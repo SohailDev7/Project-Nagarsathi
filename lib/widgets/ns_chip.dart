@@ -39,8 +39,8 @@ class NsChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border, width: 1.4),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: border, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -53,7 +53,7 @@ class NsChip extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: viewModel.fontSize,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: foreground,
               letterSpacing: 0.2,
               height: 1.1,

@@ -85,3 +85,6 @@ test/failures/
 
 # IPA artifacts downloaded from the iOS workflow
 /ipa_builds/
+
+# Firebase service account key (never commit)
+firebasec.json
