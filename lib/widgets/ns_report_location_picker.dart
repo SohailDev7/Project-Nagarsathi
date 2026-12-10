@@ -4,9 +4,9 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/location_service.dart';
-import '../theme/app_theme.dart';
 import '../utils/map_styles.dart';
 import '../utils/map_support.dart';
+import 'report_wizard_palette.dart';
 import 'view_models/report_location_picker_view_model.dart';
 
 /// Lets the citizen mark exactly where the problem is on a map.
@@ -200,6 +200,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
     final viewModel = context.watch<ReportLocationPickerViewModel>();
     final coordinates = viewModel.coordinatesFor(
       widget.latitude,
@@ -210,7 +211,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
         Positioned.fill(
           child: mapRenderingSupported
               ? _buildMap(context, viewModel)
-              : _buildStaticCard(context, coordinates),
+              : _buildStaticCard(context, p, coordinates),
         ),
         if (mapRenderingSupported) ...[
           // The pin sits fixed; the map slides underneath it.
@@ -219,18 +220,17 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 24),
-                  // A hair narrower than the stock glyph, keeping height and colour.
                   child: Transform.scale(
                     scaleX: 0.95,
-                    child: const Icon(
+                    child: Icon(
                       Icons.location_on_rounded,
                       size: 46,
-                      color: AppColors.primaryDark,
-                      shadows: [
+                      color: p.accentButton,
+                      shadows: const [
                         Shadow(
                           color: Colors.black38,
-                          blurRadius: 8,
-                          offset: Offset(0, 2),
+                          blurRadius: 10,
+                          offset: Offset(0, 3),
                         ),
                       ],
                     ),
@@ -241,27 +241,22 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
           ),
           if (coordinates != null)
             Positioned(
-              left: 10,
-              bottom: 10,
-              child: _buildCoordinatesChip(context, coordinates),
+              left: 12,
+              bottom: 12,
+              child: _buildCoordinatesChip(context, p, coordinates),
             ),
-          Positioned(
-            right: 10,
-            top: 58,
-            child: _buildLocateButton(context, viewModel),
-          ),
         ],
         Positioned(
-          right: 10,
-          top: 104,
-          child: _buildLayerToggleButton(context, viewModel),
+          right: 12,
+          top: 62,
+          child: _buildMapControlsCapsule(context, p, viewModel),
         ),
-        _buildSearch(context, viewModel),
+        _buildSearch(context, p, viewModel),
       ],
     );
 
     final mapFrame = ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(22),
       child: card,
     );
 
@@ -274,7 +269,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
         else
           SizedBox(height: widget.height, child: mapFrame),
         if (viewModel.nearbyLandmarks.isNotEmpty)
-          _buildNearbyLandmarks(context, viewModel),
+          _buildNearbyLandmarks(context, p, viewModel),
       ],
     );
   }
@@ -321,106 +316,114 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
     );
   }
 
-  Widget _buildCoordinatesChip(BuildContext context, String coordinates) {
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: (isDark ? tokens.surface : Colors.white).withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tokens.border, width: 1),
-      ),
-      child: Text(
-        coordinates,
-        key: const Key('report-location-coordinates'),
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
-          color: tokens.heading,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLocateButton(
+  Widget _buildCoordinatesChip(
     BuildContext context,
-    ReportLocationPickerViewModel viewModel,
+    ReportWizardPalette p,
+    String coordinates,
   ) {
-    final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      color: (isDark ? tokens.surface : Colors.white).withValues(alpha: 0.94),
-      elevation: 2,
-      shadowColor: Colors.black26,
-      shape: const CircleBorder(),
-      child: InkWell(
-        key: const Key('report-location-use-current'),
-        customBorder: const CircleBorder(),
-        onTap: viewModel.locating ? null : () => _useCurrentLocation(viewModel),
-        child: Padding(
-          padding: const EdgeInsets.all(9),
-          child: viewModel.locating
-              ? SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: scheme.primary,
-                  ),
-                )
-              : Icon(
-                  Icons.my_location_rounded,
-                  size: 19,
-                  color: scheme.primary,
-                ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLayerToggleButton(
-    BuildContext context,
-    ReportLocationPickerViewModel viewModel,
-  ) {
-    final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isSatellite = viewModel.satellite;
-    return Tooltip(
-      message: isSatellite ? 'Switch to Vector Map' : 'Switch to Satellite',
-      child: Material(
-        color: (isDark ? tokens.surface : Colors.white).withValues(alpha: 0.94),
-        elevation: 2,
-        shadowColor: Colors.black26,
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          key: const Key('map-layer-toggle'),
-          borderRadius: BorderRadius.circular(999),
-          onTap: viewModel.toggleMapStyle,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isSatellite ? Icons.map_outlined : Icons.satellite_alt_rounded,
-                  size: 16,
-                  color: scheme.primary,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  isSatellite ? 'Vector' : 'Satellite',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.heading,
-                  ),
-                ),
-              ],
-            ),
+    return WizardFrostedSurface(
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: p.hairline, width: 0.75),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Text(
+          coordinates,
+          key: const Key('report-location-coordinates'),
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: p.heading,
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Grouped frosted glass Apple Maps control pill (Locate + Map layer).
+  Widget _buildMapControlsCapsule(
+    BuildContext context,
+    ReportWizardPalette p,
+    ReportLocationPickerViewModel viewModel,
+  ) {
+    final isSatellite = viewModel.satellite;
+
+    return WizardFrostedSurface(
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: p.hairline, width: 0.75),
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (mapRenderingSupported) ...[
+              InkWell(
+                key: const Key('report-location-use-current'),
+                onTap: viewModel.locating
+                    ? null
+                    : () => _useCurrentLocation(viewModel),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 9,
+                  ),
+                  child: Center(
+                    child: viewModel.locating
+                        ? SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: p.accent,
+                            ),
+                          )
+                        : Icon(
+                            Icons.my_location_rounded,
+                            size: 18,
+                            color: p.accent,
+                          ),
+                  ),
+                ),
+              ),
+              Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+            ],
+            Tooltip(
+              message: isSatellite
+                  ? 'Switch to Vector Map'
+                  : 'Switch to Satellite',
+              child: InkWell(
+                key: const Key('map-layer-toggle'),
+                onTap: viewModel.toggleMapStyle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        isSatellite
+                            ? Icons.map_outlined
+                            : Icons.satellite_alt_rounded,
+                        size: 16,
+                        color: p.accent,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        isSatellite ? 'Vector' : 'Satellite',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.heading,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -428,10 +431,9 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
 
   Widget _buildNearbyLandmarks(
     BuildContext context,
+    ReportWizardPalette p,
     ReportLocationPickerViewModel viewModel,
   ) {
-    final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
     final landmarks = viewModel.nearbyLandmarks;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -442,9 +444,9 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
           Text(
             'Nearby landmarks',
             style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w800,
-              color: tokens.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: p.muted,
             ),
           ),
           const SizedBox(height: 6),
@@ -453,25 +455,49 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
             runSpacing: 6,
             children: [
               for (var i = 0; i < landmarks.length; i++)
-                ActionChip(
-                  key: Key('nearby-landmark-$i'),
-                  avatar: Icon(
-                    Icons.place_outlined,
-                    size: 16,
-                    color: scheme.primary,
-                  ),
-                  label: Text(
-                    landmarks[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                Material(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    key: Key('nearby-landmark-$i'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      widget.onPlaceSelected?.call(landmarks[i]);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.hairline, width: 0.75),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.place_outlined,
+                            size: 14,
+                            color: p.accent,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              landmarks[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: p.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  onPressed: () {
-                    widget.onPlaceSelected?.call(landmarks[i]);
-                  },
                 ),
             ],
           ),
@@ -480,32 +506,26 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
     );
   }
 
-  /// The one field above the map: type a landmark, pick a match, and the pin
-  /// moves there.
+  /// Floating frosted search bar above the map.
   Widget _buildSearch(
     BuildContext context,
+    ReportWizardPalette p,
     ReportLocationPickerViewModel viewModel,
   ) {
     final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? tokens.surface : Colors.white;
     final hasResults = viewModel.hasResults;
     final showEmpty = viewModel.showEmpty;
 
     return Positioned(
-      left: 10,
-      right: 10,
-      top: 10,
+      left: 12,
+      right: 12,
+      top: 12,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Material(
-            color: surface.withValues(alpha: 0.98),
-            elevation: 3,
-            shadowColor: Colors.black26,
+          WizardFrostedSurface(
             borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.hairline, width: 0.75),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
@@ -517,20 +537,20 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                 onSubmitted: (_) => viewModel.runSearch(),
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.ink,
+                  fontWeight: FontWeight.w500,
+                  color: p.ink,
                 ),
                 decoration: InputDecoration(
                   hintText: strings.reportLandmarkSearchHint,
                   hintStyle: TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
+                    fontWeight: FontWeight.w400,
+                    color: p.muted,
                   ),
                   prefixIcon: Icon(
                     Icons.search_rounded,
-                    size: 20,
-                    color: scheme.primary,
+                    size: 19,
+                    color: p.muted,
                   ),
                   suffixIcon: viewModel.searching
                       ? Padding(
@@ -540,7 +560,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: scheme.primary,
+                              color: p.accent,
                             ),
                           ),
                         )
@@ -551,25 +571,23 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                           icon: Icon(
                             Icons.arrow_forward_rounded,
                             size: 18,
-                            color: scheme.primary,
+                            color: p.accent,
                           ),
                         ),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
                 ),
               ),
             ),
           ),
           if (hasResults || showEmpty) ...[
             const SizedBox(height: 6),
-            Material(
-              color: surface,
-              elevation: 3,
-              shadowColor: Colors.black26,
+            WizardFrostedSurface(
               borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.hairline, width: 0.75),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: showEmpty
@@ -579,10 +597,10 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                           strings.reportLandmarkSearchEmpty,
                           key: const Key('report-location-search-empty'),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             height: 1.35,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
+                            fontWeight: FontWeight.w500,
+                            color: p.muted,
                           ),
                         ),
                       )
@@ -593,7 +611,13 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                             var index = 0;
                             index < viewModel.results.length;
                             index++
-                          )
+                          ) ...[
+                            if (index > 0)
+                              Divider(
+                                height: 0.75,
+                                thickness: 0.75,
+                                color: p.hairline,
+                              ),
                             InkWell(
                               key: Key('report-location-result-$index'),
                               onTap: () => _selectResult(
@@ -603,16 +627,16 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   12,
-                                  8,
+                                  10,
                                   12,
-                                  8,
+                                  10,
                                 ),
                                 child: Row(
                                   children: [
                                     Icon(
-                                      Icons.place_rounded,
+                                      Icons.place_outlined,
                                       size: 16,
-                                      color: scheme.primary,
+                                      color: p.accent,
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
@@ -621,10 +645,10 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 12.5,
+                                          fontSize: 13,
                                           height: 1.3,
-                                          fontWeight: FontWeight.w700,
-                                          color: tokens.ink,
+                                          fontWeight: FontWeight.w500,
+                                          color: p.ink,
                                         ),
                                       ),
                                     ),
@@ -632,6 +656,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
               ),
@@ -643,15 +668,16 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
   }
 
   /// Used where no map can be drawn: the spot and its coordinates still show.
-  Widget _buildStaticCard(BuildContext context, String? coordinates) {
-    final tokens = NsColors.of(context);
-    final scheme = Theme.of(context).colorScheme;
-
+  Widget _buildStaticCard(
+    BuildContext context,
+    ReportWizardPalette p,
+    String? coordinates,
+  ) {
     return Container(
       decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border, width: 1.2),
+        color: p.surfaceSecondary,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: p.hairline, width: 0.75),
       ),
       child: Center(
         child: Padding(
@@ -659,17 +685,17 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.location_on_rounded, size: 40, color: scheme.primary),
+              Icon(Icons.location_on_rounded, size: 40, color: p.accent),
               const SizedBox(height: 8),
               Text(
                 coordinates ?? context.l10n.reportLocationPickerHelp,
                 key: const Key('report-location-coordinates'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   height: 1.4,
-                  fontWeight: FontWeight.w700,
-                  color: coordinates == null ? tokens.muted : tokens.heading,
+                  fontWeight: FontWeight.w600,
+                  color: coordinates == null ? p.muted : p.heading,
                 ),
               ),
             ],

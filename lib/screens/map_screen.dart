@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
@@ -8,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../features/map/view_models/map_view_model.dart';
 import '../features/map/widgets/map_overlays.dart';
+import '../features/map/widgets/report_heatmap_layer.dart';
 import '../l10n/app_strings.dart';
 import '../models/civic_report.dart';
 import '../models/municipality.dart';
@@ -26,15 +28,16 @@ import 'report_issue_screen.dart';
 
 /// The citizen Map tab.
 ///
-/// The map runs edge to edge. One glass bar at the top carries the two wards
-/// that matter - the one the account is routed to and the one the phone is
-/// standing in. Tapping it lights up that boundary and frames it; two round
-/// buttons at the bottom open the map's settings and recentre on the phone.
+/// The map runs edge to edge. One glass pill at the top names the ward the
+/// phone is standing in and, when it is the saved home ward, turns red and says
+/// so. Every other ward keeps a quiet dashed boundary with its number on the
+/// map. Two round glass buttons open the map's settings and recentre on the
+/// phone, and a small legend chip explains the lines without taking over the
+/// map.
 ///
-/// Report pins are only drawn once the camera is close enough
-/// ([_ReportPins.pinZoom]) that the pins mean something. Far out, where pins
-/// would be meaningless specks, a heat layer stands in for them and the map is
-/// left to the boundaries, so nothing on it competes with the reports.
+/// Report pins are drawn once the camera is close enough
+/// ([_ReportPins.pinZoom]) that they mean something, and they come from the
+/// same community reports as the heat, so every hotspot opens into exact pins.
 class MapScreen extends StatelessWidget {
   const MapScreen({
     super.key,
@@ -105,19 +108,14 @@ class _MapViewState extends State<_MapView> {
 
   /// Lalitpur's wards are purple so they never read as Kathmandu's green.
   static const _lmcFill = Color(0xFF8E5BD9);
-  static const _lmcLine = Color(0xFF5B2E9E);
-
-  /// The ward the phone is standing in, drawn in sky over everything else.
-  static const _currentLine = Color(0xFF0B7FB5);
-
-  /// Report heat: a soft warm halo around each cluster with a hotter core, so
-  /// overlapping reports read as denser without hiding the basemap.
-  static const _heatGlow = Color(0xFFF2733F);
-  static const _heatCore = Color(0xFFD4380D);
+  static const _clear = Color(0x00000000);
 
   MapController? _controller;
   bool _fit = false;
   MapViewModel? _vm;
+
+  /// The legend chip starts compact and opens on tap.
+  bool _legendOpen = false;
 
   /// Keeps the fix fresh while follow mode is on.
   Timer? _followTimer;
@@ -542,6 +540,27 @@ class _MapViewState extends State<_MapView> {
     vm.showCurrentWardHighlight();
   }
 
+  /// A tap on a dashed boundary or its number opens that ward's reports and
+  /// frames it, the way tapping a place on Apple Maps opens its card.
+  void _openZoneByDocId(Object? docId) {
+    if (docId is! String || docId.isEmpty) return;
+    final vm = context.read<MapViewModel>();
+    WardZone? zone;
+    for (final candidate in vm.zones) {
+      if (candidate.docId == docId) {
+        zone = candidate;
+        break;
+      }
+    }
+    if (zone == null) return;
+    unawaited(_openWardReports(zone));
+  }
+
+  void _toggleLegend() {
+    HapticFeedback.selectionClick();
+    setState(() => _legendOpen = !_legendOpen);
+  }
+
   void _zoomTo(double longitude, double latitude, double zoom) {
     final controller = _controller;
     if (controller == null) return;
@@ -591,6 +610,8 @@ class _MapViewState extends State<_MapView> {
       for (final polygon in zone.polygons)
         if (polygon.isNotEmpty)
           Feature<Polygon>(
+            id: zone.docId,
+            properties: {'docId': zone.docId},
             geometry: Polygon.from([
               for (final ring in polygon)
                 [
@@ -610,11 +631,31 @@ class _MapViewState extends State<_MapView> {
       ),
   ];
 
+  /// The ward number placed at a point that truly lies inside the boundary,
+  /// so concave and donut-shaped wards never get a label in the wrong place.
+  static List<Feature<Point>> _wardLabels(Iterable<WardZone> zones) {
+    final labels = <Feature<Point>>[];
+    for (final zone in zones) {
+      final point = interiorPointOfPolygons(zone.polygons);
+      if (point == null) continue;
+      labels.add(
+        Feature<Point>(
+          id: zone.docId,
+          properties: {'label': '${zone.ward}', 'docId': zone.docId},
+          geometry: Point(Geographic(lon: point[1], lat: point[0])),
+        ),
+      );
+    }
+    return labels;
+  }
+
   static List<Feature<LineString>> _outlines(WardZone zone) => [
     for (final polygon in zone.polygons)
       for (final ring in polygon)
         if (ring.length >= 2)
           Feature<LineString>(
+            id: zone.docId,
+            properties: {'docId': zone.docId},
             geometry: LineString.from([
               for (final point in ring)
                 Geographic(lon: point[1], lat: point[0]),
@@ -641,32 +682,76 @@ class _MapViewState extends State<_MapView> {
         vm.statusGroups.length +
         (vm.window == MapReportWindow.all ? 0 : 1);
     final filtersEmpty = vm.filtersActive && heat.isEmpty;
-    final kmc = [
-      for (final zone in vm.zones)
-        if (zone.municipality == Municipality.kmc) zone,
-    ];
-    final lmc = [
-      for (final zone in vm.zones)
-        if (zone.municipality == Municipality.lmc) zone,
-    ];
 
     final savedWard = vm.savedWard;
     final myWardLabel = savedWard == null
         ? strings.mapWardUnknown
         : '${Municipality.fromValue(vm.savedMunicipality).code} · '
               '${strings.mapWardValue(savedWard)}';
-    final currentWardLabel = currentZone == null
-        ? (vm.locating ? strings.mapFindingYou : strings.mapNoWardHere)
-        : '${currentZone.municipality.code} · '
-              '${strings.mapWardValue(currentZone.ward)}';
     // Standing in the ward saved on the account would otherwise draw the same
-    // ward twice, in two colours, so the two pills collapse into one.
+    // ward twice, in two colours, so the map collapses it into one red zone.
     final sameWardZone =
         myZone != null &&
         currentZone != null &&
         myZone.docId == currentZone.docId;
+    final currentDocId = currentZone?.docId;
+    final otherZones = [
+      for (final zone in vm.zones)
+        if (zone.docId != currentDocId) zone,
+    ];
+    final kmcZones = [
+      for (final zone in otherZones)
+        if (zone.municipality == Municipality.kmc) zone,
+    ];
+    final lmcZones = [
+      for (final zone in otherZones)
+        if (zone.municipality == Municipality.lmc) zone,
+    ];
 
-    final pinColor = isDark ? AppColors.primary : AppColors.primaryDark;
+    final String topEyebrow;
+    final String topValue;
+    final IconData topIcon;
+    final Color topTint;
+    final Color topEdge;
+    if (sameWardZone) {
+      topEyebrow = strings.mapYouAreHome;
+      topValue = strings.mapWardValue(myZone.ward);
+      topIcon = Icons.home_rounded;
+      topTint = MapPalette.systemRed;
+      topEdge = MapPalette.systemRed;
+    } else if (currentZone != null) {
+      topEyebrow = strings.mapCurrentWard;
+      topValue =
+          '${currentZone.municipality.code} · '
+          '${strings.mapWardValue(currentZone.ward)}';
+      topIcon = Icons.near_me_rounded;
+      topTint = MapPalette.systemBlue;
+      topEdge = MapPalette.systemBlue;
+    } else if (myZone != null) {
+      topEyebrow = strings.mapMyWard;
+      topValue = myWardLabel;
+      topIcon = Icons.home_outlined;
+      topTint = MapPalette.neutral;
+      topEdge = MapPalette.neutral;
+    } else {
+      topEyebrow = strings.mapMyWard;
+      topValue = vm.locating
+          ? strings.mapFindingYou
+          : (savedWard == null
+                ? strings.mapWardUnknown
+                : strings.mapNoWardHere);
+      topIcon = Icons.near_me_outlined;
+      topTint = MapPalette.neutral;
+      topEdge = MapPalette.neutral;
+    }
+
+    final wardLine = MapPalette.wardLine(Theme.of(context).brightness);
+    final labelInk = MapPalette.labelInk(Theme.of(context).brightness);
+    final labelHalo = MapPalette.labelHalo(Theme.of(context).brightness);
+    final currentLine = sameWardZone
+        ? MapPalette.systemRed
+        : MapPalette.systemBlue;
+    final pinColor = MapPalette.systemBlue;
 
     return Scaffold(
       // The floating nav sits over the map, so it runs to the edges.
@@ -712,87 +797,109 @@ class _MapViewState extends State<_MapView> {
                     // around, so follow mode steps aside.
                     onDragStart: (_) => _stopFollowing(),
                     layers: [
-                      if (kmc.isNotEmpty)
+                      // Kathmandu keeps a soft green wash and Lalitpur a soft
+                      // purple one, so the two cities stay distinguishable even
+                      // with the fills turned way down. The current ward is
+                      // drawn separately in blue or red below.
+                      if (kmcZones.isNotEmpty)
                         PolygonLayer(
                           id: 'map-wards-kmc',
-                          polygons: _polygons(kmc),
+                          polygons: _polygons(kmcZones),
                           color: const .literal(AppColors.primary),
-                          opacity: const .literal(0.12),
-                          outlineColor: const .literal(AppColors.primaryDark),
+                          opacity: .literal(isDark ? 0.1 : 0.12),
+                          outlineColor: const .literal(_clear),
                         ),
-                      if (lmc.isNotEmpty)
+                      if (lmcZones.isNotEmpty)
                         PolygonLayer(
                           id: 'map-wards-lmc',
-                          polygons: _polygons(lmc),
+                          polygons: _polygons(lmcZones),
                           color: const .literal(_lmcFill),
-                          opacity: const .literal(0.14),
-                          outlineColor: const .literal(_lmcLine),
+                          opacity: .literal(isDark ? 0.12 : 0.14),
+                          outlineColor: const .literal(_clear),
                         ),
-                      if (vm.highlightCurrentWard && currentZone != null) ...[
+                      // Every ward the phone is not standing in keeps a black
+                      // dashed edge over its municipal wash, so the boundaries
+                      // stay crisp without hiding the basemap underneath.
+                      if (otherZones.isNotEmpty)
+                        PolylineLayer(
+                          id: 'map-ward-boundaries',
+                          polylines: [
+                            for (final zone in otherZones) ..._outlines(zone),
+                          ],
+                          color: .literal(wardLine),
+                          opacity: .literal(isDark ? 0.55 : 0.76),
+                          width: .literal(1.25),
+                          dashArray: const .literal(<num>[3, 2.2]),
+                          onClick: (event) => _openZoneByDocId(
+                            event.feature.properties['docId'],
+                          ),
+                        ),
+                      if (currentZone != null) ...[
                         PolygonLayer(
                           id: 'map-current-ward',
                           polygons: _polygons([currentZone]),
-                          color: const .literal(AppColors.sky),
-                          opacity: const .literal(0.2),
-                          outlineColor: const .literal(_currentLine),
+                          color: .literal(currentLine),
+                          opacity: .literal(sameWardZone ? 0.2 : 0.14),
+                          outlineColor: .literal(currentLine),
+                        ),
+                        // A white casing makes the coloured outline legible
+                        // over busy satellite imagery.
+                        PolylineLayer(
+                          id: 'map-current-ward-casing',
+                          polylines: _outlines(currentZone),
+                          color: .literal(
+                            Colors.white.withValues(alpha: isDark ? 0.5 : 0.9),
+                          ),
+                          width: .literal(6),
                         ),
                         PolylineLayer(
                           id: 'map-current-ward-outline',
                           polylines: _outlines(currentZone),
-                          color: const .literal(_currentLine),
-                          width: const .literal(3),
+                          color: .literal(currentLine),
+                          width: .literal(3),
                         ),
                       ],
-                      if (vm.highlightMyWard && myZone != null) ...[
-                        PolygonLayer(
-                          id: 'map-my-ward',
-                          polygons: _polygons([myZone]),
-                          color: const .literal(AppColors.sun),
-                          opacity: const .literal(0.22),
-                          outlineColor: const .literal(AppColors.primaryDeep),
-                        ),
-                        PolylineLayer(
-                          id: 'map-my-ward-outline',
-                          polylines: _outlines(myZone),
-                          color: const .literal(AppColors.primaryDeep),
-                          width: const .literal(3.2),
-                        ),
-                      ],
-                      // Below pin zoom the pins are specks, so the reports are
-                      // drawn as heat instead: a wide halo under a hot core,
-                      // both of which fade out as the pins take over. The
-                      // circle's blur is a fraction of its radius (1 spreads a
-                      // point to nothing at the edge), so the halos keep their
-                      // colour instead of washing out.
-                      if (heat.isNotEmpty) ...[
-                        CircleLayer(
-                          id: 'map-report-heat-glow',
+                      // Below pin zoom the pins are specks, so a density-weighted
+                      // heatmap layer renders isolated reports as small, cool-to-amber
+                      // spots and shifts to red only where reports cluster. It
+                      // stays under the pins until 16 so a hotspot never turns
+                      // into an empty patch when the citizen zooms in.
+                      if (heat.isNotEmpty)
+                        ReportHeatmapLayer(
                           points: _reportPoints(heat),
-                          radius: const .literal(64),
-                          blur: const .literal(0.95),
-                          color: const .literal(_heatGlow),
-                          opacity: const .literal(0.26),
-                          maxZoom: _ReportPins.pinZoom,
+                          maxZoom: 16,
                         ),
-                        CircleLayer(
-                          id: 'map-report-heat-body',
-                          points: _reportPoints(heat),
-                          radius: const .literal(30),
-                          blur: const .literal(0.6),
-                          color: const .literal(_heatGlow),
-                          opacity: const .literal(0.34),
-                          maxZoom: _ReportPins.pinZoom,
+                      // Plain outlined ward numbers sit on top of the heat and
+                      // under the report pins, like the place labels on Apple
+                      // Maps. Every ward is labelled, including the one the
+                      // phone is standing in, so zooming in never loses the
+                      // number.
+                      if (vm.zones.isNotEmpty)
+                        MarkerLayer(
+                          id: 'map-ward-labels',
+                          points: _wardLabels(vm.zones),
+                          minZoom: 11,
+                          textField: Expression.get('label').convertToString(),
+                          textFont: const .literal(['Noto Sans Bold']),
+                          textSize: Expression.interpolate(
+                            const Interpolation.linear(),
+                            Expression.zoom(),
+                            {
+                              11: const Literal(11),
+                              14: const Literal(13),
+                              16: const Literal(15),
+                            },
+                          ),
+                          textColor: .literal(labelInk),
+                          textHaloColor: .literal(labelHalo),
+                          textHaloWidth: const .literal(2.2),
+                          textAllowOverlap: const .literal(true),
+                          textIgnorePlacement: const .literal(true),
+                          textPadding: const .literal(2),
+                          onClick: (event) => _openZoneByDocId(
+                            event.feature.properties['docId'],
+                          ),
                         ),
-                        CircleLayer(
-                          id: 'map-report-heat-core',
-                          points: _reportPoints(heat),
-                          radius: const .literal(13),
-                          blur: const .literal(0.28),
-                          color: const .literal(_heatCore),
-                          opacity: const .literal(0.6),
-                          maxZoom: _ReportPins.pinZoom,
-                        ),
-                      ],
                     ],
                     children: [
                       if (mapRenderingSupported)
@@ -811,7 +918,7 @@ class _MapViewState extends State<_MapView> {
                                 lat: here.latitude,
                               ),
                               size: const Size(34, 34),
-                              child: _HereDot(color: _currentLine),
+                              child: _HereDot(color: MapPalette.systemBlue),
                             ),
                           ],
                         ),
@@ -852,19 +959,12 @@ class _MapViewState extends State<_MapView> {
                             key: sameWardZone
                                 ? const Key('map-ward-pill-same')
                                 : null,
-                            label: sameWardZone
-                                ? strings.mapWardSameHere
-                                : '${strings.mapMyWard} · $myWardLabel',
-                            value: currentWardLabel,
-                            icon: sameWardZone
-                                ? Icons.where_to_vote_rounded
-                                : Icons.near_me_rounded,
-                            tint: sameWardZone ? AppColors.sun : AppColors.sky,
-                            edge: sameWardZone
-                                ? AppColors.primaryDeep
-                                : _currentLine,
-                            active:
-                                vm.highlightCurrentWard && currentZone != null,
+                            label: topEyebrow,
+                            value: topValue,
+                            icon: topIcon,
+                            tint: topTint,
+                            edge: topEdge,
+                            active: sameWardZone || currentZone != null,
                             onTap: _onWardBarTap,
                           ),
                         ),
@@ -899,6 +999,11 @@ class _MapViewState extends State<_MapView> {
                 ),
               ),
             ),
+          ),
+          Positioned(
+            left: 14,
+            bottom: bottomInset + 84,
+            child: _LegendChip(expanded: _legendOpen, onTap: _toggleLegend),
           ),
           Positioned(
             right: 14,
@@ -986,90 +1091,210 @@ class _WardPill extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            height: 54,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            decoration: BoxDecoration(
-              color: active
-                  ? tint.withValues(alpha: isDark ? 0.24 : 0.2)
-                  : tokens.surface.withValues(alpha: isDark ? 0.9 : 0.95),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
+          borderRadius: BorderRadius.circular(22),
+          child: _GlassSurface(
+            borderRadius: BorderRadius.circular(22),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              height: 56,
+              padding: const EdgeInsets.fromLTRB(11, 0, 8, 0),
+              decoration: BoxDecoration(
                 color: active
-                    ? edge.withValues(alpha: 0.9)
-                    : tokens.border.withValues(alpha: 0.75),
-                width: 1.4,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.1),
-                  offset: const Offset(0, 6),
-                  blurRadius: 18,
+                    ? tint.withValues(alpha: isDark ? 0.3 : 0.2)
+                    : tokens.surface.withValues(alpha: isDark ? 0.72 : 0.8),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: active
+                      ? edge.withValues(alpha: 0.95)
+                      : Colors.white.withValues(alpha: isDark ? 0.2 : 0.62),
+                  width: 1.2,
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active
-                        ? tint.withValues(alpha: isDark ? 0.85 : 0.95)
-                        : tokens.surfaceSoft,
-                    border: Border.all(
-                      color: active ? edge : tokens.border,
-                      width: 1.2,
+              ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: active
+                          ? tint
+                          : tokens.ink.withValues(alpha: isDark ? 0.18 : 0.07),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 17,
+                      color: active
+                          ? Colors.white
+                          : tokens.heading.withValues(alpha: 0.8),
                     ),
                   ),
-                  child: Icon(
-                    icon,
-                    size: 16,
-                    color: active
-                        ? (isDark ? tokens.heading : AppColors.forest)
-                        : tokens.muted,
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            height: 1.05,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.45,
+                            color: active
+                                ? (isDark
+                                      ? Colors.white.withValues(alpha: 0.9)
+                                      : tokens.ink)
+                                : tokens.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.1,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.35,
+                            color: enabled ? tokens.heading : tokens.muted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  if (enabled)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: active
+                          ? (isDark ? Colors.white : tokens.ink)
+                          : tokens.muted.withValues(alpha: 0.7),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A frosted-glass surface for the floating map controls, the way the Apple
+/// Maps chrome sits over the map.
+class _GlassSurface extends StatelessWidget {
+  const _GlassSurface({
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(22)),
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.16),
+            offset: const Offset(0, 7),
+            blurRadius: 24,
+            spreadRadius: -2,
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact legend that opens in place, so the map can explain itself without
+/// sending the citizen into a settings sheet.
+class _LegendChip extends StatelessWidget {
+  const _LegendChip({required this.expanded, required this.onTap});
+
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.bottomLeft,
+      child: _GlassSurface(
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: tokens.surface.withValues(alpha: isDark ? 0.74 : 0.82),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: isDark ? 0.2 : 0.62),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                button: true,
+                expanded: expanded,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
+                      Icon(
+                        Icons.layers_outlined,
+                        size: 15,
+                        color: tokens.muted,
+                      ),
+                      const SizedBox(width: 6),
                       Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        context.l10n.mapLegend,
                         style: TextStyle(
                           fontSize: 9.5,
-                          height: 1.05,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: active ? tokens.ink : tokens.muted,
+                          letterSpacing: 0.7,
+                          color: tokens.muted,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.2,
-                          color: enabled ? tokens.heading : tokens.muted,
-                        ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.keyboard_arrow_up_rounded,
+                        size: 18,
+                        color: tokens.muted,
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              if (expanded) ...[const SizedBox(height: 8), MapLegendLines()],
+            ],
           ),
         ),
       ),
@@ -1098,10 +1323,10 @@ class _RoundButton extends StatelessWidget {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final background = primary
-        ? AppColors.primary
-        : tokens.surface.withValues(alpha: isDark ? 0.92 : 0.96);
-    final foreground = primary ? AppColors.forest : tokens.ink;
-    final size = primary ? 52.0 : 44.0;
+        ? MapPalette.systemBlue
+        : tokens.surface.withValues(alpha: isDark ? 0.74 : 0.82);
+    final foreground = primary ? Colors.white : tokens.heading;
+    final size = primary ? 54.0 : 46.0;
 
     return Tooltip(
       message: tooltip,
@@ -1113,37 +1338,33 @@ class _RoundButton extends StatelessWidget {
           child: InkWell(
             onTap: busy ? null : onTap,
             customBorder: const CircleBorder(),
-            child: Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: background,
-                border: Border.all(
-                  color: primary
-                      ? AppColors.primaryDeep.withValues(alpha: 0.55)
-                      : tokens.border.withValues(alpha: 0.75),
-                  width: 1.3,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.12),
-                    offset: const Offset(0, 6),
-                    blurRadius: 18,
+            child: _GlassSurface(
+              borderRadius: BorderRadius.circular(size / 2),
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: background,
+                  border: Border.all(
+                    color: primary
+                        ? Colors.white.withValues(alpha: 0.28)
+                        : Colors.white.withValues(alpha: isDark ? 0.2 : 0.62),
+                    width: 1.2,
                   ),
-                ],
-              ),
-              child: Center(
-                child: busy
-                    ? SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(foreground),
-                        ),
-                      )
-                    : Icon(icon, size: primary ? 23 : 19, color: foreground),
+                ),
+                child: Center(
+                  child: busy
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation(foreground),
+                          ),
+                        )
+                      : Icon(icon, size: primary ? 23 : 20, color: foreground),
+                ),
               ),
             ),
           ),
@@ -1202,8 +1423,10 @@ class _ReportPins extends StatelessWidget {
     required this.onOpenCluster,
   });
 
-  /// Below this zoom the map shows only the ward boundaries.
-  static const pinZoom = 15.0;
+  /// Below this zoom the map shows only the ward boundaries and the heat. Pins
+  /// appear as soon as a neighbourhood is readable, so zooming into a hotspot
+  /// always reveals the reports that made it.
+  static const pinZoom = 13.5;
 
   final List<SubmittedReport> reports;
   final Color color;
@@ -1333,9 +1556,8 @@ class _HereDot extends StatelessWidget {
   }
 }
 
-/// A classic map pin: a smooth teardrop whose shoulders curve into the tip,
-/// filled with a soft gradient, rimmed in white and holding the report's
-/// category icon on a white badge.
+/// A rounded iOS-style map marker: a soft circular head with a short tail,
+/// rimmed in white, holding the report's category icon.
 ///
 /// The tip is the marker's anchor, so [Marker.alignment] of
 /// [Alignment.bottomCenter] puts the point exactly on the coordinate.
@@ -1348,34 +1570,20 @@ class _MapPin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badge = width * 0.56;
     return SizedBox(
       width: width,
-      height: width * 1.3,
+      height: width * 1.28,
       child: Stack(
         alignment: Alignment.topCenter,
         children: [
           Positioned.fill(
             child: CustomPaint(painter: _PinPainter(color: color)),
           ),
-          Positioned(
-            top: width / 2 - badge / 2,
-            child: Container(
-              width: badge,
-              height: badge,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    offset: const Offset(0, 1),
-                    blurRadius: 3,
-                  ),
-                ],
-              ),
-              child: Icon(icon, size: badge * 0.62, color: color),
+          SizedBox(
+            width: width,
+            height: width,
+            child: Center(
+              child: Icon(icon, size: width * 0.48, color: Colors.white),
             ),
           ),
         ],
@@ -1394,50 +1602,42 @@ class _PinPainter extends CustomPainter {
     final radius = size.width / 2;
     final center = Offset(size.width / 2, radius);
     final tip = Offset(size.width / 2, size.height);
-    final reach = tip.dy - center.dy;
-    if (reach <= radius) return;
+    final head = Rect.fromCircle(center: center, radius: radius);
 
-    // Where the straight edges of a classic pin would leave the head. Drawing
-    // the sides as curves from these points keeps the outline smooth.
-    final phi = math.acos((radius / reach).clamp(-1.0, 1.0));
-    final leftAngle = math.pi / 2 + phi;
-    final rightAngle = math.pi / 2 - phi;
-    final left =
-        center +
-        Offset(radius * math.cos(leftAngle), radius * math.sin(leftAngle));
-    final right =
-        center +
-        Offset(radius * math.cos(rightAngle), radius * math.sin(rightAngle));
-
-    final path = Path()
-      ..arcTo(
-        Rect.fromCircle(center: center, radius: radius),
-        rightAngle,
-        -(2 * math.pi - 2 * phi),
-        true,
-      );
-    final shoulder = reach * 0.44;
-    path
-      ..quadraticBezierTo(left.dx, tip.dy - shoulder, tip.dx, tip.dy)
-      ..quadraticBezierTo(right.dx, tip.dy - shoulder, right.dx, right.dy)
+    final tail = Path()
+      ..moveTo(center.dx - radius * 0.58, center.dy + radius * 0.56)
+      ..quadraticBezierTo(
+        center.dx - radius * 0.2,
+        tip.dy - radius * 0.34,
+        tip.dx,
+        tip.dy,
+      )
+      ..quadraticBezierTo(
+        center.dx + radius * 0.2,
+        tip.dy - radius * 0.34,
+        center.dx + radius * 0.58,
+        center.dy + radius * 0.56,
+      )
       ..close();
 
-    canvas.drawShadow(path, Colors.black, 5, true);
     final gradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color.lerp(color, Colors.white, 0.32)!, color],
-    ).createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawPath(path, Paint()..shader = gradient);
-    // A white rim keeps the pin readable on both basemaps.
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..strokeJoin = StrokeJoin.round,
-    );
+      colors: [Color.lerp(color, Colors.white, 0.28)!, color],
+    ).createShader(Rect.fromLTRB(0, 0, size.width, size.height));
+    final fill = Paint()..shader = gradient;
+    final rim = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawShadow(tail, Colors.black, 3, true);
+    canvas.drawPath(tail, fill);
+    canvas.drawPath(tail, rim);
+    canvas.drawShadow(Path()..addOval(head), Colors.black, 5, true);
+    canvas.drawCircle(center, radius, fill);
+    canvas.drawCircle(center, radius, rim);
   }
 
   @override
@@ -1505,101 +1705,111 @@ class _ReportSheet extends StatelessWidget {
     final address = report.locationLabel?.trim() ?? '';
     final ward = report.ward;
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(
-          color: tokens.border.withValues(alpha: 0.85),
-          width: 1.2,
-        ),
-      ),
-      child: ListView(
-        controller: scrollController,
-        padding: EdgeInsets.fromLTRB(
-          18,
-          10,
-          18,
-          20 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          Center(
-            child: Container(
-              width: 42,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: tokens.hairline,
-                borderRadius: BorderRadius.circular(999),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        child: Container(
+          decoration: BoxDecoration(
+            color: tokens.surface.withValues(alpha: isDark ? 0.94 : 0.97),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: isDark ? 0.16 : 0.7),
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          Row(
+          child: ListView(
+            controller: scrollController,
+            padding: EdgeInsets.fromLTRB(
+              18,
+              10,
+              18,
+              20 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
-              _thumbnail(context),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      report.category.label(strings),
-                      key: const Key('map-report-category'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.heading,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${strings.reportTrackingLabel} ${report.trackingCode}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  ],
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: tokens.muted.withValues(alpha: 0.38),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              NsChip(label: statusLabel, tone: statusTone, compact: true),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  _thumbnail(context),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          report.category.label(strings),
+                          key: const Key('map-report-category'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.heading,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${strings.reportTrackingLabel} ${report.trackingCode}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  NsChip(label: statusLabel, tone: statusTone, compact: true),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                report.description,
+                key: const Key('map-report-description'),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(height: 1, color: tokens.hairline),
+              const SizedBox(height: 12),
+              _DetailRow(
+                icon: Icons.place_rounded,
+                label: ward == null
+                    ? (address.isEmpty
+                          ? strings.reportReviewNoLocation
+                          : address)
+                    : (address.isEmpty
+                          ? strings.wardLabel('$ward')
+                          : '${strings.wardLabel('$ward')} · $address'),
+              ),
+              const SizedBox(height: 8),
+              _DetailRow(
+                key: const Key('map-report-coordinates'),
+                icon: Icons.my_location_rounded,
+                label: report.coordinates,
+              ),
             ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            report.description,
-            key: const Key('map-report-description'),
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.45,
-              fontWeight: FontWeight.w600,
-              color: tokens.ink,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: tokens.hairline),
-          const SizedBox(height: 12),
-          _DetailRow(
-            icon: Icons.place_rounded,
-            label: ward == null
-                ? (address.isEmpty ? strings.reportReviewNoLocation : address)
-                : (address.isEmpty
-                      ? strings.wardLabel('$ward')
-                      : '${strings.wardLabel('$ward')} · $address'),
-          ),
-          const SizedBox(height: 8),
-          _DetailRow(
-            key: const Key('map-report-coordinates'),
-            icon: Icons.my_location_rounded,
-            label: report.coordinates,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2125,7 +2335,7 @@ class _WardListRow extends StatelessWidget {
                   height: 7,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: mine ? AppColors.sun : AppColors.sky,
+                    color: mine ? MapPalette.systemRed : MapPalette.systemBlue,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2587,56 +2797,63 @@ class _SheetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-      ),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(
-          color: tokens.border.withValues(alpha: 0.85),
-          width: 1.2,
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 42,
-            height: 4.5,
-            margin: const EdgeInsets.only(top: 10),
-            decoration: BoxDecoration(
-              color: tokens.hairline,
-              borderRadius: BorderRadius.circular(999),
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        child: Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surface.withValues(alpha: isDark ? 0.94 : 0.97),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: isDark ? 0.16 : 0.7),
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 10, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.3,
-                      color: tokens.heading,
-                    ),
-                  ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 5,
+                margin: const EdgeInsets.only(top: 8),
+                decoration: BoxDecoration(
+                  color: tokens.muted.withValues(alpha: 0.38),
+                  borderRadius: BorderRadius.circular(999),
                 ),
-                ?trailing,
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 10, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          height: 1.15,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.45,
+                          color: tokens.heading,
+                        ),
+                      ),
+                    ),
+                    ?trailing,
+                  ],
+                ),
+              ),
+              Flexible(child: child),
+            ],
           ),
-          Flexible(child: child),
-        ],
+        ),
       ),
     );
   }

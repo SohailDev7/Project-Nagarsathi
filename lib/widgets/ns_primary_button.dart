@@ -18,6 +18,9 @@ class NsPrimaryButton extends StatefulWidget {
     this.borderColor = AppColors.primaryDark,
     this.gradientColors,
     this.foregroundColor,
+    this.applePill = false,
+    this.disabledColor,
+    this.disabledForegroundColor,
   });
 
   final String label;
@@ -30,6 +33,12 @@ class NsPrimaryButton extends StatefulWidget {
   final Color borderColor;
   final List<Color>? gradientColors;
   final Color? foregroundColor;
+
+  /// Renders a flat, shadowless Apple-style pill button instead of the
+  /// gradient-and-shadow default used elsewhere in the app.
+  final bool applePill;
+  final Color? disabledColor;
+  final Color? disabledForegroundColor;
 
   @override
   State<NsPrimaryButton> createState() => _NsPrimaryButtonState();
@@ -77,6 +86,8 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
     final onPrimary =
         widget.foregroundColor ?? Theme.of(context).colorScheme.onPrimary;
     final colors = _viewModel.colors;
+    final disabledFill = widget.disabledColor ?? tokens.surfaceSoft;
+    final disabledInk = widget.disabledForegroundColor ?? tokens.muted;
 
     return Semantics(
       button: true,
@@ -96,78 +107,92 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
           onTapCancel: () => _viewModel.release(),
           onTap: canTap ? widget.onPressed : null,
           child: AnimatedScale(
-            scale: _viewModel.pressed && canTap ? 0.98 : 1.0,
+            scale: _viewModel.pressed && canTap
+                ? (widget.applePill ? 0.975 : 0.98)
+                : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
-            child: Container(
-              height: widget.height,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                gradient: canTap
-                    ? LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: colors,
-                      )
-                    : null,
-                color: canTap ? null : tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(15),
-                border: canTap
-                    ? null
-                    : Border.all(color: tokens.border, width: 1.2),
-                boxShadow: canTap
-                    ? [
-                        BoxShadow(
-                          color: widget.color.withValues(
-                            alpha: isDark ? 0.25 : 0.28,
+            child: AnimatedOpacity(
+              opacity: widget.applePill && _viewModel.pressed && canTap
+                  ? 0.86
+                  : 1.0,
+              duration: const Duration(milliseconds: 90),
+              child: Container(
+                height: widget.height,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                  gradient: canTap && !widget.applePill
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: colors,
+                        )
+                      : null,
+                  color: canTap
+                      ? (widget.applePill ? widget.color : null)
+                      : disabledFill,
+                  borderRadius: BorderRadius.circular(
+                    widget.applePill ? 999 : 15,
+                  ),
+                  border: canTap || widget.applePill
+                      ? null
+                      : Border.all(color: tokens.border, width: 1.2),
+                  boxShadow: canTap && !widget.applePill
+                      ? [
+                          BoxShadow(
+                            color: widget.color.withValues(
+                              alpha: isDark ? 0.25 : 0.28,
+                            ),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
                           ),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
-                        ),
-                      ]
-                    : const [],
-              ),
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 160),
-                  child: widget.isLoading
-                      ? SizedBox(
-                          key: const ValueKey('loader'),
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.6,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              onPrimary,
+                        ]
+                      : const [],
+                ),
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 160),
+                    child: widget.isLoading
+                        ? SizedBox(
+                            key: const ValueKey('loader'),
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.6,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                onPrimary,
+                              ),
+                            ),
+                          )
+                        : FittedBox(
+                            key: const ValueKey('label'),
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.label,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: widget.applePill
+                                        ? FontWeight.w700
+                                        : FontWeight.w800,
+                                    color: canTap ? onPrimary : disabledInk,
+                                    letterSpacing: widget.applePill ? -0.2 : 0.1,
+                                  ),
+                                ),
+                                if (widget.icon != null) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    widget.icon,
+                                    size: 19,
+                                    color: canTap ? onPrimary : disabledInk,
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                        )
-                      : FittedBox(
-                          key: const ValueKey('label'),
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                widget.label,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: canTap ? onPrimary : tokens.muted,
-                                  letterSpacing: 0.1,
-                                ),
-                              ),
-                              if (widget.icon != null) ...[
-                                const SizedBox(width: 8),
-                                Icon(
-                                  widget.icon,
-                                  size: 19,
-                                  color: canTap ? onPrimary : tokens.muted,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                  ),
                 ),
               ),
             ),
