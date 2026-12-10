@@ -271,6 +271,13 @@ class AuthService {
   static String profileLink(String username) =>
       '$_otpWorkerUrl/u/${username.trim().toLowerCase()}';
 
+  /// The public status timeline page of one report.
+  ///
+  /// Anyone who has this link can read the approved public timeline, so the
+  /// app shares it only for a report the citizen can already see.
+  static String reportTimelineLink(String reportId) =>
+      '$_otpWorkerUrl/r/${reportId.trim()}';
+
   /// Asks the worker to stamp `emailVerified` on the signed-in account.
   ///
   /// Only called after the OTP worker verified a code for that address, so the

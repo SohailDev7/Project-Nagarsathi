@@ -39,6 +39,7 @@ import 'feed_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
 import 'report_issue_screen.dart';
+import 'report_timeline_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -305,6 +306,35 @@ class _HomeViewState extends State<_HomeView> {
 
   void _openFeed() => _selectTab(1);
 
+  /// Opens the status timeline of the signed-in citizen's own report.
+  void _openReportTimeline(SubmittedReport report) {
+    final rawTitle = report.description.trim();
+    final title = rawTitle.isEmpty
+        ? report.category.label(context.l10n)
+        : rawTitle;
+    final ward = report.ward;
+
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => ReportTimelineScreen(
+          reportId: report.id,
+          initialTitle: title,
+          initialWard: ward == null ? null : 'Ward $ward',
+        ),
+      ),
+    );
+  }
+
+  /// The signed-in uid, or null when Firebase is unavailable (as in tests).
+  String? _currentUid() {
+    try {
+      if (!AuthService.isConfigured) return null;
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _showAccountSheet(HomeViewModel vm) async {
     HapticFeedback.selectionClick();
     await vm.loadProfile();
@@ -478,6 +508,8 @@ class _HomeViewState extends State<_HomeView> {
                                     loading: vm.reportsLoading,
                                     hasWard: savedHomeWard != null,
                                     onTapReport: (_) => _openFeed(),
+                                    onTapTimeline: _openReportTimeline,
+                                    viewerUid: _currentUid(),
                                     onReport: () => _openReportWizard(vm),
                                   ),
                                   const SizedBox(height: 18),
@@ -1093,6 +1125,8 @@ class _WardReports extends StatelessWidget {
     required this.loading,
     required this.hasWard,
     required this.onTapReport,
+    required this.onTapTimeline,
+    required this.viewerUid,
     required this.onReport,
   });
 
@@ -1100,6 +1134,8 @@ class _WardReports extends StatelessWidget {
   final bool loading;
   final bool hasWard;
   final ValueChanged<SubmittedReport> onTapReport;
+  final ValueChanged<SubmittedReport> onTapTimeline;
+  final String? viewerUid;
   final VoidCallback onReport;
 
   @override
@@ -1178,6 +1214,10 @@ class _WardReports extends StatelessWidget {
           _WardReportCard(
             report: reports[index],
             onTap: () => onTapReport(reports[index]),
+            onOpenTimeline:
+                viewerUid != null && viewerUid == reports[index].reporterId
+                ? () => onTapTimeline(reports[index])
+                : null,
           ),
         ],
       ],
@@ -1186,10 +1226,15 @@ class _WardReports extends StatelessWidget {
 }
 
 class _WardReportCard extends StatelessWidget {
-  const _WardReportCard({required this.report, required this.onTap});
+  const _WardReportCard({
+    required this.report,
+    required this.onTap,
+    this.onOpenTimeline,
+  });
 
   final SubmittedReport report;
   final VoidCallback onTap;
+  final VoidCallback? onOpenTimeline;
 
   @override
   Widget build(BuildContext context) {
@@ -1295,6 +1340,23 @@ class _WardReportCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               NsChip(label: statusLabel, tone: statusTone, compact: true),
+              if (onOpenTimeline != null)
+                IconButton(
+                  key: const Key('open-status-timeline'),
+                  tooltip: strings.viewStatusTimeline,
+                  onPressed: onOpenTimeline,
+                  icon: Icon(
+                    Icons.timeline_rounded,
+                    size: 19,
+                    color: tokens.accentText,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                ),
             ],
           ),
         ),
