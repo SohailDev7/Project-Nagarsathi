@@ -15,21 +15,20 @@ import '../models/issue_category.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/location_service.dart';
+import '../services/notification_store.dart';
 import '../services/profile_service.dart';
+import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
-import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
-import '../widgets/ns_pressable.dart';
 import '../widgets/ns_profile_setup_dialog.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
-import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
@@ -38,6 +37,7 @@ import 'citizen_profile_screen.dart';
 import 'feed_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
+import 'notifications_screen.dart';
 import 'report_issue_screen.dart';
 import 'settings_screen.dart';
 
@@ -84,7 +84,7 @@ class _HomeView extends StatefulWidget {
   State<_HomeView> createState() => _HomeViewState();
 }
 
-class _HomeViewState extends State<_HomeView> {
+class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// The tab currently on screen. The shell keeps every visited tab alive, so
   /// going Home → Profile → Home reuses the loaded data instead of rebuilding
   /// and re-fetching the screen.
@@ -103,8 +103,15 @@ class _HomeViewState extends State<_HomeView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final vm = context.read<HomeViewModel>();
+      unawaited(
+        PushService.instance.initialize(
+          onOpenReports: _openFeed,
+          onOpenUpdate: _openNotifications,
+        ),
+      );
       await _maybeCompleteProfile(vm);
       if (!mounted) return;
 
@@ -124,6 +131,25 @@ class _HomeViewState extends State<_HomeView> {
         await _offerAppLock();
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // The background isolate can add a message while the app is away.
+    unawaited(NotificationStore.instance.reload());
+    unawaited(PushService.instance.registerToken());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _openNotifications() async {
+    HapticFeedback.selectionClick();
+    await openNotifications(context, onOpenReports: _openFeed);
   }
 
   /// Asks brand-new citizens (and anyone who signed in before the profile
@@ -419,7 +445,7 @@ class _HomeViewState extends State<_HomeView> {
               sizing: StackFit.expand,
               children: [
                 NsBackground(
-                  ambientGlow: true,
+                  ambientGlow: false,
                   child: SafeArea(
                     bottom: false,
                     child: NsEntrance(
@@ -430,7 +456,7 @@ class _HomeViewState extends State<_HomeView> {
                           physics: const BouncingScrollPhysics(
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                          padding: const EdgeInsets.fromLTRB(20, 10, 20, 36),
                           child: Center(
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 430),
@@ -438,33 +464,32 @@ class _HomeViewState extends State<_HomeView> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   _buildTopBar(vm, profile),
-                                  const SizedBox(height: 26),
+                                  const SizedBox(height: 10),
                                   _buildGreeting(vm, profile),
                                   const SizedBox(height: 14),
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _LocationPill(
-                                      label: locationLabel,
-                                      locating: vm.locating,
-                                      onTap: vm.locating
-                                          ? null
-                                          : () => _detectLocation(vm),
-                                    ),
+                                  _WardRow(
+                                    caption: strings.yourWard,
+                                    label: locationLabel,
+                                    locating: vm.locating,
+                                    onTap: vm.locating
+                                        ? null
+                                        : () => _detectLocation(vm),
                                   ),
-                                  const SizedBox(height: 20),
-                                  _ReportHero(
+                                  const SizedBox(height: 18),
+                                  _PrimaryAction(
+                                    label: strings.reportNow,
                                     onTap: () => _openReportWizard(vm),
                                   ),
-                                  const SizedBox(height: 26),
+                                  const SizedBox(height: 30),
                                   _SectionTitle(strings.reportInOneTap),
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: 10),
                                   _CategoryRow(
                                     onSelect: (category) => _openReportWizard(
                                       vm,
                                       category: category,
                                     ),
                                   ),
-                                  const SizedBox(height: 26),
+                                  const SizedBox(height: 30),
                                   _SectionTitle(
                                     savedHomeWard == null
                                         ? strings.aroundYou
@@ -472,15 +497,13 @@ class _HomeViewState extends State<_HomeView> {
                                     action: strings.seeAll,
                                     onAction: _openFeed,
                                   ),
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: 10),
                                   _WardReports(
                                     reports: wardReports.take(4).toList(),
                                     loading: vm.reportsLoading,
-                                    hasWard: savedHomeWard != null,
                                     onTapReport: (_) => _openFeed(),
-                                    onReport: () => _openReportWizard(vm),
                                   ),
-                                  const SizedBox(height: 18),
+                                  const SizedBox(height: 24),
                                   Center(
                                     child: Text(
                                       vm.version == null
@@ -548,7 +571,7 @@ class _HomeViewState extends State<_HomeView> {
     HapticFeedback.selectionClick();
     final profile = ProfileService.instance.notifier.value;
     final location = vm.location;
-    await Navigator.of(context).push<bool>(
+    final submitted = await Navigator.of(context).push<bool>(
       NsPageRoute<bool>(
         builder: (_) => ReportIssueScreen(
           initialCategory: category == null
@@ -561,35 +584,15 @@ class _HomeViewState extends State<_HomeView> {
         ),
       ),
     );
+    if (submitted == true && mounted) await vm.loadReports();
   }
 
   Widget _buildTopBar(HomeViewModel vm, [UserProfile? profile]) {
-    final tokens = NsColors.of(context);
-
     return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        const NsLogo(size: 32, depth: 0),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            'NagarSathi',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16.5,
-              height: 1.05,
-              fontWeight: FontWeight.w900,
-              color: tokens.heading,
-              letterSpacing: -0.5,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        _RoundIconButton(
-          icon: Icons.notifications_none_rounded,
-          onTap: _comingSoon,
-        ),
-        const SizedBox(width: 8),
+        _BellButton(onTap: _openNotifications),
+        const SizedBox(width: 10),
         _AvatarButton(
           key: const Key('home-avatar'),
           initials: vm.initials,
@@ -609,8 +612,15 @@ class _HomeViewState extends State<_HomeView> {
         ? liveName.split(RegExp(r'\s+')).first
         : vm.firstNameOr(strings.neighbour);
 
+    final hour = DateTime.now().hour;
+    final caption = hour < 12
+        ? strings.goodMorning
+        : hour < 17
+        ? strings.goodAfternoon
+        : strings.goodEvening;
+
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Expanded(
           child: Column(
@@ -621,45 +631,33 @@ class _HomeViewState extends State<_HomeView> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 26,
-                  height: 1.1,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 34,
+                  height: 1.08,
+                  fontWeight: FontWeight.w700,
                   color: tokens.heading,
-                  letterSpacing: -0.9,
+                  letterSpacing: -1.2,
                 ),
               ),
-              const SizedBox(height: 5),
-              NsRotatingLine(
-                lines: strings.homeTips,
+              const SizedBox(height: 4),
+              Text(
+                caption,
                 style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                   color: tokens.muted,
+                  letterSpacing: -0.1,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? tokens.mint
-                : const Color(0xFF1E7B4B),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? AppColors.primary.withValues(alpha: 0.35)
-                  : AppColors.primaryLight.withValues(alpha: 0.55),
-              width: 1.5,
-            ),
-          ),
-          child: const NsMascot(
-            size: 52,
-            mood: NsMascotMood.excited,
-            look: Offset(0, 0.4),
+        const SizedBox(width: 12),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 2),
+          child: NsMascot(
+            size: 36,
+            mood: NsMascotMood.happy,
+            look: Offset(0, 0.3),
           ),
         ),
       ],
@@ -667,13 +665,93 @@ class _HomeViewState extends State<_HomeView> {
   }
 }
 
-class _LocationPill extends StatelessWidget {
-  const _LocationPill({
+class _BellButton extends StatelessWidget {
+  const _BellButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return ListenableBuilder(
+      listenable: NotificationStore.instance,
+      builder: (context, _) {
+        final unread = NotificationStore.instance.unreadCount;
+
+        return Semantics(
+          button: true,
+          label: unread > 0
+              ? 'Notifications, $unread unread'
+              : 'Notifications',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: tokens.hairline, width: 0.8),
+                ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(
+                      Icons.notifications_none_rounded,
+                      size: 19,
+                      color: tokens.heading,
+                    ),
+                    if (unread > 0)
+                      Positioned(
+                        right: -8,
+                        top: -6,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 15),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.error,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Text(
+                            unread > 9 ? '9+' : '$unread',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _WardRow extends StatelessWidget {
+  const _WardRow({
+    required this.caption,
     required this.label,
     required this.locating,
     required this.onTap,
   });
 
+  final String caption;
   final String label;
   final bool locating;
   final VoidCallback? onTap;
@@ -681,68 +759,96 @@ class _LocationPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(7, 6, 10, 6),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.85),
-              width: 1.2,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Icon(
+              locating ? Icons.my_location_rounded : Icons.location_on_rounded,
+              size: 15,
+              color: tokens.accentText,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.05),
-                offset: const Offset(0, 4),
-                blurRadius: 12,
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    caption,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.muted,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    locating ? context.l10n.findingYourWard : label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: tokens.mint,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  locating
-                      ? Icons.my_location_rounded
-                      : Icons.location_on_rounded,
-                  size: 13.5,
-                  color: tokens.accentText,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  locating ? context.l10n.findingYourWard : label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, size: 20, color: tokens.muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryAction extends StatelessWidget {
+  const _PrimaryAction({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fill = isDark ? AppColors.primary : const Color(0xFF163B2B);
+    final ink = isDark ? const Color(0xFF0B1A12) : Colors.white;
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 50,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.add_rounded, size: 20, color: ink),
+                const SizedBox(width: 6),
+                Text(
+                  label,
                   style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                    letterSpacing: -0.2,
                   ),
                 ),
-              ),
-              const SizedBox(width: 3),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 17,
-                color: tokens.muted,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -750,181 +856,48 @@ class _LocationPill extends StatelessWidget {
   }
 }
 
-class _ReportHero extends StatelessWidget {
-  const _ReportHero({required this.onTap});
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.label, {this.action, this.onAction});
 
-  final VoidCallback onTap;
+  final String label;
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Deep forest action plate pops crisply over the vibrant lime hero card
-    // in light mode; dark mode swaps to a low-glare moss plate with soft ink.
-    final actionFill = isDark ? tokens.background : const Color(0xFF163B2B);
-    final actionInk = isDark ? tokens.accentBright : const Color(0xFFA5F542);
-    final heroGradient = isDark
-        ? const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF223F26), Color(0xFF2C4C2E), Color(0xFF1B3620)],
-          )
-        : const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF6AD90E), AppColors.primary, Color(0xFF4BB800)],
-          );
-    final heroHeading = isDark ? tokens.heading : AppColors.forest;
-    final heroBody = isDark
-        ? tokens.ink.withValues(alpha: 0.9)
-        : AppColors.forest.withValues(alpha: 0.9);
-    final badgeFill = isDark ? tokens.surface : AppColors.mint;
-    final badgeInk = isDark ? tokens.accentText : AppColors.forest;
-
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: heroGradient,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(
-          color: isDark
-              ? AppColors.primaryLight.withValues(alpha: 0.35)
-              : AppColors.primaryDark.withValues(alpha: 0.35),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.42)
-                : AppColors.primary.withValues(alpha: 0.28),
-            offset: const Offset(0, 10),
-            blurRadius: 22,
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: tokens.heading,
+              letterSpacing: -0.5,
+            ),
           ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            top: -36,
-            right: -36,
-            width: 140,
-            height: 140,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      Colors.white.withValues(alpha: 0.24),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
+        ),
+        if (action != null)
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              action!,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: tokens.accentText,
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeFill,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.campaign_rounded, size: 13, color: badgeInk),
-                      const SizedBox(width: 5),
-                      Text(
-                        strings.communityReporting,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          color: badgeInk,
-                          letterSpacing: 1.0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 13),
-                Text(
-                  strings.somethingBrokenNearby,
-                  style: TextStyle(
-                    fontSize: 22.5,
-                    height: 1.12,
-                    fontWeight: FontWeight.w900,
-                    color: heroHeading,
-                    letterSpacing: -0.7,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  strings.reportHeroPrompt,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    fontWeight: FontWeight.w700,
-                    color: heroBody,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                NsPressable(
-                  onTap: onTap,
-                  color: actionFill,
-                  borderColor: isDark
-                      ? tokens.border
-                      : Colors.white.withValues(alpha: 0.6),
-                  shadowColor: isDark
-                      ? Colors.black.withValues(alpha: 0.45)
-                      : AppColors.forest.withValues(alpha: 0.16),
-                  radius: 15,
-                  depth: 0,
-                  child: SizedBox(
-                    height: 46,
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.add_a_photo_rounded,
-                            size: 17,
-                            color: actionInk,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            strings.reportNow,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              color: actionInk,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 17,
-                            color: actionInk,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -981,44 +954,31 @@ class _CategoryTile extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Material(
-      color: Colors.transparent,
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
           decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              tint.withValues(alpha: isDark ? 0.09 : 0.28),
-              tokens.surface,
-            ),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: tint.withValues(alpha: isDark ? 0.32 : 0.6),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.045),
-                offset: const Offset(0, 5),
-                blurRadius: 12,
-              ),
-            ],
+            border: Border.all(color: tokens.hairline, width: 1),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.24),
-                  borderRadius: BorderRadius.circular(12),
+                  color: tint.withValues(alpha: isDark ? 0.18 : 0.32),
+                  borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(
                   icon,
-                  size: 19.5,
-                  color: isDark ? tokens.heading : AppColors.forest,
+                  size: 19,
+                  color: isDark ? tokens.heading : tokens.accentText,
                 ),
               ),
               const SizedBox(height: 8),
@@ -1026,10 +986,12 @@ class _CategoryTile extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: Text(
                   label,
+                  maxLines: 1,
                   style: TextStyle(
                     fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w600,
                     color: tokens.ink,
+                    letterSpacing: -0.1,
                   ),
                 ),
               ),
@@ -1041,152 +1003,78 @@ class _CategoryTile extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.label, {this.action, this.onAction});
-
-  final String label;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w900,
-              color: tokens.heading,
-              letterSpacing: -0.4,
-            ),
-          ),
-        ),
-        if (action != null)
-          TextButton(
-            onPressed: onAction,
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(
-              action!,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                color: tokens.accentText,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _WardReports extends StatelessWidget {
   const _WardReports({
     required this.reports,
     required this.loading,
-    required this.hasWard,
     required this.onTapReport,
-    required this.onReport,
   });
 
   final List<SubmittedReport> reports;
   final bool loading;
-  final bool hasWard;
   final ValueChanged<SubmittedReport> onTapReport;
-  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final tokens = NsColors.of(context);
 
     if (loading) {
-      return Column(
-        children: [
-          for (var index = 0; index < 3; index++) ...[
-            if (index > 0) const SizedBox(height: 10),
-            Container(
-              height: 68,
-              decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: tokens.border.withValues(alpha: 0.7)),
-              ),
-            ),
-          ],
-        ],
+      return const _GroupCard(
+        children: [_SkeletonRow(), _SkeletonRow(), _SkeletonRow()],
       );
     }
 
     if (reports.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.fromLTRB(18, 22, 18, 14),
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: tokens.border.withValues(alpha: 0.85),
-            width: 1.2,
-          ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(Icons.inbox_rounded, size: 22, color: tokens.muted),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              strings.noReportsYet,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.4,
-                fontWeight: FontWeight.w700,
-                color: tokens.muted,
-              ),
-            ),
-            if (hasWard) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: onReport,
-                icon: const Icon(Icons.add_a_photo_rounded, size: 16),
-                label: Text(strings.reportNow),
-              ),
-            ],
-          ],
-        ),
-      );
+      return _EmptyHint(text: strings.noReportsYet);
     }
 
-    return Column(
+    return _GroupCard(
       children: [
-        for (var index = 0; index < reports.length; index++) ...[
-          if (index > 0) const SizedBox(height: 10),
-          _WardReportCard(
-            report: reports[index],
-            onTap: () => onTapReport(reports[index]),
-          ),
-        ],
+        for (final report in reports)
+          _ReportRow(report: report, onTap: () => onTapReport(report)),
       ],
     );
   }
 }
 
-class _WardReportCard extends StatelessWidget {
-  const _WardReportCard({required this.report, required this.onTap});
+/// One rounded surface that groups rows with hairline dividers, iOS style.
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: tokens.hairline, width: 1),
+      ),
+      child: Column(
+        children: [
+          for (var index = 0; index < children.length; index++) ...[
+            if (index > 0)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: 62,
+                endIndent: 0,
+                color: tokens.hairline,
+              ),
+            children[index],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ReportRow extends StatelessWidget {
+  const _ReportRow({required this.report, required this.onTap});
 
   final SubmittedReport report;
   final VoidCallback onTap;
@@ -1195,7 +1083,6 @@ class _WardReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final (statusLabel, statusTone) = _statusStyle(report.status, strings);
     final thumbnail = report.thumbnailUrl;
     final place = report.locationLabel?.trim();
@@ -1209,95 +1096,164 @@ class _WardReportCard extends StatelessWidget {
       if (author.isNotEmpty) author,
     ].join(' · ');
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.85),
-              width: 1.2,
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: thumbnail == null || thumbnail.isEmpty
+                    ? _IconTile(icon: report.category.icon)
+                    : Image.network(
+                        thumbnail,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            _IconTile(icon: report.category.icon),
+                      ),
+              ),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.045),
-                offset: const Offset(0, 5),
-                blurRadius: 14,
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: SizedBox(
-                  width: 46,
-                  height: 46,
-                  child: thumbnail == null || thumbnail.isEmpty
-                      ? Container(
-                          color: tokens.surfaceSoft,
-                          child: Icon(
-                            report.category.icon,
-                            size: 21,
-                            color: tokens.heading,
-                          ),
-                        )
-                      : Image.network(
-                          thumbnail,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            color: tokens.surfaceSoft,
-                            child: Icon(
-                              report.category.icon,
-                              size: 21,
-                              color: tokens.heading,
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      report.description.trim().isEmpty
-                          ? report.category.label(strings)
-                          : report.description.trim(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.ink,
-                        letterSpacing: -0.2,
-                      ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    report.description.trim().isEmpty
+                        ? report.category.label(strings)
+                        : report.description.trim(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                      letterSpacing: -0.3,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.muted,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.muted,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              NsChip(label: statusLabel, tone: statusTone, compact: true),
-            ],
+            ),
+            const SizedBox(width: 8),
+            NsChip(label: statusLabel, tone: statusTone, compact: true),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: tokens.muted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IconTile extends StatelessWidget {
+  const _IconTile({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.mint,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Icon(icon, size: 21, color: tokens.accentText),
+    );
+  }
+}
+
+class _EmptyHint extends StatelessWidget {
+  const _EmptyHint({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.45,
+            fontWeight: FontWeight.w500,
+            color: tokens.muted,
           ),
         ),
+
+      ],
+    );
+  }
+}
+
+class _SkeletonRow extends StatelessWidget {
+  const _SkeletonRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 11,
+                  width: 150,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSoft,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Container(
+                  height: 9,
+                  width: 100,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSoft,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1337,37 +1293,6 @@ String _relativeTime(DateTime createdAt, AppStrings strings) {
   if (diff.inDays < 7) return strings.feedDaysAgo(diff.inDays);
   final local = createdAt.toLocal();
   return '${local.day}/${local.month}/${local.year}';
-}
-
-class _RoundIconButton extends StatelessWidget {
-  const _RoundIconButton({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            shape: BoxShape.circle,
-            border: Border.all(color: tokens.border, width: 1.5),
-          ),
-          child: Icon(icon, size: 19, color: tokens.heading),
-        ),
-      ),
-    );
-  }
 }
 
 class _AvatarButton extends StatelessWidget {

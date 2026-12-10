@@ -78,5 +78,9 @@
 	<string>NagarSathi uses the microphone when recording a video for a report.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>NagarSathi needs access to your photos so you can attach them to a report.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>

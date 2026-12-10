@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/report_comment.dart';
+import 'notification_sender.dart';
 
 /// What a feed card shows under a post: how many comments it has and the two
 /// newest, so the card can offer "View all 12 comments" without loading the
@@ -220,8 +223,28 @@ class CommentService {
             : 'Could not post that comment.',
       );
     }
+    unawaited(_notifyReportAuthor(reportId));
     _previews.remove(reportId);
     return comment;
+  }
+
+  /// Tells the reporter that someone commented, unless they wrote it.
+  Future<void> _notifyReportAuthor(String reportId) async {
+    try {
+      final doc = await _firestore
+          .collection('reports')
+          .doc(reportId)
+          .get();
+      final authorId = (doc.data()?['reporterId'] as String?)?.trim() ?? '';
+      if (authorId.isEmpty || authorId == currentUserId) return;
+      await const NotificationSender().send(
+        event: 'report_comment',
+        toUid: authorId,
+        reportId: reportId,
+      );
+    } catch (_) {
+      // The comment is already saved; a missed notice is not fatal.
+    }
   }
 
   /// Removes one of this citizen's own comments.

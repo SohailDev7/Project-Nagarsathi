@@ -30,15 +30,15 @@ class NsBackgroundViewModel {
 
     final glowColor = staff
         ? (isDark
-              ? const Color(0xFF4E8F6A).withValues(alpha: 0.12)
-              : const Color(0xFF1B8A5A).withValues(alpha: 0.18))
+              ? const Color(0xFF4E8F6A).withValues(alpha: 0.05)
+              : const Color(0xFF1B8A5A).withValues(alpha: 0.06))
         : (isDark
-              ? const Color(0xFF6FAE5A).withValues(alpha: 0.12)
-              : const Color(0xFF74D654).withValues(alpha: 0.28));
+              ? const Color(0xFF6FAE5A).withValues(alpha: 0.06)
+              : const Color(0xFF74D654).withValues(alpha: 0.09));
 
     final secondaryGlow = isDark
-        ? const Color(0xFF7FA8B8).withValues(alpha: 0.05)
-        : AppColors.sun.withValues(alpha: 0.16);
+        ? const Color(0xFF7FA8B8).withValues(alpha: 0.03)
+        : AppColors.sun.withValues(alpha: 0.05);
 
     return NsBackgroundPalette(
       baseColor: baseColor,

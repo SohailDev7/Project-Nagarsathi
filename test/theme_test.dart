@@ -81,8 +81,8 @@ void main() {
       final theme = Theme.of(context);
 
       expect(theme.brightness, Brightness.dark);
-      expect(NsColors.of(context).background, const Color(0xFF072A1C));
-      expect(NsColors.of(context).surface, const Color(0xFF0E3B27));
+      expect(NsColors.of(context).background, const Color(0xFF000000));
+      expect(NsColors.of(context).surface, const Color(0xFF1C1C1E));
       expect(theme.colorScheme.onPrimary, const Color(0xFF163B2B));
     });
 

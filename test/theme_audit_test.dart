@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/models/app_update.dart';
 import 'package:projectnagarsathi/models/citizen_location.dart';
+import 'package:projectnagarsathi/screens/feed_screen.dart';
 import 'package:projectnagarsathi/screens/forgot_password_screen.dart';
 import 'package:projectnagarsathi/screens/home_screen.dart';
 import 'package:projectnagarsathi/screens/login_screen.dart';
@@ -144,10 +145,10 @@ Future<void> _openAccountSheet(WidgetTester tester) async {
   expect(find.text('NagarSathi citizen'), findsOneWidget);
 }
 
-Future<void> _openComingSoon(WidgetTester tester) async {
-  await tester.tap(find.text('Reports'));
-  await tester.pump(const Duration(milliseconds: 120));
-  expect(find.text('Feature coming soon.'), findsOneWidget);
+Future<void> _openFeed(WidgetTester tester) async {
+  await tester.tap(find.text('Feed'));
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.byType(FeedScreen), findsOneWidget);
 }
 
 Future<void> _openMap(WidgetTester tester) async {
@@ -230,11 +231,10 @@ void main() {
       note: 'Citizen account bottom sheet over the dimmed home page.',
     );
     _auditBothModes(
-      'HomeScreen Reports tab',
+      'HomeScreen Feed tab',
       _homeScreen,
-      interact: _openComingSoon,
-      settleAfterInteract: false,
-      note: 'The Reports tab still shows its coming-soon snackbar.',
+      interact: _openFeed,
+      note: 'The Feed tab shows the community feed.',
     );
     _auditBothModes(
       'HomeScreen Map tab',

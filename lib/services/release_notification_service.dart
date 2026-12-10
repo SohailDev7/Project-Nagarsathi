@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/app_notification.dart';
 import '../models/app_update.dart';
 import 'firebase_bootstrap.dart';
+import 'notification_store.dart';
 
 /// Handles push and local notifications when a new GitHub release is published.
 @pragma('vm:entry-point')
@@ -19,6 +21,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (message.notification != null) return;
 
   final copy = ReleaseNotificationService.copyFromRemoteMessage(message);
+  await ReleaseNotificationService.instance.addToBell(copy);
   await ReleaseNotificationService.instance.showLocalReleaseNotification(
     title: copy.title,
     body: copy.body,
@@ -178,7 +181,8 @@ class ReleaseNotificationService {
 
   Future<void> _initFirebaseMessaging() async {
     try {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      // The background entry point is registered once, in PushService, so both
+      // report and release messages reach the same handler.
       final messaging = FirebaseMessaging.instance;
       await messaging.subscribeToTopic(updatesTopic);
       _topicSubscribed = true;
@@ -192,6 +196,7 @@ class ReleaseNotificationService {
         if (copy.version.isNotEmpty) {
           await markVersionNotified(copy.version);
         }
+        await addToBell(copy);
         await showLocalReleaseNotification(
           title: copy.title,
           body: copy.body,
@@ -268,6 +273,20 @@ class ReleaseNotificationService {
       version: copy.version,
     );
     return true;
+  }
+
+  /// Adds the release to the in-app bell, once per version.
+  Future<void> addToBell(ReleaseNotificationCopy copy) async {
+    await NotificationStore.instance.add(
+      AppNotification(
+        id: 'update_${copy.version.isEmpty ? copy.title : copy.version}',
+        type: AppNotificationType.update,
+        title: copy.title,
+        body: copy.body,
+        createdAt: DateTime.now(),
+        version: copy.version.isEmpty ? null : copy.version,
+      ),
+    );
   }
 
   /// Displays an Android notification banner for a release update.

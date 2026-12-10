@@ -20,32 +20,32 @@ abstract final class AppColors {
   static const forest = Color(0xFF163B2B);
   static const forestSoft = Color(0xFF24523C);
 
-  static const background = Color(0xFFF8F0DE);
-  static const surface = Color(0xFFFFFDF8);
-  static const surfaceSoft = Color(0xFFF3EBD7);
+  static const background = Color(0xFFEAF4E4);
+  static const surface = Color(0xFFF9FDF6);
+  static const surfaceSoft = Color(0xFFE4F0DC);
 
-  static const border = Color(0xFFCFD9B8);
-  static const borderStrong = Color(0xFFBFCCA6);
-  static const ink = Color(0xFF16281C);
-  static const muted = Color(0xFF57685A);
+  static const border = Color(0xFFCFE2C2);
+  static const borderStrong = Color(0xFFBBD5AC);
+  static const ink = Color(0xFF12251A);
+  static const muted = Color(0xFF4E6656);
 
   static const error = Color(0xFFE04B43);
   static const errorDark = Color(0xFF8C1D18);
 
   static const sun = Color(0xFFFFC800);
   static const sky = Color(0xFF1CB0F6);
-  static const mint = Color(0xFFE9F7D2);
+  static const mint = Color(0xFFDFF2D0);
   static const blush = Color(0xFFFF8F70);
-  static const shadow = Color(0xFFE6DCC2);
+  static const shadow = Color(0xFF000000);
 }
 
 /// Chunky radii and hard bottom shadows used across the app.
 abstract final class NsTokens {
-  static const radius = 16.0;
-  static const cardRadius = 24.0;
-  static const buttonDepth = 4.0;
-  static const cardDepth = 5.0;
-  static const borderWidth = 2.0;
+  static const radius = 12.0;
+  static const cardRadius = 22.0;
+  static const buttonDepth = 0.0;
+  static const cardDepth = 0.0;
+  static const borderWidth = 1.0;
   static const maxContentWidth = 430.0;
 }
 
@@ -119,46 +119,46 @@ class NsColors extends ThemeExtension<NsColors> {
   final Color mint;
 
   static const light = NsColors(
-    background: Color(0xFFF8F0DE),
-    staffBackground: Color(0xFFEEF6E2),
-    surface: Color(0xFFFFFDF8),
-    surfaceSoft: Color(0xFFF3EBD7),
-    border: Color(0xFFCFD9B8),
-    hairline: Color(0xFFE5DDC7),
-    inputBorder: Color(0xFF9FB383),
-    controlBorder: Color(0xFFBFCCA6),
-    ink: Color(0xFF16281C),
+    background: Color(0xFFEAF4E4),
+    staffBackground: Color(0xFFE6F2DE),
+    surface: Color(0xFFF9FDF6),
+    surfaceSoft: Color(0xFFE4F0DC),
+    border: Color(0xFFCFE2C2),
+    hairline: Color(0xFFD8E8CE),
+    inputBorder: Color(0xFFB4CDA4),
+    controlBorder: Color(0xFFBBD5AC),
+    ink: Color(0xFF12251A),
     heading: Color(0xFF0A1F12),
-    muted: Color(0xFF57685A),
-    shadow: Color(0xFFE6DCC2),
+    muted: Color(0xFF4E6656),
+    shadow: Color(0xFF000000),
     accentText: Color(0xFF2F7A12),
     accentBright: Color(0xFF89E219),
     primaryStrong: Color(0xFF2D7A00),
     errorBorder: Color(0xFFC0392B),
-    mint: Color(0xFFE9F7D2),
+    mint: Color(0xFFDFF2D0),
   );
 
   static const dark = NsColors(
     // Midnight forest: a low-glare charcoal-green base with softly layered
     // cards, muted borders, and a warmer off-white ink so night use stays calm
     // without losing the civic forest identity.
-    background: Color(0xFF121A16),
-    staffBackground: Color(0xFF0E1512),
-    surface: Color(0xFF1A2420),
-    surfaceSoft: Color(0xFF23302A),
-    border: Color(0xFF38483F),
-    hairline: Color(0xFF2A3731),
-    inputBorder: Color(0xFF6F8579),
-    controlBorder: Color(0xFF6F8579),
-    ink: Color(0xFFD9E5DE),
-    heading: Color(0xFFEEF5F1),
-    muted: Color(0xFF9DB2A7),
-    shadow: Color(0xFF070C09),
-    accentText: Color(0xFFA8D97A),
-    accentBright: Color(0xFFC2E89A),
+    background: Color(0xFF000000),
+    staffBackground: Color(0xFF000000),
+    surface: Color(0xFF1C1C1E),
+    surfaceSoft: Color(0xFF2C2C2E),
+    border: Color(0xFF38383A),
+    hairline: Color(0xFF2C2C2E),
+    inputBorder: Color(0xFF48484A),
+    controlBorder: Color(0xFF48484A),
+    ink: Color(0xFFF2F2F7),
+    heading: Color(0xFFFFFFFF),
+    muted: Color(0xFFA1A1A6),
+    shadow: Color(0xFF000000),
+    accentText: Color(0xFFA6E34A),
+    accentBright: Color(0xFFC2F08A),
     primaryStrong: Color(0xFF4E9B2E),
-    errorBorder: Color(0xFFE6A9A3),
-    mint: Color(0xFF1E2B25),
+    errorBorder: Color(0xFFFF6961),
+    mint: Color(0xFF1F2A18),
   );
 
   /// The tokens for the nearest enclosing theme, falling back to light.

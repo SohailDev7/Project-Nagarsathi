@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/civic_report.dart';
 import 'firebase_bootstrap.dart';
+import 'notification_sender.dart';
 
 /// Reads live report snapshots for a ward; presentation state belongs to the
 /// staff feature's ViewModel.
@@ -54,5 +57,32 @@ class WardTriageService {
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    unawaited(_notifyCitizen(reportId, status));
+  }
+
+  /// Tells the reporter that the ward moved their case forward.
+  Future<void> _notifyCitizen(String reportId, String status) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('reports')
+          .doc(reportId)
+          .get();
+      final reporterId = (doc.data()?['reporterId'] as String?)?.trim() ?? '';
+      if (reporterId.isEmpty) return;
+
+      final event = switch (status) {
+        SubmittedReport.statusUnderReview ||
+        SubmittedReport.statusAssigned => 'report_accepted',
+        SubmittedReport.statusResolved => 'report_resolved',
+        _ => 'report_update',
+      };
+      await const NotificationSender().send(
+        event: event,
+        toUid: reporterId,
+        reportId: reportId,
+      );
+    } catch (_) {
+      // The status write already succeeded; a missed notice is not fatal.
+    }
   }
 }

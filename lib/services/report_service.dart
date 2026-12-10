@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/civic_report.dart';
 import '../models/issue_category.dart';
 import '../models/issue_suggestion.dart';
+import 'notification_sender.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
 import 'profile_service.dart';
@@ -227,6 +229,13 @@ class ReportService {
             .collection('reports')
             .doc(id)
             .set(_reportDocument(report, uid));
+        // Confirmation for the bell; the report is already saved.
+        unawaited(
+          const NotificationSender().send(
+            event: 'report_submitted',
+            reportId: id,
+          ),
+        );
         await clearDraft();
         reportsChanged.value++;
         return ReportOutcome(report: report, queued: false);

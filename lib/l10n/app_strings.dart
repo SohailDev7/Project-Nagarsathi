@@ -252,6 +252,10 @@ abstract class AppStrings {
   String get aroundYou;
   String get seeAll;
   String get noReportsYet;
+  String get yourWard;
+  String get yourReports;
+  String get yourReportsEmpty;
+  String get yourReportsEmptyAction;
   String get categoryPothole;
   String get categoryWaste;
   String get categoryStreetlight;
@@ -1194,6 +1198,14 @@ class EnglishStrings extends AppStrings {
   String get seeAll => 'See all';
   @override
   String get noReportsYet => 'No reports around you yet.';
+  @override
+  String get yourWard => 'Your ward';
+  @override
+  String get yourReports => 'Your reports';
+  @override
+  String get yourReportsEmpty => 'You have not reported anything yet.';
+  @override
+  String get yourReportsEmptyAction => 'Report your first issue';
   @override
   String get categoryPothole => 'Pothole';
   @override
@@ -2856,6 +2868,14 @@ class NepaliStrings extends AppStrings {
   String get seeAll => 'सबै हेर्नुहोस्';
   @override
   String get noReportsYet => 'तपाईंको क्षेत्रमा हाल कुनै रिपोर्ट छैन।';
+  @override
+  String get yourWard => 'तपाईंको वार्ड';
+  @override
+  String get yourReports => 'तपाईंका रिपोर्ट';
+  @override
+  String get yourReportsEmpty => 'तपाईंले अहिलेसम्म कुनै रिपोर्ट दर्ता गर्नुभएको छैन।';
+  @override
+  String get yourReportsEmptyAction => 'पहिलो रिपोर्ट दर्ता गर्नुहोस्';
   @override
   String get categoryPothole => 'सडक खाल्डो';
   @override
