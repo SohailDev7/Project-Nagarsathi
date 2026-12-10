@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import '../utils/tracking_code.dart';
 import 'issue_category.dart';
+import 'issue_suggestion.dart';
 import 'report_media.dart';
 
 /// Issue categories a citizen can file a report under.
@@ -88,11 +89,7 @@ enum ReportQuickTag {
   nearSchool('near_school', 'Near School'),
   recurringIssue('recurring_issue', 'Recurring Issue');
 
-  const ReportQuickTag(
-    this.key,
-    this.label, {
-    this.flagsHighPriority = false,
-  });
+  const ReportQuickTag(this.key, this.label, {this.flagsHighPriority = false});
 
   final String key;
   final String label;
@@ -135,8 +132,10 @@ class ReportDraft {
     this.longitude,
     this.locationLabel,
     this.locationSource,
+    ReportPriority? priority,
+    this.aiSuggestion,
     this.step = 0,
-  });
+  }) : selectedPriority = priority;
 
   /// Shortest description the wizard accepts.
   static const minDescriptionLength = 15;
@@ -166,6 +165,12 @@ class ReportDraft {
 
   /// [ReportLocationSource.gps] or [ReportLocationSource.pin].
   final String? locationSource;
+
+  /// Severity the photo classifier read, or null while none is set.
+  final ReportPriority? selectedPriority;
+
+  /// The classifier's answer, so the filed report records what was suggested.
+  final AiSuggestion? aiSuggestion;
 
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
@@ -199,13 +204,13 @@ class ReportDraft {
       media.isEmpty &&
       quickTags.isEmpty;
 
-  /// Priority derived from the selected [quickTags] (US-23).
+  /// Priority derived from the selected [quickTags], or the selected severity.
   ReportPriority get priority =>
       quickTags.any(
         (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
       )
       ? ReportPriority.high
-      : ReportPriority.medium;
+      : (selectedPriority ?? ReportPriority.medium);
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
@@ -226,6 +231,8 @@ class ReportDraft {
     double? longitude,
     String? locationLabel,
     String? locationSource,
+    ReportPriority? priority,
+    AiSuggestion? aiSuggestion,
     int? step,
   }) {
     return ReportDraft(
@@ -239,6 +246,8 @@ class ReportDraft {
       longitude: longitude ?? this.longitude,
       locationLabel: locationLabel ?? this.locationLabel,
       locationSource: locationSource ?? this.locationSource,
+      priority: priority ?? selectedPriority,
+      aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       step: step ?? this.step,
     );
   }
@@ -254,6 +263,8 @@ class ReportDraft {
     'longitude': longitude,
     'locationLabel': locationLabel,
     'locationSource': locationSource,
+    'priority': selectedPriority?.key,
+    if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'step': step,
   };
 
@@ -294,9 +305,9 @@ class ReportDraft {
           ? raw['description'] as String
           : '',
       media: media,
-      quickTags: SubmittedReport._stringList(
-        raw['quickTags'],
-      ).take(maxQuickTags).toList(growable: false),
+      quickTags: SubmittedReport._stringList(raw['quickTags'])
+          .take(maxQuickTags)
+          .toList(growable: false),
       ward: raw['ward'] is num ? (raw['ward'] as num).toInt() : null,
       municipality: raw['municipality'] is String
           ? raw['municipality'] as String
@@ -313,6 +324,10 @@ class ReportDraft {
       locationSource: raw['locationSource'] is String
           ? raw['locationSource'] as String
           : null,
+      priority: raw['priority'] is String
+          ? ReportPriority.fromValue(raw['priority'])
+          : null,
+      aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -360,6 +375,7 @@ class SubmittedReport {
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
+    this.aiSuggestion,
     this.upvoteCount = 0,
   });
 
@@ -475,6 +491,9 @@ class SubmittedReport {
   /// Preset quick tags attached to this report (US-23).
   final List<String> quickTags;
 
+  /// What the photo classifier suggested, when the citizen scanned a photo.
+  final AiSuggestion? aiSuggestion;
+
   int get likeCount => likedBy.length;
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
@@ -581,6 +600,7 @@ class SubmittedReport {
     List<String>? likedBy,
     ReportPriority? priority,
     List<String>? quickTags,
+    AiSuggestion? aiSuggestion,
     int? upvoteCount,
   }) {
     return SubmittedReport(
@@ -618,6 +638,7 @@ class SubmittedReport {
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
+      aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       upvoteCount: upvoteCount ?? this.upvoteCount,
     );
   }
@@ -657,6 +678,7 @@ class SubmittedReport {
     'likedBy': likedBy,
     'priority': priority.key,
     'quickTags': quickTags,
+    if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
   };
 
@@ -750,6 +772,7 @@ class SubmittedReport {
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
+      aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       upvoteCount: raw['upvoteCount'] is num
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num

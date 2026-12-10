@@ -7,8 +7,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../models/civic_report.dart';
 import '../../../models/issue_category.dart';
+import '../../../models/issue_suggestion.dart';
 import '../../../models/report_media.dart';
 import '../../../services/category_service.dart';
+import '../../../services/issue_classifier_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/report_service.dart';
 import '../../../services/transcription_service.dart';
@@ -27,6 +29,7 @@ enum MediaPickStatus { added, photoLimit, photoTooLarge, videoTooLarge, failed }
 class ReportIssueViewModel extends ChangeNotifier {
   ReportIssueViewModel({
     ReportService? reportService,
+    IssueClassifierService? classifier,
     this.imagePicker,
     this.initialCategory,
     this.ward,
@@ -37,6 +40,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     this.voiceRecorder,
     TranscriptionService? transcriptionService,
   }) : _service = reportService ?? ReportService.instance,
+       _classifier = classifier ?? IssueClassifierService.instance,
        transcription = transcriptionService ?? TranscriptionService(),
        _ward = ward,
        _municipality = municipality,
@@ -50,6 +54,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   static const reviewStep = 3;
 
   final ReportService _service;
+  final IssueClassifierService _classifier;
   final ImagePicker? imagePicker;
   final IssueCategory? initialCategory;
   final int? ward;
@@ -73,6 +78,15 @@ class ReportIssueViewModel extends ChangeNotifier {
   IssueCategory? _category;
   List<ReportMedia> _media = const [];
   List<String> _quickTags = const [];
+  AiSuggestion? _suggestion;
+  ReportPriority? _priority;
+  bool _scanning = false;
+  bool _suggestionApplied = false;
+  bool _scanUnclear = false;
+
+  /// Bumped whenever a scan is replaced or the wizard is cancelled, so a late
+  /// answer cannot land on a form the citizen already moved on from.
+  int _scanToken = 0;
   int _step = 0;
   int? _ward;
   String? _municipality;
@@ -112,14 +126,29 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<String> get quickTags => List.unmodifiable(_quickTags);
   bool get canAddQuickTag => _quickTags.length < ReportDraft.maxQuickTags;
 
+  int get step => _step;
+
+  /// The classifier's last answer, shown until the wizard closes.
+  AiSuggestion? get suggestion => _suggestion;
+
+  /// True while the suggestion is what pre-filled the category.
+  bool get suggestionApplied => _suggestionApplied;
+
+  /// True while a photo is being read.
+  bool get scanning => _scanning;
+
+  /// True when the last photo could not be classified, so manual selection
+  /// stands (US-24's fallback).
+  bool get scanUnclear => _scanUnclear;
+
+  /// Severity the report will carry; null until a suggestion or the citizen
+  /// sets one, which the service files as `medium`.
   ReportPriority get priority =>
       _quickTags.any(
         (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
       )
       ? ReportPriority.high
-      : ReportPriority.medium;
-
-  int get step => _step;
+      : (_priority ?? ReportPriority.medium);
 
   /// Ward the wizard was opened with, kept for the success panel.
   int? get requestedWard => ward;
@@ -213,6 +242,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     description.clear();
     _media = const [];
     _quickTags = const [];
+    _scanToken += 1;
+    _suggestion = null;
+    _suggestionApplied = false;
+    _scanning = false;
+    _scanUnclear = false;
+    _priority = null;
     _step = 0;
     _ward = ward;
     _municipality = municipality;
@@ -250,6 +285,11 @@ class ReportIssueViewModel extends ChangeNotifier {
       description.text = draft.description;
       _media = List<ReportMedia>.of(draft.media);
       _quickTags = List<String>.of(draft.quickTags);
+      _priority = draft.selectedPriority;
+      _suggestion = draft.aiSuggestion;
+      _suggestionApplied =
+          draft.aiSuggestion != null &&
+          draft.category?.key == draft.aiSuggestion!.categoryKey;
       _ward = draft.ward ?? ward;
       _municipality = draft.municipality ?? municipality;
       _addressLabel = draft.locationLabel;
@@ -301,6 +341,8 @@ class ReportIssueViewModel extends ChangeNotifier {
     longitude: _longitude,
     locationLabel: _addressLabel,
     locationSource: _locationSource,
+    priority: _priority,
+    aiSuggestion: _suggestion,
     step: step ?? _step,
   );
 
@@ -335,10 +377,102 @@ class ReportIssueViewModel extends ChangeNotifier {
   void selectCategory(IssueCategory category) {
     final returning = _returnToReview;
     _category = category;
+    // Changing the AI's answer is the citizen staying in control; the
+    // suggestion is kept so the filed report records what was proposed.
+    if (_suggestion != null && _suggestion!.categoryKey != category.key) {
+      _suggestionApplied = false;
+    }
     _step = returning ? reviewStep : 1;
     _returnToReview = false;
     _showErrors = false;
     notifyListeners();
+  }
+
+  /// Sets the severity the report will carry (the AI's pick, or the citizen's).
+  void setPriority(ReportPriority priority) {
+    if (_priority == priority) return;
+    _priority = priority;
+    notifyListeners();
+  }
+
+  /// Picks one photo, attaches it to the report and asks the classifier for a
+  /// category and severity, so the photo chosen here is the report's photo and
+  /// the citizen never has to pick it again.
+  ///
+  /// Returns the pick status; the suggestion arrives later through [suggestion]
+  /// and never blocks the wizard.
+  Future<MediaPickStatus> scanPhoto(ImageSource source) async {
+    if (!canAddPhoto) return MediaPickStatus.photoLimit;
+    if (_scanning) return MediaPickStatus.failed;
+
+    final status = await pickPhotos(source);
+    if (_disposed || status != MediaPickStatus.added) return status;
+
+    final photo = _media.isEmpty ? null : _media.last;
+    final bytes = photo?.bytes;
+    if (bytes == null || bytes.isEmpty) return status;
+
+    unawaited(_classify(bytes));
+    return status;
+  }
+
+  /// Reads the photo already attached to the report, for the citizen who took
+  /// the picture first and only then asked for a suggestion.
+  void scanAttachedPhoto() {
+    if (_scanning) return;
+    final bytes = _media.isEmpty ? null : _media.last.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    unawaited(_classify(bytes));
+  }
+
+  Future<void> _classify(Uint8List bytes) async {
+    final token = ++_scanToken;
+    _scanning = true;
+    _scanUnclear = false;
+    notifyListeners();
+
+    final catalogue = [
+      for (final category in CategoryService.instance.catalog.value)
+        if (category.active) category,
+    ];
+    final suggestion = await _classifier.classify(
+      photo: bytes,
+      categories: catalogue,
+    );
+    if (_disposed || token != _scanToken) return;
+
+    _scanning = false;
+    IssueCategory? match;
+    for (final category in catalogue) {
+      if (category.key == suggestion?.categoryKey) {
+        match = category;
+        break;
+      }
+    }
+    if (suggestion == null || match == null) {
+      // Blurry, unrelated or unanswered: manual selection is the answer.
+      _scanUnclear = true;
+      notifyListeners();
+      return;
+    }
+
+    _suggestion = suggestion;
+    _suggestionApplied = true;
+    _priority = suggestion.severity;
+    _category = match;
+    _showErrors = false;
+    _applySuggestedDescription(suggestion);
+    notifyListeners();
+  }
+
+  /// Pre-fills "What is wrong?" with the model's short summary of the photo, so
+  /// the citizen only has to read and adjust it. Words already typed are never
+  /// replaced, and a scan without a summary leaves the field as it was.
+  void _applySuggestedDescription(AiSuggestion suggestion) {
+    final text = suggestion.description?.trim() ?? '';
+    if (text.isEmpty) return;
+    if (description.text.trim().isNotEmpty) return;
+    description.text = text;
   }
 
   /// Jumps back to the step behind an inline review "Edit" button and remembers

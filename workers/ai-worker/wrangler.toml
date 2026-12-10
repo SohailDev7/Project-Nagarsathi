@@ -1,0 +1,18 @@
+# US-24 Smart Capture runs on its own Worker so deploying it never replaces the
+# OTP worker. Local development keys live in .dev.vars (git-ignored); the
+# deployed Worker gets GEMINI_API_KEY / GROQ_API_KEY with `wrangler secret put`.
+name = "nagarsathi-ai"
+main = "src/index.js"
+compatibility_date = "2026-11-18"
+
+[vars]
+# Public: Firebase signs ID tokens for this project, so verifying a caller
+# needs no service account secret here.
+FIREBASE_PROJECT_ID = "nagar-sathi-23080"
+
+# Shared with the OTP worker only for the per-citizen scan counter
+# (table ai_classify_calls). Metering fails open when it is unavailable.
+[[d1_databases]]
+binding = "DB"
+database_name = "nagarsathi-otp"
+database_id = "4f8e1748-87d3-4283-9f62-064886e0722c"
