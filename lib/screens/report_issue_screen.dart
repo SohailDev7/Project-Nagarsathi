@@ -598,6 +598,11 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         const SizedBox(height: 14),
         _SathiAsk(strings.reportMediaHint),
         const SizedBox(height: 18),
+        // Smart Capture lives here, on the step where the photo is added: the
+        // wizard skips the category step whenever a category was already picked
+        // on the home feed, so a card there would never be seen.
+        _SmartCaptureCard(strings: strings, vm: vm),
+        const SizedBox(height: 16),
         _MediaDeck(
           media: vm.media,
           onAdd: () => _addMedia(context, vm, strings),
@@ -802,15 +807,34 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               editKey: const Key('report-edit-category'),
               editLabel: strings.reportEdit,
               onEdit: () => vm.startEdit(0),
-              child: Text(
-                category.label(strings),
-                key: const Key('report-review-category'),
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.heading,
-                  letterSpacing: -0.2,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    category.label(strings),
+                    key: const Key('report-review-category'),
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.heading,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (vm.suggestionApplied && vm.suggestion != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      strings.reportSmartCaptureReviewTag(
+                        vm.suggestion!.confidencePercent,
+                      ),
+                      key: const Key('report-review-ai'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             _TicketRow(
@@ -1205,6 +1229,251 @@ class _SathiAsk extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// US-24 Smart Capture: one photo in, a suggested category and severity out.
+///
+/// The card never blocks the wizard. While the photo is being read the grid
+/// below stays tappable, and when there is no usable answer the card says so and
+/// leaves manual selection to the citizen.
+class _SmartCaptureCard extends StatelessWidget {
+  const _SmartCaptureCard({required this.strings, required this.vm});
+
+  final AppStrings strings;
+  final ReportIssueViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final suggestion = vm.suggestion;
+    final applied = vm.suggestionApplied && suggestion != null;
+    final label = vm.category?.label(strings) ?? '';
+
+    return Container(
+      key: const Key('report-smart-capture'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: applied
+            ? Color.alphaBlend(
+                scheme.primary.withValues(alpha: 0.12),
+                tokens.surface,
+              )
+            : tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: applied ? scheme.primary : tokens.border,
+          width: applied ? 1.8 : 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, size: 17, color: scheme.primary),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  strings.reportSmartCaptureTitle,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (vm.scanning)
+            Row(
+              key: const Key('report-ai-scanning'),
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: scheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    strings.reportSmartCaptureScanning,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.ink,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else if (applied)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  strings.reportSmartCaptureSuggestion(
+                    label,
+                    suggestion.confidencePercent,
+                  ),
+                  key: const Key('report-ai-suggestion'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  strings.reportSmartCaptureSeverity,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.muted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final priority in ReportPriority.values)
+                      ChoiceChip(
+                        key: Key('report-ai-priority-${priority.key}'),
+                        label: Text(priority.label),
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.ink,
+                        ),
+                        selected: vm.priority == priority,
+                        onSelected: (_) => vm.setPriority(priority),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  strings.reportSmartCaptureOverride,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  vm.scanUnclear
+                      ? strings.reportSmartCaptureUnclear
+                      : strings.reportSmartCaptureHelp,
+                  key: vm.scanUnclear ? const Key('report-ai-unclear') : null,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: vm.scanUnclear ? tokens.heading : tokens.muted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                // A Wrap, not a Row: the gallery label is long and a narrow
+                // phone would otherwise overflow the card.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // The citizen often takes the photo first and only then asks
+                    // what it is, so a photo already in the report can be read
+                    // without picking it a second time.
+                    if (vm.hasPhoto)
+                      _ScanAction(
+                        key: const Key('report-scan-attached'),
+                        icon: Icons.auto_awesome_rounded,
+                        label: strings.reportSmartCaptureScanPhoto,
+                        onTap: vm.scanAttachedPhoto,
+                      ),
+                    _ScanAction(
+                      key: const Key('report-scan-camera'),
+                      icon: Icons.photo_camera_rounded,
+                      label: strings.reportPhotoCamera,
+                      onTap: vm.canAddPhoto
+                          ? () => vm.scanPhoto(ImageSource.camera)
+                          : null,
+                    ),
+                    _ScanAction(
+                      key: const Key('report-scan-gallery'),
+                      icon: Icons.photo_library_rounded,
+                      label: strings.reportPhotoGallery,
+                      onTap: vm.canAddPhoto
+                          ? () => vm.scanPhoto(ImageSource.gallery)
+                          : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  strings.reportSmartCapturePrivacy,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One "take a photo" / "choose from gallery" action inside the scan card.
+class _ScanAction extends StatelessWidget {
+  const _ScanAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 15),
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        side: BorderSide(color: tokens.border),
+        visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
     );
   }
 }

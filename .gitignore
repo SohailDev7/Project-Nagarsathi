@@ -72,6 +72,8 @@ workers/*/.wrangler/
 workers/*/node_modules/
 workers/*/dist/
 workers/release-proxy-worker/.github-token
+# Worker secrets for local `wrangler dev` runs
+workers/*/.dev.vars
 
 # Test failures
 test/failures/

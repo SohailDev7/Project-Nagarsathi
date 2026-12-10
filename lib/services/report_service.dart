@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/civic_report.dart';
 import '../models/issue_category.dart';
+import '../models/issue_suggestion.dart';
 import '../models/report_media.dart';
 import 'cloudinary_service.dart';
 import 'profile_service.dart';
@@ -156,6 +157,7 @@ class ReportService {
       locationSource: draft.locationSource,
       priority: draft.priority,
       quickTags: draft.quickTags,
+      aiSuggestion: draft.aiSuggestion,
     );
 
     final uid = _currentUid();
@@ -631,6 +633,7 @@ class ReportService {
       likedBy: _stringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
       quickTags: _stringList(data['quickTags']),
+      aiSuggestion: AiSuggestion.tryFromJson(data['aiSuggestion']),
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -1136,8 +1139,12 @@ class ReportService {
       'longitude': report.longitude,
       'locationLabel': report.locationLabel,
       'locationSource': report.locationSource,
+      // The severity the citizen accepted (or the AI read) is what ward triage
+      // sorts by, so it belongs on the document, not only on the device.
       'priority': report.priority.key,
       'quickTags': report.quickTags,
+      if (report.aiSuggestion != null)
+        'aiSuggestion': report.aiSuggestion!.toJson(),
       'status': SubmittedReport.statusReported,
       'createdAt': Timestamp.fromDate(report.createdAt),
       'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),
