@@ -50,10 +50,10 @@ class ReportLocationPickerViewModel extends ChangeNotifier {
     final landmarks = await locationService.nearbyLandmarks(
       latitude,
       longitude,
-      limit: 3,
+      limit: 2,
     );
     if (_disposed || requestId != _landmarkRequestId) return;
-    _nearbyLandmarks = landmarks.take(3).toList();
+    _nearbyLandmarks = landmarks.take(2).toList();
     _notify();
   }
 

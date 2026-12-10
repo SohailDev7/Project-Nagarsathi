@@ -700,6 +700,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             color: tokens.muted,
           ),
         ),
+        const SizedBox(height: 20),
+        _QuickTagsSection(vm: vm, strings: strings),
       ],
     );
   }
@@ -911,7 +913,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               editKey: const Key('report-edit-description'),
               editLabel: strings.reportEdit,
               onEdit: () => vm.startEdit(1),
-              isLast: vm.voiceNote == null,
+              isLast: vm.voiceNote == null && vm.quickTags.isEmpty,
               child: Text(
                 vm.description.text.trim(),
                 key: const Key('report-review-description'),
@@ -923,6 +925,37 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 ),
               ),
             ),
+            if (vm.quickTags.isNotEmpty)
+              _TicketRow(
+                icon: Icons.label_outline_rounded,
+                title: strings.reportQuickTagsTitle,
+                editKey: const Key('report-edit-quick-tags'),
+                editLabel: strings.reportEdit,
+                onEdit: () => vm.startEdit(1),
+                isLast: true,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tag in vm.quickTags)
+                      NsChip(
+                        label: tag,
+                        tone:
+                            (ReportQuickTag.fromValue(tag)?.flagsHighPriority ??
+                                false)
+                            ? NsChipTone.sun
+                            : NsChipTone.muted,
+                        compact: true,
+                      ),
+                    if (vm.priority == ReportPriority.high)
+                      NsChip(
+                        label: vm.priority.label,
+                        tone: NsChipTone.sun,
+                        compact: true,
+                      ),
+                  ],
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -1301,6 +1334,121 @@ class _CategoryRow extends StatelessWidget {
 /// One tap records up to a minute, the transcript lands in the description
 /// field where it can be edited, and the audio travels with the report so a ward
 /// officer can listen to it directly.
+class _QuickTagsSection extends StatelessWidget {
+  const _QuickTagsSection({required this.vm, required this.strings});
+
+  final ReportIssueViewModel vm;
+  final AppStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final selected = vm.quickTags;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                strings.reportQuickTagsTitle.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                  color: tokens.muted,
+                ),
+              ),
+            ),
+            Text(
+              '${selected.length}/${ReportDraft.maxQuickTags}',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: selected.length >= ReportDraft.maxQuickTags
+                    ? scheme.primary
+                    : tokens.muted,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          strings.reportQuickTagsHint,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: tokens.muted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final tag in ReportQuickTag.values)
+              FilterChip(
+                key: Key('report-quick-tag-${tag.key}'),
+                label: Text(
+                  tag.label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected.contains(tag.label)
+                        ? (tag.flagsHighPriority
+                              ? scheme.error
+                              : scheme.primary)
+                        : tokens.ink,
+                  ),
+                ),
+                selected: selected.contains(tag.label),
+                showCheckmark: false,
+                selectedColor: (tag.flagsHighPriority
+                        ? scheme.error
+                        : scheme.primary)
+                    .withValues(alpha: 0.14),
+                backgroundColor: tokens.surface,
+                side: BorderSide(
+                  color: selected.contains(tag.label)
+                      ? (tag.flagsHighPriority
+                            ? scheme.error
+                            : scheme.primary)
+                      : tokens.hairline,
+                  width: 1.2,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                onSelected: (_) {
+                  final ok = vm.toggleQuickTag(tag.label);
+                  if (!ok) {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(content: Text(strings.reportQuickTagsLimit)),
+                      );
+                  }
+                },
+              ),
+          ],
+        ),
+        if (vm.priority == ReportPriority.high) ...[
+          const SizedBox(height: 10),
+          NsChip(
+            key: const Key('report-quick-tags-high-priority'),
+            icon: Icons.priority_high_rounded,
+            label: strings.reportQuickTagsUrgentNotice,
+            tone: NsChipTone.sun,
+            compact: true,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _VoiceNoteCard extends StatelessWidget {
   const _VoiceNoteCard({required this.vm, required this.strings});
 

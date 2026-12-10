@@ -154,6 +154,8 @@ class ReportService {
       longitude: draft.longitude,
       locationLabel: draft.locationLabel,
       locationSource: draft.locationSource,
+      priority: draft.priority,
+      quickTags: draft.quickTags,
     );
 
     final uid = _currentUid();
@@ -627,6 +629,8 @@ class ReportService {
           ? data['authorAvatarColor'] as String
           : null,
       likedBy: _stringList(data['likedBy']),
+      priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
+      quickTags: _stringList(data['quickTags']),
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -1132,6 +1136,8 @@ class ReportService {
       'longitude': report.longitude,
       'locationLabel': report.locationLabel,
       'locationSource': report.locationSource,
+      'priority': report.priority.key,
+      'quickTags': report.quickTags,
       'status': SubmittedReport.statusReported,
       'createdAt': Timestamp.fromDate(report.createdAt),
       'clientCreatedAt': report.createdAt.toUtc().toIso8601String(),

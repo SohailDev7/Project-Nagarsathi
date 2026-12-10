@@ -312,6 +312,27 @@ class _TriageReportCard extends StatelessWidget {
                         color: tokens.ink,
                       ),
                     ),
+                    if (report.quickTags.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final tag in report.quickTags)
+                            NsChip(
+                              label: tag,
+                              tone:
+                                  (ReportQuickTag.fromValue(
+                                        tag,
+                                      )?.flagsHighPriority ??
+                                      false)
+                                  ? NsChipTone.sun
+                                  : NsChipTone.muted,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
