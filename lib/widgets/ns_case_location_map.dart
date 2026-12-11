@@ -27,7 +27,6 @@ class NsCaseLocationMap extends StatelessWidget {
     this.zone,
     this.height = 210,
     this.radius = 18,
-    this.onExpand,
   });
 
   final double latitude;
@@ -38,9 +37,6 @@ class NsCaseLocationMap extends StatelessWidget {
 
   final double height;
   final double radius;
-
-  /// Shows the expand pill over the map; opens the fullscreen map.
-  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -135,15 +131,6 @@ class NsCaseLocationMap extends StatelessWidget {
                   ),
                 ],
               ),
-            if (onExpand != null)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: _ExpandPill(
-                  key: const Key('case-map-expand'),
-                  onTap: onExpand!,
-                ),
-              ),
           ],
         ),
       ),
@@ -225,56 +212,6 @@ class _CoordinatesPill extends StatelessWidget {
             letterSpacing: 0.2,
             fontWeight: FontWeight.w800,
             color: Colors.white,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Small glass pill that opens the fullscreen map, like the ward-zone map's.
-class _ExpandPill extends StatelessWidget {
-  const _ExpandPill({super.key, required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Tooltip(
-      message: 'Open fullscreen map',
-      child: Material(
-        color: tokens.surface.withValues(alpha: isDark ? 0.92 : 0.96),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-          side: BorderSide(color: tokens.border, width: 1.4),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const StadiumBorder(),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.open_in_full_rounded,
-                  size: 12,
-                  color: tokens.heading,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Fullscreen',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
