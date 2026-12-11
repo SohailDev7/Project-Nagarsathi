@@ -31,6 +31,14 @@ const MIN_IMAGE_BYTES = 1024;
 const MAX_CATEGORIES = 40;
 const MAX_KEY_LENGTH = 64;
 const MAX_LABEL_LENGTH = 80;
+const MAX_PLACE_LENGTH = 120;
+
+/// Names the spot when the app could not, so a summary can say "near
+/// Chabahil" instead of guessing. Never blocks a scan.
+const NOMINATIM_ENDPOINT = "https://nominatim.openstreetmap.org";
+const GEOCODE_TIMEOUT_MS = 5000;
+const GEOCODE_USER_AGENT =
+  "NagarSathi/1.0 (civic report photo reader; contact: sohailk2064@gmail.com)";
 
 /// The citizen's "What is wrong?" field holds two sentences, so the model's
 /// summary is cut to something that fits it.
@@ -100,16 +108,99 @@ function readCatalogue(raw) {
   return catalogue;
 }
 
-function buildPrompt(catalogue, locale, locationHint) {
+/// The exact spot the citizen pinned on the map, when the app sent one.
+function readCoordinates(body) {
+  const latitude = Number(body?.latitude);
+  const longitude = Number(body?.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude };
+}
+
+function coordinateText(coordinates) {
+  if (!coordinates) return "";
+  return `${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}`;
+}
+
+/// The address the app already read from the pin. Cleaned and capped so it can
+/// only be one short place line inside the prompt.
+function readPlace(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_PLACE_LENGTH);
+}
+
+/// Turns the pin into a short place name (amenity, road, neighbourhood) for the
+/// summary. A refused or slow lookup only loses the name, never the scan.
+async function placeFromCoordinates(coordinates, fetchImpl) {
+  if (!coordinates) return "";
+  const query =
+    `lat=${coordinates.latitude}&lon=${coordinates.longitude}` +
+    "&format=jsonv2&zoom=18&addressdetails=1&accept-language=en";
+  try {
+    const response = await fetchImpl(`${NOMINATIM_ENDPOINT}/reverse?${query}`, {
+      headers: {
+        "User-Agent": GEOCODE_USER_AGENT,
+        "Accept-Language": "en",
+      },
+      signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
+    });
+    if (!response.ok) return "";
+    return readNominatimPlace(await response.json().catch(() => null));
+  } catch {
+    return "";
+  }
+}
+
+/// "Chabahil, Chabahil Marg, Kathmandu": closest names first, no repeats.
+function readNominatimPlace(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  const address =
+    payload.address && typeof payload.address === "object" ? payload.address : {};
+  const parts = [
+    payload.name,
+    address.amenity,
+    address.road,
+    address.neighbourhood,
+    address.suburb,
+    address.city_district,
+    address.village || address.town || address.city,
+  ];
+  const seen = new Set();
+  const kept = [];
+  for (const raw of parts) {
+    if (typeof raw !== "string") continue;
+    const value = raw.replace(/\s+/g, " ").trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(value);
+  }
+  return kept.join(", ").slice(0, MAX_PLACE_LENGTH);
+}
+
+/// The map pin of the report: place name plus the exact coordinates. The model
+/// may name the place in the summary, but it must never contradict the pin.
+function locationLines(location) {
+  const place = readPlace(location?.place);
+  const coordinates = coordinateText(location?.coordinates);
+  if (!place && !coordinates) {
+    return ["REPORT LOCATION: not sent by the app. Do not name a place."];
+  }
+  return [
+    "REPORT LOCATION (the app's map pin for this report; it is correct):",
+    place ? `- Place: ${place}` : "- Place: no name from the app",
+    coordinates ? `- Exact coordinates: ${coordinates}` : "",
+  ].filter(Boolean);
+}
+
+function buildPrompt(catalogue, locale, location) {
   const list = catalogue.map((item) => `- ${item.key}: ${item.label}`).join("\n");
-  const locationLine = locationHint
-    ? `The photo was taken near: ${locationHint}`
-    : "";
   return [
     "You are an expert civic infrastructure inspector triaging municipal issues for a reporting app serving Kathmandu, Nepal.",
-    "Your role: Analyze the photo and identify the most critical civic issue visible, then write a concise, actionable description.",
+    "Your job: read ONE photo of a civic problem, pick the best category, rate the urgency, and write the report summary the citizen can send without editing.",
     "",
-    locationLine,
+    ...locationLines(location),
     "",
     "CATEGORIZATION RULES:",
     "Pick ONE category that best matches the issue in the photo:",
@@ -134,27 +225,35 @@ function buildPrompt(catalogue, locale, locationHint) {
     "- low: Minor cosmetic damage; can be scheduled routine maintenance",
     "  Examples: Small crack in pavement, minor litter, single broken fence plank, faded paint",
     "",
-    "DESCRIPTION GUIDELINES:",
-    "Write 1-2 concise sentences (max 240 characters) for the report's 'What is wrong?' field.",
-    "Format: '<Issue type> at <location/landmark>. <Specific problem or impact>.'",
+    "SUMMARY RULES (the report's 'What is wrong?' field):",
+    "Write ONE or TWO sentences, 240 characters at most, in this order:",
+    "1. Name the issue and say where it is. Use the place or landmark from REPORT LOCATION, or a landmark you can clearly see in the photo.",
+    "2. Say what harm it causes right now, in plain words.",
     "",
-    "EXAMPLES:",
-    "- 'Deep pothole on the main road near Samakhusi market. Water pooling inside; forcing traffic to swerve.'",
-    "- 'Street light non-functional outside the community health center for 2 weeks. Causing safety concerns.'",
-    "- 'Large waste pile near Thamel intersection. Attracting flies and creating foul smell.'",
-    "- 'Sewage backup near the junction. Water not draining; creating waterlog.'",
-    "- 'Broken water pipe leaking near the school gate. Significant water wastage.'",
+    "SUMMARY STYLE:",
+    "- Keep the place short: one landmark or one street, not a full address.",
+    "- Prefer the nearest landmark from REPORT LOCATION over a general area name.",
+    "- Never write coordinates, distances, compass directions or ward numbers.",
+    "- Never invent a street, building or landmark that is not in REPORT LOCATION and not visible in the photo.",
+    "- Name what must be repaired, not only what is wrong.",
+    "- Plain, action-oriented words the ward office understands at once.",
+    "- No headline, greeting, advice, request, emotion, or guess about the cause or how long it has been like this.",
     "",
-    "TONE & STYLE:",
-    "- Be specific about what needs fixing, not just what's wrong",
-    "- Use plain, action-oriented language the ward office can immediately understand",
-    "- Include location identifiers from the photo if visible (landmarks, street names, district areas)",
-    "- Avoid headlines, greetings, advice, or speculation about cause/duration",
-    "- No requests ('Please fix...'), no emotional language ('Terrible situation...')",
+    "GOOD SUMMARIES:",
+    "- 'Deep pothole on the road near Samakhusi Chowk. Water is pooling in it and vehicles are swerving into the opposite lane.'",
+    "- 'Overflowing bin outside the Chabahil health post. Waste is spilling onto the footpath and blocking pedestrians.'",
+    "- 'Street light out at the Kalanki junction. The crossing is dark at night and unsafe to walk through.'",
+    "- 'Sewage flowing from the open drain near the school gate. The water is not draining and the smell is strong.'",
+    "",
+    "BAD SUMMARIES (never write like this):",
+    "- 'There is a problem here that should be fixed.' (no issue, no place)",
+    "- 'Pothole at 27.71719, 85.32400, 40 m north of the bus stop, Ward 16.' (coordinates, distances, ward)",
+    "- 'Pothole near Rara Lake viewpoint.' (place not in REPORT LOCATION and not in the photo)",
+    "- 'Please fix this terrible road soon.' (request and emotion, no location)",
     "",
     locale === "ne"
-      ? "- Write the description in Nepali using simple, clear language."
-      : "- Write the description in clear English.",
+      ? "- Write the summary in simple Nepali. Keep the place name as it is on the map."
+      : "- Write the summary in clear English.",
     "",
     "CONFIDENCE SCORING:",
     "Rate your confidence that this is truly the category and issue you identified (0.0 to 1.0):",
@@ -174,7 +273,7 @@ function buildPrompt(catalogue, locale, locationHint) {
     locale === "ne"
       ? "Reply with JSON ONLY. Do not translate the category keys. Use Nepali for the description field."
       : "Reply with JSON ONLY.",
-    'Format: {"category":"<key or \\"unclear\\">","confidence":<0.0-1.0>,"severity":"low|medium|high|critical","description":"<max 240 chars>"}',
+    'Format: {"category":"<key or \\"unclear\\">","confidence":<0.0-1.0>,"severity":"low|medium|high|critical","description":"<1-2 sentences naming the place, max 240 chars>"}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -310,7 +409,7 @@ export function createIssueClassifyHandlers({
   now = Date.now,
   logger = console,
 }) {
-  async function geminiAnswer(env, { image, mimeType, catalogue, locale, locationHint }) {
+  async function geminiAnswer(env, { image, mimeType, catalogue, locale, location }) {
     const response = await fetchImpl(
       `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
       {
@@ -324,7 +423,7 @@ export function createIssueClassifyHandlers({
             {
               role: "user",
               parts: [
-                { text: buildPrompt(catalogue, locale, locationHint) },
+                { text: buildPrompt(catalogue, locale, location) },
                 { inlineData: { mimeType, data: image } },
               ],
             },
@@ -369,7 +468,7 @@ export function createIssueClassifyHandlers({
     return parseAnswer(text);
   }
 
-  async function groqAnswer(env, { image, mimeType, catalogue, locale, locationHint }) {
+  async function groqAnswer(env, { image, mimeType, catalogue, locale, location }) {
     const response = await fetchImpl(GROQ_ENDPOINT, {
       method: "POST",
       headers: {
@@ -385,7 +484,7 @@ export function createIssueClassifyHandlers({
           {
             role: "user",
             content: [
-              { type: "text", text: buildPrompt(catalogue, locale, locationHint) },
+              { type: "text", text: buildPrompt(catalogue, locale, location) },
               {
                 type: "image_url",
                 image_url: { url: `data:${mimeType};base64,${image}` },
@@ -468,8 +567,14 @@ export function createIssueClassifyHandlers({
     }
 
     const locale = body.language === "ne" ? "ne" : "en";
-    const locationHint = body.location ? String(body.location).trim() : "";
-    const input = { image: image.base64, mimeType, catalogue, locale, locationHint };
+    // The app sends the address it read from the pin. When the pin has no name
+    // yet, the coordinates name the spot, so the summary can still say where.
+    const coordinates = readCoordinates(body);
+    const place =
+      readPlace(body.location) ||
+      (await placeFromCoordinates(coordinates, fetchImpl));
+    const location = { place, coordinates };
+    const input = { image: image.base64, mimeType, catalogue, locale, location };
 
     for (const provider of providers) {
       const started = now();

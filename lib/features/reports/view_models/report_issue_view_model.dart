@@ -13,6 +13,7 @@ import '../../../services/category_service.dart';
 import '../../../services/issue_classifier_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/report_service.dart';
+import '../../../services/session_service.dart';
 import '../../../services/transcription_service.dart';
 import '../../../services/voice_recorder.dart';
 import '../../../services/ward_zone_service.dart';
@@ -39,6 +40,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     this.locationService = const LocationService(),
     this.voiceRecorder,
     TranscriptionService? transcriptionService,
+    this.sessionService = const SessionService(),
   }) : _service = reportService ?? ReportService.instance,
        _classifier = classifier ?? IssueClassifierService.instance,
        transcription = transcriptionService ?? TranscriptionService(),
@@ -54,7 +56,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   static const reviewStep = 3;
 
   /// Step 0: Location picker
-  /// Step 1: Category selection  
+  /// Step 1: Category selection
   /// Step 2: Details & Media (photos, voice, description)
   /// Step 3: Review & Submit
 
@@ -74,6 +76,9 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Turns the recorded note into description text.
   final TranscriptionService transcription;
 
+  /// Reads the opt-in Smart Capture preference set on the settings page.
+  final SessionService sessionService;
+
   final TextEditingController description = TextEditingController();
 
   ReportVoiceRecorder? _recorderInstance;
@@ -88,6 +93,10 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _scanning = false;
   bool _suggestionApplied = false;
   bool _scanUnclear = false;
+
+  /// Off by default; the whole Smart Capture section stays hidden until the
+  /// citizen turns it on in Settings.
+  bool _smartCaptureEnabled = false;
 
   /// Bumped whenever a scan is replaced or the wizard is cancelled, so a late
   /// answer cannot land on a form the citizen already moved on from.
@@ -138,6 +147,9 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   /// True while the suggestion is what pre-filled the category.
   bool get suggestionApplied => _suggestionApplied;
+
+  /// Whether the Smart Capture section is shown in the wizard.
+  bool get smartCaptureEnabled => _smartCaptureEnabled;
 
   /// True while a photo is being read.
   bool get scanning => _scanning;
@@ -231,6 +243,14 @@ class ReportIssueViewModel extends ChangeNotifier {
     unawaited(_loadDraft());
     CategoryService.instance.ensureLoaded();
     unawaited(_resolveZone());
+    unawaited(_loadSmartCapture());
+  }
+
+  Future<void> _loadSmartCapture() async {
+    final enabled = await sessionService.loadSmartCapture();
+    if (_disposed) return;
+    _smartCaptureEnabled = enabled;
+    notifyListeners();
   }
 
   /// Whether anything worth confirming before discarding has been entered.
@@ -409,6 +429,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Returns the pick status; the suggestion arrives later through [suggestion]
   /// and never blocks the wizard.
   Future<MediaPickStatus> scanPhoto(ImageSource source) async {
+    if (!_smartCaptureEnabled) return MediaPickStatus.failed;
     if (!canAddPhoto) return MediaPickStatus.photoLimit;
     if (_scanning) return MediaPickStatus.failed;
 
@@ -426,7 +447,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Reads the photo already attached to the report, for the citizen who took
   /// the picture first and only then asked for a suggestion.
   void scanAttachedPhoto() {
-    if (_scanning) return;
+    if (!_smartCaptureEnabled || _scanning) return;
     final bytes = _media.isEmpty ? null : _media.last.bytes;
     if (bytes == null || bytes.isEmpty) return;
     unawaited(_classify(bytes));
@@ -442,7 +463,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       for (final category in CategoryService.instance.catalog.value)
         if (category.active) category,
     ];
-    
+
     // Build location hint from address label and ward
     String? locationHint;
     try {
@@ -463,6 +484,8 @@ class ReportIssueViewModel extends ChangeNotifier {
       photo: bytes,
       categories: catalogue,
       location: locationHint,
+      latitude: _latitude,
+      longitude: _longitude,
     );
     if (_disposed || token != _scanToken) return;
 

@@ -252,6 +252,36 @@ class _SettingsViewState extends State<_SettingsView>
                       selected: mode == ThemeMode.dark,
                       onTap: () => vm.themeController.setMode(ThemeMode.dark),
                     ),
+                    const SizedBox(height: 26),
+
+                    // ── Smart Capture Section ────────────────────────────────
+                    Text(
+                      'Smart Capture',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Adds an AI photo helper to the report screen. It suggests '
+                      'a category, a severity and a short description.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _SmartCaptureCard(
+                      enabled: vm.smartCaptureEnabled,
+                      loading: vm.smartCaptureLoading,
+                      onToggle: vm.setSmartCapture,
+                    ),
                     const SizedBox(height: 8),
                     const _ThemePreview(),
                     const SizedBox(height: 26),
@@ -593,6 +623,101 @@ class _ThemeOption extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Opt-in switch for the AI photo helper. Off by default, so the report screen
+/// hides the whole Smart Capture section until the citizen turns it on.
+class _SmartCaptureCard extends StatelessWidget {
+  const _SmartCaptureCard({
+    required this.enabled,
+    required this.loading,
+    required this.onToggle,
+  });
+
+  final bool enabled;
+  final bool loading;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: enabled ? scheme.primary : tokens.border,
+          width: enabled ? 2 : 1.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: enabled ? tokens.mint : tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              size: 23,
+              color: enabled ? tokens.accentText : tokens.muted,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Smart Capture',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.ink,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  enabled ? 'On · Shown in the report screen' : 'Off',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          if (loading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Icon(
+                Icons.hourglass_top_rounded,
+                size: 20,
+                color: tokens.muted,
+              ),
+            )
+          else
+            Switch.adaptive(
+              key: const Key('settings-smart-capture'),
+              value: enabled,
+              onChanged: onToggle,
+              activeThumbColor: scheme.onPrimary,
+              activeTrackColor: scheme.primary,
+            ),
+        ],
       ),
     );
   }

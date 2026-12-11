@@ -64,6 +64,9 @@ class SettingsViewModel extends ChangeNotifier {
   String? _securityError;
   StaffSession? _staffSession;
 
+  bool _smartCaptureEnabled = false;
+  bool _smartCaptureLoading = true;
+
   DataExportRequest? _latestExport;
   String? _registeredEmail;
   bool _exportLoading = true;
@@ -79,6 +82,10 @@ class SettingsViewModel extends ChangeNotifier {
   String? get securityError => _securityError;
   StaffSession? get staffSession => _staffSession;
 
+  /// Whether the AI photo helper is shown in the report screen.
+  bool get smartCaptureEnabled => _smartCaptureEnabled;
+  bool get smartCaptureLoading => _smartCaptureLoading;
+
   DataExportRequest? get latestExport => _latestExport;
   String? get registeredEmail => _registeredEmail;
   bool get exportLoading => _exportLoading;
@@ -88,6 +95,24 @@ class SettingsViewModel extends ChangeNotifier {
   void start() {
     loadSecurity();
     loadExportState();
+    loadSmartCapture();
+  }
+
+  Future<void> loadSmartCapture() async {
+    final enabled = await sessionService.loadSmartCapture();
+    if (_disposed) return;
+    _smartCaptureEnabled = enabled;
+    _smartCaptureLoading = false;
+    notifyListeners();
+  }
+
+  /// Turns the AI photo helper on or off. The report screen reads the same
+  /// stored choice, so it applies the next time the wizard opens.
+  Future<void> setSmartCapture(bool next) async {
+    if (_smartCaptureLoading || _smartCaptureEnabled == next) return;
+    _smartCaptureEnabled = next;
+    notifyListeners();
+    await sessionService.saveSmartCapture(next);
   }
 
   /// Re-reads device security and export expiry state after returning to the
