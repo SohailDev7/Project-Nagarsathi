@@ -291,7 +291,10 @@ class ReportService {
       final reports = <SubmittedReport>[];
       for (final doc in snapshot.docs) {
         final report = _fromDocument(doc.id, doc.data());
-        if (report != null) reports.add(report);
+        // A report whose restore window has already closed is as good as
+        // gone: the backend purges it, so it must not sit in My reports.
+        if (report == null || report.isRestoreExpired) continue;
+        reports.add(report);
       }
       reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return reports;
@@ -308,7 +311,7 @@ class ReportService {
   /// Signed-in citizens may read the whole collection (see `firestore.rules`),
   /// which is what makes the feed a community feed rather than a personal
   /// history. Withdrawn reports stay out of the feed; their author still sees
-  /// them under My reports until the 30-day restore window closes.
+  /// them under My reports until the 10-day restore window closes.
   ///
   /// Returns up to [limit] visible posts, reading past withdrawn documents, so
   /// a batch that happens to contain them still fills the page.
@@ -905,6 +908,47 @@ class ReportService {
     );
   }
 
+  /// Permanently deletes one of the citizen's own reports.
+  ///
+  /// The trusted backend verifies the session and ownership, removes the
+  /// Firestore document and destroys every Cloudinary asset the report
+  /// referenced, so the report is gone from the feed, My reports and the
+  /// CDN. Allowed while the ward has not accepted the report, or while a
+  /// withdrawn report is still inside its restore window.
+  Future<void> deleteReport(String id) async {
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to delete a report.');
+    }
+
+    final current = await fetchReport(id);
+    if (current == null) {
+      // Already gone: deleting again succeeds from the citizen's point of
+      // view, so the report disappears from every list either way.
+      reportsChanged.value++;
+      return;
+    }
+    final mine = current.reporterId == uid;
+    if (!mine) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!current.canEditOrWithdraw && !current.isCancelled) {
+      throw const ReportLockedException();
+    }
+    if (current.isCancelled && !current.canRestore) {
+      throw const ReportActionException(
+        'The 10-day restore window for this report has ended.',
+      );
+    }
+
+    await _postAuthorAction(
+      '/reports/delete',
+      {'reportId': id},
+      notFoundIsSuccess: true,
+    );
+    reportsChanged.value++;
+  }
+
   /// Asks the trusted backend to delete media no report points at any more.
   ///
   /// Destroying a Cloudinary asset needs the API secret, which never ships in
@@ -939,7 +983,11 @@ class ReportService {
       DateTime? cancelledAt,
     })
   >
-  _postAuthorAction(String path, Map<String, Object?> body) async {
+  _postAuthorAction(
+    String path,
+    Map<String, Object?> body, {
+    bool notFoundIsSuccess = false,
+  }) async {
     final headers = <String, String>{'Content-Type': 'application/json'};
     String? token;
     try {
@@ -976,6 +1024,15 @@ class ReportService {
     }
 
     if (response.statusCode == 409) throw const ReportLockedException();
+    if (response.statusCode == 404 && notFoundIsSuccess) {
+      return (
+        revision: 0,
+        updatedAt: DateTime.now(),
+        status: 'deleted',
+        cancellationReason: null,
+        cancelledAt: null,
+      );
+    }
     if (response.statusCode != 200) {
       if (response.statusCode == 401) {
         throw const ReportActionException('Sign in again to change a report.');
@@ -1108,7 +1165,7 @@ class ReportService {
     }
     if (!report.canRestore) {
       throw const ReportActionException(
-        'The 30-day restore window for this report has ended.',
+        'The 10-day restore window for this report has ended.',
       );
     }
     return report;

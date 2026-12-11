@@ -53,6 +53,11 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Index of the review step: the wizard always ends here.
   static const reviewStep = 3;
 
+  /// Step 0: Location picker
+  /// Step 1: Category selection  
+  /// Step 2: Details & Media (photos, voice, description)
+  /// Step 3: Review & Submit
+
   final ReportService _service;
   final IssueClassifierService _classifier;
   final ImagePicker? imagePicker;
@@ -199,9 +204,9 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool get detailsValid => hasPhoto && descriptionValid;
 
   bool get canContinue => switch (_step) {
-    0 => _category != null,
-    1 => detailsValid,
-    2 => true,
+    0 => _latitude != null && _longitude != null, // Location is required
+    1 => _category != null, // Category is required
+    2 => detailsValid, // Photos + description required
     _ => canSubmit,
   };
 
@@ -305,7 +310,8 @@ class ReportIssueViewModel extends ChangeNotifier {
       return;
     }
 
-    _step = initialCategory == null ? 0 : 1;
+    // Always start at location picker (step 0) in new workflow
+    _step = 0;
     _loaded = true;
     notifyListeners();
   }
@@ -382,7 +388,8 @@ class ReportIssueViewModel extends ChangeNotifier {
     if (_suggestion != null && _suggestion!.categoryKey != category.key) {
       _suggestionApplied = false;
     }
-    _step = returning ? reviewStep : 1;
+    // In new workflow: Category is step 1, next is Details (step 2)
+    _step = returning ? reviewStep : 2;
     _returnToReview = false;
     _showErrors = false;
     notifyListeners();
@@ -435,9 +442,27 @@ class ReportIssueViewModel extends ChangeNotifier {
       for (final category in CategoryService.instance.catalog.value)
         if (category.active) category,
     ];
+    
+    // Build location hint from address label and ward
+    String? locationHint;
+    try {
+      if (_addressLabel != null && _addressLabel!.trim().isNotEmpty) {
+        locationHint = _addressLabel!.trim();
+        if (_ward != null) {
+          locationHint = '$locationHint, Ward $_ward';
+        }
+      } else if (_ward != null) {
+        locationHint = 'Ward $_ward';
+      }
+    } catch (_) {
+      // Fall back to no location hint if building fails
+      locationHint = null;
+    }
+
     final suggestion = await _classifier.classify(
       photo: bytes,
       categories: catalogue,
+      location: locationHint,
     );
     if (_disposed || token != _scanToken) return;
 

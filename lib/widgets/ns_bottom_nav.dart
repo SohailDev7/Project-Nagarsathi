@@ -83,7 +83,11 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final color = active ? tokens.accentText : tokens.muted;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // The bright accent is too light for a 10.5px label on the cream bar, so
+    // light mode uses the deeper lime that still clears 4.5:1.
+    final activeColor = isDark ? tokens.accentText : tokens.primaryStrong;
+    final color = active ? activeColor : tokens.muted;
 
     return Expanded(
       child: Semantics(

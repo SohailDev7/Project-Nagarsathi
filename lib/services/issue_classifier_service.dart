@@ -60,6 +60,7 @@ class IssueClassifierService {
     required Uint8List photo,
     required List<IssueCategory> categories,
     String language = 'en',
+    String? location,
   }) async {
     if (photo.isEmpty || categories.isEmpty) return null;
 
@@ -79,6 +80,8 @@ class IssueClassifierService {
               'image': base64Encode(photo),
               'mimeType': 'image/jpeg',
               'language': language,
+              if (location != null && location.trim().isNotEmpty)
+                'location': location.trim(),
               'categories': [
                 for (final category in categories)
                   {

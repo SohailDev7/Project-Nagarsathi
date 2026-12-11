@@ -23,7 +23,8 @@ const STATUS_CANCELLED = "cancelled";
 
 // A withdrawn report stays restorable from My reports for this long. The app
 // shows the same window, and this is the side that actually enforces it.
-const RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const RESTORE_WINDOW_DAYS = 10;
+const RESTORE_WINDOW_MS = RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
 // Mirrors ReportCategory in lib/models/civic_report.dart. The desk is chosen
 // here, so a modified app cannot route a report to a different ward desk.
@@ -146,6 +147,7 @@ export function createReportEditHandlers({
   fetch: fetchImpl = (...args) => fetch(...args),
   now = Date.now,
   logger = console,
+  destroyMedia = null,
 }) {
   function documentUrl(project, reportId) {
     return `${FIRESTORE_BASE}/projects/${project}/databases/(default)/documents/reports/${encodeURIComponent(reportId)}`;
@@ -510,7 +512,7 @@ export function createReportEditHandlers({
     if (now() - cancelledAtMs > RESTORE_WINDOW_MS) {
       return json(
         {
-          error: "The 30-day restore window for this report has ended.",
+          error: `The ${RESTORE_WINDOW_DAYS}-day restore window for this report has ended.`,
           code: "expired",
         },
         409,
@@ -566,5 +568,135 @@ export function createReportEditHandlers({
     });
   }
 
-  return { editReport, withdrawReport, restoreReport };
+  // Permanently removes one of the author's own reports: the Firestore
+  // document and every Cloudinary asset it referenced. Allowed while the ward
+  // has not accepted the report, and for a withdrawn report during its restore
+  // window, so the citizen can delete right away instead of waiting out the
+  // withdrawal period.
+  async function deleteReport(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The change could not be read." }, 400);
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const loaded = await loadReport(caller, reportId);
+    if (loaded.missing) {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (!loaded.data) {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+
+    const mine =
+      loaded.data.reporterId === caller.uid ||
+      loaded.data.userId === caller.uid ||
+      loaded.data.authorId === caller.uid;
+    if (!mine) {
+      return json({ error: "This report is not yours." }, 403);
+    }
+
+    const status = loaded.data.status;
+    if (status !== STATUS_REPORTED && status !== STATUS_CANCELLED) {
+      return json(
+        { error: "The ward has already accepted this report.", code: "locked" },
+        409,
+      );
+    }
+    if (status === STATUS_CANCELLED) {
+      const cancelledAtMs = Date.parse(loaded.data.cancelledAt || "");
+      if (
+        !Number.isFinite(cancelledAtMs) ||
+        now() - cancelledAtMs > RESTORE_WINDOW_MS
+      ) {
+        return json(
+          {
+            error: `The ${RESTORE_WINDOW_DAYS}-day restore window for this report has ended.`,
+            code: "expired",
+          },
+          409,
+        );
+      }
+    }
+
+    // The document goes first: once it is gone the report is no longer
+    // anywhere in the app, so a media failure afterwards only leaves an
+    // orphaned asset on the CDN for the cleanup sweep to pick up.
+    const write = {
+      delete: {
+        name: `projects/${caller.projectId}/databases/(default)/documents/reports/${reportId}`,
+      },
+    };
+    if (loaded.document?.updateTime) {
+      write.currentDocument = { updateTime: loaded.document.updateTime };
+    }
+
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${caller.projectId}/databases/(default)/documents:commit`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${caller.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ writes: [write] }),
+      },
+    );
+    if (response.status === 409 || response.status === 412) {
+      return json(
+        { error: "This report changed. Refresh and try again.", code: "conflict" },
+        409,
+      );
+    }
+    if (!response.ok) {
+      logger.error("Report delete failed.", {
+        status: response.status,
+      });
+      return json({ error: "Could not delete the report. Try again." }, 502);
+    }
+
+    const mediaUrls = [
+      ...new Set(
+        [
+          ...(Array.isArray(loaded.data.photoUrls)
+            ? loaded.data.photoUrls
+            : []),
+          ...(Array.isArray(loaded.data.photoThumbnails)
+            ? loaded.data.photoThumbnails
+            : []),
+          loaded.data.photoUrl,
+          loaded.data.thumbnailUrl,
+          loaded.data.videoUrl,
+          loaded.data.voiceNoteUrl,
+        ].filter((url) => typeof url === "string" && url.trim()),
+      ),
+    ];
+
+    let mediaDeleted = 0;
+    if (destroyMedia && mediaUrls.length) {
+      try {
+        mediaDeleted = await destroyMedia(env, mediaUrls) || 0;
+      } catch (error) {
+        logger.error("Report media cleanup failed.", {
+          code: String(error?.message || error),
+        });
+      }
+    }
+
+    return json({
+      report: {
+        id: reportId,
+        status: "deleted",
+        updatedAt: new Date(now()).toISOString(),
+        mediaDeleted,
+      },
+    });
+  }
+
+  return { editReport, withdrawReport, restoreReport, deleteReport };
 }

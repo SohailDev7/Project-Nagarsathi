@@ -20,21 +20,21 @@ abstract final class AppColors {
   static const forest = Color(0xFF163B2B);
   static const forestSoft = Color(0xFF24523C);
 
-  static const background = Color(0xFFEAF4E4);
-  static const surface = Color(0xFFF9FDF6);
-  static const surfaceSoft = Color(0xFFE4F0DC);
+  static const background = Color(0xFFF5F1ED);
+  static const surface = Color(0xFFFBF8F5);
+  static const surfaceSoft = Color(0xFFEFE9E1);
 
-  static const border = Color(0xFFCFE2C2);
-  static const borderStrong = Color(0xFFBBD5AC);
-  static const ink = Color(0xFF12251A);
-  static const muted = Color(0xFF4E6656);
+  static const border = Color(0xFFD4CCC3);
+  static const borderStrong = Color(0xFFC5BBB1);
+  static const ink = Color(0xFF1E1A17);
+  static const muted = Color(0xFF6B6360);
 
   static const error = Color(0xFFE04B43);
   static const errorDark = Color(0xFF8C1D18);
 
   static const sun = Color(0xFFFFC800);
   static const sky = Color(0xFF1CB0F6);
-  static const mint = Color(0xFFDFF2D0);
+  static const mint = Color(0xFFF0E8E0);
   static const blush = Color(0xFFFF8F70);
   static const shadow = Color(0xFF000000);
 }
@@ -119,23 +119,23 @@ class NsColors extends ThemeExtension<NsColors> {
   final Color mint;
 
   static const light = NsColors(
-    background: Color(0xFFEAF4E4),
-    staffBackground: Color(0xFFE6F2DE),
-    surface: Color(0xFFF9FDF6),
-    surfaceSoft: Color(0xFFE4F0DC),
-    border: Color(0xFFCFE2C2),
-    hairline: Color(0xFFD8E8CE),
-    inputBorder: Color(0xFFB4CDA4),
-    controlBorder: Color(0xFFBBD5AC),
-    ink: Color(0xFF12251A),
-    heading: Color(0xFF0A1F12),
-    muted: Color(0xFF4E6656),
+    background: Color(0xFFF5F1ED),
+    staffBackground: Color(0xFFF2EDE7),
+    surface: Color(0xFFFBF8F5),
+    surfaceSoft: Color(0xFFEFE9E1),
+    border: Color(0xFFD4CCC3),
+    hairline: Color(0xFFDCD4CC),
+    inputBorder: Color(0xFFBFB5A8),
+    controlBorder: Color(0xFFC5BBB1),
+    ink: Color(0xFF1E1A17),
+    heading: Color(0xFF2B241C),
+    muted: Color(0xFF6B6360),
     shadow: Color(0xFF000000),
-    accentText: Color(0xFF2F7A12),
+    accentText: Color(0xFF3D8B1F),
     accentBright: Color(0xFF89E219),
     primaryStrong: Color(0xFF2D7A00),
     errorBorder: Color(0xFFC0392B),
-    mint: Color(0xFFDFF2D0),
+    mint: Color(0xFFF0E8E0),
   );
 
   static const dark = NsColors(

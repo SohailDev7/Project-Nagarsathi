@@ -1843,6 +1843,9 @@ const reportEdits = createReportEditHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
   logger: console,
+  // Signs and performs the Cloudinary destroys for a permanently deleted
+  // report; ownership was already verified by the handler.
+  destroyMedia: (env, urls) => destroyCloudinaryUrls(env, urls),
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2181,6 +2184,88 @@ async function destroyCloudinaryUrls(env, urls) {
   return deleted;
 }
 
+// A withdrawn report outlives its 10-day restore window in Firestore until
+// this sweep permanently removes it: the document plus every Cloudinary asset
+// it referenced. Runs on the cron, so My reports never shows a report the
+// citizen can neither restore nor reach any more.
+async function purgeExpiredWithdrawnReports(env) {
+  const account = readServiceAccount(env);
+  const projectId = account?.project_id;
+  const accessToken = await getGoogleAccessToken(env);
+  if (!projectId || !accessToken) return 0;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "reports" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "status" },
+              op: "EQUAL",
+              value: { stringValue: "cancelled" },
+            },
+          },
+        },
+      }),
+    },
+  ).catch(() => null);
+  if (!response || !response.ok) return 0;
+
+  const rows = await response.json().catch(() => []);
+  if (!Array.isArray(rows)) return 0;
+
+  const cutoff = Date.now() - 10 * 24 * 60 * 60 * 1000;
+  let purged = 0;
+  for (const row of rows.slice(0, 100)) {
+    const document = row?.document;
+    if (!document?.fields) continue;
+
+    const cancelledAt = document.fields.cancelledAt?.timestampValue;
+    const cancelledAtMs = cancelledAt ? Date.parse(cancelledAt) : NaN;
+    if (!Number.isFinite(cancelledAtMs) || cancelledAtMs > cutoff) continue;
+
+    const stringList = (raw) =>
+      (raw?.arrayValue?.values || [])
+        .map((value) => value?.stringValue)
+        .filter((value) => typeof value === "string" && value);
+
+    const mediaUrls = [
+      ...new Set(
+        [
+          ...stringList(document.fields.photoUrls),
+          ...stringList(document.fields.photoThumbnails),
+          document.fields.photoUrl?.stringValue,
+          document.fields.thumbnailUrl?.stringValue,
+          document.fields.videoUrl?.stringValue,
+          document.fields.voiceNoteUrl?.stringValue,
+        ].filter((url) => url),
+      ),
+    ];
+
+    const deleted = await fetch(
+      `https://firestore.googleapis.com/v1/${document.name}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+    ).catch(() => null);
+    if (!deleted || !deleted.ok) continue;
+
+    if (mediaUrls.length) {
+      await destroyCloudinaryUrls(env, mediaUrls);
+    }
+    purged += 1;
+  }
+  return purged;
+}
+
 export default {
   async scheduled(_event, env) {
     // Expired challenges contain email addresses; do not retain them after
@@ -2196,6 +2281,14 @@ export default {
       await citizenDeletion.purgeOrphanedCitizens(env);
     } catch (error) {
       console.error("Orphaned citizen sweep failed.", error?.message || error);
+    }
+    try {
+      await purgeExpiredWithdrawnReports(env);
+    } catch (error) {
+      console.error(
+        "Expired withdrawal sweep failed.",
+        error?.message || error,
+      );
     }
     await purgeExpiredRows(env, Date.now());
     await retryPendingExports(env, Date.now());
@@ -2273,6 +2366,9 @@ export default {
     }
     if (url.pathname === "/reports/restore") {
       return reportEdits.restoreReport(request, env);
+    }
+    if (url.pathname === "/reports/delete") {
+      return reportEdits.deleteReport(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

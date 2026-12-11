@@ -580,6 +580,10 @@ abstract class AppStrings {
   String get reportWithdrawReasonLabel;
   String get reportWithdrawReasonHint;
   String get reportWithdrawConfirm;
+  String get reportDeleteNow;
+  String get reportDeleteNowHint;
+  String get reportDeleted;
+  String get reportDeleteFailed;
   String get reportWithdrawn;
   String get reportWithdrawFailed;
   String get reportRestore;
@@ -1771,7 +1775,7 @@ class EnglishStrings extends AppStrings {
   String get reportActionsTitle => 'Manage report';
   @override
   String get reportActionsWithdrawHint =>
-      'Hide it from the feed — restorable for 30 days';
+      'Hide it from the feed — restorable for 10 days';
   @override
   String get feedViewDetails => 'View details';
   @override
@@ -1869,19 +1873,29 @@ class EnglishStrings extends AppStrings {
   String get reportWithdrawTitle => 'Withdraw this report?';
   @override
   String get reportWithdrawBody =>
-      'It leaves the community feed right away and stays in My reports for 30 days, where you can restore or edit it. You can only withdraw before the ward accepts it.';
+      'It leaves the community feed right away and stays in My reports for 10 days, where you can restore it. You can only withdraw before the ward accepts it.';
   @override
   String get reportWithdrawReasonLabel => 'Reason (optional)';
   @override
   String get reportWithdrawReasonHint => 'Why are you withdrawing it?';
   @override
-  String get reportWithdrawConfirm => 'Withdraw report';
+  String get reportWithdrawConfirm => 'Withdraw for 10 days';
+  @override
+  String get reportDeleteNow => 'Delete permanently now';
+  @override
+  String get reportDeleteNowHint =>
+      'The report, its photos and clips are removed from NagarSathi right away. This cannot be undone.';
   @override
   String get reportWithdrawn =>
-      'Report withdrawn. You can restore it from My reports for 30 days.';
+      'Report withdrawn. You can restore it from My reports for 10 days.';
   @override
   String get reportWithdrawFailed =>
       "Couldn't withdraw the report. Please try again.";
+  @override
+  String get reportDeleted => 'Report permanently deleted.';
+  @override
+  String get reportDeleteFailed =>
+      "Couldn't delete the report. Please try again.";
   @override
   String get reportRestore => 'Restore to feed';
   @override
@@ -1890,7 +1904,7 @@ class EnglishStrings extends AppStrings {
       : 'Back on the feed — $days days left';
   @override
   String get reportRestoreExpired =>
-      'Withdrawn. The 30-day restore window has ended.';
+      'Withdrawn. The 10-day restore window has ended.';
   @override
   String get reportRestored => 'Report restored to the feed.';
   @override
@@ -3438,7 +3452,7 @@ class NepaliStrings extends AppStrings {
   String get reportActionsTitle => 'रिपोर्ट व्यवस्थापन';
   @override
   String get reportActionsWithdrawHint =>
-      'फिडबाट हटाउनुहोस् — ३० दिनसम्म फर्काउन सकिन्छ';
+      'फिडबाट हटाउनुहोस् — १० दिनसम्म फर्काउन सकिन्छ';
   @override
   String get feedViewDetails => 'विस्तार हेर्नुहोस्';
   @override
@@ -3540,19 +3554,29 @@ class NepaliStrings extends AppStrings {
   String get reportWithdrawTitle => 'यो रिपोर्ट फिर्ता लिने हो?';
   @override
   String get reportWithdrawBody =>
-      'यो रिपोर्ट तुरुन्तै सामुदायिक फिडबाट हट्छ र ३० दिनसम्म “मेरा रिपोर्ट” मा रहन्छ, जहाँबाट फर्काउन वा सम्पादन गर्न सक्नुहुन्छ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
+      'यो रिपोर्ट तुरुन्तै सामुदायिक फिडबाट हट्छ र १० दिनसम्म “मेरा रिपोर्ट” मा रहन्छ, जहाँबाट फर्काउन सक्नुहुन्छ। वडाले स्वीकार गर्नुअघि मात्र फिर्ता लिन सकिन्छ।';
   @override
   String get reportWithdrawReasonLabel => 'कारण ( ऐच्छिक )';
   @override
   String get reportWithdrawReasonHint => 'किन फिर्ता लिँदै हुनुहुन्छ?';
   @override
-  String get reportWithdrawConfirm => 'रिपोर्ट फिर्ता लिनुहोस्';
+  String get reportWithdrawConfirm => '१० दिनका लागि फिर्ता लिनुहोस्';
+  @override
+  String get reportDeleteNow => 'अहिले स्थायी रूपमा मेटाउनुहोस्';
+  @override
+  String get reportDeleteNowHint =>
+      'रिपोर्ट, त्यसका फोटो र क्लिपहरू तुरुन्तै नगरसाथीबाट हटाइनेछन्। यो फर्काउन सकिँदैन।';
   @override
   String get reportWithdrawn =>
-      'रिपोर्ट फिर्ता लिइयो। ३० दिनसम्म “मेरा रिपोर्ट” बाट फर्काउन सक्नुहुन्छ।';
+      'रिपोर्ट फिर्ता लिइयो। १० दिनसम्म “मेरा रिपोर्ट” बाट फर्काउन सक्नुहुन्छ।';
   @override
   String get reportWithdrawFailed =>
       'रिपोर्ट फिर्ता लिन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportDeleted => 'रिपोर्ट स्थायी रूपमा मेटाइयो।';
+  @override
+  String get reportDeleteFailed =>
+      'रिपोर्ट मेटाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
   String get reportRestore => 'फिडमा फर्काउनुहोस्';
   @override
@@ -3560,7 +3584,7 @@ class NepaliStrings extends AppStrings {
       'फिडमा फर्काउनुहोस् — ${AppLocale.ne.formatDigits(days)} दिन बाँकी';
   @override
   String get reportRestoreExpired =>
-      'फिर्ता लिइयो। ३० दिनको पुनःस्थापन अवधि सकियो।';
+      'फिर्ता लिइयो। १० दिनको पुनःस्थापन अवधि सकियो।';
   @override
   String get reportRestored => 'रिपोर्ट फिडमा फर्काइयो।';
   @override

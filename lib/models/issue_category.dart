@@ -21,6 +21,7 @@ abstract final class IssueCategoryIcons {
   static const school = 'school';
   static const health = 'health';
   static const signpost = 'signpost';
+  static const noStreetlight = 'nightlight';
 
   static const all = <String>[
     construction,
@@ -37,6 +38,7 @@ abstract final class IssueCategoryIcons {
     school,
     health,
     signpost,
+    noStreetlight,
   ];
 
   static IconData resolve(String name) => switch (name) {
@@ -53,6 +55,7 @@ abstract final class IssueCategoryIcons {
     school => Icons.school_outlined,
     health => Icons.health_and_safety_outlined,
     signpost => Icons.signpost_outlined,
+    noStreetlight => Icons.dark_mode_rounded,
     _ => Icons.report_problem_outlined,
   };
 }

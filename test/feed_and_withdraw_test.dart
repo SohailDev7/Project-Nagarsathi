@@ -33,6 +33,12 @@ class _FakeFeedReportService extends ReportService {
       clearCancellationReason: reason == null,
     );
   }
+
+  @override
+  Future<void> deleteReport(String id) async {
+    deletedIds.add(id);
+    items.removeWhere((item) => item.id == id);
+  }
 }
 
 void main() {
@@ -169,5 +175,48 @@ void main() {
     expect(service.deletedIds, ['rep_mine']);
     expect(find.byKey(const Key('feed-report-rep_mine')), findsNothing);
     expect(find.byKey(const Key('feed-report-rep_other')), findsOneWidget);
+  });
+
+  testWidgets('choosing delete now permanently removes the report', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final service = _FakeFeedReportService([
+      SubmittedReport(
+        id: 'rep_mine',
+        category: IssueCategory.pothole,
+        description: 'Deep pothole near Patan Durbar Square.',
+        createdAt: DateTime.now().subtract(const Duration(minutes: 10)),
+        municipality: 'LMC',
+        ward: 11,
+        reporterId: 'user_a',
+        authorName: 'Sohail',
+        authorUsername: 'sohail',
+        authorAvatarColor: 'forest',
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: FeedScreen(reportService: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('feed-report-rep_mine')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Withdraw'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('report-delete-now')));
+    await tester.pumpAndSettle();
+
+    expect(service.deletedIds, ['rep_mine']);
+    expect(find.byKey(const Key('feed-report-rep_mine')), findsNothing);
+    expect(find.text('Report permanently deleted.'), findsOneWidget);
   });
 }

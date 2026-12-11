@@ -6,7 +6,7 @@ import '../theme/app_theme.dart';
 import 'ns_chip.dart';
 
 /// A choice made from a report's ⋯ menu.
-enum ReportAction { details, share, edit, withdraw, restore }
+enum ReportAction { details, share, edit, withdraw, restore, deleteNow }
 
 /// Shows the author's menu for [report] in a rounded sheet.
 ///
@@ -125,7 +125,7 @@ class _ReportActionsSheet extends StatelessWidget {
                           ),
                         ] else if (report.isCancelled) ...[
                           const SizedBox(height: 14),
-                          if (restorable)
+                          if (restorable) ...[
                             _ActionTile(
                               key: Key('report-restore-${report.id}'),
                               icon: Icons.restore_rounded,
@@ -141,8 +141,23 @@ class _ReportActionsSheet extends StatelessWidget {
                               onTap: () =>
                                   Navigator.of(context)
                                       .pop(ReportAction.restore),
-                            )
-                          else
+                            ),
+                            const SizedBox(height: 10),
+                            _ActionTile(
+                              key: Key('report-delete-now-${report.id}'),
+                              icon: Icons.delete_forever_rounded,
+                              title: strings.reportDeleteNow,
+                              subtitle: strings.reportDeleteNowHint,
+                              foreground: scheme.error,
+                              tint: tokens.errorBorder.withValues(alpha: 0.08),
+                              border: tokens.errorBorder.withValues(
+                                alpha: 0.45,
+                              ),
+                              onTap: () => Navigator.of(
+                                context,
+                              ).pop(ReportAction.deleteNow),
+                            ),
+                          ] else
                             _Footnote(
                               icon: Icons.block_rounded,
                               text: strings.reportRestoreExpired,

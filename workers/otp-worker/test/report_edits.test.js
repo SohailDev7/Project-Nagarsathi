@@ -294,10 +294,10 @@ test("the author can restore a report withdrawn inside the window", async () => 
   assert.equal(fields.revision.integerValue, "2");
 });
 
-test("restoring after the 30-day window is refused", async () => {
+test("restoring after the 10-day window is refused", async () => {
   const f = fixture({
     fields: cancelledReportFields({
-      cancelledAt: { timestampValue: "2026-10-01T10:00:00.000Z" },
+      cancelledAt: { timestampValue: "2026-11-19T09:59:59.000Z" },
     }),
   });
   const response = await f.restoreReport(
@@ -345,4 +345,100 @@ test("a withdrawal stamps the moment the restore window starts", async () => {
   assert.equal(payload.report.cancelledAt, new Date(NOW).toISOString());
   const fields = f.commits[0].writes[0].update.fields;
   assert.equal(fields.cancelledAt.timestampValue, new Date(NOW).toISOString());
+});
+
+test("the author can permanently delete a report and its media", async () => {
+  const destroyed = [];
+  const handlers = createReportEditHandlers({
+    projectId: () => "project",
+    accessToken: async () => "access-token",
+    fetch: (url, init = {}) => {
+      if (url.includes("accounts:lookup")) {
+        return Promise.resolve(
+          Response.json({ users: [{ localId: "citizen-1" }] }),
+        );
+      }
+      if (url.includes(":commit")) {
+        return Promise.resolve(
+          Response.json({ writeResults: [{ updateTime: COMMITTED_AT }] }),
+        );
+      }
+      if (url.includes("/documents/reports/")) {
+        return Promise.resolve(
+          Response.json({
+            name: "projects/project/databases/(default)/documents/reports/rep_1",
+            fields: reportFields(),
+            updateTime: "2026-11-30T09:00:00.000Z",
+          }),
+        );
+      }
+      return Promise.resolve(new Response("", { status: 404 }));
+    },
+    now: () => NOW,
+    logger: { error() {} },
+    destroyMedia: (_env, urls) => {
+      destroyed.push(...urls);
+      return urls.length;
+    },
+  });
+
+  const response = await handlers.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.report.status, "deleted");
+  assert.equal(payload.report.mediaDeleted, 2);
+  assert.deepEqual(destroyed, [PHOTO, THUMB]);
+});
+
+test("a withdrawn report can be deleted during its restore window", async () => {
+  const f = fixture({ fields: cancelledReportFields() });
+  const response = await f.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).report.status, "deleted");
+});
+
+test("a report the ward accepted cannot be deleted", async () => {
+  const f = fixture({
+    fields: reportFields({ status: { stringValue: "assigned" } }),
+  });
+  const response = await f.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "locked");
+  assert.equal(f.commits.length, 0);
+});
+
+test("another citizen cannot delete the report", async () => {
+  const f = fixture({
+    fields: reportFields({
+      reporterId: { stringValue: "citizen-2" },
+      userId: { stringValue: "citizen-2" },
+      authorId: { stringValue: "citizen-2" },
+    }),
+  });
+  const response = await f.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 403);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a missing report answers not found on delete", async () => {
+  const f = fixture({ documentStatus: 404 });
+  const response = await f.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 404);
+  assert.equal(f.commits.length, 0);
 });

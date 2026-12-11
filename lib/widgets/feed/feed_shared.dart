@@ -1,0 +1,134 @@
+import '../../l10n/app_strings.dart';
+import '../../models/citizen_avatar.dart';
+import '../../models/civic_report.dart';
+import '../../models/user_profile.dart';
+import '../../theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The author details a feed card shows, already resolved from the report and
+/// the signed-in citizen's live profile.
+class FeedAuthor {
+  const FeedAuthor({
+    required this.displayName,
+    required this.handle,
+    required this.avatarProfile,
+    required this.avatarColor,
+  });
+
+  final String displayName;
+  final String? handle;
+  final UserProfile avatarProfile;
+  final CitizenAvatarColor avatarColor;
+
+  /// The name a comment thread writes in front of a comment body.
+  String get captionName => handle ?? displayName;
+}
+
+/// Prefers the live profile for your own reports, then the details stored on
+/// the report itself.
+FeedAuthor resolveFeedAuthor(
+  SubmittedReport report,
+  bool isMine,
+  UserProfile? liveProfile,
+  AppStrings strings,
+) {
+  final name =
+      (isMine &&
+              liveProfile != null &&
+              liveProfile.displayName.trim().isNotEmpty
+          ? liveProfile.displayName.trim()
+          : report.authorName?.trim()) ??
+      '';
+  final usernameRaw =
+      (isMine &&
+              liveProfile?.username != null &&
+              liveProfile!.username!.trim().isNotEmpty
+          ? liveProfile.username!.trim()
+          : report.authorUsername?.trim()) ??
+      '';
+  final handle = usernameRaw.isEmpty
+      ? null
+      : (usernameRaw.startsWith('@') ? usernameRaw : '@$usernameRaw');
+
+  final displayName = name.isNotEmpty
+      ? name
+      : (handle ?? (isMine ? strings.feedYou : strings.feedCitizen));
+
+  final colorKey = isMine && liveProfile?.avatarColor != null
+      ? liveProfile!.avatarColor
+      : report.authorAvatarColor;
+  final avatarColor = colorKey != null
+      ? CitizenAvatarColor.fromKey(colorKey)
+      : feedDeterministicColor(report.reporterId ?? report.id);
+
+  final photoUrl = isMine && liveProfile != null
+      ? liveProfile.photoUrl
+      : report.authorPhotoUrl;
+  final localPhotoPath = isMine && liveProfile != null
+      ? liveProfile.localPhotoPath
+      : null;
+
+  return FeedAuthor(
+    displayName: displayName,
+    handle: handle,
+    avatarColor: avatarColor,
+    avatarProfile: UserProfile(
+      uid: report.reporterId ?? report.id,
+      displayName: name.isNotEmpty ? name : displayName,
+      username: usernameRaw.isEmpty ? null : usernameRaw,
+      photoUrl: photoUrl,
+      localPhotoPath: localPhotoPath,
+    ),
+  );
+}
+
+/// Stable avatar colour for a citizen without a saved one.
+CitizenAvatarColor feedDeterministicColor(String seed) {
+  var hash = 0;
+  for (final code in seed.codeUnits) {
+    hash = (hash * 31 + code) & 0x7fffffff;
+  }
+  return CitizenAvatarColor.values[hash % CitizenAvatarColor.values.length];
+}
+
+/// Status name plus the dot colour that goes with it.
+(String, Color) feedStatusStyle(
+  String status,
+  AppStrings strings,
+  NsColors tokens,
+) {
+  return switch (status) {
+    SubmittedReport.statusPending => (
+      strings.reportStatusPending,
+      tokens.muted,
+    ),
+    SubmittedReport.statusUnderReview => (
+      strings.reportStatusUnderReview,
+      AppColors.sky,
+    ),
+    SubmittedReport.statusAssigned => (
+      strings.reportStatusAssigned,
+      AppColors.sun,
+    ),
+    SubmittedReport.statusResolved => (
+      strings.reportStatusResolved,
+      tokens.accentText,
+    ),
+    SubmittedReport.statusCancelled => (
+      strings.reportStatusCancelled,
+      tokens.muted,
+    ),
+    _ => (strings.reportStatusSubmitted, AppColors.sun),
+  };
+}
+
+/// "Just now", "10m ago", a day count, then a plain date.
+String feedRelativeTime(DateTime createdAt, AppStrings strings) {
+  final diff = DateTime.now().difference(createdAt.toLocal());
+  if (diff.inMinutes < 1) return strings.feedJustNow;
+  if (diff.inMinutes < 60) return strings.feedMinutesAgo(diff.inMinutes);
+  if (diff.inHours < 24) return strings.feedHoursAgo(diff.inHours);
+  if (diff.inDays < 7) return strings.feedDaysAgo(diff.inDays);
+  final local = createdAt.toLocal();
+  return '${local.day}/${local.month}/${local.year}';
+}

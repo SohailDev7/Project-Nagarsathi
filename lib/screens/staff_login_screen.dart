@@ -395,52 +395,18 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = _StaffPalette.of(isDark);
+    final tokens = NsColors.of(context);
     final vm = context.watch<StaffLoginViewModel>();
+    final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: palette.bgBottom,
+      backgroundColor: tokens.background,
       body: Stack(
         children: [
-          // Distinct Light (Crisp Civic Slate) vs Dark (Obsidian Command) backdrop
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [palette.bgTop, palette.bgBottom],
-                  ),
-                ),
-                child: CustomPaint(
-                  painter: _BlueprintGridPainter(color: palette.gridColor),
-                ),
-              ),
-            ),
-          ),
-          // Soft ambient accent wash at top corner
-          Positioned(
-            top: -120,
-            right: -80,
-            width: 320,
-            height: 320,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [palette.ambientAccent, Colors.transparent],
-                  ),
-                ),
-              ),
-            ),
-          ),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final horizontal = constraints.maxWidth < 380 ? 16.0 : 22.0;
+                final horizontal = constraints.maxWidth < 380 ? 20.0 : 24.0;
                 final maxW = constraints.maxWidth - horizontal * 2;
                 final contentWidth = maxW > 440
                     ? 440.0
@@ -449,16 +415,11 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                 return Column(
                   children: [
                     Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        horizontal,
-                        10,
-                        horizontal,
-                        4,
-                      ),
+                      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 4),
                       child: Center(
                         child: SizedBox(
                           width: contentWidth,
-                          child: _buildTopBar(palette),
+                          child: _buildTopBar(tokens, scheme),
                         ),
                       ),
                     ),
@@ -471,9 +432,9 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                         ),
                         padding: EdgeInsets.fromLTRB(
                           horizontal,
-                          12,
+                          8,
                           horizontal,
-                          24,
+                          28,
                         ),
                         child: Center(
                           child: SizedBox(
@@ -482,11 +443,11 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  _buildExecutiveHeader(palette),
-                                  const SizedBox(height: 18),
-                                  _buildCommandCard(vm, palette),
-                                  const SizedBox(height: 18),
-                                  _buildFooter(palette),
+                                  _buildHero(tokens),
+                                  const SizedBox(height: 28),
+                                  _buildCard(vm, tokens, scheme),
+                                  const SizedBox(height: 20),
+                                  _buildFooter(tokens, scheme),
                                 ],
                               ),
                             ),
@@ -519,144 +480,112 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     );
   }
 
-  Widget _buildTopBar(_StaffPalette palette) {
+  Widget _buildTopBar(NsColors tokens, ColorScheme scheme) {
     final strings = context.l10n;
     return Row(
       children: [
-        NsBackButton(
-          onPressed: _backToCitizenSignIn,
-          onDarkHeader: palette.isDark,
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: palette.goldBg,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: palette.goldBorder, width: 1.1),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.verified_user_rounded,
-                  size: 13,
-                  color: palette.goldText,
+        NsBackButton(onPressed: _backToCitizenSignIn),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.surfaceSoft,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tokens.hairline, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.verified_user_rounded,
+                size: 13,
+                color: tokens.accentText,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                strings.staffBadgeShort.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.heading,
+                  letterSpacing: 0.8,
                 ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    strings.staffBadgeShort.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: palette.goldText,
-                      letterSpacing: 0.7,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         const SizedBox(width: 8),
-        NsAuthPreferencePills(onDarkHeader: palette.isDark),
+        NsAuthPreferencePills(onDarkHeader: false),
       ],
     );
   }
 
-  Widget _buildExecutiveHeader(_StaffPalette palette) {
+  Widget _buildHero(NsColors tokens) {
     final strings = context.l10n;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: palette.bannerGradient,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: tokens.surfaceSoft,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline, width: 1),
+          ),
+          child: Icon(
+            Icons.shield_moon_outlined,
+            size: 27,
+            color: tokens.accentText,
+          ),
         ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: palette.bannerBorder, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: palette.bannerShadow,
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+        const SizedBox(height: 22),
+        Text(
+          strings.staffSignInTitle,
+          style: TextStyle(
+            fontSize: 34,
+            height: 1.1,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -1.1,
+            color: tokens.heading,
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: palette.crestBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: palette.crestBorder, width: 1.4),
-            ),
-            child: Icon(
-              Icons.account_balance_rounded,
-              size: 27,
-              color: palette.crestIcon,
-            ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          strings.staffWorkspaceSubtitle,
+          style: TextStyle(
+            fontSize: 15.5,
+            height: 1.4,
+            fontWeight: FontWeight.w500,
+            color: tokens.muted,
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  strings.staffSignInTitle,
-                  style: TextStyle(
-                    fontSize: 23,
-                    height: 1.1,
-                    fontWeight: FontWeight.w900,
-                    color: palette.bannerTitle,
-                    letterSpacing: -0.6,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  strings.staffWorkspaceSubtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: palette.bannerSubtitle,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildCommandCard(StaffLoginViewModel vm, _StaffPalette palette) {
-    final tokens = NsColors.of(context);
+  Widget _buildCard(
+    StaffLoginViewModel vm,
+    NsColors tokens,
+    ColorScheme scheme,
+  ) {
     final strings = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return NsShake(
       controller: _shakeController,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
         decoration: BoxDecoration(
-          color: palette.cardBg,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: palette.cardBorder, width: 1.2),
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: tokens.hairline, width: 1),
           boxShadow: [
             BoxShadow(
-              color: palette.cardShadow,
+              color: tokens.shadow.withValues(alpha: isDark ? 0.0 : 0.05),
               blurRadius: 24,
-              offset: const Offset(0, 10),
+              offset: const Offset(0, 12),
             ),
           ],
         ),
@@ -679,10 +608,10 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.errorBorder.withValues(alpha: 0.09),
+                        color: tokens.errorBorder.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: tokens.errorBorder.withValues(alpha: 0.35),
+                          color: tokens.errorBorder.withValues(alpha: 0.32),
                         ),
                       ),
                       child: Row(
@@ -699,7 +628,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.35,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: tokens.ink,
                               ),
                             ),
@@ -743,22 +672,21 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                         child: Text(
                           strings.staffForgotPassword,
                           style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: palette.ctaColors.first,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.primaryStrong,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     NsPrimaryButton(
                       label: strings.signIn,
                       isLoading: vm.isLoading,
                       onPressed: () => _signIn(vm),
-                      icon: Icons.arrow_forward_rounded,
-                      color: palette.ctaColors.first,
-                      gradientColors: palette.ctaColors,
-                      foregroundColor: palette.ctaForeground,
+                      applePill: true,
+                      color: scheme.primary,
+                      foregroundColor: scheme.onPrimary,
                     ),
                   ] else ...[
                     if (vm.step == StaffLoginStep.code) ...[
@@ -781,13 +709,13 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                                 decoration: BoxDecoration(
                                   color: tokens.surfaceSoft,
                                   borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: tokens.border),
+                                  border: Border.all(color: tokens.hairline),
                                 ),
                                 child: Text(
                                   strings.resendIn(vm.resendRemaining),
                                   style: TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: tokens.muted,
                                   ),
                                 ),
@@ -810,20 +738,18 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                         label: strings.staffSendCode,
                         isLoading: vm.isLoading,
                         onPressed: () => _sendCode(vm),
-                        icon: Icons.send_rounded,
-                        color: palette.ctaColors.first,
-                        gradientColors: palette.ctaColors,
-                        foregroundColor: palette.ctaForeground,
+                        applePill: true,
+                        color: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
                       )
                     else ...[
                       NsPrimaryButton(
                         label: strings.verifyAndSignIn,
                         isLoading: vm.isLoading,
                         onPressed: () => _verifyCode(vm),
-                        icon: Icons.verified_user_rounded,
-                        color: palette.ctaColors.first,
-                        gradientColors: palette.ctaColors,
-                        foregroundColor: palette.ctaForeground,
+                        applePill: true,
+                        color: scheme.primary,
+                        foregroundColor: scheme.onPrimary,
                       ),
                       const SizedBox(height: 8),
                       Center(
@@ -898,197 +824,51 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     );
   }
 
-  Widget _buildFooter(_StaffPalette palette) {
+  Widget _buildFooter(NsColors tokens, ColorScheme scheme) {
     final strings = context.l10n;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: palette.securityStripBg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: palette.cardBorder),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
                 Icons.shield_outlined,
                 size: 15,
-                color: palette.securityIcon,
+                color: tokens.muted,
               ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  strings.staffAccessIssued,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.35,
-                    fontWeight: FontWeight.w700,
-                    color: palette.securityText,
-                  ),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                strings.staffAccessIssued,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.muted,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
-        Center(
-          child: TextButton(
-            onPressed: _backToCitizenSignIn,
-            child: Text(
-              strings.citizenPortal,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: palette.portalLinkColor,
-              ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _backToCitizenSignIn,
+          child: Text(
+            strings.citizenPortal,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: tokens.primaryStrong,
             ),
           ),
         ),
       ],
     );
   }
-}
-
-class _StaffPalette {
-  const _StaffPalette({
-    required this.isDark,
-    required this.bgTop,
-    required this.bgBottom,
-    required this.gridColor,
-    required this.ambientAccent,
-    required this.goldBg,
-    required this.goldBorder,
-    required this.goldText,
-    required this.bannerGradient,
-    required this.bannerBorder,
-    required this.bannerShadow,
-    required this.bannerTitle,
-    required this.bannerSubtitle,
-    required this.crestBg,
-    required this.crestBorder,
-    required this.crestIcon,
-    required this.cardBg,
-    required this.cardBorder,
-    required this.cardShadow,
-    required this.ctaColors,
-    required this.ctaForeground,
-    required this.securityStripBg,
-    required this.securityIcon,
-    required this.securityText,
-    required this.portalLinkColor,
-  });
-
-  final bool isDark;
-  final Color bgTop;
-  final Color bgBottom;
-  final Color gridColor;
-  final Color ambientAccent;
-  final Color goldBg;
-  final Color goldBorder;
-  final Color goldText;
-  final List<Color> bannerGradient;
-  final Color bannerBorder;
-  final Color bannerShadow;
-  final Color bannerTitle;
-  final Color bannerSubtitle;
-  final Color crestBg;
-  final Color crestBorder;
-  final Color crestIcon;
-  final Color cardBg;
-  final Color cardBorder;
-  final Color cardShadow;
-  final List<Color> ctaColors;
-  final Color ctaForeground;
-  final Color securityStripBg;
-  final Color securityIcon;
-  final Color securityText;
-  final Color portalLinkColor;
-
-  factory _StaffPalette.of(bool isDark) {
-    if (isDark) {
-      return _StaffPalette(
-        isDark: true,
-        bgTop: const Color(0xFF0F1713),
-        bgBottom: const Color(0xFF15211B),
-        gridColor: const Color(0xFF7FB89A).withValues(alpha: 0.045),
-        ambientAccent: const Color(0xFF4E8F6A).withValues(alpha: 0.20),
-        goldBg: const Color(0xFFD9B45A).withValues(alpha: 0.12),
-        goldBorder: const Color(0xFFD9B45A).withValues(alpha: 0.42),
-        goldText: const Color(0xFFE3C27E),
-        bannerGradient: const [Color(0xFF1C2A24), Color(0xFF25352D)],
-        bannerBorder: const Color(0xFF3A5044),
-        bannerShadow: Colors.black.withValues(alpha: 0.35),
-        bannerTitle: const Color(0xFFEEF5F1),
-        bannerSubtitle: const Color(0xFFA8BBB0),
-        crestBg: const Color(0xFF141F19),
-        crestBorder: const Color(0xFFD9B45A).withValues(alpha: 0.5),
-        crestIcon: const Color(0xFFE3C27E),
-        cardBg: const Color(0xFF1A2420),
-        cardBorder: const Color(0xFF33423B),
-        cardShadow: Colors.black.withValues(alpha: 0.4),
-        ctaColors: const [Color(0xFF5FAE7A), Color(0xFF4C9467)],
-        ctaForeground: const Color(0xFF0C1611),
-        securityStripBg: const Color(0xFF16201B),
-        securityIcon: const Color(0xFF7FB89A),
-        securityText: const Color(0xFFA8BBB0),
-        portalLinkColor: const Color(0xFF8FD3AE),
-      );
-    }
-
-    return _StaffPalette(
-      isDark: false,
-      bgTop: const Color(0xFF96C7B7),
-      bgBottom: const Color(0xFFACD6C8),
-      gridColor: const Color(0xFF0E6B47).withValues(alpha: 0.08),
-      ambientAccent: const Color(0xFF148558).withValues(alpha: 0.20),
-      goldBg: const Color(0xFFF5D57A),
-      goldBorder: const Color(0xFFB9881E),
-      goldText: const Color(0xFF4A2B00),
-      bannerGradient: const [Color(0xFF0E5338), Color(0xFF17704D)],
-      bannerBorder: const Color(0xFF23865E),
-      bannerShadow: const Color(0xFF0F3B2A).withValues(alpha: 0.18),
-      bannerTitle: Colors.white,
-      bannerSubtitle: const Color(0xFFD5F2E4),
-      crestBg: Colors.white.withValues(alpha: 0.16),
-      crestBorder: const Color(0xFFF5B731).withValues(alpha: 0.65),
-      crestIcon: const Color(0xFFFFD166),
-      cardBg: const Color(0xFFB9DFD2),
-      cardBorder: const Color(0xFF7BB19E),
-      cardShadow: const Color(0xFF0F3B2A).withValues(alpha: 0.12),
-      ctaColors: const [Color(0xFF0E6B47), Color(0xFF095035)],
-      ctaForeground: Colors.white,
-      securityStripBg: const Color(0xFFACD5C7),
-      securityIcon: const Color(0xFF0A4D33),
-      securityText: const Color(0xFF133629),
-      portalLinkColor: const Color(0xFF08422B),
-    );
-  }
-}
-
-class _BlueprintGridPainter extends CustomPainter {
-  const _BlueprintGridPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.0;
-    const step = 28.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BlueprintGridPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

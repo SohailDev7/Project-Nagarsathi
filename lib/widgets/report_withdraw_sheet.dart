@@ -6,23 +6,27 @@ import '../theme/app_theme.dart';
 import 'ns_primary_button.dart';
 import 'view_models/report_withdraw_sheet_view_model.dart';
 
-/// Asks the author to confirm withdrawing a report before a ward accepts it.
+export 'view_models/report_withdraw_sheet_view_model.dart'
+    show ReportWithdrawChoice;
+
+/// Asks the author to choose how to take a report down before a ward accepts
+/// it: withdraw it (hidden from the community feed, restorable for 10 days
+/// from My reports) or delete it permanently right now.
 ///
-/// A withdrawal hides the report from the community feed and keeps it in My
-/// reports, restorable for 30 days.
-///
-/// Returns `true` when confirmed, or `null` when dismissed.
-Future<bool?> showReportWithdrawSheet(
+/// Returns the choice, or [ReportWithdrawChoice.dismissed] when the sheet is
+/// dismissed without confirming.
+Future<ReportWithdrawChoice> showReportWithdrawSheet(
   BuildContext context,
   SubmittedReport report,
-) {
-  return showModalBottomSheet<bool>(
+) async {
+  return await showModalBottomSheet<ReportWithdrawChoice>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.45),
     builder: (_) => _ReportWithdrawSheet(report: report),
-  );
+  ) ??
+      ReportWithdrawChoice.dismissed;
 }
 
 class _ReportWithdrawSheet extends StatelessWidget {
@@ -207,8 +211,8 @@ class _ReportWithdrawSheet extends StatelessWidget {
                       const SizedBox(height: 16),
                       NsPrimaryButton(
                         key: const Key('report-withdraw-confirm'),
-                        label: strings.reportWithdrawConfirm,
-                        icon: Icons.delete_forever_rounded,
+                        label: viewModel.confirmLabel,
+                        icon: Icons.shield_moon_rounded,
                         height: 50,
                         color: scheme.error,
                         borderColor: scheme.error,
@@ -217,17 +221,66 @@ class _ReportWithdrawSheet extends StatelessWidget {
                           Color.lerp(scheme.error, Colors.white, 0.1)!,
                           scheme.error,
                         ],
-                        onPressed: () => Navigator.of(context).pop(true),
+                        onPressed: () => Navigator.of(
+                          context,
+                        ).pop(ReportWithdrawChoice.withdraw),
+                      ),
+                      const SizedBox(height: 10),
+                      // The permanent option sits below the reversible one,
+                      // separated, so it never gets tapped by accident.
+                      OutlinedButton.icon(
+                        key: const Key('report-delete-now'),
+                        icon: Icon(
+                          Icons.delete_forever_rounded,
+                          size: 19,
+                          color: scheme.error,
+                        ),
+                        label: Text(
+                          viewModel.deleteNowLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: scheme.error,
+                          side: BorderSide(
+                            color: scheme.error.withValues(alpha: 0.55),
+                            width: 1.3,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                        ),
+                        onPressed: () => Navigator.of(
+                          context,
+                        ).pop(ReportWithdrawChoice.deleteNow),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        viewModel.deleteNowHint,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 10.8,
+                          height: 1.4,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.muted,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       TextButton(
-                        onPressed: () => Navigator.of(context).pop(false),
+                        onPressed: () => Navigator.of(
+                          context,
+                        ).pop(ReportWithdrawChoice.dismissed),
                         style: TextButton.styleFrom(
                           foregroundColor: tokens.heading,
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
                         child: Text(
-                          strings.cancel,
+                          viewModel.cancelLabel,
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w800,
