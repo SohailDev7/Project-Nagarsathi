@@ -39,6 +39,7 @@ import 'login_screen.dart';
 import 'map_screen.dart';
 import 'notifications_screen.dart';
 import 'report_issue_screen.dart';
+import 'report_timeline_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -331,6 +332,35 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   void _openFeed() => _selectTab(1);
 
+  /// Opens the status timeline of the signed-in citizen's own report.
+  void _openReportTimeline(SubmittedReport report) {
+    final rawTitle = report.description.trim();
+    final title = rawTitle.isEmpty
+        ? report.category.label(context.l10n)
+        : rawTitle;
+    final ward = report.ward;
+
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => ReportTimelineScreen(
+          reportId: report.id,
+          initialTitle: title,
+          initialWard: ward == null ? null : 'Ward $ward',
+        ),
+      ),
+    );
+  }
+
+  /// The signed-in uid, or null when Firebase is unavailable (as in tests).
+  String? _currentUid() {
+    try {
+      if (!AuthService.isConfigured) return null;
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _showAccountSheet(HomeViewModel vm) async {
     HapticFeedback.selectionClick();
     await vm.loadProfile();
@@ -502,6 +532,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                     reports: wardReports.take(4).toList(),
                                     loading: vm.reportsLoading,
                                     onTapReport: (_) => _openFeed(),
+                                    onTapTimeline: _openReportTimeline,
+                                    viewerUid: _currentUid(),
+                                    onReport: () => _openReportWizard(vm),
                                   ),
                                   const SizedBox(height: 24),
                                   Center(
@@ -1008,11 +1041,17 @@ class _WardReports extends StatelessWidget {
     required this.reports,
     required this.loading,
     required this.onTapReport,
+    required this.onTapTimeline,
+    required this.viewerUid,
+    required this.onReport,
   });
 
   final List<SubmittedReport> reports;
   final bool loading;
   final ValueChanged<SubmittedReport> onTapReport;
+  final ValueChanged<SubmittedReport> onTapTimeline;
+  final String? viewerUid;
+  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -1031,7 +1070,14 @@ class _WardReports extends StatelessWidget {
     return _GroupCard(
       children: [
         for (final report in reports)
-          _ReportRow(report: report, onTap: () => onTapReport(report)),
+          _WardReportCard(
+            report: report,
+            onTap: () => onTapReport(report),
+            onOpenTimeline:
+                viewerUid != null && viewerUid == report.reporterId
+                    ? () => onTapTimeline(report)
+                    : null,
+          ),
       ],
     );
   }
@@ -1073,11 +1119,16 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
-class _ReportRow extends StatelessWidget {
-  const _ReportRow({required this.report, required this.onTap});
+class _WardReportCard extends StatelessWidget {
+  const _WardReportCard({
+    required this.report,
+    required this.onTap,
+    this.onOpenTimeline,
+  });
 
   final SubmittedReport report;
   final VoidCallback onTap;
+  final VoidCallback? onOpenTimeline;
 
   @override
   Widget build(BuildContext context) {
@@ -1151,11 +1202,29 @@ class _ReportRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             NsChip(label: statusLabel, tone: statusTone, compact: true),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: tokens.muted,
-            ),
+            if (onOpenTimeline != null)
+              IconButton(
+                key: const Key('open-status-timeline'),
+                tooltip: strings.viewStatusTimeline,
+                onPressed: onOpenTimeline,
+                icon: Icon(
+                  Icons.timeline_rounded,
+                  size: 19,
+                  color: tokens.accentText,
+                ),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+              )
+            else
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: tokens.muted,
+              ),
           ],
         ),
       ),
@@ -1203,7 +1272,6 @@ class _EmptyHint extends StatelessWidget {
             color: tokens.muted,
           ),
         ),
-
       ],
     );
   }

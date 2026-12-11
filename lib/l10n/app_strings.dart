@@ -654,6 +654,24 @@ abstract class AppStrings {
   String get statusReported;
   String get statusResolved;
   String hoursAgo(int hours);
+
+  // ── Report status timeline ────────────────────────────────────────────────
+  String get timelineTitle;
+  String get timelineUntitled;
+  String get timelineWaiting;
+  String get phaseSubmitted;
+  String get phaseAssigned;
+  String get phaseInProgress;
+  String get phaseResolved;
+  String get shareTimeline;
+  String get shareTimelineUnavailable;
+  String timelineHandledBy(String officer);
+  String get viewStatusTimeline;
+  String get timelineEmptyTitle;
+  String get timelineEmptyBody;
+  String get timelineLoadFailed;
+  String get timelineLinkCopied;
+  String timelineShareTitle(String reportTitle);
   String daysAgo(int days);
   String get yesterdayLabel;
 
@@ -2046,6 +2064,42 @@ class EnglishStrings extends AppStrings {
   String get statusReported => 'Reported';
   @override
   String get statusResolved => 'Resolved';
+  @override
+  String get timelineTitle => 'Status timeline';
+  @override
+  String get timelineUntitled => 'Report';
+  @override
+  String get timelineWaiting => 'Not reached yet';
+  @override
+  String get phaseSubmitted => 'Submitted';
+  @override
+  String get phaseAssigned => 'Assigned to ward';
+  @override
+  String get phaseInProgress => 'In progress';
+  @override
+  String get phaseResolved => 'Resolved';
+  @override
+  String get shareTimeline => 'Share timeline';
+  @override
+  String get shareTimelineUnavailable =>
+      'The public timeline link is not available yet.';
+  @override
+  String timelineHandledBy(String officer) => 'Handled by $officer';
+  @override
+  String get viewStatusTimeline => 'View status timeline';
+  @override
+  String get timelineEmptyTitle => 'No timeline recorded yet';
+  @override
+  String get timelineEmptyBody =>
+      'Updates appear here when the ward office records them.';
+  @override
+  String get timelineLoadFailed =>
+      'We could not load this timeline. Check your connection and try again.';
+  @override
+  String get timelineLinkCopied => 'Timeline link copied.';
+  @override
+  String timelineShareTitle(String reportTitle) =>
+      'Status of "$reportTitle" on NagarSathi';
   @override
   String hoursAgo(int hours) => '$hours hours ago';
   @override
@@ -3729,6 +3783,42 @@ class NepaliStrings extends AppStrings {
   String get statusReported => 'रिपोर्ट गरियो';
   @override
   String get statusResolved => 'समाधान भयो';
+  @override
+  String get timelineTitle => 'स्थिति समयरेखा';
+  @override
+  String get timelineUntitled => 'रिपोर्ट';
+  @override
+  String get timelineWaiting => 'अझै पुगिएको छैन';
+  @override
+  String get phaseSubmitted => 'पेश गरियो';
+  @override
+  String get phaseAssigned => 'वडामा तोकियो';
+  @override
+  String get phaseInProgress => 'कार्य भइरहेको';
+  @override
+  String get phaseResolved => 'समाधान भयो';
+  @override
+  String get shareTimeline => 'समयरेखा साझा गर्नुहोस्';
+  @override
+  String get shareTimelineUnavailable =>
+      'सार्वजनिक समयरेखा लिंक अझै उपलब्ध छैन।';
+  @override
+  String timelineHandledBy(String officer) => '$officer द्वारा सम्हालिएको';
+  @override
+  String get viewStatusTimeline => 'स्थिति समयरेखा हेर्नुहोस्';
+  @override
+  String get timelineEmptyTitle => 'अझै समयरेखा अभिलेख गरिएको छैन';
+  @override
+  String get timelineEmptyBody =>
+      'वडा कार्यालयले अभिलेख गर्दा अपडेट यहाँ देखिनेछ।';
+  @override
+  String get timelineLoadFailed =>
+      'यो समयरेखा लोड गर्न सकिएन। जडान जाँच्नुहोस् र फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get timelineLinkCopied => 'समयरेखा लिंक कपी भयो।';
+  @override
+  String timelineShareTitle(String reportTitle) =>
+      'NagarSathi मा "$reportTitle" को स्थिति';
   @override
   String hoursAgo(int hours) => '${AppLocale.ne.formatDigits(hours)} घण्टा अघि';
   @override
