@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/language_controller.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/language_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

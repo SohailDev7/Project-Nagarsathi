@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../constants/app_theme.dart';
 import 'ns_pressable.dart';
-import 'view_models/ns_google_button_view_model.dart';
+import '../viewmodel/ns_google_button_view_model.dart';
 
 /// White "Continue with Google" action that matches the chunky auth buttons.
 class NsGoogleButton extends StatelessWidget {

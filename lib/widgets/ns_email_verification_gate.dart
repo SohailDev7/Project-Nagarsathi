@@ -2,15 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../l10n/app_strings.dart';
-import '../services/auth_service.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_strings.dart';
+import '../repo/auth_service.dart';
+import '../constants/app_theme.dart';
 import 'ns_background.dart';
 import 'ns_mascot.dart';
 import 'ns_otp_input.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
-import 'view_models/email_verification_gate_view_model.dart';
+import '../viewmodel/email_verification_gate_view_model.dart';
 
 /// Holds a signed-in citizen at email verification until their address is
 /// confirmed with a 6-digit code.

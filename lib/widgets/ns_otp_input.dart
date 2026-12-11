@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_otp_input_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_otp_input_view_model.dart';
 
 /// 6-box dedicated OTP input with auto-advance, paste support, and auto-submit.
 class NsOtpInput extends StatefulWidget {

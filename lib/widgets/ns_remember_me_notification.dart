@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../services/session_service.dart';
-import '../theme/app_theme.dart';
+import '../repo/session_service.dart';
+import '../constants/app_theme.dart';
 import 'ns_pressable.dart';
-import 'view_models/remember_me_view_model.dart';
+import '../viewmodel/remember_me_view_model.dart';
 
 /// Interactive notification popup that prompts the user to activate "Remember me"
 /// right after signing in.

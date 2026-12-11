@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/app_update.dart';
+import 'package:projectnagarsathi/model/app_update.dart';
 
 void main() {
   group('AppVersion.tryParseTag', () {

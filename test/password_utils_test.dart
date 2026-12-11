@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/utils/password_utils.dart';
+import 'package:projectnagarsathi/constants/password_utils.dart';
 
 void main() {
   group('PasswordUtils', () {

@@ -2,11 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../l10n/app_strings.dart';
-import '../models/citizen_location.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_strings.dart';
+import '../model/citizen_location.dart';
+import '../constants/app_theme.dart';
 import 'ns_primary_button.dart';
-import 'view_models/ward_picker_view_model.dart';
+import '../viewmodel/ward_picker_view_model.dart';
 
 /// Asks the citizen to choose their municipality and ward by hand.
 ///

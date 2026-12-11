@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/services/location_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
-import 'package:projectnagarsathi/utils/map_styles.dart';
+import 'package:projectnagarsathi/repo/location_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
+import 'package:projectnagarsathi/constants/map_styles.dart';
 import 'package:projectnagarsathi/widgets/ns_report_location_picker.dart';
 
 class _FakeLocationService extends LocationService {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'view_models/ns_rotating_line_view_model.dart';
+import '../viewmodel/ns_rotating_line_view_model.dart';
 
 /// A single line of copy that gently rotates through friendly alternatives.
 ///

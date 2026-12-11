@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/screens/citizen_profile_screen.dart';
-import 'package:projectnagarsathi/screens/feed_screen.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/screens/map_screen.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/view/citizen_profile_screen.dart';
+import 'package:projectnagarsathi/view/feed_screen.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/view/map_screen.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 Future<void> _pumpHome(WidgetTester tester) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =

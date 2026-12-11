@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_mascot_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_mascot_view_model.dart';
 
-export 'view_models/ns_mascot_view_model.dart' show NsMascotMood;
+export '../viewmodel/ns_mascot_view_model.dart' show NsMascotMood;
 
 /// "Sathi", the NagarSathi yeti.
 ///

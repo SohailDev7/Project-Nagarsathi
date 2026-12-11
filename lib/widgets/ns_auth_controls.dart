@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_locale.dart';
-import '../l10n/app_strings.dart';
-import '../l10n/language_controller.dart';
-import '../theme/app_theme.dart';
-import '../theme/theme_controller.dart';
+import '../constants/app_locale.dart';
+import '../constants/app_strings.dart';
+import '../constants/language_controller.dart';
+import '../constants/app_theme.dart';
+import '../constants/theme_controller.dart';
 import 'ns_auth_heading.dart';
-import 'view_models/auth_controls_view_model.dart';
+import '../viewmodel/auth_controls_view_model.dart';
 
 /// Minimal ghost pill pair (`EN`/`ने` | Light/Dark icon) blended into headers.
 class NsAuthPreferencePills extends StatelessWidget {

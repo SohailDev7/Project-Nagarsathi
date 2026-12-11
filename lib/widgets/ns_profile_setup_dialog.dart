@@ -2,15 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../l10n/app_strings.dart';
-import '../services/auth_service.dart';
-import '../theme/app_theme.dart';
-import '../utils/validators.dart';
+import '../constants/app_strings.dart';
+import '../repo/auth_service.dart';
+import '../constants/app_theme.dart';
+import '../constants/validators.dart';
 import 'ns_primary_button.dart';
 import 'ns_text_field.dart';
-import 'view_models/profile_setup_view_model.dart';
+import '../viewmodel/profile_setup_view_model.dart';
 
-export 'view_models/profile_setup_view_model.dart' show ProfileSetupResult;
+export '../viewmodel/profile_setup_view_model.dart' show ProfileSetupResult;
 
 /// Collects the name, unique username and optional phone that the shortened
 /// sign-up no longer asks for, plus the "Remember me" choice so first-time

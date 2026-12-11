@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_strings.dart';
-import '../models/civic_report.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_strings.dart';
+import '../model/civic_report.dart';
+import '../constants/app_theme.dart';
 import 'ns_chip.dart';
 
 /// A choice made from a report's ⋯ menu.

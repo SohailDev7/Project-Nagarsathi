@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/screens/feed_screen.dart';
-import 'package:projectnagarsathi/services/report_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/view/feed_screen.dart';
+import 'package:projectnagarsathi/repo/report_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 class _FakeLikeReportService extends ReportService {
   _FakeLikeReportService(this.items);

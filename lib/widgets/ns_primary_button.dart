@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_primary_button_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_primary_button_view_model.dart';
 
 /// Modern gradient-accented primary CTA with subtle soft shadow and crisp tap scale.
 class NsPrimaryButton extends StatefulWidget {

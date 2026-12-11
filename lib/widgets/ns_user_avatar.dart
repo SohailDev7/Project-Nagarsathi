@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../models/citizen_avatar.dart';
-import '../models/user_profile.dart';
-import '../theme/app_theme.dart';
+import '../model/citizen_avatar.dart';
+import '../model/user_profile.dart';
+import '../constants/app_theme.dart';
 import 'ns_citizen_avatar.dart';
-import 'view_models/ns_user_avatar_view_model.dart';
+import '../viewmodel/ns_user_avatar_view_model.dart';
 
 /// Displays a citizen's profile avatar (local file, remote URL, or default
 /// initials/icon) and updates automatically when [UserProfile] changes.

@@ -26,7 +26,7 @@ const STATUS_CANCELLED = "cancelled";
 const RESTORE_WINDOW_DAYS = 10;
 const RESTORE_WINDOW_MS = RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-// Mirrors ReportCategory in lib/models/civic_report.dart. The desk is chosen
+// Mirrors ReportCategory in lib/model/civic_report.dart. The desk is chosen
 // here, so a modified app cannot route a report to a different ward desk.
 const CATEGORY_DESKS = new Map([
   ["pothole", "roads"],

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_segmented_control_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_segmented_control_view_model.dart';
 
 /// Minimal segmented control: text tabs with a thin sliding underline.
 class NsSegmentedControl extends StatelessWidget {

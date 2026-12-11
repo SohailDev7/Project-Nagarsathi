@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_split_hero_scaffold_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_split_hero_scaffold_view_model.dart';
 
 /// Bold full-bleed split hero + overlapping rounded sheet shell for auth screens.
 ///

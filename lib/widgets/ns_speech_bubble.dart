@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_speech_bubble_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_speech_bubble_view_model.dart';
 
-export 'view_models/ns_speech_bubble_view_model.dart' show NsSpeechTone;
+export '../viewmodel/ns_speech_bubble_view_model.dart' show NsSpeechTone;
 
 /// A chunky sticker-style speech bubble for Sathi.
 ///

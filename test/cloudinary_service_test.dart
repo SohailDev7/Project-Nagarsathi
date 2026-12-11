@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:projectnagarsathi/services/cloudinary_service.dart';
+import 'package:projectnagarsathi/repo/cloudinary_service.dart';
 
 Map<String, dynamic> _uploadPayload({
   required String publicId,

@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_strings.dart';
-import '../models/civic_report.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_strings.dart';
+import '../model/civic_report.dart';
+import '../constants/app_theme.dart';
 import 'ns_primary_button.dart';
-import 'view_models/report_withdraw_sheet_view_model.dart';
+import '../viewmodel/report_withdraw_sheet_view_model.dart';
 
-export 'view_models/report_withdraw_sheet_view_model.dart'
+export '../viewmodel/report_withdraw_sheet_view_model.dart'
     show ReportWithdrawChoice;
 
 /// Asks the author to choose how to take a report down before a ward accepts

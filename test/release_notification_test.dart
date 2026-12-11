@@ -2,8 +2,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:projectnagarsathi/models/app_update.dart';
-import 'package:projectnagarsathi/services/release_notification_service.dart';
+import 'package:projectnagarsathi/model/app_update.dart';
+import 'package:projectnagarsathi/repo/release_notification_service.dart';
 import 'package:projectnagarsathi/widgets/update_gate.dart';
 import 'package:material_ui/material_ui.dart';
 

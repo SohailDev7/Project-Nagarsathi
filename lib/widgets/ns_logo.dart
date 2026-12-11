@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_logo_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_logo_view_model.dart';
 
 /// NagarSathi app mark with a chunky sticker-style frame.
 class NsLogo extends StatelessWidget {

@@ -59,10 +59,10 @@ properly (Android Studio SDK Manager), that block can be removed.
 
 Citizen sign-up, sign-in and password resets are wired to Firebase:
 
-- `lib/services/firebase_bootstrap.dart` initializes Firebase once and never
+- `lib/repo/firebase_bootstrap.dart` initializes Firebase once and never
   blocks start-up. If the project is not configured, the app stays in **offline
   demo mode** and the UI behaves exactly as before.
-- `lib/services/auth_service.dart` creates accounts with Firebase Authentication
+- `lib/repo/auth_service.dart` creates accounts with Firebase Authentication
   and writes a `users/{uid}` profile (`name`, `email`, `phone`, `role: citizen`,
   timestamps) to Cloud Firestore. The post-login profile form adds `username`,
   reserving it in `usernames/{lowercase}` so two citizens cannot share one.
@@ -228,7 +228,7 @@ Citizens can use a photo or an avatar colour. A cropped photo is saved on the
 device (so it shows instantly and offline) and uploaded to Cloudinary; the
 returned CDN URL is stored as `users/{uid}.photoUrl` and cached in
 SharedPreferences, so the photo follows the account to other devices.
-`lib/services/cloudinary_service.dart` uploads through an **unsigned upload
+`lib/repo/cloudinary_service.dart` uploads through an **unsigned upload
 preset** — an API secret must never ship in the app. Configure it with:
 
 ```text
@@ -289,7 +289,7 @@ The app has two independent update channels.
 
 ### 1. GitHub release updates (full APK)
 
-`lib/services/update_service.dart` reads the public releases of
+`lib/repo/update_service.dart` reads the public releases of
 `SohailDev7/Project-Nagarsathi` and compares the newest release tag with
 `version` + `build number` from `pubspec.yaml`.
 
@@ -346,7 +346,7 @@ instead of Android's "There was a problem parsing the package" error.
 
 #### Background download
 
-`lib/services/background_update_service.dart` registers a WorkManager periodic
+`lib/repo/background_update_service.dart` registers a WorkManager periodic
 task (every six hours, on any connection with the battery not low) that checks
 GitHub and downloads the APK while the app is closed. The next time the app
 opens, the update dialog finds the finished file and shows **Install update**
@@ -385,7 +385,7 @@ on the Worker instead with `npx wrangler secret put GITHUB_TOKEN`.
 
 ### 2. Shorebird over-the-air patches
 
-`lib/services/shorebird_service.dart` wraps `shorebird_code_push` and runs on
+`lib/repo/shorebird_service.dart` wraps `shorebird_code_push` and runs on
 startup. When a patch is downloaded the app shows a snackbar asking the user to
 restart; the patch then applies on the next launch.
 
@@ -423,14 +423,14 @@ flutter test
 ## Project structure
 
 ```
-lib/main.dart                 App entry point and root widget
-lib/config/update_config.dart GitHub repo, intervals and build-time overrides
-lib/models/app_update.dart    Release tag parsing, priority detection
-lib/services/                 GitHub release + Shorebird patch handling
-lib/screens/                  Login, sign up, forgot password and home screens
-lib/theme/                    Green palette and app theme
-lib/utils/                    Form validators
-lib/widgets/                  Shared inputs, buttons, update dialog and gate
+lib/main.dart                      App entry point and root widget
+lib/constants/                     Theme, strings, helpers and build config
+lib/constants/update_config.dart   GitHub repo, intervals and overrides
+lib/model/app_update.dart          Release tag parsing, priority detection
+lib/repo/                          Firebase, GitHub release and patch services
+lib/view/                          Login, sign up, home, staff and feed screens
+lib/viewmodel/                     Screen state and business logic
+lib/widgets/                       Shared inputs, buttons, cards and dialogs
 test/smoke_test.dart          Auth flow smoke test
 test/staff_auth_test.dart     Staff navigation, validation and sign-out tests
 test/update_version_test.dart Release tag parsing tests

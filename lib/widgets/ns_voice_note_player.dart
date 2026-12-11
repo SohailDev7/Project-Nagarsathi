@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../constants/app_theme.dart';
 
 /// Waveform player for the citizen's voice note (US-25).
 ///

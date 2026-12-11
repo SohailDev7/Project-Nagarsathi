@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/features/reports/view_models/report_issue_view_model.dart';
-import 'package:projectnagarsathi/features/staff/view_models/ward_triage_view_model.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/viewmodel/report_issue_view_model.dart';
+import 'package:projectnagarsathi/viewmodel/ward_triage_view_model.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 import 'package:projectnagarsathi/widgets/ward_triage_dashboard.dart';
 
 void main() {

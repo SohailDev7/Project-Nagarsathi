@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'view_models/ns_entrance_view_model.dart';
+import '../viewmodel/ns_entrance_view_model.dart';
 
 /// GPU-composited springy fade-up used as screens enter.
 ///

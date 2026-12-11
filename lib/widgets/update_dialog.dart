@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../models/app_update.dart';
-import '../services/update_service.dart';
-import '../theme/app_theme.dart';
+import '../model/app_update.dart';
+import '../repo/update_service.dart';
+import '../constants/app_theme.dart';
 import 'ns_logo.dart';
 import 'ns_primary_button.dart';
-import 'view_models/update_dialog_view_model.dart';
+import '../viewmodel/update_dialog_view_model.dart';
 
 /// How long the user must press and hold outside the sheet to cancel.
 const _holdToCancelDuration = Duration(seconds: 3);

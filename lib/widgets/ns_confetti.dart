@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'view_models/ns_confetti_view_model.dart';
+import '../viewmodel/ns_confetti_view_model.dart';
 
 /// One-shot confetti burst for successful actions.
 class NsConfetti extends StatefulWidget {

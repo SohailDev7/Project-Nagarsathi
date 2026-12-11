@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/main.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/screens/login_screen.dart';
-import 'package:projectnagarsathi/screens/staff_home_screen.dart';
-import 'package:projectnagarsathi/services/session_service.dart';
-import 'package:projectnagarsathi/services/staff_auth_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/view/login_screen.dart';
+import 'package:projectnagarsathi/view/staff_home_screen.dart';
+import 'package:projectnagarsathi/repo/session_service.dart';
+import 'package:projectnagarsathi/repo/staff_auth_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 import 'package:projectnagarsathi/widgets/ns_remember_me_notification.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

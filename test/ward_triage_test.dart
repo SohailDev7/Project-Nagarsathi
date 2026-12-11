@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/features/staff/view_models/ward_triage_view_model.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/screens/staff_home_screen.dart';
-import 'package:projectnagarsathi/services/ward_triage_service.dart';
+import 'package:projectnagarsathi/viewmodel/ward_triage_view_model.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/view/staff_home_screen.dart';
+import 'package:projectnagarsathi/repo/ward_triage_service.dart';
 
 class _FakeWardTriageService extends WardTriageService {
   final List<({String reportId, String status})> updates = [];

@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/citizen_location.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/services/location_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/citizen_location.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/repo/location_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 class _FakeLocationService extends LocationService {
   _FakeLocationService(this.location);

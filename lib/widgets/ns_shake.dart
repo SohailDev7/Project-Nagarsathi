@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'view_models/ns_shake_view_model.dart';
+import '../viewmodel/ns_shake_view_model.dart';
 
-export 'view_models/ns_shake_view_model.dart' show NsShakeController;
+export '../viewmodel/ns_shake_view_model.dart' show NsShakeController;
 
 /// Wraps a form or card to give immediate horizontal shake feedback on errors.
 class NsShake extends StatefulWidget {

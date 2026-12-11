@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_locale.dart';
-import '../l10n/language_controller.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_locale.dart';
+import '../constants/language_controller.dart';
+import '../constants/app_theme.dart';
 import 'ns_pressable.dart';
-import 'view_models/ns_language_toggle_view_model.dart';
+import '../viewmodel/ns_language_toggle_view_model.dart';
 
 /// Tactile, one-tap global language switch (Nepali / English) for top headers.
 ///

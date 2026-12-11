@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_strings.dart';
-import '../models/report_timeline.dart';
-import '../theme/app_theme.dart';
+import '../constants/app_strings.dart';
+import '../model/report_timeline.dart';
+import '../constants/app_theme.dart';
 
 /// Vertical stepper that shows every phase of a report in lifecycle order.
 ///

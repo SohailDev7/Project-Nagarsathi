@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/app_strings.dart';
-import 'package:projectnagarsathi/l10n/language_controller.dart';
-import 'package:projectnagarsathi/utils/validators.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/app_strings.dart';
+import 'package:projectnagarsathi/constants/language_controller.dart';
+import 'package:projectnagarsathi/constants/validators.dart';
 
 void main() {
   group('Validators Localization', () {

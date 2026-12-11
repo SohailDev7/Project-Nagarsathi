@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../screens/app_lock_screen.dart';
-import '../services/biometric_service.dart';
-import '../services/session_service.dart';
-import 'view_models/app_lock_gate_view_model.dart';
+import '../view/app_lock_screen.dart';
+import '../repo/biometric_service.dart';
+import '../repo/session_service.dart';
+import '../viewmodel/app_lock_gate_view_model.dart';
 
 /// Re-locks an already-open NagarSathi session after the app spends a while in
 /// the background.
