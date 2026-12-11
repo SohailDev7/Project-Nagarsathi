@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../models/app_update.dart';
+import '../model/app_update.dart';
 import 'update_dialog.dart';
-import 'view_models/update_gate_view_model.dart';
+import '../viewmodel/update_gate_view_model.dart';
 
 /// Runs Shorebird patch checks and GitHub release checks once the app is up.
 class UpdateGate extends StatelessWidget {

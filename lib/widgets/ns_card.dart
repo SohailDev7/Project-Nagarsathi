@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_card_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_card_view_model.dart';
 
 /// Rounded surface with a thick border and a hard bottom edge.
 class NsCard extends StatelessWidget {

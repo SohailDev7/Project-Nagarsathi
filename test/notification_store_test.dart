@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/app_notification.dart';
-import 'package:projectnagarsathi/services/notification_store.dart';
+import 'package:projectnagarsathi/model/app_notification.dart';
+import 'package:projectnagarsathi/repo/notification_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 AppNotification _note(

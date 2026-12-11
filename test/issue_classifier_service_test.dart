@@ -4,10 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/models/issue_suggestion.dart';
-import 'package:projectnagarsathi/services/issue_classifier_service.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/model/issue_suggestion.dart';
+import 'package:projectnagarsathi/repo/issue_classifier_service.dart';
 
 final _photo = Uint8List.fromList(List<int>.filled(2048, 7));
 

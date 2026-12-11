@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/report_timeline.dart';
-import 'package:projectnagarsathi/services/report_timeline_service.dart';
+import 'package:projectnagarsathi/model/report_timeline.dart';
+import 'package:projectnagarsathi/repo/report_timeline_service.dart';
 
 void main() {
   group('ReportPhase', () {

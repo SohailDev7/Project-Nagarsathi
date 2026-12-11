@@ -4,15 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/app_strings.dart';
-import 'package:projectnagarsathi/l10n/language_controller.dart';
-import 'package:projectnagarsathi/models/data_export_request.dart';
-import 'package:projectnagarsathi/screens/settings_screen.dart';
-import 'package:projectnagarsathi/services/data_export_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
-import 'package:projectnagarsathi/theme/theme_controller.dart';
-import 'package:projectnagarsathi/utils/data_export_generator.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/app_strings.dart';
+import 'package:projectnagarsathi/constants/language_controller.dart';
+import 'package:projectnagarsathi/model/data_export_request.dart';
+import 'package:projectnagarsathi/view/settings_screen.dart';
+import 'package:projectnagarsathi/repo/data_export_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
+import 'package:projectnagarsathi/constants/theme_controller.dart';
+import 'package:projectnagarsathi/constants/data_export_generator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeDataExportService extends DataExportService {

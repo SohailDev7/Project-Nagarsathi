@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/models/user_profile.dart';
-import 'package:projectnagarsathi/screens/feed_screen.dart';
-import 'package:projectnagarsathi/services/profile_service.dart';
-import 'package:projectnagarsathi/services/report_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/model/user_profile.dart';
+import 'package:projectnagarsathi/view/feed_screen.dart';
+import 'package:projectnagarsathi/repo/profile_service.dart';
+import 'package:projectnagarsathi/repo/report_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 Future<void> _loadFonts() async {
   final loader = FontLoader('Nunito');

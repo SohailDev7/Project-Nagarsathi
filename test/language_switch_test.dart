@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/app_strings.dart';
-import 'package:projectnagarsathi/l10n/language_controller.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/app_strings.dart';
+import 'package:projectnagarsathi/constants/language_controller.dart';
 import 'package:projectnagarsathi/main.dart';
-import 'package:projectnagarsathi/screens/login_screen.dart';
-import 'package:projectnagarsathi/screens/settings_screen.dart';
-import 'package:projectnagarsathi/theme/theme_controller.dart';
+import 'package:projectnagarsathi/view/login_screen.dart';
+import 'package:projectnagarsathi/view/settings_screen.dart';
+import 'package:projectnagarsathi/constants/theme_controller.dart';
 import 'package:projectnagarsathi/widgets/ns_language_toggle.dart';
 import 'package:projectnagarsathi/widgets/ns_settings_sheet.dart';
 

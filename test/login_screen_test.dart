@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/main.dart';
-import 'package:projectnagarsathi/screens/sign_up_screen.dart';
-import 'package:projectnagarsathi/screens/staff_login_screen.dart';
-import 'package:projectnagarsathi/theme/theme_controller.dart';
+import 'package:projectnagarsathi/view/sign_up_screen.dart';
+import 'package:projectnagarsathi/view/staff_login_screen.dart';
+import 'package:projectnagarsathi/constants/theme_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

@@ -4,10 +4,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/app_update.dart';
-import 'package:projectnagarsathi/screens/sign_up_screen.dart';
-import 'package:projectnagarsathi/services/update_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/app_update.dart';
+import 'package:projectnagarsathi/view/sign_up_screen.dart';
+import 'package:projectnagarsathi/repo/update_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 import 'package:projectnagarsathi/widgets/update_dialog.dart';
 
 void main() {

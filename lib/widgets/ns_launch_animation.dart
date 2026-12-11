@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../constants/app_theme.dart';
 import 'ns_logo.dart';
-import 'view_models/ns_launch_animation_view_model.dart';
+import '../viewmodel/ns_launch_animation_view_model.dart';
 
 /// Minimal Apple-style cold-start sequence.
 ///

@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/language_controller.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/language_controller.dart';
 import 'package:projectnagarsathi/main.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/screens/login_screen.dart';
-import 'package:projectnagarsathi/screens/staff_home_screen.dart';
-import 'package:projectnagarsathi/screens/staff_login_screen.dart';
-import 'package:projectnagarsathi/services/staff_auth_service.dart';
-import 'package:projectnagarsathi/utils/validators.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/view/login_screen.dart';
+import 'package:projectnagarsathi/view/staff_home_screen.dart';
+import 'package:projectnagarsathi/view/staff_login_screen.dart';
+import 'package:projectnagarsathi/repo/staff_auth_service.dart';
+import 'package:projectnagarsathi/constants/validators.dart';
 
 Future<void> _openStaffPortal(WidgetTester tester) async {
   await tester.pumpWidget(const NagarSathiApp());

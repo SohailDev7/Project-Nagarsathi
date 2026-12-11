@@ -3,9 +3,9 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_strings.dart';
-import '../theme/app_theme.dart';
-import 'view_models/ns_bottom_nav_view_model.dart';
+import '../constants/app_strings.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_bottom_nav_view_model.dart';
 
 /// The translucent tab bar shared by the citizen home and profile screens,
 /// so the bar stays put as the citizen moves between them.

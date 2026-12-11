@@ -61,7 +61,7 @@ npx wrangler deploy
 
 Then `curl https://nagarsathi-ai.sohailk2064.workers.dev/health` should list both
 providers. The app reads the base URL from `AI_WORKER_URL` (see
-`lib/services/issue_classifier_service.dart`).
+`lib/repo/issue_classifier_service.dart`).
 
 ## Local development
 

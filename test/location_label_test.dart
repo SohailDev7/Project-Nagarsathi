@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocoding/geocoding.dart';
-import 'package:projectnagarsathi/services/location_service.dart';
+import 'package:projectnagarsathi/repo/location_service.dart';
 
 void main() {
   group('LocationService address formatting & nearby buildings', () {
