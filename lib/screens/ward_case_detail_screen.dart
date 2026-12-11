@@ -246,7 +246,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 report: report,
                                 zone: _zone,
                                 landmarks: _landmarks,
-                                onExpand: () => _openMap(report),
                               ),
                               const SizedBox(height: 20),
                               _SectionTitle(
@@ -1020,13 +1019,11 @@ class _LocationCard extends StatelessWidget {
     required this.report,
     required this.zone,
     required this.landmarks,
-    this.onExpand,
   });
 
   final SubmittedReport report;
   final WardZone? zone;
   final List<String> landmarks;
-  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -1081,7 +1078,6 @@ class _LocationCard extends StatelessWidget {
             latitude: latitude,
             longitude: longitude,
             zone: zone,
-            onExpand: onExpand,
           ),
         ),
         const SizedBox(height: 10),
