@@ -2,12 +2,12 @@ import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../l10n/app_strings.dart';
-import '../services/location_service.dart';
-import '../utils/map_styles.dart';
-import '../utils/map_support.dart';
+import '../constants/app_strings.dart';
+import '../repo/location_service.dart';
+import '../constants/map_styles.dart';
+import '../constants/map_support.dart';
 import 'report_wizard_palette.dart';
-import 'view_models/report_location_picker_view_model.dart';
+import '../viewmodel/report_location_picker_view_model.dart';
 
 /// Lets the citizen mark exactly where the problem is on a map.
 ///

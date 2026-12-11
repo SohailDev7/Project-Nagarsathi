@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_back_button_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_back_button_view_model.dart';
 
 /// Clean modern back affordance with subtle frosted/tinted surface.
 class NsBackButton extends StatefulWidget {

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/features/map/view_models/map_view_model.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/services/report_service.dart';
+import 'package:projectnagarsathi/viewmodel/map_view_model.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/repo/report_service.dart';
 
 /// Returns canned lists so the map's filtering can be exercised without
 /// Firestore, and deliberately hands back withdrawn reports to prove the view

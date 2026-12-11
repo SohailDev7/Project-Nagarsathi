@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/municipality.dart';
-import 'package:projectnagarsathi/models/ward_zone.dart';
-import 'package:projectnagarsathi/services/ward_zone_service.dart';
-import 'package:projectnagarsathi/utils/boundary_parser.dart';
-import 'package:projectnagarsathi/utils/geo_polygon.dart';
+import 'package:projectnagarsathi/model/municipality.dart';
+import 'package:projectnagarsathi/model/ward_zone.dart';
+import 'package:projectnagarsathi/repo/ward_zone_service.dart';
+import 'package:projectnagarsathi/constants/boundary_parser.dart';
+import 'package:projectnagarsathi/constants/geo_polygon.dart';
 
 Map<String, Object?> feature(
   int? ward, {

@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../services/auth_service.dart';
-import '../theme/app_theme.dart';
+import '../repo/auth_service.dart';
+import '../constants/app_theme.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
-import 'view_models/deactivated_account_view_model.dart';
+import '../viewmodel/deactivated_account_view_model.dart';
 
-export 'view_models/deactivated_account_view_model.dart'
+export '../viewmodel/deactivated_account_view_model.dart'
     show DeactivatedAccountChoice, formatDeletionDate;
 
 /// Shown while a citizen whose account is inside its 30-day deletion window

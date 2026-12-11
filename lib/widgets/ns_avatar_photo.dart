@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import '../utils/validators.dart';
-import 'view_models/ns_avatar_photo_view_model.dart';
+import '../constants/app_theme.dart';
+import '../constants/validators.dart';
+import '../viewmodel/ns_avatar_photo_view_model.dart';
 
 /// Lets the citizen choose a photo from the gallery or camera, validates it
 /// (JPEG/PNG/WebP up to 5 MB) and returns the square-cropped bytes.

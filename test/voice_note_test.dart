@@ -5,11 +5,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:projectnagarsathi/features/reports/view_models/report_issue_view_model.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/report_media.dart';
-import 'package:projectnagarsathi/services/transcription_service.dart';
-import 'package:projectnagarsathi/services/voice_recorder.dart';
+import 'package:projectnagarsathi/viewmodel/report_issue_view_model.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/report_media.dart';
+import 'package:projectnagarsathi/repo/transcription_service.dart';
+import 'package:projectnagarsathi/repo/voice_recorder.dart';
 
 class _FakeRecorder implements ReportVoiceRecorder {
   RecordedVoiceNote? next;

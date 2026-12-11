@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_outline_button_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_outline_button_view_model.dart';
 
-export 'view_models/ns_outline_button_view_model.dart' show NsOutlineTone;
+export '../viewmodel/ns_outline_button_view_model.dart' show NsOutlineTone;
 
 /// Sleek flat-modern secondary action with subtle border and tap scale.
 class NsOutlineButton extends StatefulWidget {

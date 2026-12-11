@@ -1095,6 +1095,8 @@ function firestoreValueToJs(field) {
   if ("integerValue" in field) return Number(field.integerValue);
   if ("doubleValue" in field) return Number(field.doubleValue);
   if ("booleanValue" in field) return Boolean(field.booleanValue);
+  // ISO-8601 string, as the REST API returns it.
+  if ("timestampValue" in field) return field.timestampValue;
   if ("mapValue" in field) return firestoreFieldsToObject(field.mapValue?.fields);
   return null;
 }
@@ -1142,6 +1144,23 @@ async function firestoreFindDocument(env, accessToken, collection, field, value)
   return row?.document ? firestoreFieldsToObject(row.document.fields) : null;
 }
 
+/// Lists the documents of one collection path, e.g. `reports/{id}/timeline`.
+/// Returns an empty list on any failure so a public page stays readable.
+async function firestoreListDocuments(env, accessToken, path) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) return [];
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents/${path}?pageSize=50`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!response.ok) return [];
+
+  const payload = await response.json().catch(() => null);
+  const docs = Array.isArray(payload?.documents) ? payload.documents : [];
+  return docs.map((doc) => firestoreFieldsToObject(doc.fields));
+}
+
 // ─── Public profile link ──────────────────────────────────────────────────
 //
 // `/u/{username}` is the page citizens share from their profile. It is public
@@ -1154,7 +1173,9 @@ function safeImageUrl(url) {
   return /^https:\/\/[^\s"'<>()]+$/i.test(value) ? value : "";
 }
 
-function htmlPage({ title, body, description = "", image = "" }) {
+/// `status` is 200 by default. The public report page passes 404 when a
+/// report is missing, so a stale shared link does not look like a success.
+function htmlPage({ title, body, description = "", image = "", status = 200 }) {
   const safeTitle = escapeHtml(title);
   const head =
     `<meta property="og:title" content="${safeTitle}">` +
@@ -1197,7 +1218,7 @@ function htmlPage({ title, body, description = "", image = "" }) {
       `.foot{margin-top:18px;font-size:12px;color:#7C8E84}` +
       `</style></head><body><main class="card">${body}</main></body></html>`,
     {
-      status: 200,
+      status,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "public, max-age=300",
@@ -1412,6 +1433,139 @@ async function publicProfile(env, rawHandle) {
       (chips ? `<div class="chips">${chips}</div>` : "") +
       stats +
       '<p class="foot">NagarSathi citizen · report civic issues</p>',
+  });
+}
+
+// ─── Public report timeline ─────────────────────────────────────────────
+//
+// `/r/{reportId}` is the page shared from a report's status timeline. It is
+// public and read-only: anyone with the link can see it. Only the approved
+// public fields are printed — title, ward, phase, date and a generic officer
+// label. Author identity, location, description and any other complaint detail
+// never leave this function. A missing or unreadable report returns the same
+// 404 page, so the link cannot confirm that a report exists.
+
+const PUBLIC_PHASES = [
+  { key: "submitted", label: "Submitted", color: "#57685A" },
+  { key: "assigned", label: "Assigned to ward", color: "#1CB0F6" },
+  { key: "in_progress", label: "In progress", color: "#E8730C" },
+  { key: "resolved", label: "Resolved", color: "#2E7D0B" },
+];
+
+function reportNotFoundPage() {
+  return htmlPage({
+    title: "NagarSathi",
+    body:
+      "<h1>Report not found</h1>" +
+      '<p class="handle">This timeline is not available.</p>' +
+      '<p class="foot">NagarSathi · report civic issues</p>',
+    status: 404,
+  });
+}
+
+function publicWhen(value) {
+  const date = new Date(String(value || ""));
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", {
+    timeZone: "Asia/Kathmandu",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function publicPhaseIndex(value) {
+  const key = String(value || "").trim().toLowerCase();
+  return PUBLIC_PHASES.findIndex((phase) => phase.key === key);
+}
+
+async function publicReport(env, rawId) {
+  const reportId = String(rawId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(reportId)) return reportNotFoundPage();
+
+  let report = null;
+  let milestones = [];
+  try {
+    const accessToken = await getGoogleAccessToken(env);
+    const document = await firestoreGetDocument(
+      env,
+      accessToken,
+      `reports/${reportId}`,
+    );
+    if (!document || !document.fields) return reportNotFoundPage();
+    report = firestoreFieldsToObject(document.fields);
+    milestones = await firestoreListDocuments(
+      env,
+      accessToken,
+      `reports/${reportId}/timeline`,
+    );
+  } catch {
+    return reportNotFoundPage();
+  }
+
+  const title = String(report.title || report.category || "Report")
+    .trim()
+    .slice(0, 120);
+  const municipality = report.municipality
+    ? String(report.municipality).trim().slice(0, 60)
+    : "";
+  const wardNumber = Number(report.ward);
+  const ward =
+    Number.isFinite(wardNumber) && wardNumber > 0
+      ? municipality
+        ? `${municipality} · Ward ${wardNumber}`
+        : `Ward ${wardNumber}`
+      : municipality;
+
+  const recorded = new Map();
+  for (const item of milestones) {
+    const index = publicPhaseIndex(item.phase);
+    if (index < 0) continue;
+    const when = publicWhen(item.occurredAt);
+    if (!when) continue;
+    recorded.set(index, {
+      when,
+      note: String(item.note || "").trim().slice(0, 200),
+    });
+  }
+
+  const statusIndex = publicPhaseIndex(report.status);
+  const furthest = recorded.size === 0 ? -1 : Math.max(...recorded.keys());
+  const currentPhase = statusIndex >= 0 ? statusIndex : Math.max(furthest, 0);
+
+  const rows = PUBLIC_PHASES.map((phase, index) => {
+    const entry = recorded.get(index);
+    const reached = index <= currentPhase;
+    const color = reached ? phase.color : "#CBD5C4";
+    const detail = entry
+      ? `${escapeHtml(entry.when)}<br>` +
+        '<span style="color:#5B7166">Ward Officer</span>' +
+        (entry.note
+          ? `<br><span style="color:#12321F">${escapeHtml(entry.note)}</span>`
+          : "")
+      : "Not reached yet";
+    return (
+      '<li style="display:flex;gap:10px;padding:0 0 14px;text-align:left">' +
+      `<span style="flex:0 0 12px;width:12px;height:12px;margin-top:4px;` +
+      `border-radius:50%;background:${color}"></span>` +
+      `<span><strong style="color:${reached ? "#12321F" : "#7C8E84"}">` +
+      `${escapeHtml(phase.label)}</strong><br>` +
+      `<span style="font-size:13px;color:${reached ? "#12321F" : "#7C8E84"}">` +
+      `${detail}</span></span></li>`
+    );
+  }).join("");
+
+  return htmlPage({
+    title: `${title} · NagarSathi`,
+    description: `Public status timeline for a civic report in ${ward || "NagarSathi"}.`,
+    body:
+      `<h1>${escapeHtml(title)}</h1>` +
+      (ward ? `<p class="handle">${escapeHtml(ward)}</p>` : "") +
+      `<ol style="list-style:none;padding:0;margin:18px 0 0">${rows}</ol>` +
+      '<p class="foot">Public status timeline · NagarSathi</p>',
   });
 }
 
@@ -1843,6 +1997,9 @@ const reportEdits = createReportEditHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
   logger: console,
+  // Signs and performs the Cloudinary destroys for a permanently deleted
+  // report; ownership was already verified by the handler.
+  destroyMedia: (env, urls) => destroyCloudinaryUrls(env, urls),
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2181,6 +2338,88 @@ async function destroyCloudinaryUrls(env, urls) {
   return deleted;
 }
 
+// A withdrawn report outlives its 10-day restore window in Firestore until
+// this sweep permanently removes it: the document plus every Cloudinary asset
+// it referenced. Runs on the cron, so My reports never shows a report the
+// citizen can neither restore nor reach any more.
+async function purgeExpiredWithdrawnReports(env) {
+  const account = readServiceAccount(env);
+  const projectId = account?.project_id;
+  const accessToken = await getGoogleAccessToken(env);
+  if (!projectId || !accessToken) return 0;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "reports" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "status" },
+              op: "EQUAL",
+              value: { stringValue: "cancelled" },
+            },
+          },
+        },
+      }),
+    },
+  ).catch(() => null);
+  if (!response || !response.ok) return 0;
+
+  const rows = await response.json().catch(() => []);
+  if (!Array.isArray(rows)) return 0;
+
+  const cutoff = Date.now() - 10 * 24 * 60 * 60 * 1000;
+  let purged = 0;
+  for (const row of rows.slice(0, 100)) {
+    const document = row?.document;
+    if (!document?.fields) continue;
+
+    const cancelledAt = document.fields.cancelledAt?.timestampValue;
+    const cancelledAtMs = cancelledAt ? Date.parse(cancelledAt) : NaN;
+    if (!Number.isFinite(cancelledAtMs) || cancelledAtMs > cutoff) continue;
+
+    const stringList = (raw) =>
+      (raw?.arrayValue?.values || [])
+        .map((value) => value?.stringValue)
+        .filter((value) => typeof value === "string" && value);
+
+    const mediaUrls = [
+      ...new Set(
+        [
+          ...stringList(document.fields.photoUrls),
+          ...stringList(document.fields.photoThumbnails),
+          document.fields.photoUrl?.stringValue,
+          document.fields.thumbnailUrl?.stringValue,
+          document.fields.videoUrl?.stringValue,
+          document.fields.voiceNoteUrl?.stringValue,
+        ].filter((url) => url),
+      ),
+    ];
+
+    const deleted = await fetch(
+      `https://firestore.googleapis.com/v1/${document.name}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+    ).catch(() => null);
+    if (!deleted || !deleted.ok) continue;
+
+    if (mediaUrls.length) {
+      await destroyCloudinaryUrls(env, mediaUrls);
+    }
+    purged += 1;
+  }
+  return purged;
+}
+
 export default {
   async scheduled(_event, env) {
     // Expired challenges contain email addresses; do not retain them after
@@ -2197,6 +2436,14 @@ export default {
     } catch (error) {
       console.error("Orphaned citizen sweep failed.", error?.message || error);
     }
+    try {
+      await purgeExpiredWithdrawnReports(env);
+    } catch (error) {
+      console.error(
+        "Expired withdrawal sweep failed.",
+        error?.message || error,
+      );
+    }
     await purgeExpiredRows(env, Date.now());
     await retryPendingExports(env, Date.now());
   },
@@ -2212,6 +2459,10 @@ export default {
         url.pathname,
       );
       if (profileMatch) return publicProfile(env, profileMatch[1]);
+      const reportMatch = /^\/r\/([A-Za-z0-9_-]{1,100})\/?$/.exec(
+        url.pathname,
+      );
+      if (reportMatch) return publicReport(env, reportMatch[1]);
       if (url.pathname === "/data-export/download") {
         return downloadDataExport(request, env);
       }
@@ -2273,6 +2524,9 @@ export default {
     }
     if (url.pathname === "/reports/restore") {
       return reportEdits.restoreReport(request, env);
+    }
+    if (url.pathname === "/reports/delete") {
+      return reportEdits.deleteReport(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_background_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_background_view_model.dart';
 
 /// Calm civic backdrop: warm cream paper (or deep forest in dark mode) with an
 /// optional lightweight radial glow at the top behind Sathi.

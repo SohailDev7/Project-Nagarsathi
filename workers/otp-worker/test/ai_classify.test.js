@@ -134,6 +134,95 @@ test("an answer without a summary leaves the field to the citizen", async () => 
   assert.equal("description" in payload, false);
 });
 
+test("the exact map pin and place reach the model", async () => {
+  let prompt = "";
+  const handlers = harness(async (url, init) => {
+    prompt = JSON.parse(init.body).contents[0].parts[0].text;
+    return geminiReply({ category: "pothole", confidence: 0.9, severity: "high" });
+  });
+
+  await handlers.classifyIssue(
+    request(
+      body({
+        location: "Samakhusi, Kathmandu",
+        latitude: 27.73211,
+        longitude: 85.31234,
+      }),
+    ),
+    env,
+  );
+
+  assert.ok(prompt.includes("Samakhusi, Kathmandu"));
+  assert.ok(prompt.includes("27.73211, 85.31234"));
+});
+
+test("a pin with no name is named from its coordinates", async () => {
+  let prompt = "";
+  const handlers = harness(async (url, init) => {
+    if (String(url).includes("nominatim")) {
+      return new Response(
+        JSON.stringify({
+          name: "Chabahil",
+          address: { road: "Chabahil Marg", suburb: "Kathmandu" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    prompt = JSON.parse(init.body).contents[0].parts[0].text;
+    return geminiReply({
+      category: "waste",
+      confidence: 0.9,
+      severity: "medium",
+    });
+  });
+
+  const payload = await (
+    await handlers.classifyIssue(
+      request(body({ latitude: 27.71719, longitude: 85.343 })),
+      env,
+    )
+  ).json();
+
+  assert.equal(payload.category, "waste");
+  assert.ok(prompt.includes("Chabahil, Chabahil Marg, Kathmandu"));
+});
+
+test("a named place needs no lookup", async () => {
+  let geocoded = false;
+  const handlers = harness(async (url) => {
+    if (String(url).includes("nominatim")) {
+      geocoded = true;
+      return new Response("{}", { status: 200 });
+    }
+    return geminiReply({ category: "pothole", confidence: 0.9, severity: "high" });
+  });
+
+  await handlers.classifyIssue(
+    request(body({ location: "Kalanki", latitude: 27.69, longitude: 85.28 })),
+    env,
+  );
+
+  assert.equal(geocoded, false);
+});
+
+test("a failed place lookup still reads the photo", async () => {
+  const handlers = harness(async (url) => {
+    if (String(url).includes("nominatim")) {
+      return new Response("busy", { status: 429 });
+    }
+    return geminiReply({ category: "pothole", confidence: 0.9, severity: "high" });
+  });
+
+  const payload = await (
+    await handlers.classifyIssue(
+      request(body({ latitude: 27.7, longitude: 85.3 })),
+      env,
+    )
+  ).json();
+
+  assert.equal(payload.category, "pothole");
+});
+
 test("a failed provider falls through to the next one", async () => {
   const calls = [];
   const handlers = harness(

@@ -1,12 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../services/biometric_service.dart';
-import '../services/session_service.dart';
-import '../theme/app_theme.dart';
+import '../repo/biometric_service.dart';
+import '../repo/session_service.dart';
+import '../constants/app_theme.dart';
 import 'ns_outline_button.dart';
 import 'ns_primary_button.dart';
-import 'view_models/app_lock_offer_view_model.dart';
+import '../viewmodel/app_lock_offer_view_model.dart';
 
 /// Offers to protect a newly remembered session with the phone's own lock.
 ///

@@ -4,10 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../models/ward_zone.dart';
-import '../theme/app_theme.dart';
-import '../utils/map_styles.dart';
-import '../utils/map_support.dart';
+import '../model/ward_zone.dart';
+import '../constants/app_theme.dart';
+import '../constants/map_styles.dart';
+import '../constants/map_support.dart';
 import 'ns_back_button.dart';
 import 'ns_chip.dart';
 

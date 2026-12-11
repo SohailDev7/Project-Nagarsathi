@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/features/staff/view_models/ward_triage_view_model.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/screens/ward_case_detail_screen.dart';
-import 'package:projectnagarsathi/services/location_service.dart';
+import 'package:projectnagarsathi/viewmodel/ward_triage_view_model.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/view/ward_case_detail_screen.dart';
+import 'package:projectnagarsathi/repo/location_service.dart';
 
 class _FakeLocationService extends LocationService {
   const _FakeLocationService(this.landmarks);

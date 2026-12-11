@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/screens/citizen_profile_screen.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/screens/map_screen.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/view/citizen_profile_screen.dart';
+import 'package:projectnagarsathi/view/feed_screen.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/view/map_screen.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 Future<void> _pumpHome(WidgetTester tester) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
@@ -22,18 +23,17 @@ Future<void> _pumpHome(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('the Reports tab is still coming soon', (tester) async {
+  testWidgets('the Feed tab opens the community feed', (tester) async {
     await _pumpHome(tester);
 
     expect(find.text('Around you'), findsOneWidget);
     expect(find.text('Report an issue'), findsOneWidget);
 
-    await tester.tap(find.text('Reports'));
+    await tester.tap(find.text('Feed'));
     await tester.pump();
-    expect(find.text('Feature coming soon.'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
 
-    // Home stays put behind the message.
-    expect(find.text('Around you'), findsOneWidget);
+    expect(find.byType(FeedScreen), findsOneWidget);
   });
 
   testWidgets('the Map tab opens the ward map', (tester) async {

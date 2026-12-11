@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_chip_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_chip_view_model.dart';
 
-export 'view_models/ns_chip_view_model.dart' show NsChipTone;
+export '../viewmodel/ns_chip_view_model.dart' show NsChipTone;
 
 /// Small, extra-bold pill used for status and context labels.
 class NsChip extends StatelessWidget {
@@ -39,8 +39,8 @@ class NsChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border, width: 1.4),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: border, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -53,7 +53,7 @@ class NsChip extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: viewModel.fontSize,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: foreground,
               letterSpacing: 0.2,
               height: 1.1,

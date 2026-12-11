@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/l10n/app_locale.dart';
-import 'package:projectnagarsathi/l10n/app_strings.dart';
+import 'package:projectnagarsathi/constants/app_locale.dart';
+import 'package:projectnagarsathi/constants/app_strings.dart';
 
 void main() {
   group('L10n Parity & Completeness', () {

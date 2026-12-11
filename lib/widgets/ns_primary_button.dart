@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_primary_button_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_primary_button_view_model.dart';
 
 /// Modern gradient-accented primary CTA with subtle soft shadow and crisp tap scale.
 class NsPrimaryButton extends StatefulWidget {
@@ -121,23 +121,25 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                 height: widget.height,
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 decoration: BoxDecoration(
-                  gradient: canTap && !widget.applePill
+                  gradient:
+                      canTap && !widget.applePill && widget.gradientColors != null
                       ? LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: colors,
                         )
                       : null,
-                  color: canTap
-                      ? (widget.applePill ? widget.color : null)
-                      : disabledFill,
+                  color: canTap ? widget.color : disabledFill,
                   borderRadius: BorderRadius.circular(
-                    widget.applePill ? 999 : 15,
+                    widget.applePill ? 999 : 14,
                   ),
                   border: canTap || widget.applePill
                       ? null
                       : Border.all(color: tokens.border, width: 1.2),
-                  boxShadow: canTap && !widget.applePill
+                  boxShadow:
+                      canTap &&
+                          !widget.applePill &&
+                          widget.gradientColors != null
                       ? [
                           BoxShadow(
                             color: widget.color.withValues(
@@ -176,7 +178,7 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                                     fontSize: 16,
                                     fontWeight: widget.applePill
                                         ? FontWeight.w700
-                                        : FontWeight.w800,
+                                        : FontWeight.w600,
                                     color: canTap ? onPrimary : disabledInk,
                                     letterSpacing: widget.applePill ? -0.2 : 0.1,
                                   ),
