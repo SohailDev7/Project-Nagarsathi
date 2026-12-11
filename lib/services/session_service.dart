@@ -18,6 +18,7 @@ class SessionService {
   static const staffIsPhoneKey = 'staff_is_phone';
   static const staffIsSuperAdminKey = 'staff_is_super_admin';
   static const locationPromptedKey = 'location_prompted';
+  static const smartCaptureKey = 'smart_capture_enabled';
 
   /// Returns the saved choice, or `true` when nothing has been stored yet.
   Future<bool> loadRememberMe() async {
@@ -58,6 +59,27 @@ class SessionService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(appLockKey, value);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Whether the citizen turned on the AI photo helper in the report screen.
+  /// Off unless explicitly enabled, so the section stays out of the way.
+  Future<bool> loadSmartCapture() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(smartCaptureKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Persists the Smart Capture choice. Best effort only.
+  Future<void> saveSmartCapture(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(smartCaptureKey, value);
     } catch (_) {
       // Best effort only.
     }
