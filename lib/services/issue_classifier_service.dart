@@ -61,6 +61,8 @@ class IssueClassifierService {
     required List<IssueCategory> categories,
     String language = 'en',
     String? location,
+    double? latitude,
+    double? longitude,
   }) async {
     if (photo.isEmpty || categories.isEmpty) return null;
 
@@ -82,6 +84,12 @@ class IssueClassifierService {
               'language': language,
               if (location != null && location.trim().isNotEmpty)
                 'location': location.trim(),
+              // The exact map pin: the worker names the place from it when the
+              // app has no address yet, and the summary uses it as the truth.
+              if (latitude != null && longitude != null) ...{
+                'latitude': latitude,
+                'longitude': longitude,
+              },
               'categories': [
                 for (final category in categories)
                   {

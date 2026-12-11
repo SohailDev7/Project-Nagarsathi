@@ -723,8 +723,11 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               : null,
         ),
         const SizedBox(height: 14),
-        _SmartCaptureBanner(strings: strings, vm: vm),
-        const SizedBox(height: 20),
+        // Shown only when the citizen turned Smart Capture on in Settings.
+        if (vm.smartCaptureEnabled) ...[
+          _SmartCaptureBanner(strings: strings, vm: vm),
+          const SizedBox(height: 20),
+        ],
         _VoiceNotePill(vm: vm, strings: strings),
         const SizedBox(height: 24),
         Text(
@@ -926,7 +929,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                         color: p.heading,
                       ),
                     ),
-                    if (vm.suggestionApplied && vm.suggestion != null) ...[
+                    if (vm.smartCaptureEnabled &&
+                        vm.suggestionApplied &&
+                        vm.suggestion != null) ...[
                       const SizedBox(height: 3),
                       Text(
                         strings.reportSmartCaptureReviewTag(
