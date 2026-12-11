@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../features/staff/view_models/ward_triage_view_model.dart';
-import '../l10n/app_strings.dart';
-import '../models/civic_report.dart';
-import '../screens/ward_case_detail_screen.dart';
-import '../theme/app_theme.dart';
+import '../viewmodel/ward_triage_view_model.dart';
+import '../constants/app_strings.dart';
+import '../model/civic_report.dart';
+import '../view/ward_case_detail_screen.dart';
+import '../constants/app_theme.dart';
 import 'ns_card.dart';
 import 'ns_chip.dart';
 import 'ns_route.dart';

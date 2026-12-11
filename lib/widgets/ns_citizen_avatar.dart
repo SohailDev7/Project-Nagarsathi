@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models/citizen_avatar.dart';
-import '../theme/app_theme.dart';
+import '../model/citizen_avatar.dart';
+import '../constants/app_theme.dart';
 import 'ns_mascot.dart';
-import 'view_models/ns_citizen_avatar_view_model.dart';
+import '../viewmodel/ns_citizen_avatar_view_model.dart';
 
 /// The citizen's initials on their chosen colour, with an optional mascot
 /// badge. Used on the home header, the profile header and the account sheet so

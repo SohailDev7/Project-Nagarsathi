@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'view_models/ns_pressable_view_model.dart';
+import '../viewmodel/ns_pressable_view_model.dart';
 
 /// A pressable surface with Duolingo-style depth and zero shadow-lerp jank.
 ///

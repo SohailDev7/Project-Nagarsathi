@@ -3,14 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/models/report_media.dart';
-import 'package:projectnagarsathi/screens/report_issue_screen.dart';
-import 'package:projectnagarsathi/services/report_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
-import 'package:projectnagarsathi/utils/image_compress.dart';
-import 'package:projectnagarsathi/utils/tracking_code.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/model/report_media.dart';
+import 'package:projectnagarsathi/view/report_issue_screen.dart';
+import 'package:projectnagarsathi/repo/report_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
+import 'package:projectnagarsathi/constants/image_compress.dart';
+import 'package:projectnagarsathi/constants/tracking_code.dart';
 import 'package:projectnagarsathi/widgets/ns_primary_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

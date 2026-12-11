@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
+import '../constants/app_theme.dart';
 import 'ns_mascot.dart';
 import 'ns_speech_bubble.dart';
-import 'view_models/ns_auth_heading_view_model.dart';
+import '../viewmodel/ns_auth_heading_view_model.dart';
 
 /// Shared hero flight shuttle so text styles never flash yellow underlines.
 Widget nsHeroShuttle(

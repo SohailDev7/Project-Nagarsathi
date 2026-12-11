@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/citizen_location.dart';
-import 'package:projectnagarsathi/utils/ward_lookup.dart';
+import 'package:projectnagarsathi/model/citizen_location.dart';
+import 'package:projectnagarsathi/constants/ward_lookup.dart';
 
 void main() {
   group('WardLookup.wardFrom', () {

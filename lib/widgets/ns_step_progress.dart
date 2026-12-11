@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/app_theme.dart';
-import 'view_models/ns_step_progress_view_model.dart';
+import '../constants/app_theme.dart';
+import '../viewmodel/ns_step_progress_view_model.dart';
 
 /// Thick, rounded step meter with a bright tip marker.
 class NsStepProgress extends StatelessWidget {

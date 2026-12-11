@@ -1,0 +1,7 @@
+{
+  "name": "nagarsathi-push-worker",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy"
+  }
+}
