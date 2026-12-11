@@ -63,6 +63,33 @@ void main() {
     );
   });
 
+  test('the exact map pin goes with the photo', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['latitude'], 27.71719);
+      expect(body['longitude'], 85.324);
+      expect(body['location'], 'Samakhusi, Ward 16');
+      return http.Response(
+        jsonEncode({
+          'category': 'pothole',
+          'confidence': 0.9,
+          'severity': 'high',
+        }),
+        200,
+      );
+    });
+
+    final suggestion = await _service(client).classify(
+      photo: _photo,
+      categories: IssueCategory.builtIns,
+      location: 'Samakhusi, Ward 16',
+      latitude: 27.71719,
+      longitude: 85.324,
+    );
+
+    expect(suggestion, isNotNull);
+  });
+
   test('an answer with no summary carries no description', () async {
     final client = MockClient(
       (_) async => http.Response(

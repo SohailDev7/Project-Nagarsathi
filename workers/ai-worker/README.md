@@ -12,13 +12,23 @@ per-citizen rate limit.
 
 | Route | Method | Purpose |
 | --- | --- | --- |
-| `/ai/classify-issue` | POST | `{ image: base64, mimeType, language, categories }` with `Authorization: Bearer <Firebase ID token>` |
+| `/ai/classify-issue` | POST | `{ image: base64, mimeType, language, categories, location?, latitude?, longitude? }` with `Authorization: Bearer <Firebase ID token>` |
 | `/health` | GET | Which provider keys this deployment actually has (names only) |
 
-Answers are `{ category, confidence, severity, provider, latencyMs }`, or
-`{ unclear: true, reason }` when the photo cannot be read — the app then keeps
+Answers are `{ category, confidence, severity, description?, provider, latencyMs }`,
+or `{ unclear: true, reason }` when the photo cannot be read — the app then keeps
 manual selection. Failures are `401` (no or bad sign-in), `429` (too many scans
 this hour), `503` (no provider configured).
+
+## The map pin
+
+The app sends the exact pin it got from the map (`latitude`, `longitude`) plus the
+address it already read (`location`). The worker puts both in the prompt, so the
+summary names the real place and never contradicts the pin.
+
+When the pin has no name yet, the worker asks OpenStreetMap Nominatim for one
+(amenity, road, neighbourhood) and uses it as the place name. That lookup has a
+5 s ceiling and a failure only loses the name: the scan still runs.
 
 ## How a photo reaches the model
 
