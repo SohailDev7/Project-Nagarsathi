@@ -100,32 +100,81 @@ function readCatalogue(raw) {
   return catalogue;
 }
 
-function buildPrompt(catalogue, locale) {
+function buildPrompt(catalogue, locale, locationHint) {
   const list = catalogue.map((item) => `- ${item.key}: ${item.label}`).join("\n");
+  const locationLine = locationHint
+    ? `The photo was taken near: ${locationHint}`
+    : "";
   return [
-    "You are triaging one photo of a civic issue for a municipal reporting app in Nepal.",
-    "Pick the single closest category from this list:",
+    "You are an expert civic infrastructure inspector triaging municipal issues for a reporting app serving Kathmandu, Nepal.",
+    "Your role: Analyze the photo and identify the most critical civic issue visible, then write a concise, actionable description.",
+    "",
+    locationLine,
+    "",
+    "CATEGORIZATION RULES:",
+    "Pick ONE category that best matches the issue in the photo:",
     list,
     "",
-    "Also write the description the citizen would type into the report's \"What is wrong?\" field:",
-    "- One or two short sentences, at most 240 characters, describing only what the photo shows.",
-    "- Plain report language the ward can act on, for example: \"A deep pothole in the middle of the road is holding water and forcing scooters to swerve into traffic.\"",
-    "- No greeting, no advice, no request, no guess about how long it has been there.",
-    locale === "ne"
-      ? "- Write the description in Nepali."
-      : "- Write the description in English.",
+    "SPECIFIC DETECTION GUIDANCE:",
+    "- pothole: Cracked, damaged, or missing road surface; pits, holes, or uneven pavement",
+    "- waste: Litter, garbage piles, dumping sites, overflowing bins, uncollected trash, plastic waste",
+    "- streetlight: Broken, missing, non-functional, or dim street lights; exposed wiring; damaged poles",
+    "- water: Leaking pipes, low water pressure, waterlogging, puddles, water loss, broken water supply",
+    "- sewer: Blocked drains, overflowing sewage, damaged pipes, foul smell indicating drainage issues",
+    "- tree: Dead trees, overgrown branches, damaged tree trunks, fallen trees blocking paths",
+    "- other: Issues that don't fit above categories (e.g., broken benches, damaged signs, encroachments)",
     "",
-    "Rate how urgent the issue is for the ward office:",
-    "- critical: immediate danger to life (exposed live wires, gas leak, structural collapse).",
-    "- high: blocks traffic or is a health hazard right now.",
-    "- medium: clear damage or a nuisance that needs a repair visit.",
-    "- low: minor or cosmetic problem.",
+    "SEVERITY ASSESSMENT (rate the urgency for the ward office):",
+    "- critical: Immediate danger to life or safety",
+    "  Examples: Exposed electrical wires, missing manhole covers, structural collapse, gas leaks, traffic hazard causing accidents",
+    "- high: Affects service delivery or endangers health right now",
+    "  Examples: Sewage overflow, complete water cutoff, streetlight out in high-traffic area, large debris blocking major road",
+    "- medium: Clear damage requiring a maintenance visit; affects usability",
+    "  Examples: Single pothole on side road, partially blocked drain, dim streetlight, minor water leak",
+    "- low: Minor cosmetic damage; can be scheduled routine maintenance",
+    "  Examples: Small crack in pavement, minor litter, single broken fence plank, faded paint",
     "",
-    'If the photo does not clearly show a civic issue (blurry, too dark, unrelated), answer with category "unclear" and confidence 0.',
+    "DESCRIPTION GUIDELINES:",
+    "Write 1-2 concise sentences (max 240 characters) for the report's 'What is wrong?' field.",
+    "Format: '<Issue type> at <location/landmark>. <Specific problem or impact>.'",
+    "",
+    "EXAMPLES:",
+    "- 'Deep pothole on the main road near Samakhusi market. Water pooling inside; forcing traffic to swerve.'",
+    "- 'Street light non-functional outside the community health center for 2 weeks. Causing safety concerns.'",
+    "- 'Large waste pile near Thamel intersection. Attracting flies and creating foul smell.'",
+    "- 'Sewage backup near the junction. Water not draining; creating waterlog.'",
+    "- 'Broken water pipe leaking near the school gate. Significant water wastage.'",
+    "",
+    "TONE & STYLE:",
+    "- Be specific about what needs fixing, not just what's wrong",
+    "- Use plain, action-oriented language the ward office can immediately understand",
+    "- Include location identifiers from the photo if visible (landmarks, street names, district areas)",
+    "- Avoid headlines, greetings, advice, or speculation about cause/duration",
+    "- No requests ('Please fix...'), no emotional language ('Terrible situation...')",
+    "",
     locale === "ne"
-      ? "Answer with JSON only. Do not translate the category keys."
-      : "",
-    'Reply with JSON only, exactly: {"category":"<key>","confidence":<0..1>,"severity":"low|medium|high|critical","description":"<one or two sentences>"}',
+      ? "- Write the description in Nepali using simple, clear language."
+      : "- Write the description in clear English.",
+    "",
+    "CONFIDENCE SCORING:",
+    "Rate your confidence that this is truly the category and issue you identified (0.0 to 1.0):",
+    "- 0.95-1.0: Crystal clear, unambiguous issue visible in the photo",
+    "- 0.80-0.94: Very clear; minor visual obstruction but issue is obvious",
+    "- 0.65-0.79: Fairly clear; could identify issue but photo quality is moderate or angle is not ideal",
+    "- 0.50-0.64: Borderline; issue visible but could be misidentified due to unclear photo",
+    "- Below 0.50: Too unclear; refuse the classification (return category 'unclear' and confidence 0)",
+    "",
+    'REJECTION RULES (respond with category "unclear" and confidence 0):',
+    "- Photo is blurry, too dark, too bright, or has poor visibility",
+    "- No civic infrastructure issue is visible (e.g., just a street scene with no problem)",
+    "- Multiple conflicting issues visible and you cannot determine primary one",
+    "- Photo is unrelated to civil infrastructure (e.g., person, animal, food)",
+    "- Photo quality makes accurate categorization impossible",
+    "",
+    locale === "ne"
+      ? "Reply with JSON ONLY. Do not translate the category keys. Use Nepali for the description field."
+      : "Reply with JSON ONLY.",
+    'Format: {"category":"<key or \\"unclear\\">","confidence":<0.0-1.0>,"severity":"low|medium|high|critical","description":"<max 240 chars>"}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -261,7 +310,7 @@ export function createIssueClassifyHandlers({
   now = Date.now,
   logger = console,
 }) {
-  async function geminiAnswer(env, { image, mimeType, catalogue, locale }) {
+  async function geminiAnswer(env, { image, mimeType, catalogue, locale, locationHint }) {
     const response = await fetchImpl(
       `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
       {
@@ -275,7 +324,7 @@ export function createIssueClassifyHandlers({
             {
               role: "user",
               parts: [
-                { text: buildPrompt(catalogue, locale) },
+                { text: buildPrompt(catalogue, locale, locationHint) },
                 { inlineData: { mimeType, data: image } },
               ],
             },
@@ -320,7 +369,7 @@ export function createIssueClassifyHandlers({
     return parseAnswer(text);
   }
 
-  async function groqAnswer(env, { image, mimeType, catalogue, locale }) {
+  async function groqAnswer(env, { image, mimeType, catalogue, locale, locationHint }) {
     const response = await fetchImpl(GROQ_ENDPOINT, {
       method: "POST",
       headers: {
@@ -336,7 +385,7 @@ export function createIssueClassifyHandlers({
           {
             role: "user",
             content: [
-              { type: "text", text: buildPrompt(catalogue, locale) },
+              { type: "text", text: buildPrompt(catalogue, locale, locationHint) },
               {
                 type: "image_url",
                 image_url: { url: `data:${mimeType};base64,${image}` },
@@ -419,7 +468,8 @@ export function createIssueClassifyHandlers({
     }
 
     const locale = body.language === "ne" ? "ne" : "en";
-    const input = { image: image.base64, mimeType, catalogue, locale };
+    const locationHint = body.location ? String(body.location).trim() : "";
+    const input = { image: image.base64, mimeType, catalogue, locale, locationHint };
 
     for (const provider of providers) {
       const started = now();

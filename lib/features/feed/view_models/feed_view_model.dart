@@ -23,6 +23,9 @@ enum FeedActionStatus { success, signedOut, failed }
 /// Result of withdrawing a report.
 enum ReportWithdrawStatus { withdrew, locked, failed }
 
+/// Result of permanently deleting a report.
+enum ReportDeleteStatus { deleted, locked, failed }
+
 /// Owns the community feed: paging, filtering, optimistic likes, comment
 /// previews and report withdrawal. The view only renders this state and
 /// handles navigation, sheets and snackbars.
@@ -398,6 +401,24 @@ class FeedViewModel extends ChangeNotifier {
       return ReportWithdrawStatus.locked;
     } catch (_) {
       return ReportWithdrawStatus.failed;
+    } finally {
+      _busyReportId = null;
+      _notify();
+    }
+  }
+
+  Future<ReportDeleteStatus> delete(SubmittedReport report) async {
+    _busyReportId = report.id;
+    notifyListeners();
+    try {
+      await _service.deleteReport(report.id);
+      await load();
+      return ReportDeleteStatus.deleted;
+    } on ReportLockedException {
+      await load();
+      return ReportDeleteStatus.locked;
+    } catch (_) {
+      return ReportDeleteStatus.failed;
     } finally {
       _busyReportId = null;
       _notify();

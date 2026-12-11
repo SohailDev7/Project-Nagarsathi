@@ -538,7 +538,7 @@ class SubmittedReport {
   bool get canEditOrWithdraw => status == statusReported;
 
   /// How long a withdrawn report stays restorable from My reports.
-  static const restoreWindow = Duration(days: 30);
+  static const restoreWindow = Duration(days: 10);
 
   /// The last moment a withdrawn report can be put back on the feed.
   DateTime? get restorableUntil => cancelledAt?.add(restoreWindow);

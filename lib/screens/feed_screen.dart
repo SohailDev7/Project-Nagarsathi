@@ -18,11 +18,12 @@ import '../services/location_service.dart';
 import '../services/profile_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/feed/feed_detail_sheet.dart';
+import '../widgets/feed/feed_filter_bar.dart';
+import '../widgets/feed/feed_shared.dart';
+import '../widgets/feed/feed_story_card.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
-import '../widgets/ns_chip.dart';
-import '../widgets/ns_logo.dart';
-import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/report_actions_sheet.dart';
@@ -31,7 +32,9 @@ import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
 
-/// Instagram-style community feed showing civic reports filed by all users.
+/// The community feed: a large title, one row of filters, then a stack of
+/// full-bleed story cards. Each card is a photo with its report written over
+/// the bottom of it, so the picture leads and the words follow.
 class FeedScreen extends StatelessWidget {
   const FeedScreen({
     super.key,
@@ -173,8 +176,9 @@ class _FeedViewState extends State<_FeedView> {
         await _withdrawReport(vm, fresh);
       case ReportAction.share:
       case ReportAction.restore:
-        // Withdrawn reports are not part of the feed; restoring happens in
-        // My reports. Share is not offered from the feed.
+      case ReportAction.deleteNow:
+        // Withdrawn reports are not part of the feed; restoring and deleting
+        // happen in My reports. Share is not offered from the feed.
         break;
     }
   }
@@ -198,8 +202,17 @@ class _FeedViewState extends State<_FeedView> {
       _showMessage(context.l10n.reportLockedHint);
       return;
     }
-    final confirmed = await showReportWithdrawSheet(context, report);
-    if (confirmed != true || !mounted) return;
+    final choice = await showReportWithdrawSheet(context, report);
+    if (choice != ReportWithdrawChoice.withdraw &&
+        choice != ReportWithdrawChoice.deleteNow) {
+      return;
+    }
+    if (!mounted) return;
+
+    if (choice == ReportWithdrawChoice.deleteNow) {
+      await _deleteReport(vm, report);
+      return;
+    }
 
     final status = await vm.withdraw(report);
     if (!mounted) return;
@@ -207,6 +220,18 @@ class _FeedViewState extends State<_FeedView> {
       ReportWithdrawStatus.withdrew => context.l10n.reportWithdrawn,
       ReportWithdrawStatus.locked => context.l10n.reportLockedHint,
       ReportWithdrawStatus.failed => context.l10n.reportWithdrawFailed,
+    });
+  }
+
+  /// Permanently deletes the report instead of leaving it in the 10-day
+  /// withdrawal period.
+  Future<void> _deleteReport(FeedViewModel vm, SubmittedReport report) async {
+    final status = await vm.delete(report);
+    if (!mounted) return;
+    _showMessage(switch (status) {
+      ReportDeleteStatus.deleted => context.l10n.reportDeleted,
+      ReportDeleteStatus.locked => context.l10n.reportLockedHint,
+      ReportDeleteStatus.failed => context.l10n.reportDeleteFailed,
     });
   }
 
@@ -258,7 +283,7 @@ class _FeedViewState extends State<_FeedView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (sheetContext) => _CategoryFilterSheet(
+      builder: (sheetContext) => CategoryFilterSheet(
         categories: categories,
         selectedKey: vm.categoryKey,
         onSelected: (key) {
@@ -345,7 +370,7 @@ class _FeedViewState extends State<_FeedView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (sheetContext) => _FeedDetailSheet(
+      builder: (sheetContext) => FeedDetailSheet(
         report: fresh,
         isMine: mine,
         liveProfile: mine ? liveProfile : null,
@@ -430,7 +455,6 @@ class _FeedViewState extends State<_FeedView> {
               ? NsBottomNav(activeIndex: 1, onSelect: _onNavSelected)
               : null,
           body: NsBackground(
-            ambientGlow: true,
             child: SafeArea(
               bottom: false,
               child: Center(
@@ -438,9 +462,11 @@ class _FeedViewState extends State<_FeedView> {
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: Column(
                     children: [
-                      _FeedUtilityBar(
+                      _FeedHeader(
                         resultCount: vm.loading ? null : filtered.length,
                         searchOpen: _searching,
+                        filterOpen: !_collapsed,
+                        activeFilters: _activeFilterCount(vm),
                         onToggleSearch: _toggleSearch,
                         onToggleFilters: () => setState(() {
                           _collapsed = !_collapsed;
@@ -451,7 +477,7 @@ class _FeedViewState extends State<_FeedView> {
                         curve: Curves.easeOutCubic,
                         alignment: Alignment.topCenter,
                         child: _searching
-                            ? _FeedSearchField(
+                            ? FeedSearchField(
                                 controller: _searchController,
                                 focusNode: _searchFocus,
                                 onChanged: vm.setQuery,
@@ -468,7 +494,7 @@ class _FeedViewState extends State<_FeedView> {
                         curve: Curves.easeOutCubic,
                         alignment: Alignment.topCenter,
                         child: _collapsed
-                            ? _CollapsedFilterBar(
+                            ? FeedCollapsedFilterBar(
                                 summary: _filterSummary(strings, vm, category),
                                 activeCount: _activeFilterCount(vm),
                                 hasFilters: hasFilters,
@@ -506,7 +532,7 @@ class _FeedViewState extends State<_FeedView> {
                             physics: const BouncingScrollPhysics(
                               parent: AlwaysScrollableScrollPhysics(),
                             ),
-                            padding: const EdgeInsets.only(top: 4, bottom: 28),
+                            padding: const EdgeInsets.only(top: 6, bottom: 28),
                             children: [
                               if (vm.loading)
                                 const Padding(
@@ -523,8 +549,13 @@ class _FeedViewState extends State<_FeedView> {
                                 )
                               else if (vm.failed && vm.reports.isEmpty)
                                 Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: _FeedMessageCard(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    16,
+                                    0,
+                                  ),
+                                  child: FeedMessageCard(
                                     icon: Icons.cloud_off_rounded,
                                     title: strings.feedLoadFailed,
                                     actionLabel: strings.retry,
@@ -533,8 +564,13 @@ class _FeedViewState extends State<_FeedView> {
                                 )
                               else if (filtered.isEmpty)
                                 Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: _FeedMessageCard(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    16,
+                                    0,
+                                  ),
+                                  child: FeedMessageCard(
                                     icon: hasFilters
                                         ? Icons.search_off_rounded
                                         : Icons.dynamic_feed_rounded,
@@ -554,7 +590,7 @@ class _FeedViewState extends State<_FeedView> {
                                 )
                               else
                                 for (final report in filtered)
-                                  _InstagramPostCard(
+                                  FeedStoryCard(
                                     report: report,
                                     isMine: vm.isMine(report),
                                     liveProfile: vm.isMine(report)
@@ -562,8 +598,6 @@ class _FeedViewState extends State<_FeedView> {
                                         : null,
                                     onTap: () =>
                                         _openDetail(vm, report, profile),
-                                    onOpenPhoto: (index) =>
-                                        _openLightbox(report.photoUrls, index),
                                     onMore: () =>
                                         _openReportMenu(vm, report, profile),
                                     distanceLabel: _distanceLabel(
@@ -576,7 +610,6 @@ class _FeedViewState extends State<_FeedView> {
                                     commentCount: vm
                                         .previewFor(report.id)
                                         .count,
-                                    commentPreview: vm.previewFor(report.id),
                                     onLike: () => _toggleLike(vm, report),
                                     onComment: () =>
                                         _openComments(vm, report, profile),
@@ -610,444 +643,22 @@ class _FeedViewState extends State<_FeedView> {
   }
 }
 
-class FeedFilterBar extends StatelessWidget {
-  const FeedFilterBar({
-    super.key,
-    required this.selected,
-    required this.myWardOnly,
-    required this.showMyWard,
-    required this.wardNumber,
-    required this.nearMe,
-    required this.category,
-    required this.hasActiveFilters,
-    required this.onSelect,
-    required this.onToggleMyWard,
-    required this.onToggleNearMe,
-    required this.onOpenCategories,
-    required this.onClear,
-  });
-
-  final FeedFilter selected;
-  final bool myWardOnly;
-  final bool showMyWard;
-  final int? wardNumber;
-  final bool nearMe;
-  final IssueCategory? category;
-  final bool hasActiveFilters;
-  final ValueChanged<FeedFilter> onSelect;
-  final VoidCallback onToggleMyWard;
-  final VoidCallback onToggleNearMe;
-  final VoidCallback onOpenCategories;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final wardLabel = wardNumber == null
-        ? strings.feedFilterMyWard
-        : '${strings.feedFilterMyWard} $wardNumber';
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-        decoration: BoxDecoration(
-          color: tokens.surface.withValues(alpha: isDark ? 0.82 : 0.9),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: tokens.hairline),
-          boxShadow: isDark
-              ? null
-              : [
-                  BoxShadow(
-                    color: tokens.shadow.withValues(alpha: 0.16),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _AreaSegmentedControl(
-                    selected: selected,
-                    onSelected: onSelect,
-                  ),
-                ),
-                if (hasActiveFilters) ...[
-                  const SizedBox(width: 8),
-                  _ClearFilterButton(onTap: onClear),
-                ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: [
-                  if (showMyWard) ...[
-                    _FilterPill(
-                      icon: Icons.home_rounded,
-                      label: wardLabel,
-                      active: myWardOnly,
-                      onTap: onToggleMyWard,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  _FilterPill(
-                    icon: Icons.near_me_rounded,
-                    label: strings.feedNearMe,
-                    active: nearMe,
-                    onTap: onToggleNearMe,
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterPill(
-                    icon: category?.icon ?? Icons.grid_view_rounded,
-                    label:
-                        category?.label(strings) ?? strings.feedCategoryFilter,
-                    active: category != null,
-                    trailing: Icons.expand_more_rounded,
-                    onTap: onOpenCategories,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Three-way area switch with a sliding active pill.
-class _AreaSegmentedControl extends StatelessWidget {
-  const _AreaSegmentedControl({
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final FeedFilter selected;
-  final ValueChanged<FeedFilter> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final options = <(FeedFilter, String, IconData?)>[
-      (FeedFilter.all, strings.feedFilterAll, Icons.public_rounded),
-      (FeedFilter.kmc, Municipality.kmc.code, null),
-      (FeedFilter.lmc, Municipality.lmc.code, null),
-    ];
-    final found = options.indexWhere((option) => option.$1 == selected);
-    final index = found < 0 ? 0 : found;
-    final baseStyle = DefaultTextStyle.of(context).style;
-
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.hairline),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final tabWidth = constraints.maxWidth / options.length;
-          return Stack(
-            children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                left: tabWidth * index,
-                top: 0,
-                bottom: 0,
-                width: tabWidth,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(
-                      color: tokens.border.withValues(alpha: 0.75),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 7,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  for (var i = 0; i < options.length; i++)
-                    Expanded(
-                      child: Semantics(
-                        button: true,
-                        selected: i == index,
-                        label: options[i].$2,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(13),
-                          splashFactory: NoSplash.splashFactory,
-                          highlightColor: Colors.transparent,
-                          onTap: () => onSelected(options[i].$1),
-                          child: Center(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (options[i].$3 != null) ...[
-                                  Icon(
-                                    options[i].$3,
-                                    size: 14,
-                                    color: i == index
-                                        ? tokens.heading
-                                        : tokens.muted,
-                                  ),
-                                  const SizedBox(width: 5),
-                                ],
-                                AnimatedDefaultTextStyle(
-                                  duration: const Duration(milliseconds: 180),
-                                  style: baseStyle.copyWith(
-                                    fontSize: 12.5,
-                                    fontWeight: i == index
-                                        ? FontWeight.w900
-                                        : FontWeight.w700,
-                                    color: i == index
-                                        ? tokens.heading
-                                        : tokens.muted,
-                                    letterSpacing: 0.1,
-                                  ),
-                                  child: Text(options[i].$2),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Rounded toggle used for My ward, Near me, Category and Clear.
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.trailing,
-    this.active = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final IconData? icon;
-  final IconData? trailing;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tokens = NsColors.of(context);
-    final accent = active ? tokens.accentText : tokens.muted;
-
-    return Semantics(
-      button: true,
-      selected: active,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 34),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: active
-                  ? AppColors.primary.withValues(alpha: 0.14)
-                  : tokens.surface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: active
-                    ? scheme.primary.withValues(alpha: 0.55)
-                    : tokens.border,
-                width: 1.2,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 14, color: accent),
-                  const SizedBox(width: 5),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: active ? FontWeight.w900 : FontWeight.w700,
-                    color: active ? tokens.accentText : tokens.heading,
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 2),
-                  Icon(trailing, size: 15, color: accent),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Always-visible reset that never scrolls out of reach with the chips.
-class _ClearFilterButton extends StatelessWidget {
-  const _ClearFilterButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    return Tooltip(
-      message: strings.feedClearFilters,
-      child: Material(
-        color: tokens.mint,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Icon(
-              Icons.filter_alt_off_rounded,
-              size: 18,
-              color: tokens.accentText,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The filter strip after it collapses while the citizen scrolls.
-class _CollapsedFilterBar extends StatelessWidget {
-  const _CollapsedFilterBar({
-    required this.summary,
-    required this.activeCount,
-    required this.hasFilters,
-    required this.onExpand,
-    required this.onClear,
-  });
-
-  final String summary;
-  final int activeCount;
-  final bool hasFilters;
-  final VoidCallback onExpand;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-      child: Container(
-        decoration: BoxDecoration(
-          color: tokens.surface.withValues(alpha: 0.9),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: tokens.hairline),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: onExpand,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
-              child: Row(
-                children: [
-                  Icon(Icons.tune_rounded, size: 18, color: tokens.accentText),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.heading,
-                      ),
-                    ),
-                  ),
-                  if (activeCount > 0) ...[
-                    NsChip(
-                      label: '$activeCount',
-                      compact: true,
-                      tone: NsChipTone.green,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (hasFilters)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: strings.feedClearFilters,
-                      onPressed: onClear,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 20,
-                    color: tokens.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Slim brand row: no feed title, just identity, count, search and filters.
-class _FeedUtilityBar extends StatelessWidget {
-  const _FeedUtilityBar({
+/// Large title, one line of context, and the two round buttons that open
+/// search and filters.
+class _FeedHeader extends StatelessWidget {
+  const _FeedHeader({
     required this.resultCount,
     required this.searchOpen,
+    required this.filterOpen,
+    required this.activeFilters,
     required this.onToggleSearch,
     required this.onToggleFilters,
   });
 
   final int? resultCount;
   final bool searchOpen;
+  final bool filterOpen;
+  final int activeFilters;
   final VoidCallback onToggleSearch;
   final VoidCallback onToggleFilters;
 
@@ -1057,50 +668,60 @@ class _FeedUtilityBar extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 5, 10, 7),
+      padding: const EdgeInsets.fromLTRB(20, 6, 12, 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          const NsLogo(size: 28, depth: 0),
-          const SizedBox(width: 9),
           Expanded(
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
-                  child: Text(
-                    'NagarSathi',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.5,
-                      color: tokens.heading,
-                    ),
+                Text(
+                  'NagarSathi',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 34,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -1.1,
+                    color: tokens.heading,
                   ),
                 ),
-                if (resultCount != null) ...[
-                  const SizedBox(width: 8),
-                  NsChip(
-                    label: '$resultCount',
-                    compact: true,
-                    tone: NsChipTone.green,
+                const SizedBox(height: 3),
+                Text(
+                  resultCount == null
+                      ? 'Community reports near you'
+                      : '$resultCount reports near you',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: tokens.muted,
                   ),
-                ],
+                ),
               ],
             ),
           ),
-          _UtilityIconButton(
-            icon: searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+          const SizedBox(width: 8),
+          _HeaderButton(
+            icon: searchOpen
+                ? Icons.search_off_rounded
+                : Icons.search_rounded,
             tooltip: searchOpen
                 ? strings.feedSearchClear
                 : strings.feedSearchHint,
             active: searchOpen,
             onTap: onToggleSearch,
           ),
-          const SizedBox(width: 2),
-          _UtilityIconButton(
+          const SizedBox(width: 8),
+          _HeaderButton(
             icon: Icons.tune_rounded,
             tooltip: strings.feedFilters,
+            active: filterOpen,
+            badge: activeFilters,
             onTap: onToggleFilters,
           ),
         ],
@@ -1109,1133 +730,58 @@ class _FeedUtilityBar extends StatelessWidget {
   }
 }
 
-class _UtilityIconButton extends StatelessWidget {
-  const _UtilityIconButton({
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
     this.active = false,
+    this.badge = 0,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
   final bool active;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: active ? tokens.mint : tokens.surface.withValues(alpha: 0.72),
-          shape: BoxShape.circle,
-          border: Border.all(color: tokens.hairline),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: Icon(
-              icon,
-              size: 19,
-              color: active ? tokens.accentText : tokens.heading,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
-class _FeedSearchField extends StatelessWidget {
-  const _FeedSearchField({
-    required this.controller,
-    required this.focusNode,
-    required this.onChanged,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-      child: Container(
-        decoration: BoxDecoration(
-          color: tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tokens.border),
-        ),
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          onChanged: onChanged,
-          textInputAction: TextInputAction.search,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: tokens.ink,
-          ),
-          decoration: InputDecoration(
-            hintText: strings.feedSearchHint,
-            hintStyle: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
-            ),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 19,
-              color: tokens.muted,
-            ),
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: strings.feedSearchClear,
-                    onPressed: onClear,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: tokens.muted,
-                    ),
-                  ),
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-            border: InputBorder.none,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryFilterSheet extends StatelessWidget {
-  const _CategoryFilterSheet({
-    required this.categories,
-    required this.selectedKey,
-    required this.onSelected,
-  });
-
-  final List<IssueCategory> categories;
-  final String? selectedKey;
-  final ValueChanged<String?> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.62,
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                strings.feedCategoryFilter,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.heading,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _FilterPill(
-                    icon: Icons.grid_view_rounded,
-                    label: strings.feedAllCategories,
-                    active: selectedKey == null,
-                    onTap: () => onSelected(null),
-                  ),
-                  for (final category in categories)
-                    _FilterPill(
-                      icon: category.icon,
-                      label: category.label(strings),
-                      active: category.key == selectedKey,
-                      onTap: () => onSelected(category.key),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AuthorResolved {
-  const _AuthorResolved({
-    required this.displayName,
-    required this.handle,
-    required this.captionName,
-    required this.avatarProfile,
-    required this.avatarColor,
-  });
-
-  final String displayName;
-  final String? handle;
-  final String captionName;
-  final UserProfile avatarProfile;
-  final CitizenAvatarColor avatarColor;
-}
-
-_AuthorResolved _resolveAuthor(
-  SubmittedReport report,
-  bool isMine,
-  UserProfile? liveProfile,
-  AppStrings strings,
-) {
-  final name =
-      (isMine &&
-              liveProfile != null &&
-              liveProfile.displayName.trim().isNotEmpty
-          ? liveProfile.displayName.trim()
-          : report.authorName?.trim()) ??
-      '';
-  final usernameRaw =
-      (isMine &&
-              liveProfile?.username != null &&
-              liveProfile!.username!.trim().isNotEmpty
-          ? liveProfile.username!.trim()
-          : report.authorUsername?.trim()) ??
-      '';
-  final handle = usernameRaw.isEmpty
-      ? null
-      : (usernameRaw.startsWith('@') ? usernameRaw : '@$usernameRaw');
-
-  final displayName = name.isNotEmpty
-      ? name
-      : (handle ?? (isMine ? strings.feedYou : strings.feedCitizen));
-  final captionName = handle ?? displayName;
-
-  final colorKey = isMine && liveProfile?.avatarColor != null
-      ? liveProfile!.avatarColor
-      : report.authorAvatarColor;
-  final avatarColor = colorKey != null
-      ? CitizenAvatarColor.fromKey(colorKey)
-      : _deterministicColor(report.reporterId ?? report.id);
-
-  final photoUrl = isMine && liveProfile != null
-      ? liveProfile.photoUrl
-      : report.authorPhotoUrl;
-  final localPhotoPath = isMine && liveProfile != null
-      ? liveProfile.localPhotoPath
-      : null;
-
-  final avatarProfile = UserProfile(
-    uid: report.reporterId ?? report.id,
-    displayName: name.isNotEmpty ? name : displayName,
-    username: usernameRaw.isEmpty ? null : usernameRaw,
-    photoUrl: photoUrl,
-    localPhotoPath: localPhotoPath,
-  );
-
-  return _AuthorResolved(
-    displayName: displayName,
-    handle: handle,
-    captionName: captionName,
-    avatarProfile: avatarProfile,
-    avatarColor: avatarColor,
-  );
-}
-
-CitizenAvatarColor _deterministicColor(String seed) {
-  var hash = 0;
-  for (final code in seed.codeUnits) {
-    hash = (hash * 31 + code) & 0x7fffffff;
-  }
-  return CitizenAvatarColor.values[hash % CitizenAvatarColor.values.length];
-}
-
-class _AuthorAvatarRing extends StatelessWidget {
-  const _AuthorAvatarRing({required this.author, this.size = 38});
-
-  final _AuthorResolved author;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.sun],
-        ),
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(1.5),
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          shape: BoxShape.circle,
-        ),
-        child: NsUserAvatar(
-          profile: author.avatarProfile,
-          size: size,
-          color: author.avatarProfile.hasCustomAvatar
-              ? null
-              : author.avatarColor,
-        ),
-      ),
-    );
-  }
-}
-
-/// Adaptive photo carousel that preserves each photo's natural aspect ratio
-/// (from 9:16 portrait through 16:9 landscape) without cropping.
-class _FeedMediaCarousel extends StatefulWidget {
-  const _FeedMediaCarousel({
-    required this.photoUrls,
-    required this.fallbackIcon,
-    required this.onTapPhoto,
-    this.onDoubleTap,
-  });
-
-  final List<String> photoUrls;
-  final IconData fallbackIcon;
-  final ValueChanged<int> onTapPhoto;
-  final VoidCallback? onDoubleTap;
-
-  @override
-  State<_FeedMediaCarousel> createState() => _FeedMediaCarouselState();
-}
-
-class _FeedMediaCarouselState extends State<_FeedMediaCarousel> {
-  static final Map<String, double> _ratioCache = {};
-  static const double _minRatio = 4 / 5;
-  static const double _maxRatio = 16 / 9;
-
-  int _photoIndex = 0;
-  final List<(ImageStream, ImageStreamListener)> _subscriptions = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _resolveRatios();
-  }
-
-  @override
-  void didUpdateWidget(covariant _FeedMediaCarousel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.photoUrls != widget.photoUrls) {
-      _clearSubscriptions();
-      _photoIndex = 0;
-      _resolveRatios();
-    }
-  }
-
-  @override
-  void dispose() {
-    _clearSubscriptions();
-    super.dispose();
-  }
-
-  void _clearSubscriptions() {
-    for (final (stream, listener) in _subscriptions) {
-      // A failed load can dispose the stream before the widget unmounts.
-      try {
-        stream.removeListener(listener);
-      } catch (_) {
-        // Nothing to detach from a stream that is already gone.
-      }
-    }
-    _subscriptions.clear();
-  }
-
-  void _resolveRatios() {
-    for (final url in widget.photoUrls) {
-      if (_ratioCache.containsKey(url) || url.trim().isEmpty) continue;
-      final stream = NetworkImage(url).resolve(ImageConfiguration.empty);
-      late final ImageStreamListener listener;
-      listener = ImageStreamListener((info, _) {
-        final width = info.image.width.toDouble();
-        final height = info.image.height.toDouble();
-        if (width > 0 && height > 0) {
-          _ratioCache[url] = (width / height).clamp(_minRatio, _maxRatio);
-          if (mounted) setState(() {});
-        }
-        stream.removeListener(listener);
-      }, onError: (_, _) => stream.removeListener(listener));
-      stream.addListener(listener);
-      _subscriptions.add((stream, listener));
-    }
-  }
-
-  double get _activeAspectRatio {
-    if (widget.photoUrls.isEmpty) return 4 / 3;
-    final currentUrl =
-        widget.photoUrls[_photoIndex.clamp(0, widget.photoUrls.length - 1)];
-    return _ratioCache[currentUrl] ?? 4 / 3;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backdrop = isDark ? tokens.background : tokens.surfaceSoft;
-
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 460),
-        child: AspectRatio(
-          aspectRatio: _activeAspectRatio,
-          child: ColoredBox(
-            color: backdrop,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                PageView.builder(
-                  itemCount: widget.photoUrls.length,
-                  onPageChanged: (index) => setState(() => _photoIndex = index),
-                  itemBuilder: (_, index) => GestureDetector(
-                    onTap: () => widget.onTapPhoto(index),
-                    onDoubleTap: widget.onDoubleTap,
-                    child: Image.network(
-                      widget.photoUrls[index],
-                      fit: BoxFit.contain,
-                      loadingBuilder: (context, child, progress) {
-                        if (progress == null) return child;
-                        return Center(
-                          child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              value: progress.expectedTotalBytes != null
-                                  ? progress.cumulativeBytesLoaded /
-                                        progress.expectedTotalBytes!
-                                  : null,
-                            ),
-                          ),
-                        );
-                      },
-                      errorBuilder: (_, _, _) => Center(
-                        child: Icon(
-                          widget.fallbackIcon,
-                          size: 40,
-                          color: tokens.muted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (widget.photoUrls.length > 1)
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.68),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '${_photoIndex + 1}/${widget.photoUrls.length}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                if (widget.photoUrls.length > 1)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 10,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < widget.photoUrls.length; i++)
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            width: i == _photoIndex ? 7.5 : 5.5,
-                            height: i == _photoIndex ? 7.5 : 5.5,
-                            margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i == _photoIndex
-                                  ? Colors.white
-                                  : Colors.white.withValues(alpha: 0.48),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InstagramPostCard extends StatefulWidget {
-  const _InstagramPostCard({
-    required this.report,
-    required this.isMine,
-    required this.liveProfile,
-    required this.onTap,
-    required this.onOpenPhoto,
-    required this.onMore,
-    required this.liked,
-    required this.likeCount,
-    required this.commentCount,
-    required this.commentPreview,
-    required this.onLike,
-    required this.onComment,
-    this.distanceLabel,
-  });
-
-  final SubmittedReport report;
-  final bool isMine;
-  final UserProfile? liveProfile;
-  final VoidCallback onTap;
-  final ValueChanged<int> onOpenPhoto;
-  final VoidCallback onMore;
-  final bool liked;
-  final int likeCount;
-  final int commentCount;
-  final CommentPreview commentPreview;
-  final VoidCallback onLike;
-  final VoidCallback onComment;
-  final String? distanceLabel;
-
-  @override
-  State<_InstagramPostCard> createState() => _InstagramPostCardState();
-}
-
-class _InstagramPostCardState extends State<_InstagramPostCard> {
-  bool _expanded = false;
-  bool _bursting = false;
-  int _burstKey = 0;
-
-  /// Instagram's gesture: a double tap likes the post (never unlikes it) and
-  /// answers with a heart over the photo.
-  void _handleDoubleTap() {
-    HapticFeedback.mediumImpact();
-    if (!widget.liked) widget.onLike();
-    setState(() {
-      _bursting = true;
-      _burstKey++;
-    });
-  }
-
-  void _handleBurstEnd() {
-    if (mounted && _bursting) setState(() => _bursting = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final report = widget.report;
-    final author = _resolveAuthor(
-      report,
-      widget.isMine,
-      widget.liveProfile,
-      strings,
-    );
-    final (statusLabel, statusTone) = _reportStatusStyle(
-      report.status,
-      strings,
-    );
-    final place = report.locationLabel ?? report.coordinates;
-    final showMenu = widget.isMine && report.canEditOrWithdraw;
-    final radius = BorderRadius.circular(22);
-
-    final media = report.photoUrls.isNotEmpty
-        ? Stack(
-            children: [
-              _FeedMediaCarousel(
-                photoUrls: report.photoUrls,
-                fallbackIcon: report.category.icon,
-                onTapPhoto: widget.onOpenPhoto,
-                onDoubleTap: _handleDoubleTap,
-              ),
-              Positioned(
-                left: 10,
-                bottom: 10,
-                child: _MediaChip(
-                  icon: report.category.icon,
-                  label: report.category.label(strings),
-                ),
-              ),
-            ],
-          )
-        : _CategoryHero(report: report, onTap: widget.onTap);
-
-    return Padding(
-      key: Key('feed-report-${report.id}'),
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: isDark
-              ? null
-              : [
-                  BoxShadow(
-                    color: tokens.shadow.withValues(alpha: 0.22),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Material(
-            color: tokens.surface,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Condensed author row: avatar + name + status, place/time below.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _AuthorAvatarRing(author: author, size: 40),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    author.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.2,
-                                      color: tokens.heading,
-                                    ),
-                                  ),
-                                ),
-                                if (author.handle != null &&
-                                    author.handle != author.displayName) ...[
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      author.handle!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: tokens.muted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                if (widget.isMine) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: tokens.mint,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      strings.feedYou,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                        color: tokens.accentText,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                if (place.isNotEmpty) ...[
-                                  Icon(
-                                    Icons.place_outlined,
-                                    size: 11.5,
-                                    color: tokens.accentText,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Flexible(
-                                    child: Text(
-                                      place,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: tokens.muted,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '  ·  ',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: tokens.muted,
-                                    ),
-                                  ),
-                                ],
-                                if (widget.distanceLabel != null) ...[
-                                  Text(
-                                    widget.distanceLabel!,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: tokens.accentText,
-                                    ),
-                                  ),
-                                  Text(
-                                    '  ·  ',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: tokens.muted,
-                                    ),
-                                  ),
-                                ],
-                                Text(
-                                  _relativeTime(
-                                    report.createdAt,
-                                    strings,
-                                  ).toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    letterSpacing: 0.3,
-                                    fontWeight: FontWeight.w700,
-                                    color: tokens.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      NsChip(
-                        label: statusLabel,
-                        tone: statusTone,
-                        compact: true,
-                      ),
-                      if (showMenu)
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: strings.feedFilters,
-                          onPressed: widget.onMore,
-                          icon: Icon(
-                            Icons.more_horiz_rounded,
-                            size: 20,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 6),
-                    ],
-                  ),
-                ),
-
-                // Inset media card with the category floating over the photo. A
-                // double tap anywhere on it likes the report, like Instagram.
-                Padding(
-                  key: Key('feed-media-${report.id}'),
-                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        media,
-                        if (_bursting)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: Center(
-                                child: _HeartBurst(
-                                  key: ValueKey(_burstKey),
-                                  onEnd: _handleBurstEnd,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Icon actions with counts. Share was removed from the product.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
-                  child: Row(
-                    children: [
-                      _PostAction(
-                        icon: widget.liked
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        color: widget.liked ? const Color(0xFFE53935) : null,
-                        count: widget.likeCount,
-                        tooltip: widget.liked
-                            ? strings.feedUnlike
-                            : strings.feedLike,
-                        scaleWhenActive: widget.liked,
-                        onTap: widget.onLike,
-                      ),
-                      _PostAction(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        count: widget.commentCount,
-                        tooltip: strings.feedComments,
-                        onTap: widget.onComment,
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Inline caption + two most recent comments.
-                GestureDetector(
-                  onTap: () {
-                    if (report.description.length > 110) {
-                      setState(() => _expanded = !_expanded);
-                    } else {
-                      widget.onTap();
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '${author.captionName}  ',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: tokens.heading,
-                                ),
-                              ),
-                              TextSpan(
-                                text: report.description,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.42,
-                                  fontWeight: FontWeight.w500,
-                                  color: tokens.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: _expanded ? null : 3,
-                          overflow: _expanded ? null : TextOverflow.ellipsis,
-                        ),
-                        if (widget.commentPreview.latest.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          for (final c in widget.commentPreview.latest.take(2))
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text:
-                                          '${c.captionName(strings.feedCitizen)}  ',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: tokens.heading,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: c.body,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        height: 1.35,
-                                        fontWeight: FontWeight.w500,
-                                        color: tokens.ink,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        if (widget.commentCount >
-                            widget.commentPreview.latest.length)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: GestureDetector(
-                              onTap: widget.onComment,
-                              child: Text(
-                                strings.feedViewAllComments(
-                                  widget.commentCount,
-                                ),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.muted,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A white heart that pops over the media on a double tap, then fades away.
-class _HeartBurst extends StatefulWidget {
-  const _HeartBurst({super.key, required this.onEnd});
-
-  final VoidCallback onEnd;
-
-  @override
-  State<_HeartBurst> createState() => _HeartBurstState();
-}
-
-class _HeartBurstState extends State<_HeartBurst>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 720),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) widget.onEnd();
-    });
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = _controller.value;
-        final scale =
-            0.5 + 0.7 * Curves.elasticOut.transform((t / 0.55).clamp(0.0, 1.0));
-        final opacity = t < 0.68 ? 1.0 : ((1 - t) / 0.32).clamp(0.0, 1.0);
-        return Opacity(
-          opacity: opacity,
-          child: Transform.scale(
-            scale: scale,
-            child: const Icon(
-              Icons.favorite_rounded,
-              size: 96,
-              color: Colors.white,
-              shadows: [
-                Shadow(
-                  color: Color(0x66000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _MediaChip extends StatelessWidget {
-  const _MediaChip({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.62),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12.5, color: Colors.white),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryHero extends StatelessWidget {
-  const _CategoryHero({required this.report, required this.onTap});
-
-  final SubmittedReport report;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 132,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [tokens.surfaceSoft, tokens.mint],
-          ),
-        ),
-        child: Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: tokens.border),
-                ),
-                child: Icon(
-                  report.category.icon,
-                  size: 24,
-                  color: tokens.accentText,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                report.category.label(strings),
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.heading,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PostAction extends StatelessWidget {
-  const _PostAction({
-    required this.icon,
-    required this.count,
-    required this.tooltip,
-    required this.onTap,
-    this.color,
-    this.scaleWhenActive = false,
-  });
-
-  final IconData icon;
-  final int count;
-  final String tooltip;
-  final VoidCallback onTap;
-  final Color? color;
-  final bool scaleWhenActive;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.transparent,
+        color: active ? tokens.surfaceSoft : tokens.surface,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                AnimatedScale(
-                  scale: scaleWhenActive ? 1.12 : 1.0,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutBack,
-                  child: Icon(icon, size: 21, color: color ?? tokens.heading),
+                Icon(
+                  icon,
+                  size: 20,
+                  color: active ? tokens.accentText : tokens.heading,
                 ),
-                if (count > 0) ...[
-                  const SizedBox(width: 5),
-                  Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: tokens.heading,
+                if (badge > 0)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: tokens.primaryStrong,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: tokens.surface, width: 1.5),
+                      ),
                     ),
                   ),
-                ],
               ],
             ),
           ),
@@ -2329,17 +875,24 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                strings.feedComments,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.heading,
-                ),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      strings.feedComments,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                        color: tokens.heading,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: tokens.hairline),
             Expanded(
               child: StreamBuilder<List<ReportComment>>(
                 stream: widget.commentService.watch(widget.report.id),
@@ -2353,7 +906,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                           strings.feedNoCommentsYet,
                           style: TextStyle(
                             color: tokens.muted,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
@@ -2361,15 +914,15 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                   }
                   return ListView.builder(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+                      horizontal: 18,
+                      vertical: 14,
                     ),
                     itemCount: comments.length,
                     itemBuilder: (_, index) {
                       final c = comments[index];
                       final isAuthor = c.isMine(uid);
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.only(bottom: 14),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -2391,7 +944,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                               '${c.captionName(strings.feedCitizen)}  ',
                                           style: TextStyle(
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w900,
+                                            fontWeight: FontWeight.w600,
                                             color: tokens.heading,
                                           ),
                                         ),
@@ -2409,10 +962,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    _relativeTime(c.createdAt, strings),
+                                    feedRelativeTime(c.createdAt, strings),
                                     style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
                                       color: tokens.muted,
                                     ),
                                   ),
@@ -2453,41 +1006,69 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 },
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: tokens.hairline),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      maxLength: CommentService.maxLength,
-                      maxLines: 3,
-                      minLines: 1,
-                      decoration: InputDecoration(
-                        hintText: strings.feedCommentHint,
-                        counterText: '',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide(color: tokens.border),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: TextField(
+                        controller: _controller,
+                        maxLength: CommentService.maxLength,
+                        maxLines: 3,
+                        minLines: 1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.ink,
                         ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                        decoration: InputDecoration(
+                          hintText: strings.feedCommentHint,
+                          hintStyle: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.muted,
+                          ),
+                          counterText: '',
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton(
-                    onPressed: _sending ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(Icons.send_rounded, color: AppColors.primary),
+                  Material(
+                    color: tokens.primaryStrong,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _sending ? null : _send,
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: _sending
+                            ? const Padding(
+                                padding: EdgeInsets.all(11),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.arrow_upward_rounded,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -2557,7 +1138,7 @@ class _CommentAvatar extends StatelessWidget {
     final colorKey = profile.avatarColor ?? comment.authorAvatarColor;
     final avatarColor = colorKey != null
         ? CitizenAvatarColor.fromKey(colorKey)
-        : _deterministicColor(comment.authorId);
+        : feedDeterministicColor(comment.authorId);
     return NsUserAvatar(
       profile: profile,
       size: size,
@@ -2642,7 +1223,7 @@ class _FeedPhotoViewerScreenState extends State<_FeedPhotoViewerScreen> {
                     '${_index + 1}/${widget.photoUrls.length}',
                     style: const TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
                   ),
@@ -2653,271 +1234,4 @@ class _FeedPhotoViewerScreenState extends State<_FeedPhotoViewerScreen> {
       ),
     );
   }
-}
-
-class _FeedDetailSheet extends StatelessWidget {
-  const _FeedDetailSheet({
-    required this.report,
-    required this.isMine,
-    required this.liveProfile,
-    required this.busy,
-    required this.onOpenPhoto,
-    required this.onEdit,
-    required this.onWithdraw,
-  });
-
-  final SubmittedReport report;
-  final bool isMine;
-  final UserProfile? liveProfile;
-  final bool busy;
-  final ValueChanged<int> onOpenPhoto;
-  final VoidCallback onEdit;
-  final VoidCallback onWithdraw;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final author = _resolveAuthor(report, isMine, liveProfile, strings);
-    final (statusLabel, statusTone) = _reportStatusStyle(
-      report.status,
-      strings,
-    );
-    final place = report.locationLabel ?? report.coordinates;
-
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                _AuthorAvatarRing(author: author, size: 42),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        author.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          color: tokens.heading,
-                        ),
-                      ),
-                      Text(
-                        [
-                          if (author.handle != null &&
-                              author.handle != author.displayName)
-                            author.handle!,
-                          _relativeTime(report.createdAt, strings),
-                        ].join(' · '),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                NsChip(label: statusLabel, tone: statusTone, compact: true),
-              ],
-            ),
-            if (report.photoUrls.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: _FeedMediaCarousel(
-                  photoUrls: report.photoUrls,
-                  fallbackIcon: report.category.icon,
-                  onTapPhoto: onOpenPhoto,
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Icon(report.category.icon, size: 16, color: tokens.accentText),
-                const SizedBox(width: 6),
-                Text(
-                  report.category.label(strings),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              report.description,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.48,
-                fontWeight: FontWeight.w600,
-                color: tokens.ink,
-              ),
-            ),
-            if (place.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(
-                    Icons.place_outlined,
-                    size: 16,
-                    color: tokens.accentText,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      place,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (isMine && report.canEditOrWithdraw) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: NsOutlineButton(
-                      label: strings.reportEdit,
-                      icon: Icons.edit_outlined,
-                      height: 44,
-                      onPressed: busy ? null : onEdit,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: NsOutlineButton(
-                      label: strings.reportWithdraw,
-                      icon: Icons.delete_outline_rounded,
-                      height: 44,
-                      tone: NsOutlineTone.danger,
-                      onPressed: busy ? null : onWithdraw,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedMessageCard extends StatelessWidget {
-  const _FeedMessageCard({
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border, width: 1.2),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 34, color: tokens.muted),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: tokens.heading,
-            ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              subtitle!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
-          ],
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 14),
-            NsOutlineButton(
-              label: actionLabel!,
-              height: 40,
-              onPressed: onAction,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-(String, NsChipTone) _reportStatusStyle(String status, AppStrings strings) {
-  return switch (status) {
-    SubmittedReport.statusPending => (
-      strings.reportStatusPending,
-      NsChipTone.muted,
-    ),
-    SubmittedReport.statusUnderReview => (
-      strings.reportStatusUnderReview,
-      NsChipTone.sky,
-    ),
-    SubmittedReport.statusAssigned => (
-      strings.reportStatusAssigned,
-      NsChipTone.sky,
-    ),
-    SubmittedReport.statusResolved => (
-      strings.reportStatusResolved,
-      NsChipTone.green,
-    ),
-    SubmittedReport.statusCancelled => (
-      strings.reportStatusCancelled,
-      NsChipTone.muted,
-    ),
-    _ => (strings.reportStatusSubmitted, NsChipTone.sun),
-  };
-}
-
-String _relativeTime(DateTime createdAt, AppStrings strings) {
-  final diff = DateTime.now().difference(createdAt.toLocal());
-  if (diff.inMinutes < 1) return strings.feedJustNow;
-  if (diff.inMinutes < 60) return strings.feedMinutesAgo(diff.inMinutes);
-  if (diff.inHours < 24) return strings.feedHoursAgo(diff.inHours);
-  if (diff.inDays < 7) return strings.feedDaysAgo(diff.inDays);
-  final local = createdAt.toLocal();
-  return '${local.day}/${local.month}/${local.year}';
 }

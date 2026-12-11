@@ -15,6 +15,9 @@ import '../../../services/report_service.dart';
 /// Outcome of withdrawing a report from the profile activity list.
 enum ProfileWithdrawStatus { withdrew, locked, failed }
 
+/// Outcome of permanently deleting a report from the profile activity list.
+enum ProfileDeleteStatus { deleted, locked, failed }
+
 /// Owns the citizen's own profile: identity card values, preferences and the
 /// activity list of their reports.
 class CitizenProfileViewModel extends ChangeNotifier {
@@ -155,6 +158,26 @@ class CitizenProfileViewModel extends ChangeNotifier {
       return ProfileWithdrawStatus.locked;
     } catch (_) {
       return ProfileWithdrawStatus.failed;
+    } finally {
+      _busyReportId = null;
+      _notify();
+    }
+  }
+
+  /// Permanently deletes one of the citizen's own reports: the Firestore
+  /// document and every photo, clip and voice note it referenced.
+  Future<ProfileDeleteStatus> delete(SubmittedReport report) async {
+    _busyReportId = report.id;
+    notifyListeners();
+    try {
+      await ReportService.instance.deleteReport(report.id);
+      await loadReports();
+      return ProfileDeleteStatus.deleted;
+    } on ReportLockedException {
+      await loadReports();
+      return ProfileDeleteStatus.locked;
+    } catch (_) {
+      return ProfileDeleteStatus.failed;
     } finally {
       _busyReportId = null;
       _notify();

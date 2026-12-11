@@ -14,11 +14,8 @@ import '../services/auth_service.dart';
 import '../services/report_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ns_background.dart';
-import '../widgets/ns_chip.dart';
 import '../widgets/ns_bottom_nav.dart';
-import '../widgets/ns_card.dart';
 import '../widgets/ns_mascot.dart';
-import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
@@ -31,9 +28,9 @@ import 'feed_screen.dart';
 import 'map_screen.dart';
 import 'offline_reports_screen.dart';
 
-/// The citizen's own profile: a header card with their photo, handle and civic
-/// stats, one "Edit profile" action that covers photo, name, ward and
-/// notification channels, then the civic activity feed.
+/// The citizen's own profile: a large title, a centred identity block with
+/// their photo, handle and ward, one pill action to edit it all, then grouped
+/// settings rows and the civic activity list.
 ///
 /// The bottom navigation stays visible, so leaving is a tab tap rather than a
 /// back arrow.
@@ -136,13 +133,54 @@ class _CitizenProfileView extends StatelessWidget {
         await _withdrawReport(context, vm, fresh);
       case ReportAction.restore:
         await _restoreReport(context, vm, fresh);
+      case ReportAction.deleteNow:
+        await _deleteWithdrawnReport(context, vm, fresh);
       case ReportAction.details:
       case ReportAction.share:
         break;
     }
   }
 
-  /// Puts a withdrawn report back on the community feed while its 30-day
+  /// Permanently deletes a withdrawn report during its restore window, so the
+  /// citizen does not have to wait out the 10-day withdrawal period.
+  Future<void> _deleteWithdrawnReport(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.l10n.reportDeleteNow),
+        content: Text(context.l10n.reportDeleteNowHint),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(context.l10n.reportDeleteNow),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final status = await vm.delete(report);
+    if (!context.mounted) return;
+    _showReportMessage(context, switch (status) {
+      ProfileDeleteStatus.deleted => context.l10n.reportDeleted,
+      ProfileDeleteStatus.locked => context.l10n.reportLockedHint,
+      ProfileDeleteStatus.failed => context.l10n.reportDeleteFailed,
+    });
+  }
+
+  /// Puts a withdrawn report back on the community feed while its 10-day
   /// restore window is still open.
   Future<void> _restoreReport(
     BuildContext context,
@@ -166,7 +204,8 @@ class _CitizenProfileView extends StatelessWidget {
     }
   }
 
-  /// Withdraws (deletes) a report after the citizen confirms.
+  /// Withdraws a report after the citizen confirms, or permanently deletes
+  /// it right away when that is what they chose.
   Future<void> _withdrawReport(
     BuildContext context,
     CitizenProfileViewModel vm,
@@ -179,8 +218,23 @@ class _CitizenProfileView extends StatelessWidget {
       _showReportMessage(context, context.l10n.reportLockedHint);
       return;
     }
-    final confirmed = await showReportWithdrawSheet(context, report);
-    if (confirmed != true || !context.mounted) return;
+    final choice = await showReportWithdrawSheet(context, report);
+    if (choice != ReportWithdrawChoice.withdraw &&
+        choice != ReportWithdrawChoice.deleteNow) {
+      return;
+    }
+    if (!context.mounted) return;
+
+    if (choice == ReportWithdrawChoice.deleteNow) {
+      final status = await vm.delete(report);
+      if (!context.mounted) return;
+      _showReportMessage(context, switch (status) {
+        ProfileDeleteStatus.deleted => context.l10n.reportDeleted,
+        ProfileDeleteStatus.locked => context.l10n.reportLockedHint,
+        ProfileDeleteStatus.failed => context.l10n.reportDeleteFailed,
+      });
+      return;
+    }
 
     final status = await vm.withdraw(report);
     if (!context.mounted) return;
@@ -343,7 +397,6 @@ class _CitizenProfileView extends StatelessWidget {
             )
           : null,
       body: NsBackground(
-        ambientGlow: true,
         child: SafeArea(
           bottom: false,
           child: ValueListenableBuilder<UserProfile?>(
@@ -356,68 +409,51 @@ class _CitizenProfileView extends StatelessWidget {
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 430),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _ProfileBar(
+                          _LargeTitleBar(
                             title: vm.handle,
                             onMenu: onOpenAccountMenu,
                           ),
                           const SizedBox(height: 18),
                           _buildIdentityCard(context, vm, live, strings),
-                          const SizedBox(height: 16),
-                          Row(
+                          const SizedBox(height: 14),
+                          NsPrimaryButton(
+                            key: const Key('profile-edit'),
+                            label: strings.editProfile,
+                            height: 50,
+                            applePill: true,
+                            color: Theme.of(context).colorScheme.primary,
+                            foregroundColor:
+                                Theme.of(context).colorScheme.onPrimary,
+                            onPressed: () => _openEditProfile(context, vm),
+                          ),
+                          const SizedBox(height: 22),
+                          _buildStatsCard(context, vm, live, strings),
+                          const SizedBox(height: 26),
+                          _SectionHeader(title: 'Account'),
+                          const SizedBox(height: 8),
+                          _GroupedCard(
                             children: [
-                              Expanded(
-                                child: NsPrimaryButton(
-                                  key: const Key('profile-edit'),
-                                  label: strings.editProfile,
-                                  icon: Icons.edit_rounded,
-                                  height: 46,
-                                  onPressed: () =>
-                                      _openEditProfile(context, vm),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: NsOutlineButton(
-                                  key: const Key('profile-share'),
-                                  label: strings.shareProfile,
-                                  icon: Icons.ios_share_rounded,
-                                  height: 46,
-                                  onPressed: () => _shareProfile(context, vm),
-                                ),
+                              _ListRow(
+                                key: const Key('profile-share'),
+                                icon: Icons.ios_share_rounded,
+                                title: strings.shareProfile,
+                                onTap: () => _shareProfile(context, vm),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 24),
-                          _buildPreferencesCard(context, vm, live),
-                          const SizedBox(height: 24),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  strings.profileActivity,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -0.4,
-                                    color: NsColors.of(context).heading,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.grid_view_rounded,
-                                size: 19,
-                                color: NsColors.of(context).muted,
-                              ),
-                            ],
+                          const SizedBox(height: 26),
+                          _SectionHeader(
+                            title: strings.profileActivity,
+                            trailing: '${vm.reportCount}',
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           if (vm.pendingCount > 0) ...[
                             _PendingReportsTile(
                               count: vm.pendingCount,
@@ -459,7 +495,6 @@ class _CitizenProfileView extends StatelessWidget {
     AppStrings strings,
   ) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final name = live?.displayName.trim().isNotEmpty == true
         ? live!.displayName.trim()
         : vm.displayName;
@@ -472,250 +507,310 @@ class _CitizenProfileView extends StatelessWidget {
         ? strings.setYourLocation
         : '$municipality · Ward $ward';
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tokens.surfaceSoft, tokens.surface],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: tokens.border, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.05),
-            offset: const Offset(0, 8),
-            blurRadius: 20,
+    return _GroupedCard(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      children: [
+        Center(
+          child: _AvatarButton(
+            profile: live,
+            color: vm.avatarColor,
+            initials: vm.initials,
+            onTap: () => _openEditProfile(context, vm),
           ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            top: -46,
-            right: -34,
-            width: 140,
-            height: 140,
-            child: IgnorePointer(
-              child: DecoratedBox(
+        ),
+        const SizedBox(height: 14),
+        Text(
+          name,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 22,
+            height: 1.2,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.6,
+            color: tokens.heading,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          vm.handle,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w500,
+            color: tokens.muted,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const Key('profile-ward'),
+              onTap: () => _changeWard(context, vm),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tokens.mint.withValues(alpha: isDark ? 0.55 : 0.8),
+                  color: tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: tokens.hairline, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.place_rounded,
+                      size: 14,
+                      color: tokens.accentText,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        wardLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: tokens.muted,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _AvatarButton(
-                      profile: live,
-                      color: vm.avatarColor,
-                      initials: vm.initials,
-                      onTap: () => _openEditProfile(context, vm),
-                    ),
-                    const SizedBox(width: 15),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 19,
-                              height: 1.15,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.5,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            vm.handle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              key: const Key('profile-ward'),
-                              onTap: () => _changeWard(context, vm),
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(8, 5, 9, 5),
-                                decoration: BoxDecoration(
-                                  color: tokens.mint,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: tokens.accentText.withValues(
-                                      alpha: 0.25,
-                                    ),
-                                    width: 1.1,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.place_rounded,
-                                      size: 13,
-                                      color: tokens.accentText,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        wardLabel,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: tokens.heading,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.edit_location_alt_outlined,
-                                      size: 12,
-                                      color: tokens.muted,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: tokens.border.withValues(alpha: 0.8),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      _StatTile(
-                        value: '${vm.reportCount}',
-                        label: strings.profileReports,
-                      ),
-                      _StatDivider(),
-                      _StatTile(
-                        value: ward == null ? '—' : '$ward',
-                        label: strings.profileWard,
-                      ),
-                      _StatDivider(),
-                      _StatTile(
-                        value: vm.joinedAt == null
-                            ? '—'
-                            : '${vm.joinedAt!.year}',
-                        label: strings.profileSince,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatsCard(
+    BuildContext context,
+    CitizenProfileViewModel vm,
+    UserProfile? live,
+    AppStrings strings,
+  ) {
+    final ward = vm.location?.ward ?? live?.homeWard;
+
+    return _GroupedCard(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      children: [
+        Row(
+          children: [
+            _StatTile(value: '${vm.reportCount}', label: strings.profileReports),
+            const _StatDivider(),
+            _StatTile(
+              value: ward == null ? '—' : '$ward',
+              label: strings.profileWard,
+            ),
+            const _StatDivider(),
+            _StatTile(
+              value: vm.joinedAt == null ? '—' : '${vm.joinedAt!.year}',
+              label: strings.profileSince,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+}
+
+/// The iOS large title: heavy, tight, left aligned, with one round button on
+/// the trailing edge.
+class _LargeTitleBar extends StatelessWidget {
+  const _LargeTitleBar({required this.title, this.onMenu});
+
+  final String title;
+  final VoidCallback? onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 34,
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.1,
+              color: tokens.heading,
             ),
           ),
+        ),
+        if (onMenu != null) ...[
+          const SizedBox(width: 10),
+          _CircleButton(
+            key: const Key('profile-menu'),
+            icon: Icons.more_horiz_rounded,
+            onTap: onMenu!,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A quiet section label above a grouped card, with an optional trailing
+/// action or count.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.trailing});
+
+  final String title;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.1,
+                color: tokens.muted,
+              ),
+            ),
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildPreferencesCard(
-    BuildContext context,
-    CitizenProfileViewModel vm,
-    UserProfile? live,
-  ) {
+/// One rounded surface that holds a stack of rows, the way iOS groups list
+/// items. Rows draw their own dividers.
+class _GroupedCard extends StatelessWidget {
+  const _GroupedCard({
+    required this.children,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final ward = vm.location?.ward ?? live?.homeWard;
-    final municipality =
-        vm.location?.municipality ??
-        live?.homeMunicipality ??
-        'Kathmandu Metropolitan City';
-    final channels =
-        live?.notificationChannels ?? const <NotificationChannel>{};
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return NsCard(
-      key: const Key('profile-preferences'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Your preferences',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.3,
-                    color: tokens.heading,
-                  ),
-                ),
-              ),
-              TextButton(
-                key: const Key('profile-preferences-edit'),
-                onPressed: () => _openEditProfile(context, vm),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  'Manage',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.accentText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          _PreferenceTile(
-            icon: Icons.location_on_rounded,
-            title: 'Home ward',
-            value: ward == null ? 'Not set yet' : '$municipality · Ward $ward',
-            onTap: () => _changeWard(context, vm),
-          ),
-          Divider(height: 1, color: tokens.hairline),
-          _PreferenceTile(
-            icon: Icons.notifications_active_rounded,
-            title: 'Notifications',
-            value: channels.isEmpty
-                ? 'None selected'
-                : channels.map((channel) => channel.label).join(' · '),
-            onTap: () => _openEditProfile(context, vm),
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: tokens.hairline, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: isDark ? 0.0 : 0.05),
+            blurRadius: 24,
+            offset: const Offset(0, 12),
           ),
         ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
+/// A grouped-list row: tinted icon, label, chevron.
+class _ListRow extends StatelessWidget {
+  const _ListRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 16, color: tokens.accentText),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: tokens.heading,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -739,8 +834,8 @@ class _AvatarButton extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return SizedBox(
-      width: 92,
-      height: 92,
+      width: 96,
+      height: 96,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -753,7 +848,7 @@ class _AvatarButton extends StatelessWidget {
                 profile: profile,
                 color: color,
                 initials: initials,
-                size: 88,
+                size: 92,
               ),
             ),
           ),
@@ -767,12 +862,19 @@ class _AvatarButton extends StatelessWidget {
                 onTap: onTap,
                 customBorder: const CircleBorder(),
                 child: Container(
-                  width: 28,
-                  height: 28,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     color: tokens.surface,
                     shape: BoxShape.circle,
-                    border: Border.all(color: tokens.border, width: 1.3),
+                    border: Border.all(color: tokens.hairline, width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.shadow.withValues(alpha: 0.08),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Icon(
                     Icons.photo_camera_rounded,
@@ -790,11 +892,13 @@ class _AvatarButton extends StatelessWidget {
 }
 
 class _StatDivider extends StatelessWidget {
+  const _StatDivider();
+
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 1,
-      height: 30,
+      height: 28,
       color: NsColors.of(context).hairline,
     );
   }
@@ -818,9 +922,9 @@ class _StatTile extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.4,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
               color: tokens.heading,
             ),
           ),
@@ -830,125 +934,11 @@ class _StatTile extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
               color: tokens.muted,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PreferenceTile extends StatelessWidget {
-  const _PreferenceTile({
-    required this.icon,
-    required this.title,
-    required this.value,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: tokens.mint,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(icon, size: 16, color: tokens.accentText),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.heading,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileBar extends StatelessWidget {
-  const _ProfileBar({required this.title, this.onMenu});
-
-  final String title;
-  final VoidCallback? onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return SizedBox(
-      height: 40,
-      child: Row(
-        children: [
-          const SizedBox(width: 40),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.3,
-                color: tokens.heading,
-              ),
-            ),
-          ),
-          if (onMenu == null)
-            const SizedBox(width: 40)
-          else
-            _CircleButton(
-              key: const Key('profile-menu'),
-              icon: Icons.more_horiz_rounded,
-              onTap: onMenu!,
-            ),
         ],
       ),
     );
@@ -976,7 +966,7 @@ class _CircleButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surface,
             shape: BoxShape.circle,
-            border: Border.all(color: tokens.border, width: 1.4),
+            border: Border.all(color: tokens.hairline, width: 1),
           ),
           child: Icon(icon, size: 20, color: tokens.heading),
         ),
@@ -1002,16 +992,16 @@ class _PendingReportsTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
         decoration: BoxDecoration(
-          color: tokens.mint,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tokens.border, width: 1.2),
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tokens.hairline, width: 1),
         ),
         child: Row(
           children: [
-            Icon(Icons.cloud_off_rounded, size: 20, color: tokens.accentText),
-            const SizedBox(width: 10),
+            Icon(Icons.cloud_off_rounded, size: 19, color: tokens.accentText),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1020,8 +1010,9 @@ class _PendingReportsTile extends StatelessWidget {
                   Text(
                     strings.offlineReportsTitle,
                     style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
                       color: tokens.heading,
                     ),
                   ),
@@ -1029,15 +1020,15 @@ class _PendingReportsTile extends StatelessWidget {
                   Text(
                     strings.offlineReportsWaiting(count),
                     style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
                       color: tokens.muted,
                     ),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, size: 20, color: tokens.muted),
+            Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
           ],
         ),
       ),
@@ -1063,34 +1054,19 @@ class _ReportActivityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final photo = report.thumbnailUrl ?? report.photoUrl;
     final place = report.locationLabel ?? report.coordinates;
     final created = report.createdAt.toLocal();
-    final (statusLabel, statusTone) = _statusStyle(strings);
+    final (statusLabel, statusColor) = _statusStyle(strings, tokens);
     final reason = report.cancellationReason?.trim();
 
     return Container(
       key: Key('profile-report-${report.id}'),
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            tokens.surface,
-            tokens.surfaceSoft.withValues(alpha: isDark ? 0.55 : 0.72),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.26 : 0.05),
-            offset: const Offset(0, 6),
-            blurRadius: 16,
-          ),
-        ],
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1101,14 +1077,14 @@ class _ReportActivityCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox(
-                  width: 66,
-                  height: 66,
+                  width: 62,
+                  height: 62,
                   child: photo == null || photo.isEmpty
                       ? Container(
                           color: tokens.surfaceSoft,
                           child: Icon(
                             report.category.icon,
-                            size: 24,
+                            size: 22,
                             color: tokens.heading,
                           ),
                         )
@@ -1119,14 +1095,14 @@ class _ReportActivityCard extends StatelessWidget {
                             color: tokens.surfaceSoft,
                             child: Icon(
                               report.category.icon,
-                              size: 24,
+                              size: 22,
                               color: tokens.heading,
                             ),
                           ),
                         ),
                 ),
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1139,8 +1115,9 @@ class _ReportActivityCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.2,
                               color: tokens.heading,
                             ),
                           ),
@@ -1161,10 +1138,10 @@ class _ReportActivityCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         height: 1.35,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.ink,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.muted,
                       ),
                     ),
                     if (place.isNotEmpty) ...[
@@ -1174,7 +1151,7 @@ class _ReportActivityCard extends StatelessWidget {
                           Icon(
                             Icons.place_outlined,
                             size: 11,
-                            color: tokens.accentText,
+                            color: tokens.muted,
                           ),
                           const SizedBox(width: 4),
                           Expanded(
@@ -1183,8 +1160,8 @@ class _ReportActivityCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
                                 color: tokens.muted,
                               ),
                             ),
@@ -1195,20 +1172,32 @@ class _ReportActivityCard extends StatelessWidget {
                     const SizedBox(height: 7),
                     Row(
                       children: [
-                        NsChip(
-                          label: statusLabel,
-                          tone: statusTone,
-                          compact: true,
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                        const SizedBox(width: 7),
+                        const SizedBox(width: 6),
+                        Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.ink,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            _metaLine(strings, created),
+                            '· ${_metaLine(strings, created)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
                               color: tokens.muted,
                             ),
                           ),
@@ -1223,14 +1212,14 @@ class _ReportActivityCard extends StatelessWidget {
           if (!report.canEditOrWithdraw) ...[
             if (report.isCancelled) ...[
               if (reason != null && reason.isNotEmpty) ...[
-                const SizedBox(height: 9),
+                const SizedBox(height: 10),
                 _CardNote(
                   icon: Icons.block_rounded,
                   text: '\u201c$reason\u201d',
                   italic: true,
                 ),
               ],
-              const SizedBox(height: 9),
+              const SizedBox(height: 10),
               _CardNote(
                 icon: report.canRestore
                     ? Icons.restore_rounded
@@ -1240,7 +1229,7 @@ class _ReportActivityCard extends StatelessWidget {
                     : strings.reportRestoreExpired,
               ),
             ] else if (!report.isPending) ...[
-              const SizedBox(height: 9),
+              const SizedBox(height: 10),
               _CardNote(
                 icon: Icons.lock_outline_rounded,
                 text: strings.reportLockedHint,
@@ -1264,29 +1253,29 @@ class _ReportActivityCard extends StatelessWidget {
     return '${local.day}/${local.month}/${local.year}';
   }
 
-  (String, NsChipTone) _statusStyle(AppStrings strings) {
+  (String, Color) _statusStyle(AppStrings strings, NsColors tokens) {
     return switch (report.status) {
       SubmittedReport.statusPending => (
         strings.reportStatusPending,
-        NsChipTone.muted,
+        tokens.muted,
       ),
       SubmittedReport.statusUnderReview => (
         strings.reportStatusUnderReview,
-        NsChipTone.sky,
+        AppColors.sky,
       ),
       SubmittedReport.statusAssigned => (
         strings.reportStatusAssigned,
-        NsChipTone.sun,
+        AppColors.sun,
       ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
-        NsChipTone.green,
+        tokens.accentText,
       ),
       SubmittedReport.statusCancelled => (
         strings.reportStatusCancelled,
-        NsChipTone.muted,
+        tokens.muted,
       ),
-      _ => (strings.reportStatusSubmitted, NsChipTone.sun),
+      _ => (strings.reportStatusSubmitted, AppColors.sun),
     };
   }
 }
@@ -1307,18 +1296,14 @@ class _ReportMenuButton extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Material(
-      color: tokens.surface,
+      color: Colors.transparent,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: busy ? null : onPressed,
-        child: Container(
+        child: SizedBox(
           width: 32,
           height: 32,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: tokens.border, width: 1.1),
-          ),
           child: busy
               ? Padding(
                   padding: const EdgeInsets.all(9),
@@ -1327,7 +1312,11 @@ class _ReportMenuButton extends StatelessWidget {
                     color: tokens.accentText,
                   ),
                 )
-              : Icon(Icons.more_horiz_rounded, size: 19, color: tokens.heading),
+              : Icon(
+                  Icons.more_horiz_rounded,
+                  size: 19,
+                  color: tokens.muted,
+                ),
         ),
       ),
     );
@@ -1351,11 +1340,10 @@ class _CardNote extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(9, 7, 10, 7),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
-        color: tokens.surfaceSoft.withValues(alpha: 0.85),
+        color: tokens.surfaceSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1366,10 +1354,10 @@ class _CardNote extends StatelessWidget {
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 11.5,
                 height: 1.35,
                 fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: tokens.muted,
               ),
             ),
@@ -1389,40 +1377,32 @@ class _ActivityEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
-            offset: const Offset(0, 6),
-            blurRadius: 16,
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Row(
         children: [
           Container(
-            width: 62,
-            height: 62,
+            width: 56,
+            height: 56,
             decoration: BoxDecoration(
-              color: tokens.mint,
+              color: tokens.surfaceSoft,
               shape: BoxShape.circle,
             ),
             child: Center(
               child: loading
                   ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.4),
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.2),
                     )
                   : const NsMascot(
-                      size: 50,
+                      size: 46,
                       mood: NsMascotMood.curious,
                       look: Offset(0, 0.2),
                     ),
@@ -1436,18 +1416,19 @@ class _ActivityEmptyState extends StatelessWidget {
                 Text(
                   strings.profileActivityEmptyTitle,
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
                     color: tokens.heading,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   strings.profileActivityEmptyBody,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     height: 1.4,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: tokens.muted,
                   ),
                 ),

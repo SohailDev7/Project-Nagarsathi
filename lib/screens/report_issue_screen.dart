@@ -436,9 +436,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final done = vm.outcome != null;
     final canGoBack = !done && vm.step > 0;
     final navStepTitle = switch (vm.step) {
-      0 => strings.reportStepCategory,
-      1 => strings.reportStepDetails,
-      2 => strings.reportStepLocation,
+      0 => strings.reportStepLocation,
+      1 => strings.reportStepCategory,
+      2 => strings.reportStepDetails,
       _ => strings.reportStepReview,
     };
 
@@ -563,7 +563,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
       );
     }
 
-    if (vm.step == 2) {
+    // New workflow: Step 0 is Location
+    if (vm.step == 0) {
       return _buildLocationStage(context, strings, vm, p);
     }
 
@@ -598,8 +599,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             child: KeyedSubtree(
               key: ValueKey(vm.step),
               child: switch (vm.step) {
-                0 => _buildCategoryChapter(context, strings, vm, p),
-                1 => _buildDetailsChapter(context, strings, vm, p),
+                1 => _buildCategoryChapter(context, strings, vm, p),
+                2 => _buildDetailsChapter(context, strings, vm, p),
                 _ => _buildReviewChapter(context, strings, vm, p),
               },
             ),
@@ -609,7 +610,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 1: category ─────────────────────────────────────────────────────
+  // ── Step 1: category (new workflow; was step 0) ───────────────────────────
 
   Widget _buildCategoryChapter(
     BuildContext context,
@@ -681,7 +682,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 2: camera + voice + write-up ────────────────────────────────────
+  // ── Step 2: camera + voice + write-up (new workflow; was step 1) ──────────
 
   Widget _buildDetailsChapter(
     BuildContext context,
@@ -805,8 +806,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
       ],
     );
   }
-
-  // ── Step 3: edge-to-edge map ─────────────────────────────────────────────
+  // ── Step 0: edge-to-edge map (new workflow; was step 2/3) ─────────────────
 
   Widget _buildLocationStage(
     BuildContext context,
