@@ -13,6 +13,7 @@ import '../constants/validators.dart';
 import '../constants/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_segmented_control.dart';
 import '../widgets/ns_settings_sheet.dart';
@@ -277,45 +278,27 @@ class _WardOfficerManagementViewState
     BuildContext context,
     WardOfficerManagementViewModel vm,
   ) {
-    final tokens = NsColors.of(context);
     final strings = context.l10n;
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NsBackButton(onPressed: () => Navigator.of(context).maybePop()),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                strings.wardOfficersTitle,
-                style: TextStyle(
-                  fontSize: 24,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.heading,
-                  letterSpacing: -0.7,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                strings.appAdminSubtitle(vm.adminLabel),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: tokens.muted,
-                ),
-              ),
-            ],
-          ),
+        Row(
+          children: [
+            NsBackButton(onPressed: () => Navigator.of(context).maybePop()),
+            const Spacer(),
+            const NsSettingsButton(),
+            const SizedBox(width: 8),
+            _CircleAction(
+              icon: Icons.person_add_alt_1_rounded,
+              tooltip: strings.addOfficer,
+              onPressed: () => _openAddOfficer(vm),
+            ),
+          ],
         ),
-        const SizedBox(width: 10),
-        const NsSettingsButton(),
-        const SizedBox(width: 8),
-        _CircleAction(
-          icon: Icons.person_add_alt_1_rounded,
-          tooltip: strings.addOfficer,
-          onPressed: () => _openAddOfficer(vm),
+        const SizedBox(height: 10),
+        NsIosLargeTitle(
+          title: strings.wardOfficersTitle,
+          subtitle: strings.appAdminSubtitle(vm.adminLabel),
         ),
       ],
     );

@@ -480,7 +480,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                     bottom: false,
                     child: NsEntrance(
                       child: RefreshIndicator(
-                        color: AppColors.primary,
+                        color: Theme.of(context).colorScheme.primary,
                         onRefresh: vm.refresh,
                         child: SingleChildScrollView(
                           physics: const BouncingScrollPhysics(

@@ -14,6 +14,7 @@ import '../constants/geo_polygon.dart';
 import '../constants/map_support.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
@@ -139,32 +140,11 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
-              Row(
-                children: [
-                  const NsBackButton(),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      strings.wardZonesTitle,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.heading,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                strings.wardZonesSubtitle,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
+              const Row(children: [NsBackButton()]),
+              const SizedBox(height: 10),
+              NsIosLargeTitle(
+                title: strings.wardZonesTitle,
+                subtitle: strings.wardZonesSubtitle,
               ),
               const SizedBox(height: 16),
               NsSegmentedControl(

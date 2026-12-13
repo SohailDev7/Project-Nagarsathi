@@ -13,7 +13,7 @@ class NsPrimaryButton extends StatefulWidget {
     this.isLoading = false,
     this.icon,
     this.height = 52,
-    this.color = AppColors.primary,
+    this.color,
     this.shadowColor = AppColors.primaryDark,
     this.borderColor = AppColors.primaryDark,
     this.gradientColors,
@@ -28,7 +28,10 @@ class NsPrimaryButton extends StatefulWidget {
   final bool isLoading;
   final IconData? icon;
   final double height;
-  final Color color;
+
+  /// Fill colour. Null follows the theme, so dark mode gets the deeper green
+  /// instead of the daylight lime.
+  final Color? color;
   final Color shadowColor;
   final Color borderColor;
   final List<Color>? gradientColors;
@@ -81,11 +84,13 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
 
   Widget _buildContent(BuildContext context) {
     final tokens = NsColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final canTap = _viewModel.canTap;
-    final onPrimary =
-        widget.foregroundColor ?? Theme.of(context).colorScheme.onPrimary;
-    final colors = _viewModel.colors;
+    final fill = widget.color ?? scheme.primary;
+    final onPrimary = widget.foregroundColor ?? scheme.onPrimary;
+    final colors = widget.gradientColors ??
+        [Color.lerp(fill, Colors.white, 0.08)!, fill];
     final disabledFill = widget.disabledColor ?? tokens.surfaceSoft;
     final disabledInk = widget.disabledForegroundColor ?? tokens.muted;
 
@@ -129,7 +134,7 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                           colors: colors,
                         )
                       : null,
-                  color: canTap ? widget.color : disabledFill,
+                  color: canTap ? fill : disabledFill,
                   borderRadius: BorderRadius.circular(
                     widget.applePill ? 999 : 14,
                   ),
@@ -142,7 +147,7 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                           widget.gradientColors != null
                       ? [
                           BoxShadow(
-                            color: widget.color.withValues(
+                            color: fill.withValues(
                               alpha: isDark ? 0.25 : 0.28,
                             ),
                             blurRadius: 14,
