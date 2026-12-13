@@ -23,7 +23,7 @@ import '../widgets/report_wizard_palette.dart';
 
 /// Guided report wizard with a clean, Apple-inspired hybrid civic design.
 ///
-/// Four focused steps — Category, Details & Media, Location, and Review — sit
+/// Four focused steps — Location, Details & Media, Category, and Review — sit
 /// on an iOS-grouped canvas with hairline dividers, frosted glass chrome,
 /// smooth spring transitions, and a flat pill CTA bar.
 ///
@@ -438,8 +438,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final canGoBack = !done && vm.step > 0;
     final navStepTitle = switch (vm.step) {
       0 => strings.reportStepLocation,
-      1 => strings.reportStepCategory,
-      2 => strings.reportStepDetails,
+      1 => strings.reportStepDetails,
+      2 => strings.reportStepCategory,
       _ => strings.reportStepReview,
     };
 
@@ -564,7 +564,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
       );
     }
 
-    // New workflow: Step 0 is Location
+    // Step 0 is the location picker.
     if (vm.step == 0) {
       return _buildLocationStage(context, strings, vm, p);
     }
@@ -600,8 +600,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             child: KeyedSubtree(
               key: ValueKey(vm.step),
               child: switch (vm.step) {
-                1 => _buildCategoryChapter(context, strings, vm, p),
-                2 => _buildDetailsChapter(context, strings, vm, p),
+                1 => _buildDetailsChapter(context, strings, vm, p),
+                2 => _buildCategoryChapter(context, strings, vm, p),
                 _ => _buildReviewChapter(context, strings, vm, p),
               },
             ),
@@ -611,7 +611,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 1: category (new workflow; was step 0) ───────────────────────────
+  // ── Step 2: category (the last step before the review) ────────────────────
 
   Widget _buildCategoryChapter(
     BuildContext context,
@@ -691,7 +691,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 2: camera + voice + write-up (new workflow; was step 1) ──────────
+  // ── Step 1: camera + voice + write-up ────────────────────────────────────
 
   Widget _buildDetailsChapter(
     BuildContext context,
@@ -924,7 +924,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 label: strings.reportStepCategory,
                 editKey: const Key('report-edit-category'),
                 editLabel: strings.reportEdit,
-                onEdit: () => vm.startEdit(0),
+                onEdit: () => vm.startEdit(2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1087,7 +1087,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             label: strings.reportReviewLocation,
             editKey: const Key('report-edit-location'),
             editLabel: strings.reportEdit,
-            onEdit: () => vm.startEdit(2),
+            onEdit: () => vm.startEdit(0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -56,8 +56,8 @@ class ReportIssueViewModel extends ChangeNotifier {
   static const reviewStep = 3;
 
   /// Step 0: Location picker
-  /// Step 1: Category selection
-  /// Step 2: Details & Media (photos, voice, description)
+  /// Step 1: Details & Media (photos, voice, description)
+  /// Step 2: Category selection
   /// Step 3: Review & Submit
 
   final ReportService _service;
@@ -217,8 +217,8 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   bool get canContinue => switch (_step) {
     0 => _latitude != null && _longitude != null, // Location is required
-    1 => _category != null, // Category is required
-    2 => detailsValid, // Photos + description required
+    1 => detailsValid, // Photos + description required
+    2 => _category != null, // Category is required
     _ => canSubmit,
   };
 
@@ -330,7 +330,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       return;
     }
 
-    // Always start at location picker (step 0) in new workflow
+    // Always start at the location picker (step 0).
     _step = 0;
     _loaded = true;
     notifyListeners();
@@ -401,15 +401,14 @@ class ReportIssueViewModel extends ChangeNotifier {
   }
 
   void selectCategory(IssueCategory category) {
-    final returning = _returnToReview;
     _category = category;
     // Changing the AI's answer is the citizen staying in control; the
     // suggestion is kept so the filed report records what was proposed.
     if (_suggestion != null && _suggestion!.categoryKey != category.key) {
       _suggestionApplied = false;
     }
-    // In new workflow: Category is step 1, next is Details (step 2)
-    _step = returning ? reviewStep : 2;
+    // Category is the last step before the review, so a pick goes there.
+    _step = reviewStep;
     _returnToReview = false;
     _showErrors = false;
     notifyListeners();
