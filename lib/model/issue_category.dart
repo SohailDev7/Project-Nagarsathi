@@ -60,12 +60,16 @@ abstract final class IssueCategoryIcons {
   };
 }
 
-/// One issue category a citizen can file under.
+/// One issue subcategory a citizen can file under.
 ///
-/// The seven built-in categories keep their stable keys and ward desks, so
-/// reports filed before the catalogue existed keep routing to the same desk.
-/// A super admin may add categories under an existing desk, rename any
-/// category, and deactivate one without losing its key.
+/// Categories have two levels: a top-level group (the ward desk, such as
+/// `roads`) and the subcategories under it (such as `pothole` or
+/// `zebra_crossing`). [desk] is the parent group, so a subcategory always
+/// routes to its parent's desk.
+///
+/// The subcategory keys are written to report documents. The seven original
+/// keys (`pothole`, `waste`, …) are kept, so reports filed before the
+/// catalogue existed keep working.
 class IssueCategory {
   const IssueCategory({
     required this.key,
@@ -81,26 +85,31 @@ class IssueCategory {
   /// Stable identifier written to report documents.
   final String key;
 
-  /// Ward desk the report is routed to (`roads`, `sanitation`, …).
+  /// The top-level group this subcategory belongs to, which is also the ward
+  /// desk a report under it is routed to (`roads`, `sanitation`, …).
   final String desk;
 
   /// One of [IssueCategoryIcons.all].
   final String iconName;
 
-  /// Custom English name for an added or renamed category.
+  /// Custom English name for an added or renamed subcategory.
   final String? enLabel;
 
-  /// Custom Nepali name for an added or renamed category.
+  /// Custom Nepali name for an added or renamed subcategory.
   final String? neLabel;
 
-  /// True for the seven categories shipped with the app.
+  /// True for the subcategories shipped with the app.
   final bool builtIn;
 
-  /// Deactivated categories stay in the catalogue but are hidden from citizens.
+  /// Deactivated subcategories stay in the catalogue but are hidden from
+  /// citizens. A deactivated parent group hides all of its children.
   final bool active;
 
-  /// Position in the citizen picker; built-ins keep their original order.
+  /// Position in the citizen picker, ordered by parent group.
   final int order;
+
+  /// The parent group key. The parent is a ward desk, not a stored category.
+  String get parentKey => desk;
 
   IconData get icon => IssueCategoryIcons.resolve(iconName);
 
@@ -175,12 +184,16 @@ class IssueCategory {
     final order = raw['order'];
     return IssueCategory(
       key: key.trim(),
-      desk: desk is String && desk.trim().isNotEmpty ? desk.trim() : deskOf(key),
-      iconName:
-          icon is String && IssueCategoryIcons.all.contains(icon) ? icon : 'other',
+      desk: desk is String && desk.trim().isNotEmpty
+          ? desk.trim()
+          : deskOf(key),
+      iconName: icon is String && IssueCategoryIcons.all.contains(icon)
+          ? icon
+          : IssueCategoryIcons.reportProblem,
       enLabel: raw['en'] is String ? raw['en'] as String : null,
       neLabel: raw['ne'] is String ? raw['ne'] as String : null,
-      builtIn: raw['builtIn'] == true || builtIns.any((item) => item.key == key),
+      builtIn:
+          raw['builtIn'] == true || builtIns.any((item) => item.key == key),
       active: raw['active'] != false,
       order: order is num ? order.toInt() : 0,
     );
@@ -195,13 +208,19 @@ class IssueCategory {
     return null;
   }
 
-  /// The built-in desk that owns a key; unknown keys fall back to `general`.
+  /// The parent group that owns a key; unknown keys fall back to `general`.
   static String deskOf(String key) {
     for (final category in builtIns) {
       if (category.key == key) return category.desk;
     }
     return 'general';
   }
+
+  /// The built-in subcategories under one parent group, in catalogue order.
+  static List<IssueCategory> builtInsFor(String desk) => [
+    for (final category in builtIns)
+      if (category.desk == desk) category,
+  ];
 
   /// Reads a report category, keeping an unknown key instead of dropping the
   /// report so reports filed under a later-removed category still open.
@@ -215,12 +234,14 @@ class IssueCategory {
       key: key,
       desk: deskOf(key),
       iconName: IssueCategoryIcons.reportProblem,
-      order: 100,
+      order: 1000,
     );
   }
 
   static IssueCategory fromReportCategory(ReportCategory category) =>
       fromKey(category.key) ?? builtInOther;
+
+  // ── Roads ────────────────────────────────────────────────────────────────
 
   static const pothole = IssueCategory(
     key: 'pothole',
@@ -229,57 +250,426 @@ class IssueCategory {
     builtIn: true,
     order: 0,
   );
+  static const footpathEncroachment = IssueCategory(
+    key: 'footpath_encroachment',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.signpost,
+    enLabel: 'Footpath encroachment',
+    neLabel: 'फुटपाथ अतिक्रमण',
+    builtIn: true,
+    order: 1,
+  );
+  static const zebraCrossing = IssueCategory(
+    key: 'zebra_crossing',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.signpost,
+    enLabel: 'Zebra crossing issue',
+    neLabel: 'जेब्रा क्रसिङ समस्या',
+    builtIn: true,
+    order: 2,
+  );
+  static const trafficLight = IssueCategory(
+    key: 'traffic_light',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.lightbulb,
+    enLabel: 'Traffic light issue',
+    neLabel: 'ट्राफिक लाइट समस्या',
+    builtIn: true,
+    order: 3,
+  );
+  static const damagedRoad = IssueCategory(
+    key: 'damaged_road',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.construction,
+    enLabel: 'Damaged road',
+    neLabel: 'क्षतिग्रस्त सडक',
+    builtIn: true,
+    order: 4,
+  );
+  static const roadSignMissing = IssueCategory(
+    key: 'road_sign_missing',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.signpost,
+    enLabel: 'Missing road sign',
+    neLabel: 'सडक चिन्ह छैन',
+    builtIn: true,
+    order: 5,
+  );
+  static const otherRoad = IssueCategory(
+    key: 'other_road',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other road issue',
+    neLabel: 'अन्य सडक समस्या',
+    builtIn: true,
+    order: 6,
+  );
+
+  // ── Sanitation ───────────────────────────────────────────────────────────
+
   static const waste = IssueCategory(
     key: 'waste',
     desk: 'sanitation',
     iconName: IssueCategoryIcons.waste,
     builtIn: true,
-    order: 1,
+    order: 100,
   );
+  static const missedCollection = IssueCategory(
+    key: 'missed_collection',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.waste,
+    enLabel: 'Garbage not collected',
+    neLabel: 'फोहोर उठाइएको छैन',
+    builtIn: true,
+    order: 101,
+  );
+  static const overflowingBin = IssueCategory(
+    key: 'overflowing_bin',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.waste,
+    enLabel: 'Overflowing bin',
+    neLabel: 'फोहोरदानी भरिएको',
+    builtIn: true,
+    order: 102,
+  );
+  static const publicToilet = IssueCategory(
+    key: 'public_toilet',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.health,
+    enLabel: 'Dirty public toilet',
+    neLabel: 'फोहोर सार्वजनिक शौचालय',
+    builtIn: true,
+    order: 103,
+  );
+  static const streetNotSwept = IssueCategory(
+    key: 'street_not_swept',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.cart,
+    enLabel: 'Street not swept',
+    neLabel: 'सडक सफा गरिएको छैन',
+    builtIn: true,
+    order: 104,
+  );
+  static const deadAnimal = IssueCategory(
+    key: 'dead_animal',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.pets,
+    enLabel: 'Dead animal',
+    neLabel: 'मरेको जनावर',
+    builtIn: true,
+    order: 105,
+  );
+  static const otherSanitation = IssueCategory(
+    key: 'other_sanitation',
+    desk: 'sanitation',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other waste issue',
+    neLabel: 'अन्य फोहोर समस्या',
+    builtIn: true,
+    order: 106,
+  );
+
+  // ── Electricity ──────────────────────────────────────────────────────────
+
   static const streetlight = IssueCategory(
     key: 'streetlight',
     desk: 'electricity',
     iconName: IssueCategoryIcons.lightbulb,
     builtIn: true,
-    order: 2,
+    order: 200,
   );
+  static const streetlightDamaged = IssueCategory(
+    key: 'streetlight_damaged',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.noStreetlight,
+    enLabel: 'Damaged street light',
+    neLabel: 'क्षतिग्रस्त सडक बत्ती',
+    builtIn: true,
+    order: 201,
+  );
+  static const powerOutage = IssueCategory(
+    key: 'power_outage',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.lightbulb,
+    enLabel: 'Power outage',
+    neLabel: 'विद्युत अवरोध',
+    builtIn: true,
+    order: 202,
+  );
+  static const illegalWiring = IssueCategory(
+    key: 'illegal_wiring',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Illegal wiring',
+    neLabel: 'अवैध तार जडान',
+    builtIn: true,
+    order: 203,
+  );
+  static const otherElectricity = IssueCategory(
+    key: 'other_electricity',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other electricity issue',
+    neLabel: 'अन्य विद्युत समस्या',
+    builtIn: true,
+    order: 204,
+  );
+
+  // ── Water ────────────────────────────────────────────────────────────────
+
   static const water = IssueCategory(
     key: 'water',
     desk: 'water',
     iconName: IssueCategoryIcons.water,
     builtIn: true,
-    order: 3,
+    order: 300,
   );
+  static const noWaterSupply = IssueCategory(
+    key: 'no_water_supply',
+    desk: 'water',
+    iconName: IssueCategoryIcons.water,
+    enLabel: 'No water supply',
+    neLabel: 'पानी आपूर्ति छैन',
+    builtIn: true,
+    order: 301,
+  );
+  static const pipeLeak = IssueCategory(
+    key: 'pipe_leak',
+    desk: 'water',
+    iconName: IssueCategoryIcons.plumbing,
+    enLabel: 'Pipe leak',
+    neLabel: 'पाइप चुहावट',
+    builtIn: true,
+    order: 302,
+  );
+  static const dirtyWater = IssueCategory(
+    key: 'dirty_water',
+    desk: 'water',
+    iconName: IssueCategoryIcons.water,
+    enLabel: 'Dirty water',
+    neLabel: 'फोहोर पानी',
+    builtIn: true,
+    order: 303,
+  );
+  static const lowWaterPressure = IssueCategory(
+    key: 'low_water_pressure',
+    desk: 'water',
+    iconName: IssueCategoryIcons.water,
+    enLabel: 'Low water pressure',
+    neLabel: 'कम पानीको दबाब',
+    builtIn: true,
+    order: 304,
+  );
+  static const otherWater = IssueCategory(
+    key: 'other_water',
+    desk: 'water',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other water issue',
+    neLabel: 'अन्य पानी समस्या',
+    builtIn: true,
+    order: 305,
+  );
+
+  // ── Drainage ─────────────────────────────────────────────────────────────
+
   static const sewer = IssueCategory(
     key: 'sewer',
     desk: 'drainage',
     iconName: IssueCategoryIcons.plumbing,
     builtIn: true,
-    order: 4,
+    order: 400,
   );
+  static const blockedDrain = IssueCategory(
+    key: 'blocked_drain',
+    desk: 'drainage',
+    iconName: IssueCategoryIcons.plumbing,
+    enLabel: 'Blocked drain',
+    neLabel: 'ढल बन्द',
+    builtIn: true,
+    order: 401,
+  );
+  static const overflowingManhole = IssueCategory(
+    key: 'overflowing_manhole',
+    desk: 'drainage',
+    iconName: IssueCategoryIcons.plumbing,
+    enLabel: 'Overflowing manhole',
+    neLabel: 'म्यानहोल उप्किएको',
+    builtIn: true,
+    order: 402,
+  );
+  static const openDrain = IssueCategory(
+    key: 'open_drain',
+    desk: 'drainage',
+    iconName: IssueCategoryIcons.plumbing,
+    enLabel: 'Open drain',
+    neLabel: 'खुला ढल',
+    builtIn: true,
+    order: 403,
+  );
+  static const floodedStreet = IssueCategory(
+    key: 'flooded_street',
+    desk: 'drainage',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Flooded street',
+    neLabel: 'सडकमा पानी जमा',
+    builtIn: true,
+    order: 404,
+  );
+  static const otherDrainage = IssueCategory(
+    key: 'other_drainage',
+    desk: 'drainage',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other drainage issue',
+    neLabel: 'अन्य ढल समस्या',
+    builtIn: true,
+    order: 405,
+  );
+
+  // ── Parks ────────────────────────────────────────────────────────────────
+
   static const tree = IssueCategory(
     key: 'tree',
     desk: 'parks',
     iconName: IssueCategoryIcons.park,
     builtIn: true,
-    order: 5,
+    order: 500,
   );
+  static const fallenTree = IssueCategory(
+    key: 'fallen_tree',
+    desk: 'parks',
+    iconName: IssueCategoryIcons.park,
+    enLabel: 'Fallen tree',
+    neLabel: 'ढलेको रुख',
+    builtIn: true,
+    order: 501,
+  );
+  static const overgrownGreenery = IssueCategory(
+    key: 'overgrown_greenery',
+    desk: 'parks',
+    iconName: IssueCategoryIcons.park,
+    enLabel: 'Overgrown greenery',
+    neLabel: 'बढी बढेको हरियाली',
+    builtIn: true,
+    order: 502,
+  );
+  static const damagedPlayground = IssueCategory(
+    key: 'damaged_playground',
+    desk: 'parks',
+    iconName: IssueCategoryIcons.park,
+    enLabel: 'Damaged playground',
+    neLabel: 'क्षतिग्रस्त खेल मैदान',
+    builtIn: true,
+    order: 503,
+  );
+  static const parkLightBroken = IssueCategory(
+    key: 'park_light_broken',
+    desk: 'parks',
+    iconName: IssueCategoryIcons.noStreetlight,
+    enLabel: 'Park light broken',
+    neLabel: 'पार्कको बत्ती बिग्रेको',
+    builtIn: true,
+    order: 504,
+  );
+  static const otherParks = IssueCategory(
+    key: 'other_parks',
+    desk: 'parks',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Other park issue',
+    neLabel: 'अन्य पार्क समस्या',
+    builtIn: true,
+    order: 505,
+  );
+
+  // ── General ──────────────────────────────────────────────────────────────
+
   static const builtInOther = IssueCategory(
     key: 'other',
     desk: 'general',
     iconName: IssueCategoryIcons.reportProblem,
     builtIn: true,
-    order: 6,
+    order: 600,
+  );
+  static const noise = IssueCategory(
+    key: 'noise',
+    desk: 'general',
+    iconName: IssueCategoryIcons.volume,
+    enLabel: 'Noise pollution',
+    neLabel: 'आवाज प्रदूषण',
+    builtIn: true,
+    order: 601,
+  );
+  static const strayAnimals = IssueCategory(
+    key: 'stray_animals',
+    desk: 'general',
+    iconName: IssueCategoryIcons.pets,
+    enLabel: 'Stray animals',
+    neLabel: 'सडकमा घुम्ने जनावर',
+    builtIn: true,
+    order: 602,
+  );
+  static const illegalConstruction = IssueCategory(
+    key: 'illegal_construction',
+    desk: 'general',
+    iconName: IssueCategoryIcons.construction,
+    enLabel: 'Illegal construction',
+    neLabel: 'अवैध निर्माण',
+    builtIn: true,
+    order: 603,
+  );
+  static const burningWaste = IssueCategory(
+    key: 'burning_waste',
+    desk: 'general',
+    iconName: IssueCategoryIcons.waste,
+    enLabel: 'Burning waste',
+    neLabel: 'फोहोर जलाइएको',
+    builtIn: true,
+    order: 604,
   );
 
+  /// Every subcategory shipped with the app, grouped by parent desk.
   static const builtIns = <IssueCategory>[
     pothole,
+    footpathEncroachment,
+    zebraCrossing,
+    trafficLight,
+    damagedRoad,
+    roadSignMissing,
+    otherRoad,
     waste,
+    missedCollection,
+    overflowingBin,
+    publicToilet,
+    streetNotSwept,
+    deadAnimal,
+    otherSanitation,
     streetlight,
+    streetlightDamaged,
+    powerOutage,
+    illegalWiring,
+    otherElectricity,
     water,
+    noWaterSupply,
+    pipeLeak,
+    dirtyWater,
+    lowWaterPressure,
+    otherWater,
     sewer,
+    blockedDrain,
+    overflowingManhole,
+    openDrain,
+    floodedStreet,
+    otherDrainage,
     tree,
+    fallenTree,
+    overgrownGreenery,
+    damagedPlayground,
+    parkLightBroken,
+    otherParks,
     builtInOther,
+    noise,
+    strayAnimals,
+    illegalConstruction,
+    burningWaste,
   ];
 
   @override

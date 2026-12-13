@@ -26,9 +26,23 @@ const STATUS_CANCELLED = "cancelled";
 const RESTORE_WINDOW_DAYS = 10;
 const RESTORE_WINDOW_MS = RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-// Mirrors ReportCategory in lib/model/civic_report.dart. The desk is chosen
-// here, so a modified app cannot route a report to a different ward desk.
-const CATEGORY_DESKS = new Map([
+// Categories have two levels: a ward desk (the parent group) and a subcategory
+// under it. The desk is chosen here, so a modified app cannot route a report to
+// a different ward desk. Only the parent is validated against a fixed list;
+// the subcategory is a super-admin-managed key, checked for shape only.
+const DESKS = new Set([
+  "roads",
+  "sanitation",
+  "electricity",
+  "water",
+  "drainage",
+  "parks",
+  "general",
+]);
+
+// App versions before the two-level catalogue sent one of the seven original
+// category keys. Their reports still edit and keep the same desk.
+const LEGACY_CATEGORY_DESKS = new Map([
   ["pothole", "roads"],
   ["waste", "sanitation"],
   ["streetlight", "electricity"],
@@ -37,6 +51,9 @@ const CATEGORY_DESKS = new Map([
   ["tree", "parks"],
   ["other", "general"],
 ]);
+
+// Same shape the app writes for a subcategory key.
+const SUBCATEGORY_KEY = /^[a-z0-9_]{1,40}$/;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -297,9 +314,18 @@ export function createReportEditHandlers({
       return json({ error: "A valid report id is required." }, 400);
     }
 
-    const category = String(body.category || "").trim();
-    const desk = CATEGORY_DESKS.get(category);
+    const rawCategory = String(body.category || "").trim();
+    const rawSubcategory = String(body.subcategory || "").trim();
+    // A current client sends the parent desk plus the subcategory. An older
+    // one sends the single original key as `category`.
+    const desk = DESKS.has(rawCategory)
+      ? rawCategory
+      : LEGACY_CATEGORY_DESKS.get(rawCategory) || "";
+    const subcategory = DESKS.has(rawCategory) ? rawSubcategory : rawCategory;
     if (!desk) return json({ error: "Choose a valid category." }, 400);
+    if (subcategory && !SUBCATEGORY_KEY.test(subcategory)) {
+      return json({ error: "Choose a valid category." }, 400);
+    }
 
     const description =
       typeof body.description === "string" ? body.description.trim() : "";
@@ -338,7 +364,8 @@ export function createReportEditHandlers({
     const thumbnails = photos.map((photo) => photo.thumbnailUrl);
     const revision = Number(loaded.data.revision || 0) + 1;
     const fields = {
-      category: { stringValue: category },
+      category: { stringValue: desk },
+      ...(subcategory ? { subcategory: { stringValue: subcategory } } : {}),
       desk: { stringValue: desk },
       description: { stringValue: description },
       photoUrl: urls.length ? { stringValue: urls[0] } : { nullValue: null },

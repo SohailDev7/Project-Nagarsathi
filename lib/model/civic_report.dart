@@ -645,7 +645,10 @@ class SubmittedReport {
 
   Map<String, Object?> toJson() => {
     'id': id,
-    'category': category.key,
+    // Two-level catalogue: the report stores its parent group in `category`
+    // and the picked subcategory in `subcategory`.
+    'category': category.desk,
+    'subcategory': category.key,
     'description': description,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'photoUrl': photoUrl,
@@ -684,7 +687,14 @@ class SubmittedReport {
 
   static SubmittedReport? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
-    final category = IssueCategory.fromStoredKey(raw['category']);
+    // Newer reports name their subcategory in its own field. Older ones kept
+    // the subcategory (or the pre-split category) in `category`.
+    final storedSubcategory = raw['subcategory'];
+    final category = IssueCategory.fromStoredKey(
+      storedSubcategory is String && storedSubcategory.trim().isNotEmpty
+          ? storedSubcategory
+          : raw['category'],
+    );
     final id = raw['id'];
     if (id is! String || id.isEmpty) return null;
     final createdAt = DateTime.tryParse('${raw['createdAt']}');

@@ -92,6 +92,11 @@ abstract class AppStrings {
   String get categorySaved;
   String get categorySaveFailed;
   String get categoryNoItems;
+  String get categorySubcategories;
+  String get categoryAddSubcategory;
+  String get categoryRenameSubcategory;
+  String get categoryNoSubcategories;
+  String get categoryGroupOff;
 
   // ── Auth ──────────────────────────────────────────────────────────────────
   String get signIn;
@@ -2515,13 +2520,13 @@ class EnglishStrings extends AppStrings {
   String get categoryManagement => 'Issue categories';
   @override
   String get categoryManagementDesc =>
-      'Add, rename or deactivate the categories citizens can report under.';
+      'Add, rename or deactivate the subcategories under each ward desk.';
   @override
   String get categoryManagementTitle => 'Issue categories';
   @override
   String get categoryManagementSubtitle =>
-      'Changes are saved to the shared catalogue and reach open citizen apps '
-      'immediately. Each category routes to a ward desk.';
+      'Categories have two levels: a ward desk and the subcategories under it. '
+      'Changes reach open citizen apps immediately.';
   @override
   String get categoryAdd => 'Add category';
   @override
@@ -2542,9 +2547,9 @@ class EnglishStrings extends AppStrings {
   String get categoryReset => 'Restore built-in categories';
   @override
   String get categoryResetConfirm =>
-      'The seven built-in categories become active again and any added '
-      'categories are removed from the catalogue. Reports already filed keep '
-      'their category.';
+      'The built-in subcategories become active again and any added '
+      'subcategories are removed from the catalogue. Reports already filed '
+      'keep their category.';
   @override
   String get categorySaved => 'Category catalogue saved.';
   @override
@@ -2552,6 +2557,17 @@ class EnglishStrings extends AppStrings {
       'Could not save the catalogue. Check your connection and try again.';
   @override
   String get categoryNoItems => 'No categories yet. Add the first one.';
+  @override
+  String get categorySubcategories => 'Subcategories';
+  @override
+  String get categoryAddSubcategory => 'Add subcategory';
+  @override
+  String get categoryRenameSubcategory => 'Rename subcategory';
+  @override
+  String get categoryNoSubcategories =>
+      'No subcategories under this group yet.';
+  @override
+  String get categoryGroupOff => 'Group off';
 }
 
 /// Nepali (देवनागरी) implementation of [AppStrings].
@@ -2941,7 +2957,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get yourReports => 'तपाईंका रिपोर्ट';
   @override
-  String get yourReportsEmpty => 'तपाईंले अहिलेसम्म कुनै रिपोर्ट दर्ता गर्नुभएको छैन।';
+  String get yourReportsEmpty =>
+      'तपाईंले अहिलेसम्म कुनै रिपोर्ट दर्ता गर्नुभएको छैन।';
   @override
   String get yourReportsEmptyAction => 'पहिलो रिपोर्ट दर्ता गर्नुहोस्';
   @override
@@ -4232,14 +4249,14 @@ class NepaliStrings extends AppStrings {
   String get categoryManagement => 'समस्या श्रेणीहरू';
   @override
   String get categoryManagementDesc =>
-      'नागरिकले रिपोर्ट गर्न सक्ने श्रेणी थप्नुहोस्, नाम बदल्नुहोस् वा '
+      'प्रत्येक वडा डेस्कमुनिका उपश्रेणी थप्नुहोस्, नाम बदल्नुहोस् वा '
       'निष्क्रिय गर्नुहोस्।';
   @override
   String get categoryManagementTitle => 'समस्या श्रेणीहरू';
   @override
   String get categoryManagementSubtitle =>
-      'परिवर्तन साझा सूचीमा सुरक्षित हुन्छ र खुला नागरिक एपहरूमा तुरुन्तै '
-      'पुग्छ। प्रत्येक श्रेणी एक वडा डेस्कमा पठाइन्छ।';
+      'श्रेणीका दुई तह छन्: वडा डेस्क र त्यसअन्तर्गतका उपश्रेणी। परिवर्तन खुला '
+      'नागरिक एपहरूमा तुरुन्तै पुग्छ।';
   @override
   String get categoryAdd => 'श्रेणी थप्नुहोस्';
   @override
@@ -4260,7 +4277,7 @@ class NepaliStrings extends AppStrings {
   String get categoryReset => 'पूर्वनिर्धारित श्रेणी पुनर्स्थापना';
   @override
   String get categoryResetConfirm =>
-      'सात पूर्वनिर्धारित श्रेणी फेरि सक्रिय हुनेछन् र थपिएका श्रेणी सूचीबाट '
+      'पूर्वनिर्धारित उपश्रेणी फेरि सक्रिय हुनेछन् र थपिएका उपश्रेणी सूचीबाट '
       'हट्नेछन्। पहिले पेश भएका रिपोर्टको श्रेणी यथावत् रहन्छ।';
   @override
   String get categorySaved => 'श्रेणी सूची सुरक्षित भयो।';
@@ -4269,4 +4286,14 @@ class NepaliStrings extends AppStrings {
       'सूची सुरक्षित गर्न सकिएन। जडान जाँच गरी फेरि प्रयास गर्नुहोस्।';
   @override
   String get categoryNoItems => 'अझै कुनै श्रेणी छैन। पहिलो थप्नुहोस्।';
+  @override
+  String get categorySubcategories => 'उपश्रेणी';
+  @override
+  String get categoryAddSubcategory => 'उपश्रेणी थप्नुहोस्';
+  @override
+  String get categoryRenameSubcategory => 'उपश्रेणीको नाम बदल्नुहोस्';
+  @override
+  String get categoryNoSubcategories => 'यो समूहमा अझै कुनै उपश्रेणी छैन।';
+  @override
+  String get categoryGroupOff => 'समूह बन्द';
 }

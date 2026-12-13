@@ -17,24 +17,30 @@ abstract final class AppColors {
   static const primaryDeep = Color(0xFF2E7D0B);
   static const primaryLight = Color(0xFF89E219);
 
+  /// Deep green used for filled buttons in dark mode, so they do not glow with
+  /// the daylight lime against a black page.
+  static const primaryNight = Color(0xFF357F1A);
+
   static const forest = Color(0xFF163B2B);
   static const forestSoft = Color(0xFF24523C);
 
-  static const background = Color(0xFFF5F1ED);
-  static const surface = Color(0xFFFBF8F5);
-  static const surfaceSoft = Color(0xFFEFE9E1);
+  // Cream paper: warm oat backdrop with near-white cards so long sessions do
+  // not glare. Dark mode keeps its own tokens in [NsColors.dark].
+  static const background = Color(0xFFF3E6D0);
+  static const surface = Color(0xFFFFF9EE);
+  static const surfaceSoft = Color(0xFFE3D6C3);
 
-  static const border = Color(0xFFD4CCC3);
-  static const borderStrong = Color(0xFFC5BBB1);
+  static const border = Color(0xFFDAC7A8);
+  static const borderStrong = Color(0xFFCBB590);
   static const ink = Color(0xFF1E1A17);
-  static const muted = Color(0xFF6B6360);
+  static const muted = Color(0xFF675D50);
 
   static const error = Color(0xFFE04B43);
   static const errorDark = Color(0xFF8C1D18);
 
   static const sun = Color(0xFFFFC800);
   static const sky = Color(0xFF1CB0F6);
-  static const mint = Color(0xFFF0E8E0);
+  static const mint = Color(0xFFD9E8AE);
   static const blush = Color(0xFFFF8F70);
   static const shadow = Color(0xFF000000);
 }
@@ -123,23 +129,23 @@ class NsColors extends ThemeExtension<NsColors> {
   final Color progressOrange;
 
   static const light = NsColors(
-    background: Color(0xFFF5F1ED),
-    staffBackground: Color(0xFFF2EDE7),
-    surface: Color(0xFFFBF8F5),
-    surfaceSoft: Color(0xFFEFE9E1),
-    border: Color(0xFFD4CCC3),
-    hairline: Color(0xFFDCD4CC),
-    inputBorder: Color(0xFFBFB5A8),
-    controlBorder: Color(0xFFC5BBB1),
+    background: Color(0xFFF3E6D0),
+    staffBackground: Color(0xFFF1E3CC),
+    surface: Color(0xFFFFF9EE),
+    surfaceSoft: Color(0xFFE3D6C3),
+    border: Color(0xFFDAC7A8),
+    hairline: Color(0xFFE4D4B8),
+    inputBorder: Color(0xFFC2AC8B),
+    controlBorder: Color(0xFFCEB999),
     ink: Color(0xFF1E1A17),
     heading: Color(0xFF2B241C),
-    muted: Color(0xFF6B6360),
+    muted: Color(0xFF675D50),
     shadow: Color(0xFF000000),
-    accentText: Color(0xFF3D8B1F),
+    accentText: Color(0xFF2B6900),
     accentBright: Color(0xFF89E219),
-    primaryStrong: Color(0xFF2D7A00),
+    primaryStrong: Color(0xFF2A7200),
     errorBorder: Color(0xFFC0392B),
-    mint: Color(0xFFE9F7D2),
+    mint: Color(0xFFD9E8AE),
     progressOrange: Color(0xFFE8730C),
   );
 
@@ -252,8 +258,8 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
 
   final scheme = isDark
       ? ColorScheme.dark(
-          primary: AppColors.primary,
-          onPrimary: AppColors.forest,
+          primary: AppColors.primaryNight,
+          onPrimary: Colors.white,
           primaryContainer: tokens.mint,
           onPrimaryContainer: tokens.accentBright,
           secondary: const Color(0xFFD9B45A),
@@ -426,9 +432,9 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       border: fieldBorder,
       enabledBorder: fieldBorder,
       disabledBorder: fieldBorder,
-      focusedBorder: OutlineInputBorder(
+              focusedBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide: const BorderSide(color: AppColors.primary, width: 2.4),
+        borderSide: BorderSide(color: scheme.primary, width: 2.4),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
@@ -461,15 +467,38 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       side: BorderSide(color: tokens.border, width: 2),
       fillColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
-            ? AppColors.primary
+            ? scheme.primary
             : tokens.surface,
       ),
       checkColor: WidgetStatePropertyAll(scheme.onPrimary),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
     ),
+    chipTheme: ChipThemeData(
+      backgroundColor: tokens.surfaceSoft,
+      selectedColor: tokens.mint,
+      disabledColor: tokens.surfaceSoft,
+      labelStyle: TextStyle(
+        fontFamily: 'Nunito',
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: tokens.ink,
+      ),
+      secondaryLabelStyle: TextStyle(
+        fontFamily: 'Nunito',
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: tokens.accentText,
+      ),
+      side: BorderSide(color: tokens.hairline),
+      shape: const StadiumBorder(),
+      showCheckmark: false,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      elevation: 0,
+      pressElevation: 0,
+    ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: AppColors.primary,
+      color: scheme.primary,
       linearTrackColor: tokens.border,
       circularTrackColor: tokens.border,
     ),

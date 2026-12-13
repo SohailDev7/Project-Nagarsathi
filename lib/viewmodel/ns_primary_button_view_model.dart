@@ -12,7 +12,9 @@ class NsPrimaryButtonViewModel extends ChangeNotifier {
 
   bool isLoading;
   VoidCallback? onPressed;
-  Color color;
+
+  /// Null means "use the theme primary colour", which differs in dark mode.
+  Color? color;
   List<Color>? gradientColors;
   Color? foregroundColor;
 
@@ -23,13 +25,15 @@ class NsPrimaryButtonViewModel extends ChangeNotifier {
   bool get canTap => !isLoading && onPressed != null;
 
   /// Defaults to a subtle top-left highlight over the accent colour.
-  List<Color> get colors =>
-      gradientColors ?? [Color.lerp(color, Colors.white, 0.08)!, color];
+  List<Color> get colors {
+    final base = color ?? Colors.transparent;
+    return gradientColors ?? [Color.lerp(base, Colors.white, 0.08)!, base];
+  }
 
   void update({
     required bool isLoading,
     required VoidCallback? onPressed,
-    required Color color,
+    required Color? color,
     required List<Color>? gradientColors,
     required Color? foregroundColor,
   }) {

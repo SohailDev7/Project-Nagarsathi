@@ -286,6 +286,8 @@ class _FeedViewState extends State<_FeedView> {
       builder: (sheetContext) => CategoryFilterSheet(
         categories: categories,
         selectedKey: vm.categoryKey,
+        selectedDesk: vm.deskKey,
+        onSelectedDesk: vm.setDesk,
         onSelected: (key) {
           vm.setCategory(key);
           Navigator.of(sheetContext).pop();
@@ -420,6 +422,7 @@ class _FeedViewState extends State<_FeedView> {
     var count = 0;
     if (vm.filter != FeedFilter.all) count++;
     if (vm.myWardOnly) count++;
+    if (vm.deskKey != null) count++;
     if (vm.categoryKey != null) count++;
     if (vm.nearMe) count++;
     if (vm.query.trim().isNotEmpty) count++;
@@ -509,6 +512,7 @@ class _FeedViewState extends State<_FeedView> {
                                 wardNumber: profile?.homeWard,
                                 nearMe: vm.nearMe,
                                 category: category,
+                                desk: vm.deskKey,
                                 hasActiveFilters: hasFilters,
                                 onSelect: (next) {
                                   HapticFeedback.selectionClick();
@@ -707,9 +711,7 @@ class _FeedHeader extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           _HeaderButton(
-            icon: searchOpen
-                ? Icons.search_off_rounded
-                : Icons.search_rounded,
+            icon: searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
             tooltip: searchOpen
                 ? strings.feedSearchClear
                 : strings.feedSearchHint,
