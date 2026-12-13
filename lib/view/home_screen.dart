@@ -37,6 +37,7 @@ import 'citizen_profile_screen.dart';
 import 'feed_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
+import 'my_reports_screen.dart';
 import 'notifications_screen.dart';
 import 'report_issue_screen.dart';
 import 'report_timeline_screen.dart';
@@ -332,6 +333,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   void _openFeed() => _selectTab(1);
 
+  /// Opens the citizen's full report history from the home top bar.
+  void _openMyReports() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const MyReportsScreen()),
+    );
+  }
+
   /// Opens the status timeline of the signed-in citizen's own report.
   void _openReportTimeline(SubmittedReport report) {
     final rawTitle = report.description.trim();
@@ -624,6 +633,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        _ReportsButton(onTap: _openMyReports),
+        const SizedBox(width: 10),
         _BellButton(onTap: _openNotifications),
         const SizedBox(width: 10),
         _AvatarButton(
@@ -694,6 +705,46 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Square icon button in the home top bar that opens My Reports.
+class _ReportsButton extends StatelessWidget {
+  const _ReportsButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Semantics(
+      button: true,
+      label: context.l10n.myReports,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const Key('home-my-reports'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: tokens.hairline, width: 0.8),
+            ),
+            child: Icon(
+              Icons.description_outlined,
+              size: 19,
+              color: tokens.heading,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
