@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
+import 'category_service.dart';
 
 /// Reads a Firebase ID token. Overridable so tests do not need Firebase.
 typedef IdTokenReader = Future<String?> Function();
@@ -95,6 +96,8 @@ class IssueClassifierService {
                   {
                     'key': category.key,
                     'label': category.labelFor(language: language),
+                    'parent': category.desk,
+                    'parentLabel': issueCategoryDeskLabel(category.desk),
                   },
               ],
             }),

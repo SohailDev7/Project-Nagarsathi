@@ -6,6 +6,7 @@ import '../model/civic_report.dart';
 import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
 import 'ns_user_avatar.dart';
+import 'ns_video_tile.dart';
 import 'feed_shared.dart';
 
 /// A full-bleed story card: the photo fills the card and the report is written
@@ -98,13 +99,14 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
                 // A double tap only means "like" over a photo. Without one the
                 // card keeps an instant single tap, so the report page opens
                 // without the double-tap delay.
-                onDoubleTap: report.photoUrls.isEmpty
+                onDoubleTap: report.photoUrls.isEmpty && !report.hasVideo
                     ? null
                     : _handleDoubleTap,
-                child: report.photoUrls.isEmpty
+                child: report.photoUrls.isEmpty && !report.hasVideo
                     ? _CategoryBackdrop(report: report)
                     : _StoryMedia(
                         photoUrls: report.photoUrls,
+                        videoUrl: report.hasVideo ? report.videoUrl : null,
                         fallbackIcon: report.category.icon,
                       ),
               ),
@@ -317,9 +319,17 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
 
 /// Photos that fill the card, one page each, with a page counter on top.
 class _StoryMedia extends StatefulWidget {
-  const _StoryMedia({required this.photoUrls, required this.fallbackIcon});
+  const _StoryMedia({
+    required this.photoUrls,
+    this.videoUrl,
+    required this.fallbackIcon,
+  });
 
   final List<String> photoUrls;
+
+  /// The report's clip, shown as the last page when one was uploaded.
+  final String? videoUrl;
+
   final IconData fallbackIcon;
 
   @override
@@ -333,28 +343,38 @@ class _StoryMediaState extends State<_StoryMedia> {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
 
+    final total = widget.photoUrls.length + (widget.videoUrl == null ? 0 : 1);
+
     return Stack(
       fit: StackFit.expand,
       children: [
         PageView.builder(
-          itemCount: widget.photoUrls.length,
+          itemCount: total,
           onPageChanged: (index) => setState(() => _index = index),
-          itemBuilder: (_, index) => Image.network(
-            widget.photoUrls[index],
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => ColoredBox(
-              color: tokens.surfaceSoft,
-              child: Center(
-                child: Icon(
-                  widget.fallbackIcon,
-                  size: 40,
-                  color: tokens.muted,
+          itemBuilder: (_, index) {
+            if (index >= widget.photoUrls.length) {
+              return NsVideoTile(
+                key: const ValueKey('feed-video-page'),
+                url: widget.videoUrl!,
+              );
+            }
+            return Image.network(
+              widget.photoUrls[index],
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: tokens.surfaceSoft,
+                child: Center(
+                  child: Icon(
+                    widget.fallbackIcon,
+                    size: 40,
+                    color: tokens.muted,
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
-        if (widget.photoUrls.length > 1)
+        if (total > 1)
           Positioned(
             top: 14,
             left: 0,
@@ -371,7 +391,7 @@ class _StoryMediaState extends State<_StoryMedia> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '${_index + 1}/${widget.photoUrls.length}',
+                    '${_index + 1}/$total',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

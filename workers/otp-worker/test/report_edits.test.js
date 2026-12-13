@@ -95,7 +95,9 @@ function request(path, body, { authorized = true } = {}) {
 
 const editBody = {
   reportId: "rep_1",
-  category: "pothole",
+  // Two-level catalogue: the parent desk plus the picked subcategory.
+  category: "roads",
+  subcategory: "pothole",
   description: "The pothole has grown and now blocks half of the lane.",
   photos: [{ url: PHOTO, thumbnailUrl: THUMB }],
 };
@@ -112,7 +114,8 @@ test("the author can revise a submitted report", async () => {
 
   assert.equal(f.commits.length, 1);
   const write = f.commits[0].writes[0];
-  assert.equal(write.update.fields.category.stringValue, "pothole");
+  assert.equal(write.update.fields.category.stringValue, "roads");
+  assert.equal(write.update.fields.subcategory.stringValue, "pothole");
   assert.equal(write.update.fields.desk.stringValue, "roads");
   assert.equal(
     write.update.fields.description.stringValue,

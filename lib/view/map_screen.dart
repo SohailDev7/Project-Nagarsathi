@@ -1390,7 +1390,9 @@ class _FilterBadge extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: AppColors.primaryDeep,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? AppColors.primaryNight
+              : AppColors.primaryDeep,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: Colors.white, width: 1.5),
         ),
@@ -2685,7 +2687,7 @@ class _FilterTile extends StatelessWidget {
                 Icon(
                   selected ? Icons.check_circle_rounded : Icons.circle_outlined,
                   size: 20,
-                  color: selected ? AppColors.primaryDeep : tokens.border,
+                  color: selected ? tokens.accentText : tokens.border,
                 ),
               ],
             ),

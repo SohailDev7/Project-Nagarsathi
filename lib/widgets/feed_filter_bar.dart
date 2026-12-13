@@ -4,6 +4,7 @@ import '../viewmodel/feed_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/issue_category.dart';
 import '../model/municipality.dart';
+import '../repo/category_service.dart';
 import '../constants/app_theme.dart';
 
 /// Area switch plus the narrowing chips. Sits straight on the page, the way
@@ -17,6 +18,7 @@ class FeedFilterBar extends StatelessWidget {
     required this.wardNumber,
     required this.nearMe,
     required this.category,
+    this.desk,
     required this.hasActiveFilters,
     required this.onSelect,
     required this.onToggleMyWard,
@@ -31,6 +33,9 @@ class FeedFilterBar extends StatelessWidget {
   final int? wardNumber;
   final bool nearMe;
   final IssueCategory? category;
+
+  /// Parent group filter, used when no subcategory is picked.
+  final String? desk;
   final bool hasActiveFilters;
   final ValueChanged<FeedFilter> onSelect;
   final VoidCallback onToggleMyWard;
@@ -87,10 +92,19 @@ class FeedFilterBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 FeedFilterChip(
-                  icon: category?.icon ?? Icons.grid_view_rounded,
+                  icon:
+                      category?.icon ??
+                      (desk != null
+                          ? issueCategoryDeskIcon(desk!)
+                          : Icons.grid_view_rounded),
                   label:
-                      category?.label(strings) ?? strings.feedCategoryFilter,
-                  active: category != null,
+                      category?.label(strings) ??
+                      (desk != null
+                          ? (strings.languageCode == 'ne'
+                                ? issueCategoryDeskLabelNepali(desk!)
+                                : issueCategoryDeskLabel(desk!))
+                          : strings.feedCategoryFilter),
+                  active: category != null || desk != null,
                   trailing: Icons.expand_more_rounded,
                   onTap: onOpenCategories,
                 ),
@@ -394,11 +408,7 @@ class FeedCollapsedFilterBar extends StatelessWidget {
                       color: tokens.muted,
                     ),
                   ),
-                Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: tokens.muted,
-                ),
+                Icon(Icons.expand_more_rounded, size: 20, color: tokens.muted),
               ],
             ),
           ),
@@ -478,23 +488,55 @@ class FeedSearchField extends StatelessWidget {
   }
 }
 
-/// Category picker sheet, opened from the category chip.
-class CategoryFilterSheet extends StatelessWidget {
+/// Two-level category filter: pick a parent group, then narrow it to a
+/// subcategory.
+class CategoryFilterSheet extends StatefulWidget {
   const CategoryFilterSheet({
     super.key,
     required this.categories,
     required this.selectedKey,
+    this.selectedDesk,
     required this.onSelected,
+    required this.onSelectedDesk,
   });
 
   final List<IssueCategory> categories;
   final String? selectedKey;
+  final String? selectedDesk;
   final ValueChanged<String?> onSelected;
+  final ValueChanged<String?> onSelectedDesk;
+
+  @override
+  State<CategoryFilterSheet> createState() => _CategoryFilterSheetState();
+}
+
+class _CategoryFilterSheetState extends State<CategoryFilterSheet> {
+  String? _desk;
+
+  @override
+  void initState() {
+    super.initState();
+    _desk = widget.selectedDesk;
+    if (_desk == null && widget.selectedKey != null) {
+      _desk = CategoryService.instance.resolve(widget.selectedKey).desk;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final desks = <String>[
+      for (final desk in issueCategoryDesks)
+        if (widget.categories.any((item) => item.desk == desk)) desk,
+    ];
+    if (_desk != null && !desks.contains(_desk)) _desk = null;
+    final subcategories = _desk == null
+        ? const <IssueCategory>[]
+        : [
+            for (final category in widget.categories)
+              if (category.desk == _desk) category,
+          ];
 
     return SafeArea(
       top: false,
@@ -525,18 +567,52 @@ class CategoryFilterSheet extends StatelessWidget {
                   FeedFilterChip(
                     icon: Icons.grid_view_rounded,
                     label: strings.feedAllCategories,
-                    active: selectedKey == null,
-                    onTap: () => onSelected(null),
+                    active: widget.selectedKey == null && _desk == null,
+                    onTap: () {
+                      widget.onSelectedDesk(null);
+                      widget.onSelected(null);
+                    },
                   ),
-                  for (final category in categories)
+                  for (final desk in desks)
                     FeedFilterChip(
-                      icon: category.icon,
-                      label: category.label(strings),
-                      active: category.key == selectedKey,
-                      onTap: () => onSelected(category.key),
+                      icon: issueCategoryDeskIcon(desk),
+                      label: strings.languageCode == 'ne'
+                          ? issueCategoryDeskLabelNepali(desk)
+                          : issueCategoryDeskLabel(desk),
+                      active: _desk == desk && widget.selectedKey == null,
+                      onTap: () {
+                        setState(() => _desk = desk);
+                        widget.onSelectedDesk(desk);
+                      },
                     ),
                 ],
               ),
+              if (subcategories.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  strings.categorySubcategories,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.1,
+                    color: tokens.muted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in subcategories)
+                      FeedFilterChip(
+                        icon: category.icon,
+                        label: category.label(strings),
+                        active: category.key == widget.selectedKey,
+                        onTap: () => widget.onSelected(category.key),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

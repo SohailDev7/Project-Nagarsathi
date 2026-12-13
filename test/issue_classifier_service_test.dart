@@ -31,10 +31,11 @@ void main() {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['mimeType'], 'image/jpeg');
       expect((body['image'] as String).isNotEmpty, isTrue);
-      expect((body['categories'] as List).first, {
-        'key': 'pothole',
-        'label': 'Pothole',
-      });
+      final firstCategory =
+          (body['categories'] as List).first as Map<String, dynamic>;
+      expect(firstCategory['key'], 'pothole');
+      expect(firstCategory['label'], 'Pothole');
+      expect(firstCategory['parent'], 'roads');
       return http.Response(
         jsonEncode({
           'category': 'pothole',

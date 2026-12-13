@@ -8,17 +8,19 @@ import '../repo/category_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
-import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_text_field.dart';
 
-/// Super-admin console: the issue-category catalogue.
+/// Super-admin console: the two-level issue-category catalogue.
 ///
-/// Adding, renaming and deactivating a category writes `config/categories`,
-/// which every citizen client listens to, so the change reaches open apps
-/// immediately. Report routing keeps using the category's ward desk.
+/// Categories are ward desks (Roads, Sanitation, …) and each one holds its
+/// subcategories. Adding, renaming and deactivating a subcategory writes
+/// `config/categories`, which every citizen client listens to, so the change
+/// reaches open apps immediately. Turning a group off hides all of its
+/// subcategories from citizens; report routing keeps using the parent desk.
 class CategoryManagementScreen extends StatelessWidget {
   const CategoryManagementScreen({super.key, this.service});
 
@@ -46,18 +48,21 @@ class _CategoryManagementView extends StatelessWidget {
   Future<void> _add(
     BuildContext context,
     CategoryManagementViewModel vm,
+    String desk,
   ) async {
     final strings = context.l10n;
     final enController = TextEditingController();
     final neController = TextEditingController();
-    var desk = issueCategoryDesks.first;
     var iconName = IssueCategoryIcons.reportProblem;
 
     final created = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(strings.categoryAdd),
+          title: Text(
+            '${strings.categoryAddSubcategory} · '
+            '${strings.languageCode == 'ne' ? issueCategoryDeskLabelNepali(desk) : issueCategoryDeskLabel(desk)}',
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -76,21 +81,6 @@ class _CategoryManagementView extends StatelessWidget {
                   icon: Icons.translate_rounded,
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: desk,
-                  decoration: InputDecoration(labelText: strings.categoryDesk),
-                  items: [
-                    for (final item in issueCategoryDesks)
-                      DropdownMenuItem(
-                        value: item,
-                        child: Text(issueCategoryDeskLabel(item)),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setDialogState(() => desk = value);
-                  },
-                ),
-                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: iconName,
                   decoration: InputDecoration(labelText: strings.categoryIcon),
@@ -153,7 +143,7 @@ class _CategoryManagementView extends StatelessWidget {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(strings.categoryRename),
+        title: Text(strings.categoryRenameSubcategory),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -233,44 +223,16 @@ class _CategoryManagementView extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
-              Row(
-                children: [
-                  const NsBackButton(),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      strings.categoryManagementTitle,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.heading,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ),
-                  NsChip(
-                    label: '${vm.activeCount}/${categories.length}',
-                    compact: true,
-                    tone: NsChipTone.green,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                strings.categoryManagementSubtitle,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
+              const Row(children: [NsBackButton()]),
+              const SizedBox(height: 10),
+              NsIosLargeTitle(
+                title: strings.categoryManagementTitle,
+                subtitle: strings.categoryManagementSubtitle,
+                trailing: NsChip(
+                  label: '${vm.activeCount}/${categories.length}',
+                  compact: true,
+                  tone: NsChipTone.green,
                 ),
-              ),
-              const SizedBox(height: 16),
-              NsPrimaryButton(
-                label: strings.categoryAdd,
-                icon: Icons.add_rounded,
-                isLoading: vm.busy,
-                onPressed: vm.busy ? null : () => _add(context, vm),
               ),
               if (vm.message != null) ...[
                 const SizedBox(height: 12),
@@ -300,25 +262,21 @@ class _CategoryManagementView extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 16),
-              if (categories.isEmpty)
-                Text(
-                  strings.categoryNoItems,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
-                  ),
-                ),
-              for (final category in categories) ...[
-                _CategoryTile(
-                  category: category,
+              for (final desk in issueCategoryDesks) ...[
+                _DeskGroup(
+                  desk: desk,
+                  categories: vm.forDesk(desk),
                   busy: vm.busy,
-                  onRename: () => _rename(context, vm, category),
-                  onActiveChanged: (active) => vm.setActive(category, active),
+                  onAdd: () => _add(context, vm, desk),
+                  onRename: (category) => _rename(context, vm, category),
+                  onCategoryActiveChanged: (category, active) =>
+                      vm.setActive(category, active),
+                  onGroupActiveChanged: (active) =>
+                      vm.setParentActive(desk, active),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 14),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 4),
               NsOutlineButton(
                 label: strings.categoryReset,
                 icon: Icons.restore_rounded,
@@ -327,6 +285,140 @@ class _CategoryManagementView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One parent group: its desk, a switch for the whole group, its subcategory
+/// rows and an add button.
+class _DeskGroup extends StatelessWidget {
+  const _DeskGroup({
+    required this.desk,
+    required this.categories,
+    required this.busy,
+    required this.onAdd,
+    required this.onRename,
+    required this.onCategoryActiveChanged,
+    required this.onGroupActiveChanged,
+  });
+
+  final String desk;
+  final List<IssueCategory> categories;
+  final bool busy;
+  final VoidCallback onAdd;
+  final ValueChanged<IssueCategory> onRename;
+  final void Function(IssueCategory category, bool active)
+  onCategoryActiveChanged;
+  final ValueChanged<bool> onGroupActiveChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = context.l10n;
+    final tokens = NsColors.of(context);
+    final activeCount = categories.where((item) => item.active).length;
+    final groupActive = activeCount > 0;
+
+    return NsCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      radius: 20,
+      depth: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: groupActive ? tokens.mint : tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  issueCategoryDeskIcon(desk),
+                  size: 19,
+                  color: groupActive ? tokens.accentText : tokens.muted,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.languageCode == 'ne'
+                          ? issueCategoryDeskLabelNepali(desk)
+                          : issueCategoryDeskLabel(desk),
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: groupActive ? tokens.heading : tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$activeCount/${categories.length} '
+                      '${strings.categorySubcategories.toLowerCase()}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: groupActive,
+                onChanged: busy ? null : onGroupActiveChanged,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (categories.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                strings.categoryNoSubcategories,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.muted,
+                ),
+              ),
+            )
+          else
+            for (final category in categories)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _CategoryTile(
+                  category: category,
+                  busy: busy,
+                  onRename: () => onRename(category),
+                  onActiveChanged: (active) =>
+                      onCategoryActiveChanged(category, active),
+                ),
+              ),
+          const SizedBox(height: 2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy ? null : onAdd,
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: Text(
+                strings.categoryAddSubcategory,
+                style: const TextStyle(fontSize: 12.5),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -351,26 +443,26 @@ class _CategoryTile extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return NsCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      radius: 18,
-      depth: 3,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      radius: 16,
+      depth: 1,
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 34,
+            height: 34,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: category.active ? tokens.mint : tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
               category.icon,
-              size: 19,
+              size: 17,
               color: category.active ? tokens.accentText : tokens.muted,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -389,7 +481,7 @@ class _CategoryTile extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      '${issueCategoryDeskLabel(category.desk)} · ${category.key}',
+                      category.key,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -411,12 +503,8 @@ class _CategoryTile extends StatelessWidget {
           ),
           IconButton(
             onPressed: busy ? null : onRename,
-            tooltip: strings.categoryRename,
-            icon: Icon(
-              Icons.edit_outlined,
-              size: 18,
-              color: tokens.muted,
-            ),
+            tooltip: strings.categoryRenameSubcategory,
+            icon: Icon(Icons.edit_outlined, size: 18, color: tokens.muted),
           ),
           Switch(
             value: category.active,

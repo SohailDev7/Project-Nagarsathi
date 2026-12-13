@@ -24,6 +24,9 @@ class CategoryManagementViewModel extends ChangeNotifier {
   List<IssueCategory> get categories => _service.catalog.value;
   int get activeCount => categories.where((category) => category.active).length;
 
+  /// The subcategories under one parent group, in catalogue order.
+  List<IssueCategory> forDesk(String desk) => _service.forDesk(desk);
+
   void start({
     required String savedMessage,
     required String saveFailedMessage,
@@ -94,6 +97,11 @@ class CategoryManagementViewModel extends ChangeNotifier {
 
   Future<void> setActive(IssueCategory category, bool active) {
     return run(() => _service.setActive(category, active));
+  }
+
+  /// Turns a whole parent group on or off.
+  Future<void> setParentActive(String desk, bool active) {
+    return run(() => _service.setParentActive(desk, active));
   }
 
   Future<void> resetToBuiltIns() {
