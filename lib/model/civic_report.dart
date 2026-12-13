@@ -214,9 +214,10 @@ class ReportDraft {
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
+  /// Order: 0 location, 1 details, 2 category, 3 review.
   int get resumeStep {
-    if (category == null) return 0;
     if (!hasPhoto || !hasDescription) return 1;
+    if (category == null) return 2;
     return 3;
   }
 
