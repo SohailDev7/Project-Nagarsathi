@@ -83,7 +83,10 @@ void main() {
       expect(theme.brightness, Brightness.dark);
       expect(NsColors.of(context).background, const Color(0xFF000000));
       expect(NsColors.of(context).surface, const Color(0xFF1C1C1E));
-      expect(theme.colorScheme.onPrimary, const Color(0xFF163B2B));
+      // Dark mode uses its own deep green button with light ink, so a filled
+      // button does not look the same as in light mode.
+      expect(theme.colorScheme.primary, AppColors.primaryNight);
+      expect(theme.colorScheme.onPrimary, Colors.white);
     });
 
     testWidgets('changing the controller switches the theme immediately', (

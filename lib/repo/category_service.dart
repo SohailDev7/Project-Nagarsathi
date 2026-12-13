@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../model/issue_category.dart';
 
@@ -16,15 +16,18 @@ class CategoryException implements Exception {
   String toString() => message;
 }
 
-/// The Firestore-driven list of issue categories citizens can pick from.
+/// The Firestore-driven list of issue subcategories citizens can pick from.
 ///
-/// The catalogue lives in `config/categories` as a list of [IssueCategory]
-/// items. When the document is missing the seven built-in categories are used,
-/// so a fresh install behaves exactly as before. Every citizen client listens
-/// to the document, so a rename, an added category or a deactivation reaches
-/// open apps immediately.
+/// Categories have two levels. The seven ward desks are the top-level groups;
+/// every stored item is a subcategory under one of them. The catalogue lives
+/// in `config/categories` as a list of [IssueCategory] items. When the document
+/// is missing the seeded subcategories are used, so a fresh install behaves
+/// exactly as before. Every citizen client listens to the document, so a
+/// rename, an added subcategory or a deactivation reaches open apps
+/// immediately.
 class CategoryService {
-  CategoryService({FirebaseFirestore? firestore}) : _firestoreOverride = firestore;
+  CategoryService({FirebaseFirestore? firestore})
+    : _firestoreOverride = firestore;
 
   static const categoriesDocPath = 'config/categories';
 
@@ -32,7 +35,7 @@ class CategoryService {
 
   final FirebaseFirestore? _firestoreOverride;
 
-  /// Current catalogue, seeded with the built-ins.
+  /// Current catalogue, seeded with the built-in subcategories.
   final ValueNotifier<List<IssueCategory>> catalog = ValueNotifier(
     List<IssueCategory>.unmodifiable(IssueCategory.builtIns),
   );
@@ -40,14 +43,43 @@ class CategoryService {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
   bool _loaded = false;
 
-  /// Every category the citizen picker shows, in catalogue order.
+  /// Every subcategory the citizen picker shows, in catalogue order.
   List<IssueCategory> get active => [
     for (final category in catalog.value)
       if (category.active) category,
   ];
 
-  /// Resolves a key against the live catalogue, falling back to the built-in
-  /// definition (or an unknown-key placeholder) so old reports still open.
+  /// Every subcategory under one parent group, active or not.
+  List<IssueCategory> forDesk(String desk) => [
+    for (final category in catalog.value)
+      if (category.desk == desk) category,
+  ];
+
+  /// The active subcategories under one parent group.
+  List<IssueCategory> activeForDesk(String desk) => [
+    for (final category in forDesk(desk))
+      if (category.active) category,
+  ];
+
+  /// The parent groups that have at least one active subcategory, in desk
+  /// order. A group with no children cannot be chosen, so it is left out.
+  List<String> get activeParents => [
+    for (final desk in issueCategoryDesks)
+      if (activeForDesk(desk).isNotEmpty) desk,
+  ];
+
+  /// True when at least one subcategory under the parent is active.
+  bool isParentActive(String desk) => activeForDesk(desk).isNotEmpty;
+
+  /// True when every subcategory under the parent is active.
+  bool isParentFullyActive(String desk) {
+    final items = forDesk(desk);
+    return items.isNotEmpty && items.every((item) => item.active);
+  }
+
+  /// Resolves a subcategory key against the live catalogue, falling back to the
+  /// built-in definition (or an unknown-key placeholder) so old reports still
+  /// open.
   IssueCategory resolve(String? key) {
     if (key == null || key.isEmpty) return IssueCategory.builtInOther;
     for (final category in catalog.value) {
@@ -147,17 +179,21 @@ class CategoryService {
     }
   }
 
-  /// Adds a category under an existing desk, appending it to the picker.
+  /// Adds a subcategory under an existing parent group, appending it to the
+  /// end of that group.
   Future<IssueCategory> add({
     required String enLabel,
     required String neLabel,
     required String desk,
     required String iconName,
   }) async {
+    if (!issueCategoryDesks.contains(desk)) {
+      throw const CategoryException('Choose a valid parent category.');
+    }
     final en = enLabel.trim();
     final ne = neLabel.trim();
     if (en.isEmpty) {
-      throw const CategoryException('Enter the category name.');
+      throw const CategoryException('Enter the subcategory name.');
     }
     final baseKey = _slug(en);
     if (baseKey.isEmpty) {
@@ -170,8 +206,8 @@ class CategoryService {
       key = '${baseKey}_$suffix';
       suffix++;
     }
-    final order = catalog.value.fold<int>(
-      0,
+    final order = forDesk(desk).fold<int>(
+      deskOrder(desk) - 1,
       (max, category) => category.order > max ? category.order : max,
     );
     final category = IssueCategory(
@@ -193,7 +229,7 @@ class CategoryService {
   }) async {
     final en = enLabel.trim();
     if (en.isEmpty) {
-      throw const CategoryException('Enter the category name.');
+      throw const CategoryException('Enter the subcategory name.');
     }
     final ne = neLabel.trim();
     await save([
@@ -207,9 +243,7 @@ class CategoryService {
 
   Future<void> setActive(IssueCategory category, bool active) async {
     if (!active && _activeCount() <= 1) {
-      throw const CategoryException(
-        'At least one category must stay active.',
-      );
+      throw const CategoryException('At least one category must stay active.');
     }
     await save([
       for (final item in catalog.value)
@@ -217,8 +251,28 @@ class CategoryService {
     ]);
   }
 
-  /// Restores the built-in catalogue, keeping any categories an admin added
-  /// deactivated? No: resetting intentionally returns to the shipped set.
+  /// Turns a whole parent group on or off in one step. Deactivating a parent
+  /// hides every subcategory under it from citizens.
+  Future<void> setParentActive(String desk, bool active) async {
+    final items = forDesk(desk);
+    if (items.isEmpty) return;
+    if (!active) {
+      final remaining = catalog.value.where(
+        (category) => category.active && category.desk != desk,
+      );
+      if (remaining.isEmpty) {
+        throw const CategoryException(
+          'At least one category must stay active.',
+        );
+      }
+    }
+    await save([
+      for (final item in catalog.value)
+        if (item.desk == desk) item.copyWith(active: active) else item,
+    ]);
+  }
+
+  /// Restores the seeded subcategory catalogue and drops any added ones.
   Future<void> resetToBuiltIns() async {
     await save(IssueCategory.builtIns);
   }
@@ -283,3 +337,30 @@ String issueCategoryDeskLabel(String desk) => switch (desk) {
   'parks' => 'Parks',
   _ => 'General',
 };
+
+String issueCategoryDeskLabelNepali(String desk) => switch (desk) {
+  'roads' => 'सडक',
+  'sanitation' => 'सरसफाइ',
+  'electricity' => 'विद्युत',
+  'water' => 'खानेपानी',
+  'drainage' => 'ढल निकास',
+  'parks' => 'पार्क तथा हरियाली',
+  _ => 'अन्य',
+};
+
+/// The icon shown for a parent group.
+IconData issueCategoryDeskIcon(String desk) => switch (desk) {
+  'roads' => IssueCategoryIcons.resolve(IssueCategoryIcons.construction),
+  'sanitation' => IssueCategoryIcons.resolve(IssueCategoryIcons.waste),
+  'electricity' => IssueCategoryIcons.resolve(IssueCategoryIcons.lightbulb),
+  'water' => IssueCategoryIcons.resolve(IssueCategoryIcons.water),
+  'drainage' => IssueCategoryIcons.resolve(IssueCategoryIcons.plumbing),
+  'parks' => IssueCategoryIcons.resolve(IssueCategoryIcons.park),
+  _ => IssueCategoryIcons.resolve(IssueCategoryIcons.reportProblem),
+};
+
+/// The first catalogue order used by a parent group's items.
+int deskOrder(String desk) {
+  final index = issueCategoryDesks.indexOf(desk);
+  return (index < 0 ? issueCategoryDesks.length : index) * 100;
+}

@@ -88,6 +88,10 @@ class _NsRotatingLineState extends State<NsRotatingLine> {
           child: SlideTransition(position: offset, child: child),
         );
       },
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.centerLeft,
+        children: [...previousChildren, ?currentChild],
+      ),
       child: text,
     );
   }

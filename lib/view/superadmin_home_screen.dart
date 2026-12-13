@@ -9,13 +9,11 @@ import '../repo/admin_officer_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
 import '../widgets/ns_background.dart';
-import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
-import '../widgets/ns_pressable.dart';
-import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
@@ -243,7 +241,10 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                     decoration: BoxDecoration(
                       color: tokens.mint,
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.primary, width: 2),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 2,
+                      ),
                     ),
                     child: Icon(
                       Icons.admin_panel_settings_rounded,
@@ -286,33 +287,36 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                 ],
               ),
               const SizedBox(height: 18),
-              NsOutlineButton(
-                label: strings.wardOfficerManagement,
-                icon: Icons.manage_accounts_rounded,
-                tone: NsOutlineTone.green,
-                onPressed: () {
-                  Navigator.of(sheetContext).pop();
-                  _openOfficers();
-                },
-              ),
-              const SizedBox(height: 12),
-              NsOutlineButton(
-                label: strings.settings,
-                icon: Icons.tune_rounded,
-                onPressed: () {
-                  Navigator.of(sheetContext).pop();
-                  _openSettings();
-                },
-              ),
-              const SizedBox(height: 12),
-              NsOutlineButton(
-                label: strings.signOutOfStaff,
-                icon: Icons.logout_rounded,
-                tone: NsOutlineTone.danger,
-                onPressed: () {
-                  Navigator.of(sheetContext).pop();
-                  _signOut(vm);
-                },
+              NsIosGroup(
+                children: [
+                  NsIosRow(
+                    icon: Icons.manage_accounts_rounded,
+                    title: strings.wardOfficerManagement,
+                    chevron: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _openOfficers();
+                    },
+                  ),
+                  NsIosRow(
+                    icon: Icons.tune_rounded,
+                    title: strings.settings,
+                    chevron: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _openSettings();
+                    },
+                  ),
+                  NsIosRow(
+                    icon: Icons.logout_rounded,
+                    title: strings.signOutOfStaff,
+                    danger: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _signOut(vm);
+                    },
+                  ),
+                ],
               ),
             ],
           ),
@@ -323,7 +327,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
     final strings = context.l10n;
     final vm = context.watch<SuperAdminHomeViewModel>();
 
@@ -338,7 +341,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
           child: NsEntrance(
             child: RefreshIndicator(
               onRefresh: vm.loadOverview,
-              color: AppColors.primary,
+              color: Theme.of(context).colorScheme.primary,
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
@@ -351,113 +354,77 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _buildTopBar(context, vm),
-                        const SizedBox(height: 22),
+                        const SizedBox(height: 18),
                         _ConsoleHeader(
                           identifier: widget.staffIdentifier,
                           onOpenOfficers: _openOfficers,
                         ),
-                        const SizedBox(height: 22),
-                        Text(
-                          strings.staffWardSnapshot,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: tokens.heading,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _ConsoleStat(
-                                value: vm.loading
-                                    ? '—'
-                                    : '${vm.officers.length}',
-                                label: strings.officersLabel,
-                                icon: Icons.groups_rounded,
-                                tone: NsChipTone.green,
-                              ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle(strings.staffWardSnapshot),
+                        NsIosStatGroup(
+                          stats: [
+                            NsIosStat(
+                              value: vm.loading ? '—' : '${vm.officers.length}',
+                              label: strings.officersLabel,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _ConsoleStat(
-                                value: vm.loading ? '—' : '${vm.activeCount}',
-                                label: strings.activeLabel,
-                                icon: Icons.verified_user_rounded,
-                                tone: NsChipTone.sky,
-                              ),
+                            NsIosStat(
+                              value: vm.loading ? '—' : '${vm.activeCount}',
+                              label: strings.activeLabel,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _ConsoleStat(
-                                value: vm.loading
-                                    ? '—'
-                                    : '${vm.suspendedCount}',
-                                label: strings.suspendedLabel,
-                                icon: Icons.pause_circle_outline_rounded,
-                                tone: NsChipTone.sun,
-                              ),
+                            NsIosStat(
+                              value: vm.loading ? '—' : '${vm.suspendedCount}',
+                              label: strings.suspendedLabel,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 24),
-                        Text(
-                          strings.quickActions,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: tokens.heading,
-                            letterSpacing: -0.4,
-                          ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle(strings.quickActions),
+                        NsIosGroup(
+                          children: [
+                            NsIosRow(
+                              icon: Icons.person_add_alt_1_rounded,
+                              title: strings.createWardOfficer,
+                              subtitle: strings.wardOfficerManagementDesc,
+                              chevron: true,
+                              onTap: _openOfficers,
+                            ),
+                            NsIosRow(
+                              icon: Icons.receipt_long_rounded,
+                              title: strings.openAuditTrail,
+                              subtitle: strings.auditInfo,
+                              chevron: true,
+                              onTap: () => _openOfficers(tab: 1),
+                            ),
+                            NsIosRow(
+                              icon: Icons.map_outlined,
+                              title: strings.wardZoneManagement,
+                              subtitle: strings.wardZoneManagementDesc,
+                              chevron: true,
+                              onTap: _openWardZones,
+                            ),
+                            NsIosRow(
+                              icon: Icons.category_outlined,
+                              title: strings.categoryManagement,
+                              subtitle: strings.categoryManagementDesc,
+                              chevron: true,
+                              onTap: _openCategories,
+                            ),
+                            NsIosRow(
+                              icon: Icons.person_remove_alt_1_rounded,
+                              title: strings.deleteCitizenAccount,
+                              subtitle: strings.deleteCitizenAccountDesc,
+                              danger: true,
+                              chevron: true,
+                              onTap: () => _deleteCitizenAccount(vm),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 10),
-                        _ConsoleAction(
-                          icon: Icons.person_add_alt_1_rounded,
-                          title: strings.createWardOfficer,
-                          body: strings.wardOfficerManagementDesc,
-                          onTap: _openOfficers,
-                        ),
-                        const SizedBox(height: 10),
-                        _ConsoleAction(
-                          icon: Icons.receipt_long_rounded,
-                          title: strings.openAuditTrail,
-                          body: strings.auditInfo,
-                          onTap: () => _openOfficers(tab: 1),
-                        ),
-                        const SizedBox(height: 10),
-                        _ConsoleAction(
-                          icon: Icons.map_outlined,
-                          title: strings.wardZoneManagement,
-                          body: strings.wardZoneManagementDesc,
-                          onTap: _openWardZones,
-                        ),
-                        const SizedBox(height: 10),
-                        _ConsoleAction(
-                          icon: Icons.category_outlined,
-                          title: strings.categoryManagement,
-                          body: strings.categoryManagementDesc,
-                          onTap: _openCategories,
-                        ),
-                        const SizedBox(height: 10),
-                        _ConsoleAction(
-                          icon: Icons.person_remove_alt_1_rounded,
-                          title: strings.deleteCitizenAccount,
-                          body: strings.deleteCitizenAccountDesc,
-                          onTap: () => _deleteCitizenAccount(vm),
-                        ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 26),
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
+                              child: NsIosSectionTitle(
                                 strings.recentActivity,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w900,
-                                  color: tokens.heading,
-                                  letterSpacing: -0.4,
-                                ),
                               ),
                             ),
                             if (vm.logs.isNotEmpty)
@@ -468,39 +435,30 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        NsCard(
-                          padding: const EdgeInsets.all(16),
-                          radius: 22,
-                          depth: 4,
-                          child: recentLogs.isEmpty
-                              ? _EmptyAudit(loading: vm.loading)
-                              : Column(
-                                  children: [
-                                    for (
-                                      var index = 0;
-                                      index < recentLogs.length;
-                                      index++
-                                    ) ...[
-                                      if (index > 0) ...[
-                                        const SizedBox(height: 12),
-                                        Divider(
-                                          height: 1,
-                                          thickness: 1.2,
-                                          color: tokens.hairline,
-                                        ),
-                                        const SizedBox(height: 12),
-                                      ],
-                                      _AuditRow(entry: recentLogs[index]),
-                                    ],
-                                  ],
-                                ),
+                        const SizedBox(height: 2),
+                        NsIosGroup(
+                          children: recentLogs.isEmpty
+                              ? [
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: _EmptyAudit(loading: vm.loading),
+                                  ),
+                                ]
+                              : [
+                                  for (final entry in recentLogs)
+                                    _AuditRow(entry: entry),
+                                ],
                         ),
-                        const SizedBox(height: 20),
-                        NsOutlineButton(
-                          label: strings.settings,
-                          icon: Icons.tune_rounded,
-                          onPressed: _openSettings,
+                        const SizedBox(height: 26),
+                        NsIosGroup(
+                          children: [
+                            NsIosRow(
+                              icon: Icons.tune_rounded,
+                              title: strings.settings,
+                              chevron: true,
+                              onTap: _openSettings,
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -550,7 +508,10 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
               decoration: BoxDecoration(
                 color: tokens.mint,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppColors.primary, width: 2),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 2,
+                ),
               ),
               child: Icon(
                 Icons.admin_panel_settings_rounded,
@@ -578,26 +539,13 @@ class _ConsoleHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: isDark ? tokens.surface : AppColors.forest,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(
-          color: isDark ? tokens.border : AppColors.forestSoft,
-          width: 2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.45)
-                : AppColors.forest.withValues(alpha: 0.28),
-            offset: const Offset(0, 6),
-            blurRadius: 0,
-          ),
-        ],
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline),
       ),
       child: Stack(
         children: [
@@ -606,7 +554,7 @@ class _ConsoleHeader extends StatelessWidget {
             bottom: -26,
             child: IgnorePointer(
               child: Opacity(
-                opacity: isDark ? 0.22 : 0.18,
+                opacity: 0.16,
                 child: const NsMascot(
                   size: 132,
                   mood: NsMascotMood.curious,
@@ -620,101 +568,31 @@ class _ConsoleHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? tokens.accentText.withValues(alpha: 0.14)
-                        : AppColors.primary.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: isDark
-                          ? tokens.accentText.withValues(alpha: 0.4)
-                          : AppColors.primary.withValues(alpha: 0.55),
-                      width: 1.4,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.shield_rounded,
-                        size: 12,
-                        color: isDark
-                            ? tokens.accentText
-                            : AppColors.primaryLight,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        strings.superAdminBadge,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.0,
-                          color: isDark
-                              ? tokens.accentText
-                              : AppColors.primaryLight,
-                        ),
-                      ),
-                    ],
-                  ),
+                NsIosPill(
+                  icon: Icons.shield_rounded,
+                  label: strings.superAdminBadge,
                 ),
-                const SizedBox(height: 13),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 230),
-                  child: Text(
-                    strings.superAdminConsole,
-                    style: TextStyle(
-                      fontSize: 25,
-                      height: 1.08,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.8,
-                      color: isDark ? tokens.heading : Colors.white,
-                    ),
-                  ),
+                const SizedBox(height: 12),
+                NsIosLargeTitle(
+                  title: strings.superAdminConsole,
+                  subtitle: strings.superAdminSubtitle,
                 ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 250),
-                  child: Text(
-                    strings.superAdminSubtitle,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.45,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? tokens.muted : const Color(0xFFC3D4C8),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 9,
                   ),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? tokens.surfaceSoft
-                        : Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark
-                          ? tokens.border
-                          : Colors.white.withValues(alpha: 0.14),
-                      width: 1.2,
-                    ),
+                    color: tokens.surfaceSoft,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.alternate_email_rounded,
-                        size: 16,
-                        color: isDark
-                            ? tokens.accentText
-                            : AppColors.primaryLight,
+                        size: 15,
+                        color: tokens.muted,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -723,9 +601,9 @@ class _ConsoleHeader extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: isDark ? tokens.ink : Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.ink,
                           ),
                         ),
                       ),
@@ -733,191 +611,15 @@ class _ConsoleHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                NsPressable(
-                  onTap: onOpenOfficers,
-                  color: isDark ? tokens.mint : AppColors.primary,
-                  borderColor: isDark
-                      ? tokens.accentText.withValues(alpha: 0.45)
-                      : AppColors.primaryLight,
-                  shadowColor: isDark
-                      ? Colors.black.withValues(alpha: 0.4)
-                      : AppColors.primaryDark,
-                  depth: 0,
-                  radius: 14,
-                  child: SizedBox(
-                    height: 44,
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.manage_accounts_rounded,
-                            size: 17,
-                            color: isDark ? tokens.accentText : Colors.white,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            strings.wardOfficerManagement,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
-                              color: isDark ? tokens.accentText : Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                NsIosTintedButton(
+                  label: strings.wardOfficerManagement,
+                  icon: Icons.manage_accounts_rounded,
+                  onPressed: onOpenOfficers,
                 ),
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ConsoleStat extends StatelessWidget {
-  const _ConsoleStat({
-    required this.value,
-    required this.label,
-    required this.icon,
-    required this.tone,
-  });
-
-  final String value;
-  final String label;
-  final IconData icon;
-  final NsChipTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return NsCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      radius: 20,
-      depth: 4,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: tokens.accentText),
-              const SizedBox(width: 5),
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 24,
-                      height: 1,
-                      fontWeight: FontWeight.w900,
-                      color: tokens.heading,
-                      letterSpacing: -0.8,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: NsChip(label: label, tone: tone, compact: true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ConsoleAction extends StatelessWidget {
-  const _ConsoleAction({
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String body;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return NsCard(
-      padding: EdgeInsets.zero,
-      radius: 22,
-      depth: 5,
-      child: NsPressable(
-        onTap: onTap,
-        color: Colors.transparent,
-        borderColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        borderWidth: 0,
-        depth: 0,
-        radius: 20,
-        padding: const EdgeInsets.all(14),
-        semanticLabel: title,
-        child: Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: tokens.mint,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppColors.primary.withValues(alpha: 0.3),
-                  width: 1.4,
-                ),
-              ),
-              child: Icon(icon, size: 23, color: tokens.accentText),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w900,
-                      color: tokens.heading,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.arrow_forward_rounded,
-              size: 18,
-              color: tokens.accentText,
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -930,54 +632,10 @@ class _AuditRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Row(
-      children: [
-        Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tokens.mint,
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Icon(
-            Icons.history_rounded,
-            size: 17,
-            color: tokens.accentText,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${entry.actionType.label} · ${entry.targetOfficerName}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.heading,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                entry.newValue,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return NsIosRow(
+      icon: Icons.history_rounded,
+      title: '${entry.actionType.label} · ${entry.targetOfficerName}',
+      subtitle: entry.newValue,
     );
   }
 }

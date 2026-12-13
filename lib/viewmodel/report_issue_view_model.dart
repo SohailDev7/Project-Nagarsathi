@@ -415,6 +415,15 @@ class ReportIssueViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Drops the picked subcategory when the citizen switches to another parent
+  /// group, so a stale choice is never filed.
+  void clearCategory() {
+    if (_category == null) return;
+    _category = null;
+    _suggestionApplied = false;
+    notifyListeners();
+  }
+
   /// Sets the severity the report will carry (the AI's pick, or the citizen's).
   void setPriority(ReportPriority priority) {
     if (_priority == priority) return;

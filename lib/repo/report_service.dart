@@ -566,7 +566,14 @@ class ReportService {
 
   /// Rebuilds a stored report from its Firestore document.
   static SubmittedReport? _fromDocument(String id, Map<String, dynamic> data) {
-    final category = IssueCategory.fromStoredKey(data['category']);
+    // Newer reports name their subcategory in its own field. Older ones kept
+    // the subcategory (or the pre-split category) in `category`.
+    final storedSubcategory = data['subcategory'];
+    final category = IssueCategory.fromStoredKey(
+      storedSubcategory is String && storedSubcategory.trim().isNotEmpty
+          ? storedSubcategory
+          : data['category'],
+    );
 
     final createdAt = switch (data['createdAt']) {
       final Timestamp value => value.toDate(),
@@ -813,7 +820,8 @@ class ReportService {
 
     final result = await _postAuthorAction('/reports/edit', {
       'reportId': id,
-      'category': category.key,
+      'category': category.desk,
+      'subcategory': category.key,
       'description': trimmed,
       'photos': [
         for (var index = 0; index < photoUrls.length; index++)
@@ -941,11 +949,9 @@ class ReportService {
       );
     }
 
-    await _postAuthorAction(
-      '/reports/delete',
-      {'reportId': id},
-      notFoundIsSuccess: true,
-    );
+    await _postAuthorAction('/reports/delete', {
+      'reportId': id,
+    }, notFoundIsSuccess: true);
     reportsChanged.value++;
   }
 
@@ -1184,7 +1190,8 @@ class ReportService {
       'contactPhone': _contactPhone(report),
       'contactEmail': _contactEmail(report),
       'isAnonymous': report.isAnonymous,
-      'category': report.category.key,
+      'category': report.category.desk,
+      'subcategory': report.category.key,
       'desk': report.category.desk,
       'trackingCode': report.trackingCode,
       'description': report.description,

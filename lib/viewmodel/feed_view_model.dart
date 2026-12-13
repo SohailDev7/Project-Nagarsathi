@@ -46,6 +46,7 @@ class FeedViewModel extends ChangeNotifier {
   bool _failed = false;
   FeedFilter _filter = FeedFilter.all;
   bool _myWardOnly = false;
+  String? _deskKey;
   String? _categoryKey;
   String _query = '';
   bool _nearMe = false;
@@ -63,6 +64,11 @@ class FeedViewModel extends ChangeNotifier {
   bool get failed => _failed;
   FeedFilter get filter => _filter;
   bool get myWardOnly => _myWardOnly;
+
+  /// Parent group filter (a ward desk), or null.
+  String? get deskKey => _deskKey;
+
+  /// Subcategory filter, or null.
   String? get categoryKey => _categoryKey;
   String get query => _query;
   bool get nearMe => _nearMe;
@@ -85,16 +91,14 @@ class FeedViewModel extends ChangeNotifier {
   bool get hasActiveFilters =>
       _filter != FeedFilter.all ||
       _myWardOnly ||
+      _deskKey != null ||
       _categoryKey != null ||
       _query.trim().isNotEmpty ||
       _nearMe;
 
   /// Whether more pages should be fetched while scrolling.
   bool get wantsMore =>
-      !_loadingMore &&
-      _hasMore &&
-      !_loading &&
-      !hasActiveFilters;
+      !_loadingMore && _hasMore && !_loading && !hasActiveFilters;
 
   /// Loads categories and the signed-in profile, then the first page.
   void start() {
@@ -212,9 +216,26 @@ class FeedViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Filters the feed to one parent group; a picked subcategory is dropped
+  /// because it may belong to another group.
+  void setDesk(String? key) {
+    if (_deskKey == key) return;
+    _deskKey = key;
+    _categoryKey = null;
+    notifyListeners();
+  }
+
+  /// Filters the feed to one subcategory and keeps its parent group selected.
   void setCategory(String? key) {
-    if (_categoryKey == key) return;
+    if (key == null) {
+      if (_categoryKey == null) return;
+      _categoryKey = null;
+      notifyListeners();
+      return;
+    }
+    final resolved = CategoryService.instance.resolve(key);
     _categoryKey = key;
+    _deskKey = resolved.desk;
     notifyListeners();
   }
 
@@ -226,11 +247,7 @@ class FeedViewModel extends ChangeNotifier {
 
   /// Enables or disables the distance sort and, when enabling, records the
   /// fix the view resolved for the citizen.
-  void setNearMe({
-    required bool enabled,
-    double? latitude,
-    double? longitude,
-  }) {
+  void setNearMe({required bool enabled, double? latitude, double? longitude}) {
     if (enabled && latitude != null && longitude != null) {
       _originLatitude = latitude;
       _originLongitude = longitude;
@@ -251,6 +268,7 @@ class FeedViewModel extends ChangeNotifier {
     if (!hasActiveFilters) return;
     _filter = FeedFilter.all;
     _myWardOnly = false;
+    _deskKey = null;
     _categoryKey = null;
     _query = '';
     _nearMe = false;
@@ -275,6 +293,7 @@ class FeedViewModel extends ChangeNotifier {
         if (!report.isCancelled &&
             _matchesArea(report) &&
             (!_myWardOnly || _matchesHomeWard(report, profile)) &&
+            (_deskKey == null || report.category.desk == _deskKey) &&
             (_categoryKey == null || report.category.key == _categoryKey) &&
             (query.isEmpty || _matchesQuery(report, query)))
           report,
@@ -313,6 +332,7 @@ class FeedViewModel extends ChangeNotifier {
         hit(report.authorName) ||
         hit(report.authorUsername) ||
         hit(report.category.key) ||
+        hit(report.category.desk) ||
         hit(report.municipality);
   }
 

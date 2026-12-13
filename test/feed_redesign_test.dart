@@ -48,7 +48,9 @@ class _FakeFeedReportService extends ReportService {
 }
 
 void main() {
-  testWidgets('feed filters by area, ward, search and category', (tester) async {
+  testWidgets('feed filters by area, ward, search and category', (
+    tester,
+  ) async {
     await _loadFonts();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -146,6 +148,9 @@ void main() {
 
     // Category sheet filters to one category, then Clear filters resets it.
     await tester.tap(find.text('Category'));
+    await tester.pumpAndSettle();
+    // Categories have two levels: pick the parent group, then the subcategory.
+    await tester.tap(find.text('Sanitation'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Waste').last);
     await tester.pumpAndSettle();

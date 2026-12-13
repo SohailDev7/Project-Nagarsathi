@@ -6,6 +6,7 @@ import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
 import 'ns_primary_button.dart';
 import 'ns_user_avatar.dart';
+import 'ns_video_tile.dart';
 import 'feed_shared.dart';
 
 /// The report page: a sheet with the photo, the words, and the facts in
@@ -108,6 +109,16 @@ class FeedDetailSheet extends StatelessWidget {
                   photoUrls: report.photoUrls,
                   fallbackIcon: report.category.icon,
                   onTapPhoto: onOpenPhoto,
+                ),
+              ),
+            ],
+            if (report.hasVideo) ...[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: NsVideoTile(url: report.videoUrl!),
                 ),
               ),
             ],
