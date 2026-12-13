@@ -1,0 +1,101 @@
+import 'package:flutter/foundation.dart';
+
+import '../model/civic_report.dart';
+import '../repo/report_service.dart';
+
+/// Which slice of the citizen's reports the screen shows.
+enum MyReportsFilter { all, active, resolved, closed }
+
+/// Outcome of an edit-style action taken from the My Reports list.
+enum MyReportsResult { done, locked, failed }
+
+/// Owns the citizen's report history for the "My Reports" screen: the loaded
+/// reports, the active filter and the busy row while an action runs.
+class MyReportsViewModel extends ChangeNotifier {
+  MyReportsViewModel({ReportService? service})
+    : _service = service ?? ReportService.instance;
+
+  final ReportService _service;
+
+  List<SubmittedReport> _reports = const [];
+  bool _loading = true;
+  MyReportsFilter _filter = MyReportsFilter.active;
+  String? _busyReportId;
+  bool _disposed = false;
+
+  List<SubmittedReport> get reports => _reports;
+  bool get loading => _loading;
+  MyReportsFilter get filter => _filter;
+  String? get busyReportId => _busyReportId;
+
+  /// Reports matching the selected filter, newest first.
+  List<SubmittedReport> get visibleReports {
+    return _reports.where(matches).toList(growable: false);
+  }
+
+  /// Whether the report belongs to the selected filter.
+  bool matches(SubmittedReport report) => switch (_filter) {
+    MyReportsFilter.all => true,
+    MyReportsFilter.active => isActive(report),
+    MyReportsFilter.resolved =>
+      report.status == SubmittedReport.statusResolved,
+    MyReportsFilter.closed =>
+      report.status == SubmittedReport.statusCancelled,
+  };
+
+  /// Submitted or In Progress. Resolved and withdrawn reports are not active.
+  static bool isActive(SubmittedReport report) =>
+      report.status != SubmittedReport.statusResolved &&
+      report.status != SubmittedReport.statusCancelled;
+
+  void setFilter(MyReportsFilter filter) {
+    if (_filter == filter) return;
+    _filter = filter;
+    notifyListeners();
+  }
+
+  /// Reloads the latest status of every report from the server.
+  Future<void> load() async {
+    final reports = await _service.myReports(limit: 100);
+    if (_disposed) return;
+    _reports = reports;
+    _loading = false;
+    notifyListeners();
+  }
+
+  Future<MyReportsResult> withdraw(SubmittedReport report) =>
+      _run(report, () => _service.withdrawReport(report.id));
+
+  Future<MyReportsResult> restore(SubmittedReport report) =>
+      _run(report, () => _service.restoreReport(report.id));
+
+  Future<MyReportsResult> delete(SubmittedReport report) =>
+      _run(report, () => _service.deleteReport(report.id));
+
+  Future<MyReportsResult> _run(
+    SubmittedReport report,
+    Future<void> Function() action,
+  ) async {
+    _busyReportId = report.id;
+    notifyListeners();
+    try {
+      await action();
+      await load();
+      return MyReportsResult.done;
+    } on ReportLockedException {
+      await load();
+      return MyReportsResult.locked;
+    } catch (_) {
+      return MyReportsResult.failed;
+    } finally {
+      _busyReportId = null;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
