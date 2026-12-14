@@ -104,6 +104,8 @@ class HomeViewModel extends ChangeNotifier {
   bool _rememberFromProfile = false;
   bool _reportsLoading = true;
   List<SubmittedReport> _reports = const [];
+  List<SubmittedReport> _myReports = const [];
+  bool _myReportsLoading = true;
   bool _disposed = false;
 
   String? get name => _name;
@@ -116,6 +118,15 @@ class HomeViewModel extends ChangeNotifier {
   bool get rememberAnsweredInProfile => _rememberAnsweredInProfile;
   bool get rememberFromProfile => _rememberFromProfile;
   bool get reportsLoading => _reportsLoading;
+
+  /// The signed-in citizen's own reports, newest first. Empty while the first
+  /// read runs or when the citizen has filed nothing yet.
+  List<SubmittedReport> get myReports => _myReports;
+  bool get myReportsLoading => _myReportsLoading;
+
+  /// The newest report the citizen filed, or null when there is none.
+  SubmittedReport? get latestMyReport =>
+      _myReports.isEmpty ? null : _myReports.first;
 
   /// The real community reports shown on the home page. Empty while the first
   /// page is loading or when the ward has no reports yet.
@@ -137,11 +148,31 @@ class HomeViewModel extends ChangeNotifier {
     loadProfile();
     loadVersion();
     loadReports();
+    loadMyReports();
   }
 
-  /// Pull-to-refresh: force the profile read and reload the ward reports.
+  /// Pull-to-refresh: force the profile read and reload both report lists.
   Future<void> refresh() async {
-    await Future.wait([loadProfile(force: true), loadReports()]);
+    await Future.wait([
+      loadProfile(force: true),
+      loadReports(),
+      loadMyReports(),
+    ]);
+  }
+
+  /// Loads the citizen's own reports behind the home "My reports" card.
+  /// Best effort: a refused or offline read keeps the previous list.
+  Future<void> loadMyReports() async {
+    try {
+      final reports = await ReportService.instance.myReports(limit: 5);
+      if (_disposed) return;
+      _myReports = reports;
+    } catch (_) {
+      // Keep the previous list; the card falls back to "no reports yet".
+    }
+    if (_disposed) return;
+    _myReportsLoading = false;
+    _notify();
   }
 
   /// Loads the community reports behind the "Around you" list. Firestore's

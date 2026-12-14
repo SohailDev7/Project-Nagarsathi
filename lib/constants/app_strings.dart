@@ -205,6 +205,12 @@ abstract class AppStrings {
   String get profileActivity;
   String get profileActivityEmptyTitle;
   String get profileActivityEmptyBody;
+  String get myReports;
+  String get myReportsFilterAll;
+  String get myReportsFilterActive;
+  String get myReportsFilterResolved;
+  String get myReportsFilterClosed;
+  String get myReportsEmpty;
   String profileCitizenSince(String year);
   String get profileEditTitle;
   String get profileSaved;
@@ -1121,6 +1127,18 @@ class EnglishStrings extends AppStrings {
   @override
   String get profileActivityEmptyBody =>
       'Issues you report will show up here with their live status.';
+  @override
+  String get myReports => 'My Reports';
+  @override
+  String get myReportsFilterAll => 'All';
+  @override
+  String get myReportsFilterActive => 'Active';
+  @override
+  String get myReportsFilterResolved => 'Resolved';
+  @override
+  String get myReportsFilterClosed => 'Closed';
+  @override
+  String get myReportsEmpty => 'No reports in this filter.';
   @override
   String profileCitizenSince(String year) => 'Citizen since $year';
   @override
@@ -2852,6 +2870,18 @@ class NepaliStrings extends AppStrings {
   @override
   String get profileActivityEmptyBody =>
       'तपाईंले दर्ता गर्नुभएका समस्या र तिनको अवस्था यहाँ देखिनेछ।';
+  @override
+  String get myReports => 'मेरा रिपोर्टहरू';
+  @override
+  String get myReportsFilterAll => 'सबै';
+  @override
+  String get myReportsFilterActive => 'सक्रिय';
+  @override
+  String get myReportsFilterResolved => 'समाधान भएको';
+  @override
+  String get myReportsFilterClosed => 'बन्द';
+  @override
+  String get myReportsEmpty => 'यो सूचीमा कुनै रिपोर्ट छैन।';
   @override
   String profileCitizenSince(String year) => '$year देखि नागरिक';
   @override
