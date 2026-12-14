@@ -153,9 +153,9 @@ class _ReportActionsSheet extends StatelessWidget {
                               border: tokens.errorBorder.withValues(
                                 alpha: 0.45,
                               ),
-                              onTap: () => Navigator.of(
-                                context,
-                              ).pop(ReportAction.deleteNow),
+                              onTap: () =>
+                                  Navigator.of(context)
+                                      .pop(ReportAction.deleteNow),
                             ),
                           ] else
                             _Footnote(
@@ -412,9 +412,17 @@ class _ReportActionsSheet extends StatelessWidget {
         strings.reportStatusAssigned,
         NsChipTone.sun,
       ),
+      SubmittedReport.statusAccepted => (
+        strings.reportStatusAccepted,
+        NsChipTone.green,
+      ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,
+      ),
+      SubmittedReport.statusRejected => (
+        strings.reportStatusRejected,
+        NsChipTone.sun,
       ),
       SubmittedReport.statusCancelled => (
         strings.reportStatusCancelled,

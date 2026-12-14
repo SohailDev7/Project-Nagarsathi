@@ -134,6 +134,10 @@ class ReportTimelineService {
       currentPhase:
           ReportPhase.tryFromKey(report[statusField]) ?? _furthestPhase(parsed),
       milestones: List.unmodifiable(parsed),
+      rejectionReason: _text(report['rejectionReason']),
+      rejectionNote: _text(report['rejectionNote']),
+      reassignedFromWard: _wardNumber(report['reassignedFromWard']),
+      transferNote: _text(report['transferNote']),
     );
   }
 

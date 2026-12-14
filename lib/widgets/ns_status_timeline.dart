@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
 import '../model/report_timeline.dart';
+import '../model/ward_triage_decision.dart';
 import '../constants/app_theme.dart';
 
 /// Vertical stepper that shows every phase of a report in lifecycle order.
@@ -21,6 +22,10 @@ class NsStatusTimeline extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (timeline.hasRejection || timeline.wasReassigned) ...[
+          _DecisionNote(timeline: timeline),
+          const SizedBox(height: 20),
+        ],
         for (final phase in ReportPhase.values)
           _TimelineStep(
             phase: phase,
@@ -55,6 +60,99 @@ class NsStatusTimeline extends StatelessWidget {
       ReportPhase.inProgress => tokens.progressOrange,
       ReportPhase.resolved => isDark ? tokens.accentBright : AppColors.primary,
     };
+  }
+}
+
+/// Flat note that explains a ward decision the phases cannot show: a
+/// rejection with its official reason, or a transfer from another ward.
+class _DecisionNote extends StatelessWidget {
+  const _DecisionNote({required this.timeline});
+
+  final ReportTimeline timeline;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final reason = TriageRejectionReason.tryFromWire(timeline.rejectionReason);
+    final isRejection = timeline.hasRejection;
+    final accent = isRejection ? AppColors.error : AppColors.sky;
+    final title = isRejection
+        ? 'Report rejected by the ward office'
+        : 'Moved from Ward ${timeline.reassignedFromWard}';
+    final note = isRejection
+        ? timeline.rejectionMessage
+        : timeline.transferMessage;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                isRejection ? Icons.cancel_outlined : Icons.swap_horiz_rounded,
+                size: 18,
+                color: accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isRejection && reason != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Reason: ${reason.label}',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w800,
+                color: tokens.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              reason.citizenMessage,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+          ],
+          if (note != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              note,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

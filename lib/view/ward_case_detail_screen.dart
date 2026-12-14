@@ -7,6 +7,7 @@ import '../viewmodel/ward_triage_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
+import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
 import '../repo/location_service.dart';
 import '../repo/ward_zone_service.dart';
@@ -131,6 +132,15 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         final updating = widget.viewModel.isUpdating(report.id);
         final status = caseStatusMeta(report.status);
         final action = caseNextAction(report.status);
+        final canTriage =
+            !report.isCancelled &&
+            !report.isRejected &&
+            report.status != SubmittedReport.statusResolved;
+        final showActionBar =
+            action != null ||
+            canTriage ||
+            report.isRejected ||
+            widget.viewModel.actionError != null;
 
         return Scaffold(
           body: NsBackground(
@@ -271,7 +281,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                   ),
                   // The next triage step stays pinned so the officer never
                   // has to scroll past the evidence to act on it.
-                  if (action != null || widget.viewModel.actionError != null)
+                  if (showActionBar)
                     Container(
                       padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
                       decoration: BoxDecoration(
@@ -305,45 +315,126 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                               ),
                               const SizedBox(height: 8),
                             ],
-                            if (action != null) ...[
+                            if (report.isRejected) ...[
                               Row(
                                 children: [
                                   Icon(
-                                    Icons.bolt_rounded,
-                                    size: 14,
-                                    color: tokens.accentText,
+                                    Icons.block_rounded,
+                                    size: 15,
+                                    color: Theme.of(context).colorScheme.error,
                                   ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'NEXT STEP',
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      letterSpacing: 0.7,
-                                      fontWeight: FontWeight.w900,
-                                      color: tokens.muted,
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Rejected · ${_rejectionLabel(report)}',
+                                      key: const Key('case-rejection-reason'),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.25,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.heading,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
-                            ],
-                            if (action != null)
-                              FilledButton.icon(
-                                key: action.buttonKey,
+                              if ((report.rejectionNote ?? '')
+                                  .trim()
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  report.rejectionNote!.trim(),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: tokens.muted,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                key: const Key('triage-reopen-btn'),
                                 onPressed: updating
                                     ? null
-                                    : () => _advance(report, action),
-                                icon: updating
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : Icon(action.icon, size: 18),
-                                label: Text(action.label),
+                                    : () => _reopen(report),
+                                icon: const Icon(Icons.undo_rounded, size: 18),
+                                label: const Text('Reopen report'),
                               ),
+                            ] else if (action != null || canTriage) ...[
+                              if (report.status ==
+                                  SubmittedReport.statusReported)
+                                FilledButton.icon(
+                                  key: const Key('triage-accept-btn'),
+                                  onPressed: updating
+                                      ? null
+                                      : () => _accept(report),
+                                  icon: updating
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.verified_rounded,
+                                          size: 18,
+                                        ),
+                                  label: const Text('Accept Report'),
+                                )
+                              else if (action != null)
+                                FilledButton.icon(
+                                  key: action.buttonKey,
+                                  onPressed: updating
+                                      ? null
+                                      : () => _advance(report, action),
+                                  icon: updating
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Icon(action.icon, size: 18),
+                                  label: Text(action.label),
+                                ),
+                              if (report.status !=
+                                  SubmittedReport.statusResolved) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        key: const Key('triage-reassign-btn'),
+                                        onPressed: updating
+                                            ? null
+                                            : () => _openReassign(report),
+                                        icon: const Icon(
+                                          Icons.swap_horiz_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Reassign Ward'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        key: const Key('triage-reject-btn'),
+                                        onPressed: updating
+                                            ? null
+                                            : () => _openReject(report),
+                                        icon: const Icon(
+                                          Icons.block_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Reject Report'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
                           ],
                         ),
                       ),
@@ -387,6 +478,96 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     );
     if (ok) Navigator.of(context).maybePop();
   }
+
+  Future<void> _accept(SubmittedReport report) async {
+    final ok = await widget.viewModel.acceptReport(report.id);
+    await _finish(ok, 'Report accepted. The citizen was told.');
+  }
+
+  Future<void> _reopen(SubmittedReport report) async {
+    final ok = await widget.viewModel.reopenReport(report.id);
+    await _finish(ok, 'Report reopened and back in the ward queue.');
+  }
+
+  /// Shows the outcome of one triage write, then closes the case screen.
+  Future<void> _finish(bool ok, String successMessage) async {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? successMessage
+              : (widget.viewModel.actionError ??
+                    'Could not update report status.'),
+        ),
+      ),
+    );
+    if (ok) Navigator.of(context).maybePop();
+  }
+
+  Future<void> _openReject(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result =
+        await showModalBottomSheet<
+          ({TriageRejectionReason reason, String note})
+        >(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: NsColors.of(context).surface,
+          showDragHandle: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          builder: (_) => _RejectReportSheet(ward: report.ward),
+        );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.rejectReport(
+      reportId: report.id,
+      reason: result.reason,
+      note: result.note,
+    );
+    await _finish(ok, 'Report rejected. The citizen was told the reason.');
+  }
+
+  Future<void> _openReassign(SubmittedReport report) async {
+    final fromWard = report.ward ?? widget.viewModel.wardNumber;
+    if (fromWard == null) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('This report has no ward yet.')),
+      );
+      return;
+    }
+    HapticFeedback.selectionClick();
+    final municipality = Municipality.fromValue(report.municipality);
+    final result = await showModalBottomSheet<({int toWard, String note})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: NsColors.of(context).surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _ReassignWardSheet(
+        fromWard: fromWard,
+        wardCount: municipality.wardCount,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.reassignReport(
+      reportId: report.id,
+      fromWard: fromWard,
+      toWard: result.toWard,
+      note: result.note,
+    );
+    await _finish(
+      ok,
+      'Report moved to Ward ${result.toWard}. The citizen was told.',
+    );
+  }
 }
 
 // ── Shared triage metadata ───────────────────────────────────────────────────
@@ -407,7 +588,9 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
     label: 'Under review',
     tone: NsChipTone.sky,
   ),
+  SubmittedReport.statusAccepted => (label: 'Accepted', tone: NsChipTone.green),
   SubmittedReport.statusAssigned => (label: 'Assigned', tone: NsChipTone.sun),
+  SubmittedReport.statusRejected => (label: 'Rejected', tone: NsChipTone.sun),
   SubmittedReport.statusResolved => (label: 'Resolved', tone: NsChipTone.green),
   _ => (label: 'Reported', tone: NsChipTone.muted),
 };
@@ -428,7 +611,7 @@ caseNextAction(String status) => switch (status) {
     icon: Icons.verified_rounded,
     successMessage: 'Report approved and moved to Under review.',
   ),
-  SubmittedReport.statusUnderReview => (
+  SubmittedReport.statusUnderReview || SubmittedReport.statusAccepted => (
     buttonKey: const Key('triage-assign-btn'),
     nextStatus: SubmittedReport.statusAssigned,
     label: 'Assign to field team',
@@ -444,6 +627,307 @@ caseNextAction(String status) => switch (status) {
   ),
   _ => null,
 };
+
+/// The official reason a report was rejected, as the citizen sees it.
+String _rejectionLabel(SubmittedReport report) {
+  final reason = TriageRejectionReason.tryFromWire(report.rejectionReason);
+  return reason?.label ?? 'No reason recorded';
+}
+
+/// Asks the officer for the official rejection reason and an optional note.
+class _RejectReportSheet extends StatefulWidget {
+  const _RejectReportSheet({required this.ward});
+
+  final int? ward;
+
+  @override
+  State<_RejectReportSheet> createState() => _RejectReportSheetState();
+}
+
+class _RejectReportSheetState extends State<_RejectReportSheet> {
+  TriageRejectionReason? _reason;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Reject report',
+              style: TextStyle(
+                fontSize: 22,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The citizen gets this reason word for word.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            for (final reason in TriageRejectionReason.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  key: Key('reject-reason-${reason.wire}'),
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _reason = reason);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _reason == reason
+                          ? tokens.mint
+                          : tokens.surfaceSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _reason == reason
+                            ? Theme.of(context).colorScheme.primary
+                            : tokens.border,
+                        width: 1.4,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                reason.label,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.heading,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                reason.citizenMessage,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.35,
+                                  color: tokens.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_reason == reason)
+                          Icon(
+                            Icons.check_circle_rounded,
+                            size: 20,
+                            color: tokens.accentText,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('reject-note-field'),
+              controller: _note,
+              maxLength: 200,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Note for the citizen (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              key: const Key('reject-confirm-btn'),
+              onPressed: _reason == null
+                  ? null
+                  : () =>
+                        Navigator.of(context)
+                            .pop((reason: _reason!, note: _note.text.trim())),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('Reject report'),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks for the destination ward and a transfer note.
+class _ReassignWardSheet extends StatefulWidget {
+  const _ReassignWardSheet({required this.fromWard, required this.wardCount});
+
+  final int fromWard;
+  final int wardCount;
+
+  @override
+  State<_ReassignWardSheet> createState() => _ReassignWardSheetState();
+}
+
+class _ReassignWardSheetState extends State<_ReassignWardSheet> {
+  final _note = TextEditingController();
+  late final List<({int ward, String label})> _options = transferWardOptions(
+    fromWard: widget.fromWard,
+    wardCount: widget.wardCount,
+  );
+  int? _toWard;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  String get _selectedLabel {
+    for (final option in _options) {
+      if (option.ward == _toWard) return option.label;
+    }
+    return '';
+  }
+
+  bool get _noteTooShort => _note.text.trim().length < kMinTransferNoteLength;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final canMove = _toWard != null && !_noteTooShort;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Reassign ward',
+              style: TextStyle(
+                fontSize: 22,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The report leaves your queue and the citizen is told.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'DESTINATION WARD',
+              style: TextStyle(
+                fontSize: 10.5,
+                letterSpacing: 0.7,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 132,
+              child: SingleChildScrollView(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in _options)
+                      ChoiceChip(
+                        key: Key('reassign-ward-${option.ward}'),
+                        label: Text('Ward ${option.ward}'),
+                        selected: _toWard == option.ward,
+                        onSelected: (_) =>
+                            setState(() => _toWard = option.ward),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (_selectedLabel.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                _selectedLabel,
+                maxLines: 2,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('reassign-note-field'),
+              controller: _note,
+              maxLength: 300,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Transfer note',
+                helperText:
+                    'At least $kMinTransferNoteLength characters. '
+                    'The citizen reads it.',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('reassign-confirm-btn'),
+              onPressed: canMove
+                  ? () =>
+                        Navigator.of(context)
+                            .pop((toWard: _toWard!, note: _note.text.trim()))
+                  : null,
+              child: Text(
+                _toWard == null ? 'Reassign ward' : 'Move to Ward $_toWard',
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Short count for the Evidence heading, or null when nothing was attached.
 String? _evidenceCountLabel(SubmittedReport report) {

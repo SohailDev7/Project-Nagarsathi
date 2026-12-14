@@ -164,8 +164,19 @@ service cloud.firestore {
           && request.resource.data.likedBy.size() <= 20000)
         || ((isActiveStaff() || isVerifiedSuperAdmin())
           && resource.data.status != 'cancelled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-          && request.resource.data.status in ['under_review', 'assigned', 'resolved']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectedBy',
+            'rejectionReason', 'rejectionNote', 'reopenedAt',
+            'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote'
+          ])
+          && request.resource.data.status in [
+            'reported', 'accepted', 'under_review', 'assigned', 'resolved',
+            'rejected'
+          ]
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
+            || (request.resource.data.ward is int
+              && request.resource.data.ward >= 1
+              && request.resource.data.ward <= 40)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
