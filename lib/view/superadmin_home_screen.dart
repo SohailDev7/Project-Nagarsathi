@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../repo/developer_mode_service.dart';
 import '../viewmodel/super_admin_home_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/ward_officer.dart';
@@ -15,6 +18,7 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
@@ -67,9 +71,13 @@ class _SuperAdminHomeView extends StatefulWidget {
 }
 
 class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
+  /// Developer mode flag, cached for the account sheet.
+  bool _devMode = DeveloperModeService.cachedEnabled;
+
   @override
   void initState() {
     super.initState();
+    unawaited(_refreshDevMode());
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
@@ -116,9 +124,17 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     ).push(NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()));
   }
 
-  void _openSettings() {
-    Navigator.of(context)
+  Future<void> _openSettings() async {
+    await Navigator.of(context)
         .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+    await _refreshDevMode();
+  }
+
+  Future<void> _refreshDevMode() async {
+    await const DeveloperModeService().refresh();
+    if (!mounted) return;
+    final enabled = DeveloperModeService.cachedEnabled;
+    if (enabled != _devMode) setState(() => _devMode = enabled);
   }
 
   /// Deletes a citizen account and every report it owns. The worker holds the
@@ -307,6 +323,16 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       _openSettings();
                     },
                   ),
+                  if (_devMode)
+                    NsIosRow(
+                      icon: Icons.switch_account_rounded,
+                      title: 'Switch Account',
+                      chevron: true,
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showDevSwitchSheet(context);
+                      },
+                    ),
                   NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,
@@ -423,9 +449,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                         Row(
                           children: [
                             Expanded(
-                              child: NsIosSectionTitle(
-                                strings.recentActivity,
-                              ),
+                              child: NsIosSectionTitle(strings.recentActivity),
                             ),
                             if (vm.logs.isNotEmpty)
                               NsChip(

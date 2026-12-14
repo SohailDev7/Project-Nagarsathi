@@ -576,6 +576,8 @@ abstract class AppStrings {
   String get myReportsLoadFailed;
   String get reportStatusSubmitted;
   String get reportStatusUnderReview;
+  String get reportStatusAccepted;
+  String get reportStatusRejected;
   String get reportStatusAssigned;
   String get reportStatusResolved;
   String get reportStatusCancelled;
@@ -1807,6 +1809,10 @@ class EnglishStrings extends AppStrings {
   String get reportStatusSubmitted => 'Submitted';
   @override
   String get reportStatusUnderReview => 'Under Review';
+  @override
+  String get reportStatusAccepted => 'Accepted';
+  @override
+  String get reportStatusRejected => 'Rejected';
   @override
   String get reportStatusAssigned => 'Assigned';
   @override
@@ -3551,6 +3557,10 @@ class NepaliStrings extends AppStrings {
   String get reportStatusSubmitted => 'पेश गरिएको';
   @override
   String get reportStatusUnderReview => 'समीक्षामा';
+  @override
+  String get reportStatusAccepted => 'स्वीकृत';
+  @override
+  String get reportStatusRejected => 'अस्वीकृत';
   @override
   String get reportStatusAssigned => 'जिम्मा दिइएको';
   @override

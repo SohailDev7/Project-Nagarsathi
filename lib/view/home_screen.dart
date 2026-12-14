@@ -26,13 +26,15 @@ import '../widgets/ns_chip.dart';
 import '../widgets/feed_shared.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_mascot.dart';
-import '../widgets/ns_outline_button.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_profile_setup_dialog.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
+import '../repo/developer_mode_service.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
 import 'feed_screen.dart';
@@ -103,10 +105,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     });
   }
 
+  /// Developer mode flag, cached for the account sheet.
+  bool _devMode = DeveloperModeService.cachedEnabled;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshDevMode());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final vm = context.read<HomeViewModel>();
       unawaited(
@@ -337,17 +343,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// Opens the list of every report filed in the citizen's ward.
   void _openAroundWard(int? ward) {
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => AroundWardScreen(ward: ward)),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => AroundWardScreen(ward: ward)));
   }
 
   /// Opens the citizen's full report history from the home top bar.
   void _openMyReports() {
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const MyReportsScreen()),
-    );
+    Navigator.of(context)
+        .push(NsPageRoute<void>(builder: (_) => const MyReportsScreen()));
   }
 
   Future<void> _showAccountSheet(HomeViewModel vm) async {
@@ -401,18 +405,32 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           Navigator.of(sheetContext).pop();
           _checkForUpdates(vm);
         },
-        onOpenSettings: () {
+        onOpenSettings: () async {
           Navigator.of(sheetContext).pop();
-          Navigator.of(context).push(
+          await Navigator.of(context).push(
             NsPageRoute<void>(
               builder: (_) => SettingsScreen(
                 authService: context.read<HomeViewModel>().authService,
               ),
             ),
           );
+          await _refreshDevMode();
         },
+        onSwitchAccount: _devMode
+            ? () {
+                Navigator.of(sheetContext).pop();
+                showDevSwitchSheet(context);
+              }
+            : null,
       ),
     );
+  }
+
+  Future<void> _refreshDevMode() async {
+    await const DeveloperModeService().refresh();
+    if (!mounted) return;
+    final enabled = DeveloperModeService.cachedEnabled;
+    if (enabled != _devMode) setState(() => _devMode = enabled);
   }
 
   Future<void> _signOut() async {
@@ -445,10 +463,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         final tokens = NsColors.of(context);
         final latest = vm.latestMyReport;
         final (latestLabel, latestColor) = latest == null
-            ? (
-                vm.myReportsLoading ? '…' : strings.myReportsEmpty,
-                tokens.muted,
-              )
+            ? (vm.myReportsLoading ? '…' : strings.myReportsEmpty, tokens.muted)
             : feedStatusStyle(latest.status, strings, tokens);
 
         return PopScope(
@@ -503,9 +518,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                   const SizedBox(height: 16),
                                   _GlanceRow(
                                     wardValue: wardLabel ?? locationLabel,
-                                    wardNote:
-                                        vm.location?.municipality ?? '',
-                                    onWard: () => _openAroundWard(savedHomeWard),
+                                    wardNote: vm.location?.municipality ?? '',
+                                    onWard: () =>
+                                        _openAroundWard(savedHomeWard),
                                     reportsCount: vm.myReports.length,
                                     reportsNote: latestLabel,
                                     reportsNoteColor: latestColor,
@@ -936,9 +951,7 @@ class _BellButton extends StatelessWidget {
 
         return Semantics(
           button: true,
-          label: unread > 0
-              ? 'Notifications, $unread unread'
-              : 'Notifications',
+          label: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -1266,6 +1279,7 @@ class _AccountSheet extends StatelessWidget {
     required this.checkingForUpdate,
     this.profile,
     this.version,
+    this.onSwitchAccount,
   });
 
   final String name;
@@ -1278,6 +1292,7 @@ class _AccountSheet extends StatelessWidget {
   final VoidCallback onCheckForUpdates;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
+  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1335,26 +1350,38 @@ class _AccountSheet extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 18),
-            NsOutlineButton(
-              label: checkingForUpdate
-                  ? '${strings.checkForUpdates}…'
-                  : strings.checkForUpdates,
-              icon: Icons.system_update_rounded,
-              onPressed: checkingForUpdate ? null : onCheckForUpdates,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
-              key: const Key('open-settings'),
-              label: strings.settings,
-              icon: Icons.tune_rounded,
-              onPressed: onOpenSettings,
-            ),
-            const SizedBox(height: 12),
-            NsOutlineButton(
-              label: strings.signOut,
-              icon: Icons.logout_rounded,
-              tone: NsOutlineTone.danger,
-              onPressed: onSignOut,
+            NsIosGroup(
+              children: [
+                NsIosRow(
+                  icon: Icons.system_update_rounded,
+                  title: checkingForUpdate
+                      ? '${strings.checkForUpdates}…'
+                      : strings.checkForUpdates,
+                  chevron: !checkingForUpdate,
+                  onTap: checkingForUpdate ? null : onCheckForUpdates,
+                ),
+                NsIosRow(
+                  key: const Key('open-settings'),
+                  icon: Icons.tune_rounded,
+                  title: strings.settings,
+                  chevron: true,
+                  onTap: onOpenSettings,
+                ),
+                if (onSwitchAccount != null)
+                  NsIosRow(
+                    key: const Key('dev-switch-account'),
+                    icon: Icons.switch_account_rounded,
+                    title: 'Switch Account',
+                    chevron: true,
+                    onTap: onSwitchAccount,
+                  ),
+                NsIosRow(
+                  icon: Icons.logout_rounded,
+                  title: strings.signOut,
+                  danger: true,
+                  onTap: onSignOut,
+                ),
+              ],
             ),
             if (version != null) ...[
               const SizedBox(height: 12),
