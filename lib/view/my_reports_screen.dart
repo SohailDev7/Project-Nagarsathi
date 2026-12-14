@@ -17,10 +17,11 @@ import 'edit_report_screen.dart';
 import 'report_timeline_screen.dart';
 
 /// The citizen's full report history: every report they filed, filtered by
-/// All, Active (Submitted / In Progress) or Resolved/Closed (withdrawn too).
+/// All, Active (Submitted / In Progress), Resolved or Closed (withdrawn).
 ///
-/// Each card shows a photo thumbnail, the issue title, category, ward and the
-/// live status chip. Pulling down reloads the latest status from the server.
+/// A summary strip counts the reports, a segmented control filters them, and
+/// each card shows a photo thumbnail, the issue title, category, ward, status
+/// chip and when it was filed. Pulling down reloads the latest status.
 class MyReportsScreen extends StatelessWidget {
   const MyReportsScreen({super.key, this.service});
 
@@ -193,6 +194,7 @@ class _MyReportsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final vm = context.watch<MyReportsViewModel>();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
       appBar: AppBar(title: Text(strings.myReports)),
@@ -206,29 +208,64 @@ class _MyReportsView extends StatelessWidget {
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
               children: [
-                _FilterBar(selected: vm.filter, onSelect: vm.setFilter),
+                _SummaryCard(
+                  total: vm.reports.length,
+                  active: vm.activeCount,
+                  resolved: vm.resolvedCount,
+                  subtitle: strings.myReportsSubtitle,
+                ),
+                const SizedBox(height: 16),
+                _FilterBar(
+                  selected: vm.filter,
+                  onSelect: vm.setFilter,
+                  animate: !reduceMotion,
+                ),
                 const SizedBox(height: 14),
                 if (vm.loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (vm.visibleReports.isEmpty)
-                  _EmptyState(filter: vm.filter)
+                  const _LoadingList()
                 else
-                  for (final report in vm.visibleReports) ...[
-                    _ReportCard(
-                      report: report,
-                      busy: vm.busyReportId == report.id,
-                      onTap: () => _openTimeline(context, report),
-                      onMenu: report.canEditOrWithdraw || report.canRestore
-                          ? () => _openMenu(context, vm, report)
-                          : null,
+                  AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.02),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                  ],
+                    child: vm.visibleReports.isEmpty
+                        ? _EmptyState(
+                            key: ValueKey('empty-${vm.filter.name}'),
+                            filter: vm.filter,
+                          )
+                        : Column(
+                            key: ValueKey('list-${vm.filter.name}'),
+                            children: [
+                              for (final report in vm.visibleReports) ...[
+                                _ReportCard(
+                                  report: report,
+                                  busy: vm.busyReportId == report.id,
+                                  onTap: () => _openTimeline(context, report),
+                                  onMenu:
+                                      report.canEditOrWithdraw ||
+                                          report.canRestore
+                                      ? () => _openMenu(context, vm, report)
+                                      : null,
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                          ),
+                  ),
               ],
             ),
           ),
@@ -238,14 +275,164 @@ class _MyReportsView extends StatelessWidget {
   }
 }
 
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.selected, required this.onSelect});
+/// Mint summary strip: three counts and a thin bar showing the share of
+/// reports a ward has resolved.
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.total,
+    required this.active,
+    required this.resolved,
+    required this.subtitle,
+  });
 
-  final MyReportsFilter selected;
-  final ValueChanged<MyReportsFilter> onSelect;
+  final int total;
+  final int active;
+  final int resolved;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+    final share = total == 0 ? 0.0 : resolved / total;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        color: tokens.mint,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: tokens.hairline, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _Stat(value: total, label: strings.myReportsFilterAll),
+              _StatDivider(color: tokens.heading.withValues(alpha: 0.18)),
+              _Stat(value: active, label: strings.myReportsFilterActive),
+              _StatDivider(color: tokens.heading.withValues(alpha: 0.18)),
+              _Stat(value: resolved, label: strings.reportStatusResolved),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: SizedBox(
+              height: 6,
+              width: double.infinity,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (share > 0)
+                    Expanded(
+                      flex: (share * 1000).round(),
+                      child: ColoredBox(color: tokens.accentText),
+                    ),
+                  if (share < 1)
+                    Expanded(
+                      flex: 1000 - (share * 1000).round(),
+                      child: ColoredBox(
+                        color: tokens.heading.withValues(alpha: 0.14),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              color: tokens.heading.withValues(alpha: 0.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label});
+
+  final int value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$value',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 26,
+              height: 1.05,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.8,
+              color: tokens.heading,
+            ),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.1,
+                color: tokens.heading.withValues(alpha: 0.65),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatDivider extends StatelessWidget {
+  const _StatDivider({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 30,
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      color: color,
+    );
+  }
+}
+
+/// Four equal segments in one track, with a sliding pill on the selection.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({
+    required this.selected,
+    required this.onSelect,
+    required this.animate,
+  });
+
+  final MyReportsFilter selected;
+  final ValueChanged<MyReportsFilter> onSelect;
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
     final strings = context.l10n;
     final options = <(MyReportsFilter, String)>[
       (MyReportsFilter.all, strings.myReportsFilterAll),
@@ -253,30 +440,66 @@ class _FilterBar extends StatelessWidget {
       (MyReportsFilter.resolved, strings.myReportsFilterResolved),
       (MyReportsFilter.closed, strings.myReportsFilterClosed),
     ];
+    final index = options.indexWhere((option) => option.$1 == selected);
 
-    return Row(
-      children: [
-        for (var index = 0; index < options.length; index++) ...[
-          if (index > 0) const SizedBox(width: 6),
-          Expanded(
-            child: _FilterTab(
-              key: Key('my-reports-filter-${options[index].$1.name}'),
-              label: options[index].$2,
-              selected: selected == options[index].$1,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onSelect(options[index].$1);
-              },
-            ),
-          ),
-        ],
-      ],
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.hairline, width: 1),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final segment = constraints.maxWidth / options.length;
+
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: animate
+                    ? const Duration(milliseconds: 220)
+                    : Duration.zero,
+                curve: Curves.easeOutCubic,
+                left: segment * index,
+                top: 0,
+                bottom: 0,
+                width: segment,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 1),
+                  decoration: BoxDecoration(
+                    color: tokens.heading,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final option in options)
+                    Expanded(
+                      child: _Segment(
+                        key: Key('my-reports-filter-${option.$1.name}'),
+                        label: option.$2,
+                        selected: option.$1 == selected,
+                        onTap: () {
+                          if (option.$1 == selected) return;
+                          HapticFeedback.selectionClick();
+                          onSelect(option.$1);
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
 
-class _FilterTab extends StatelessWidget {
-  const _FilterTab({
+class _Segment extends StatelessWidget {
+  const _Segment({
     super.key,
     required this.label,
     required this.selected,
@@ -291,27 +514,30 @@ class _FilterTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? tokens.heading : tokens.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: tokens.hairline, width: 1),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: selected ? tokens.background : tokens.ink,
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 180),
+                  style: TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    letterSpacing: -0.1,
+                    color: selected ? tokens.surface : tokens.muted,
+                  ),
+                  child: Text(label, maxLines: 1),
+                ),
               ),
             ),
           ),
@@ -350,33 +576,30 @@ class _ReportCard extends StatelessWidget {
     return Material(
       key: Key('my-report-${report.id}'),
       color: tokens.surface,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: tokens.hairline, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.shadow.withValues(alpha: 0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 62,
-                  height: 62,
-                  child: photo == null || photo.isEmpty
-                      ? _PhotoFallback(icon: report.category.icon)
-                      : Image.network(
-                          photo,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              _PhotoFallback(icon: report.category.icon),
-                        ),
-                ),
+              _Thumbnail(
+                photo: photo,
+                icon: report.category.icon,
+                tokens: tokens,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -389,35 +612,54 @@ class _ReportCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
+                        height: 1.25,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.25,
                         color: tokens.heading,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
                         color: tokens.muted,
                       ),
                     ),
-                    const SizedBox(height: 7),
-                    NsChip(label: statusLabel, tone: statusTone, compact: true),
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        NsChip(
+                          label: statusLabel,
+                          tone: statusTone,
+                          compact: true,
+                        ),
+                        const Spacer(),
+                        Text(
+                          _relativeTime(report.createdAt),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                        if (onMenu != null) ...[
+                          const SizedBox(width: 4),
+                          _MenuButton(busy: busy, onPressed: onMenu!),
+                        ] else
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: tokens.muted,
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
-              if (onMenu != null)
-                _MenuButton(busy: busy, onPressed: onMenu!)
-              else
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: tokens.muted,
-                ),
             ],
           ),
         ),
@@ -426,18 +668,81 @@ class _ReportCard extends StatelessWidget {
   }
 }
 
-class _PhotoFallback extends StatelessWidget {
-  const _PhotoFallback({required this.icon});
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({
+    required this.photo,
+    required this.icon,
+    required this.tokens,
+  });
 
+  final String? photo;
   final IconData icon;
+  final NsColors tokens;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox.expand(
+              child: photo == null || photo!.isEmpty
+                  ? _PhotoFallback(icon: icon, tokens: tokens)
+                  : Image.network(
+                      photo!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          _PhotoFallback(icon: icon, tokens: tokens),
+                    ),
+            ),
+          ),
+          Positioned(
+            right: -3,
+            bottom: -3,
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: tokens.hairline, width: 1),
+              ),
+              child: Icon(icon, size: 13, color: tokens.heading),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
+class _PhotoFallback extends StatelessWidget {
+  const _PhotoFallback({required this.icon, required this.tokens});
+
+  final IconData icon;
+  final NsColors tokens;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(color: tokens.surfaceSoft),
-      child: Icon(icon, size: 22, color: tokens.heading),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tokens.surfaceSoft,
+            Color.alphaBlend(
+              tokens.accentBright.withValues(alpha: 0.22),
+              tokens.surfaceSoft,
+            ),
+          ],
+        ),
+      ),
+      child: Icon(icon, size: 24, color: tokens.heading),
     );
   }
 }
@@ -480,8 +785,119 @@ class _MenuButton extends StatelessWidget {
   }
 }
 
+/// Three placeholder cards whose blocks breathe while the list loads.
+class _LoadingList extends StatefulWidget {
+  const _LoadingList();
+
+  @override
+  State<_LoadingList> createState() => _LoadingListState();
+}
+
+class _LoadingListState extends State<_LoadingList>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1000),
+    lowerBound: 0.45,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulse.value = 1;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+
+    return FadeTransition(
+      opacity: _pulse,
+      child: ExcludeSemantics(
+        child: Column(
+          children: [
+            for (var index = 0; index < 3; index++) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: tokens.hairline, width: 1),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSoft,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _Bar(widthFactor: 0.85, tokens: tokens),
+                          const SizedBox(height: 8),
+                          _Bar(widthFactor: 0.5, tokens: tokens),
+                          const SizedBox(height: 12),
+                          _Bar(widthFactor: 0.3, tokens: tokens, height: 16),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  const _Bar({
+    required this.widthFactor,
+    required this.tokens,
+    this.height = 10,
+  });
+
+  final double widthFactor;
+  final NsColors tokens;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: tokens.surfaceSoft,
+          borderRadius: BorderRadius.circular(6),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.filter});
+  const _EmptyState({super.key, required this.filter});
 
   final MyReportsFilter filter;
 
@@ -489,48 +905,50 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
+    final title = switch (filter) {
+      MyReportsFilter.all => strings.myReportsEmptyTitle,
+      MyReportsFilter.active => strings.myReportsFilterActive,
+      MyReportsFilter.resolved => strings.myReportsFilterResolved,
+      MyReportsFilter.closed => strings.myReportsFilterClosed,
+    };
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(22, 26, 22, 26),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: tokens.hairline, width: 1),
       ),
-      child: Row(
+      child: Column(
         children: [
           const NsMascot(
-            size: 46,
+            size: 76,
             mood: NsMascotMood.curious,
             look: Offset(0, 0.2),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  filter == MyReportsFilter.all
-                      ? strings.profileActivityEmptyTitle
-                      : strings.myReportsEmpty,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                    color: tokens.heading,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  strings.profileActivityEmptyBody,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.4,
-                    fontWeight: FontWeight.w500,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: tokens.heading,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            filter == MyReportsFilter.all
+                ? strings.myReportsEmptyBody
+                : strings.myReportsEmpty,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+              color: tokens.muted,
             ),
           ),
         ],
@@ -563,4 +981,13 @@ class _EmptyState extends StatelessWidget {
     ),
     _ => (strings.reportStatusSubmitted, NsChipTone.sun),
   };
+}
+
+String _relativeTime(DateTime time) {
+  final diff = DateTime.now().difference(time);
+  if (diff.inMinutes < 1) return 'now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m';
+  if (diff.inHours < 24) return '${diff.inHours}h';
+  if (diff.inDays < 7) return '${diff.inDays}d';
+  return '${time.day}/${time.month}';
 }
