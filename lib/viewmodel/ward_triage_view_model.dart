@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../model/civic_report.dart';
 import '../model/issue_category.dart';
+import '../model/ward_triage_decision.dart';
 import '../repo/ward_triage_service.dart';
 
 enum WardTriageSort {
@@ -228,10 +229,7 @@ class WardTriageViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _service.updateReportStatus(
-        reportId: reportId,
-        status: nextStatus,
-      );
+      await _service.updateReportStatus(reportId: reportId, status: nextStatus);
       final index = _allWardReports.indexWhere((r) => r.id == reportId);
       if (index != -1) {
         _allWardReports[index] = _allWardReports[index].copyWith(
@@ -239,6 +237,109 @@ class WardTriageViewModel extends ChangeNotifier {
           updatedAt: DateTime.now().toUtc(),
         );
       }
+      _unreadIds.remove(reportId);
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not update report status.');
+      return false;
+    } catch (_) {
+      _actionError = 'Could not update report status.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
+  }
+
+  /// The ward takes the report in.
+  Future<bool> acceptReport(String reportId) {
+    return _runDecision(
+      reportId,
+      () => _service.acceptReport(reportId: reportId),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusAccepted,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// The ward refuses the report and the citizen gets the official reason.
+  Future<bool> rejectReport({
+    required String reportId,
+    required TriageRejectionReason reason,
+    String? note,
+  }) {
+    final text = (note ?? '').trim();
+    return _runDecision(
+      reportId,
+      () =>
+          _service.rejectReport(reportId: reportId, reason: reason, note: text),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusRejected,
+        rejectionReason: reason.wire,
+        rejectionNote: text.isEmpty ? '' : text,
+        rejectedAt: DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Moves the report to another ward, so it leaves this officer's queue.
+  Future<bool> reassignReport({
+    required String reportId,
+    required int fromWard,
+    required int toWard,
+    required String note,
+  }) {
+    final text = note.trim();
+    return _runDecision(
+      reportId,
+      () => _service.reassignReport(
+        reportId: reportId,
+        fromWard: fromWard,
+        toWard: toWard,
+        note: text,
+      ),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusReported,
+        ward: toWard,
+        reassignedFromWard: fromWard,
+        transferNote: text,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Puts a rejected report back in the queue.
+  Future<bool> reopenReport(String reportId) {
+    return _runDecision(
+      reportId,
+      () => _service.reopenReport(reportId: reportId),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusReported,
+        clearRejection: true,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Runs one triage write and keeps the row in step with it.
+  Future<bool> _runDecision(
+    String reportId,
+    Future<void> Function() action,
+    SubmittedReport Function(SubmittedReport report) patch,
+  ) async {
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      await action();
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) _allWardReports[index] = patch(_allWardReports[index]);
       _unreadIds.remove(reportId);
       return true;
     } on FirebaseException catch (error) {

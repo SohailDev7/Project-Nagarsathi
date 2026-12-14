@@ -3,6 +3,7 @@ import '../model/citizen_avatar.dart';
 import '../model/civic_report.dart';
 import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// The author details a feed card shows, already resolved from the report and
@@ -110,9 +111,17 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
       strings.reportStatusAssigned,
       AppColors.sun,
     ),
+    SubmittedReport.statusAccepted => (
+      strings.reportStatusAccepted,
+      tokens.accentText,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       tokens.accentText,
+    ),
+    SubmittedReport.statusRejected => (
+      strings.reportStatusRejected,
+      AppColors.error,
     ),
     SubmittedReport.statusCancelled => (
       strings.reportStatusCancelled,

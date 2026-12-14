@@ -1,5 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../viewmodel/settings_view_model.dart';
@@ -21,9 +23,14 @@ import 'delete_profile_screen.dart';
 /// Preferences for account, language, appearance, App Lock, and privacy data
 /// export, laid out as an Apple-style grouped list.
 ///
-/// The lock section is deliberately separate from the sign-in flow: a citizen
-/// or staff member can enable or remove the device check without signing out,
-/// as long as Remember me is on for this device.
+/// Sections are shown selectively based on the signed-in role:
+/// • Citizen  — all sections including Smart Capture and Data Export
+/// • Staff    — Language, Appearance, Security, Account (Change Password)
+/// • Admin    — same as Staff
+///
+/// A hidden Developer Mode panel is unlocked by tapping the app version row
+/// seven times. Turning it on adds a Switch Account sheet to each account
+/// sheet, above Sign Out.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
@@ -35,15 +42,11 @@ class SettingsScreen extends StatelessWidget {
     this.authService = const AuthService(),
   });
 
-  /// Injectable for tests; defaults to the app-wide controller.
   final ThemeController? controller;
   final LanguageController? languageController;
-
   final SessionService sessionService;
   final BiometricService? biometricService;
   final DataExportService? dataExportService;
-
-  /// Passed to [DeleteProfileScreen] so the citizen deletes their own profile.
   final AuthService authService;
 
   @override
@@ -62,6 +65,8 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _SettingsView extends StatefulWidget {
   const _SettingsView();
 
@@ -71,10 +76,24 @@ class _SettingsView extends StatefulWidget {
 
 class _SettingsViewState extends State<_SettingsView>
     with WidgetsBindingObserver {
+  String _appVersion = '';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(() => _appVersion = '${info.version} (${info.buildNumber})');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _appVersion = '—');
+    }
   }
 
   @override
@@ -85,11 +104,12 @@ class _SettingsViewState extends State<_SettingsView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh device security and export expiry state when returning to the app.
     if (state == AppLifecycleState.resumed) {
       context.read<SettingsViewModel>().onResumed();
     }
   }
+
+  // ── Sheet / screen openers ────────────────────────────────────────────────
 
   Future<void> _openChangePassword() async {
     final changed = await showModalBottomSheet<bool>(
@@ -119,10 +139,10 @@ class _SettingsViewState extends State<_SettingsView>
   Future<void> _setAppLock(SettingsViewModel vm, bool next) async {
     final message = await vm.setAppLock(next);
     if (!mounted || message == null) return;
-    _showSecurityMessage(message);
+    _showMessage(message);
   }
 
-  void _showSecurityMessage(String message) {
+  void _showMessage(String message) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     messenger
@@ -141,11 +161,28 @@ class _SettingsViewState extends State<_SettingsView>
     if (!mounted) return;
     switch (result) {
       case ExportRequested(:final email):
-        _showSecurityMessage(strings.dataExportSuccessMessage(email));
+        _showMessage(strings.dataExportSuccessMessage(email));
       case ExportRequestFailed(:final message):
-        _showSecurityMessage(message ?? strings.errUnknown);
+        _showMessage(message ?? strings.errUnknown);
     }
   }
+
+  /// Tap the version row to increment the unlock counter; show a toast on
+  /// progress and a haptic on the final tap.
+  void _onVersionTap(SettingsViewModel vm) {
+    if (vm.devModeRevealed) return;
+    final remaining = vm.recordVersionTap();
+    if (remaining == 0) {
+      HapticFeedback.heavyImpact();
+      _showMessage('Developer mode unlocked.');
+    } else if (remaining <= 4) {
+      _showMessage(
+        '$remaining more tap${remaining == 1 ? '' : 's'} to unlock developer mode.',
+      );
+    }
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +195,6 @@ class _SettingsViewState extends State<_SettingsView>
           valueListenable: vm.themeListenable,
           builder: (context, mode, _) {
             final tokens = NsColors.of(context);
-            final isStaff = vm.staffSession != null;
 
             return Scaffold(
               backgroundColor: tokens.background,
@@ -174,6 +210,7 @@ class _SettingsViewState extends State<_SettingsView>
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 36),
                   children: [
+                    // ── Title ──────────────────────────────────────────────
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 0, 4, 22),
                       child: Text(
@@ -201,8 +238,9 @@ class _SettingsViewState extends State<_SettingsView>
                           trailing: currentLocale.isEnglish
                               ? _selectedMark()
                               : null,
-                          onTap: () =>
-                              vm.resolvedLanguageController.setLocale(AppLocale.en),
+                          onTap: () => vm.resolvedLanguageController.setLocale(
+                            AppLocale.en,
+                          ),
                         ),
                         NsSettingsRow(
                           key: const Key('language-mode-ne'),
@@ -212,8 +250,9 @@ class _SettingsViewState extends State<_SettingsView>
                           trailing: currentLocale.isNepali
                               ? _selectedMark()
                               : null,
-                          onTap: () =>
-                              vm.resolvedLanguageController.setLocale(AppLocale.ne),
+                          onTap: () => vm.resolvedLanguageController.setLocale(
+                            AppLocale.ne,
+                          ),
                         ),
                       ],
                     ),
@@ -239,7 +278,8 @@ class _SettingsViewState extends State<_SettingsView>
                           title: strings.themeLight,
                           subtitle: strings.themeLightDesc,
                           selected: mode == ThemeMode.light,
-                          onTap: () => vm.themeController.setMode(ThemeMode.light),
+                          onTap: () =>
+                              vm.themeController.setMode(ThemeMode.light),
                         ),
                         _ThemeRow(
                           mode: ThemeMode.dark,
@@ -247,42 +287,45 @@ class _SettingsViewState extends State<_SettingsView>
                           title: strings.themeDark,
                           subtitle: strings.themeDarkDesc,
                           selected: mode == ThemeMode.dark,
-                          onTap: () => vm.themeController.setMode(ThemeMode.dark),
+                          onTap: () =>
+                              vm.themeController.setMode(ThemeMode.dark),
                         ),
                       ],
                     ),
                     const SizedBox(height: 26),
 
-                    // ── Reports ────────────────────────────────────────────
-                    NsSettingsGroup(
-                      title: 'Reports',
-                      footer:
-                          'Adds an AI photo helper to the report screen. It '
-                          'suggests a category, a severity and a short '
-                          'description.',
-                      children: [
-                        NsSettingsRow(
-                          icon: Icons.auto_awesome_rounded,
-                          title: 'Smart Capture',
-                          subtitle: vm.smartCaptureEnabled
-                              ? 'On · Shown in the report screen'
-                              : 'Off',
-                          trailing: vm.smartCaptureLoading
-                              ? _busyMark(tokens)
-                              : CupertinoSwitch(
-                                  key: const Key('settings-smart-capture'),
-                                  value: vm.smartCaptureEnabled,
-                                  onChanged: vm.setSmartCapture,
-                                  activeTrackColor: Theme.of(
-                                    context,
-                                  ).colorScheme.primary,
-                                ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
+                    // ── Reports (citizen only) ─────────────────────────────
+                    if (vm.isCitizen) ...[
+                      NsSettingsGroup(
+                        title: 'Reports',
+                        footer:
+                            'Adds an AI photo helper to the report screen. It '
+                            'suggests a category, a severity and a short '
+                            'description.',
+                        children: [
+                          NsSettingsRow(
+                            icon: Icons.auto_awesome_rounded,
+                            title: 'Smart Capture',
+                            subtitle: vm.smartCaptureEnabled
+                                ? 'On · Shown in the report screen'
+                                : 'Off',
+                            trailing: vm.smartCaptureLoading
+                                ? _busyMark(tokens)
+                                : CupertinoSwitch(
+                                    key: const Key('settings-smart-capture'),
+                                    value: vm.smartCaptureEnabled,
+                                    onChanged: vm.setSmartCapture,
+                                    activeTrackColor: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 26),
+                    ],
 
-                    // ── Security ───────────────────────────────────────────
+                    // ── Security (all roles) ───────────────────────────────
                     NsSettingsGroup(
                       title: 'Security',
                       footer:
@@ -337,45 +380,47 @@ class _SettingsViewState extends State<_SettingsView>
                     ),
                     const SizedBox(height: 26),
 
-                    // ── Privacy ────────────────────────────────────────────
-                    NsSettingsGroup(
-                      title: strings.privacyTitle,
-                      footer: strings.dataExportFootnote,
-                      children: [
-                        _PrivacyHeader(
-                          strings: strings,
-                          latestExport: vm.latestExport,
-                          registeredEmail: vm.registeredEmail,
-                        ),
-                        if (!vm.exportLoading && vm.latestExport != null)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                            child: _ExportSummaryBox(
-                              strings: strings,
-                              export: vm.latestExport!,
-                              isExpired: vm.latestExport!.isExpiredAt(),
+                    // ── Privacy (citizen only) ─────────────────────────────
+                    if (vm.isCitizen) ...[
+                      NsSettingsGroup(
+                        title: strings.privacyTitle,
+                        footer: strings.dataExportFootnote,
+                        children: [
+                          _PrivacyHeader(
+                            strings: strings,
+                            latestExport: vm.latestExport,
+                            registeredEmail: vm.registeredEmail,
+                          ),
+                          if (!vm.exportLoading && vm.latestExport != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: _ExportSummaryBox(
+                                strings: strings,
+                                export: vm.latestExport!,
+                                isExpired: vm.latestExport!.isExpiredAt(),
+                              ),
                             ),
+                          if (vm.exportError != null)
+                            NsSettingsNote(
+                              icon: Icons.error_outline_rounded,
+                              color: Theme.of(context).colorScheme.error,
+                              text: vm.exportError!,
+                            ),
+                          _DownloadRow(
+                            strings: strings,
+                            busy: vm.exportBusy,
+                            onTap: () => _requestDataExport(vm),
                           ),
-                        if (vm.exportError != null)
-                          NsSettingsNote(
-                            icon: Icons.error_outline_rounded,
-                            color: Theme.of(context).colorScheme.error,
-                            text: vm.exportError!,
-                          ),
-                        _DownloadRow(
-                          strings: strings,
-                          busy: vm.exportBusy,
-                          onTap: () => _requestDataExport(vm),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
+                        ],
+                      ),
+                      const SizedBox(height: 26),
+                    ],
 
-                    // ── Account (last, so deletion sits at the very bottom) ─
+                    // ── Account ────────────────────────────────────────────
                     NsSettingsGroup(
                       title: 'Account',
                       children: [
-                        if (isStaff)
+                        if (vm.isStaff || vm.isSuperAdmin)
                           NsSettingsRow(
                             key: const Key('settings-change-password'),
                             icon: Icons.lock_reset_rounded,
@@ -400,6 +445,35 @@ class _SettingsViewState extends State<_SettingsView>
                           ),
                       ],
                     ),
+                    const SizedBox(height: 26),
+
+                    // ── App version (tap 7× to unlock developer mode) ──────
+                    NsSettingsGroup(
+                      title: 'About',
+                      children: [
+                        NsSettingsRow(
+                          key: const Key('settings-app-version'),
+                          icon: Icons.info_outline_rounded,
+                          title: 'App Version',
+                          subtitle: _appVersion.isEmpty ? '…' : _appVersion,
+                          onTap: () => _onVersionTap(vm),
+                          trailing: vm.devModeRevealed
+                              ? NsSettingsBadge(
+                                  label: 'DEV',
+                                  active: vm.devModeEnabled,
+                                )
+                              : null,
+                        ),
+                      ],
+                    ),
+
+                    // ── Developer Mode (revealed after 7 taps) ─────────────
+                    if (vm.devModeRevealed && !vm.devModeLoading) ...[
+                      const SizedBox(height: 26),
+                      _DevModeSection(vm: vm),
+                    ],
+
+                    const SizedBox(height: 8),
                   ],
                 ),
               ),
@@ -423,6 +497,50 @@ class _SettingsViewState extends State<_SettingsView>
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Developer Mode section
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _DevModeSection extends StatelessWidget {
+  const _DevModeSection({required this.vm});
+
+  final SettingsViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return NsSettingsGroup(
+      title: 'Developer',
+      footer: vm.devModeEnabled
+          ? 'Developer mode is on. Open your account sheet and tap Switch '
+                'Account, just above Sign Out.'
+          : 'Enable to show Switch Account in your account sheet.',
+      children: [
+        // Toggle ─────────────────────────────────────────────────────────────
+        NsSettingsRow(
+          key: const Key('settings-dev-mode-toggle'),
+          icon: Icons.developer_mode_rounded,
+          iconBackground: const Color(0xFF1E1A17).withValues(alpha: 0.08),
+          iconColor: const Color(0xFF1E1A17),
+          title: 'Developer Mode',
+          subtitle: vm.devModeEnabled ? 'On' : 'Off',
+          trailing: CupertinoSwitch(
+            key: const Key('dev-mode-switch'),
+            value: vm.devModeEnabled,
+            onChanged: vm.setDevMode,
+            activeTrackColor: scheme.primary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Existing private widgets (unchanged)
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _ThemeRow extends StatelessWidget {
   const _ThemeRow({
     required this.mode,
@@ -443,7 +561,6 @@ class _ThemeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-
     return Semantics(
       button: true,
       selected: selected,
@@ -455,18 +572,13 @@ class _ThemeRow extends StatelessWidget {
         subtitle: subtitle,
         onTap: onTap,
         trailing: selected
-            ? Icon(
-                Icons.check_circle_rounded,
-                size: 20,
-                color: scheme.primary,
-              )
+            ? Icon(Icons.check_circle_rounded, size: 20, color: scheme.primary)
             : null,
       ),
     );
   }
 }
 
-/// Row for the App Lock switch, with the ON/OFF badge and its live subtitle.
 class _AppLockRow extends StatelessWidget {
   const _AppLockRow({
     required this.availability,
@@ -506,9 +618,7 @@ class _AppLockRow extends StatelessWidget {
           else
             Switch.adaptive(
               value: enabled,
-              onChanged: canToggle && (enabled || rememberMe)
-                  ? onToggle
-                  : null,
+              onChanged: canToggle && (enabled || rememberMe) ? onToggle : null,
               activeThumbColor: scheme.onPrimary,
               activeTrackColor: scheme.primary,
             ),
@@ -527,9 +637,7 @@ class _AppLockRow extends StatelessWidget {
       return 'Ask for ${availability.methodSummary.toLowerCase()} when '
           'NagarSathi reopens.';
     }
-    if (!rememberMe) {
-      return 'Off • Needs Remember me on this device.';
-    }
+    if (!rememberMe) return 'Off • Needs Remember me on this device.';
     return 'Off • Add a device check to a remembered session.';
   }
 
@@ -545,7 +653,6 @@ class _AppLockRow extends StatelessWidget {
   }
 }
 
-/// Title row of the privacy group: what the archive holds and its state.
 class _PrivacyHeader extends StatelessWidget {
   const _PrivacyHeader({
     required this.strings,
@@ -602,7 +709,6 @@ class _PrivacyHeader extends StatelessWidget {
   }
 }
 
-/// Tinted action row that asks the backend for a fresh archive.
 class _DownloadRow extends StatelessWidget {
   const _DownloadRow({
     required this.strings,
@@ -617,7 +723,6 @@ class _DownloadRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-
     return NsSettingsRow(
       key: const Key('download-my-data-button'),
       icon: Icons.download_rounded,
@@ -642,7 +747,6 @@ class _DownloadRow extends StatelessWidget {
   }
 }
 
-/// Receipt box shown after an export exists: address, expiry and counts.
 class _ExportSummaryBox extends StatelessWidget {
   const _ExportSummaryBox({
     required this.strings,
@@ -708,8 +812,7 @@ class _ExportSummaryBox extends StatelessWidget {
 }
 
 /// Lets a signed-in staff member or super admin replace their password without
-/// signing out. Both fields stay obscured; the same length rule as the forced
-/// first-login change applies.
+/// signing out.
 class _ChangePasswordSheet extends StatefulWidget {
   const _ChangePasswordSheet();
 

@@ -65,6 +65,10 @@ class ReportTimeline {
     required this.ward,
     required this.currentPhase,
     this.milestones = const [],
+    this.rejectionReason,
+    this.rejectionNote,
+    this.reassignedFromWard,
+    this.transferNote,
   });
 
   final String reportId;
@@ -80,6 +84,37 @@ class ReportTimeline {
 
   /// Dated steps recorded so far, in lifecycle order.
   final List<ReportMilestone> milestones;
+
+  /// Wire value of the reason the ward rejected the report, when rejected.
+  final String? rejectionReason;
+
+  /// Optional note the ward added to the rejection.
+  final String? rejectionNote;
+
+  /// Ward the report came from when another ward moved it, when moved.
+  final int? reassignedFromWard;
+
+  /// Note the ward wrote when it moved the report, when moved.
+  final String? transferNote;
+
+  /// The ward refused this report.
+  bool get hasRejection =>
+      rejectionReason != null && rejectionReason!.trim().isNotEmpty;
+
+  /// Another ward moved this report here.
+  bool get wasReassigned => reassignedFromWard != null;
+
+  /// The ward's note when it moved the report here, or null.
+  String? get transferMessage {
+    final note = transferNote?.trim();
+    return note == null || note.isEmpty ? null : note;
+  }
+
+  /// The ward's note on a rejection, or null.
+  String? get rejectionMessage {
+    final note = rejectionNote?.trim();
+    return note == null || note.isEmpty ? null : note;
+  }
 
   /// The milestone for [phase], or null when that stage has no entry yet.
   ReportMilestone? milestoneFor(ReportPhase phase) {

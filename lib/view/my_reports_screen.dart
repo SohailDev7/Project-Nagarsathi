@@ -68,8 +68,7 @@ class _MyReportsView extends StatelessWidget {
     SubmittedReport report,
   ) async {
     HapticFeedback.selectionClick();
-    final fresh =
-        await ReportService.instance.fetchReport(report.id) ?? report;
+    final fresh = await ReportService.instance.fetchReport(report.id) ?? report;
     if (!context.mounted) return;
     final action = await showReportActionsSheet(context, report: fresh);
     if (!context.mounted || action == null) return;
@@ -774,11 +773,7 @@ class _MenuButton extends StatelessWidget {
                     color: tokens.accentText,
                   ),
                 )
-              : Icon(
-                  Icons.more_horiz_rounded,
-                  size: 19,
-                  color: tokens.muted,
-                ),
+              : Icon(Icons.more_horiz_rounded, size: 19, color: tokens.muted),
         ),
       ),
     );
@@ -971,9 +966,17 @@ class _EmptyState extends StatelessWidget {
       strings.reportStatusAssigned,
       NsChipTone.sky,
     ),
+    SubmittedReport.statusAccepted => (
+      strings.reportStatusAccepted,
+      NsChipTone.green,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       NsChipTone.green,
+    ),
+    SubmittedReport.statusRejected => (
+      strings.reportStatusRejected,
+      NsChipTone.sun,
     ),
     SubmittedReport.statusCancelled => (
       strings.reportStatusCancelled,
