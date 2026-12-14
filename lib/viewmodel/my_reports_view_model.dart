@@ -28,6 +28,14 @@ class MyReportsViewModel extends ChangeNotifier {
   MyReportsFilter get filter => _filter;
   String? get busyReportId => _busyReportId;
 
+  /// Reports still open with a ward.
+  int get activeCount => _reports.where(isActive).length;
+
+  /// Reports a ward has resolved.
+  int get resolvedCount => _reports
+      .where((report) => report.status == SubmittedReport.statusResolved)
+      .length;
+
   /// Reports matching the selected filter, newest first.
   List<SubmittedReport> get visibleReports {
     return _reports.where(matches).toList(growable: false);
