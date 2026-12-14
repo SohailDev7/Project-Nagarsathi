@@ -255,6 +255,9 @@ abstract class AppStrings {
   String get reportNow;
   String get reportInOneTap;
   String get aroundYou;
+  String get aroundWardTitle;
+  String get aroundWardEmpty;
+  String get aroundWardNoWard;
   String get seeAll;
   String get noReportsYet;
   String get yourWard;
@@ -1221,6 +1224,13 @@ class EnglishStrings extends AppStrings {
   String get reportInOneTap => 'Report in one tap';
   @override
   String get aroundYou => 'Around you';
+  @override
+  String get aroundWardTitle => 'Around your ward';
+  @override
+  String get aroundWardEmpty => 'No reports in your ward yet.';
+  @override
+  String get aroundWardNoWard =>
+      'Set your ward in your profile to see the reports filed there.';
   @override
   String get seeAll => 'See all';
   @override
@@ -2948,6 +2958,13 @@ class NepaliStrings extends AppStrings {
   String get reportInOneTap => 'एकै ट्यापमा रिपोर्ट गर्नुहोस्';
   @override
   String get aroundYou => 'तपाईंको वरिपरि';
+  @override
+  String get aroundWardTitle => 'तपाईंको वार्ड वरिपरि';
+  @override
+  String get aroundWardEmpty => 'तपाईंको वार्डमा हाल कुनै रिपोर्ट छैन।';
+  @override
+  String get aroundWardNoWard =>
+      'त्यहाँका रिपोर्ट हेर्न प्रोफाइलमा आफ्नो वार्ड सेट गर्नुहोस्।';
   @override
   String get seeAll => 'सबै हेर्नुहोस्';
   @override

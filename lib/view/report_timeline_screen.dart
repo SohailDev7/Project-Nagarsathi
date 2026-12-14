@@ -93,7 +93,12 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
 
     HapticFeedback.selectionClick();
     final rawTitle = timeline.title.trim();
-    final title = rawTitle.isEmpty ? context.l10n.timelineUntitled : rawTitle;
+    // A long description is cut so the shared text stays short.
+    final title = rawTitle.isEmpty
+        ? context.l10n.timelineUntitled
+        : (rawTitle.length > 120
+              ? '${rawTitle.substring(0, 117)}...'
+              : rawTitle);
     final link = AuthService.reportTimelineLink(timeline.reportId);
     final message = '${context.l10n.timelineShareTitle(title)}\n$link';
 

@@ -37,6 +37,7 @@ class ReportTimelineService {
   static const timelineCollection = 'timeline';
 
   /// Confirmed by the data export reader.
+  static const descriptionField = 'description';
   static const titleField = 'title';
   static const categoryField = 'category';
   static const statusField = 'status';
@@ -108,7 +109,13 @@ class ReportTimelineService {
 
     return ReportTimeline(
       reportId: id,
-      title: _text(report[titleField]) ?? _text(report[categoryField]) ?? '',
+      // The citizen writes the description, so it reads best as the heading.
+      // Older records fall back to the stored title, then the category.
+      title:
+          _text(report[descriptionField]) ??
+          _text(report[titleField]) ??
+          _text(report[categoryField]) ??
+          '',
       ward: _wardLabel(report),
       currentPhase:
           ReportPhase.tryFromKey(report[statusField]) ?? _furthestPhase(parsed),
