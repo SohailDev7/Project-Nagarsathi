@@ -1097,7 +1097,13 @@ function firestoreValueToJs(field) {
   if ("booleanValue" in field) return Boolean(field.booleanValue);
   // ISO-8601 string, as the REST API returns it.
   if ("timestampValue" in field) return field.timestampValue;
+  if ("nullValue" in field) return null;
   if ("mapValue" in field) return firestoreFieldsToObject(field.mapValue?.fields);
+  if ("arrayValue" in field) {
+    const values = field.arrayValue?.values;
+    if (!Array.isArray(values)) return [];
+    return values.map((item) => firestoreValueToJs(item));
+  }
   return null;
 }
 
@@ -1175,7 +1181,15 @@ function safeImageUrl(url) {
 
 /// `status` is 200 by default. The public report page passes 404 when a
 /// report is missing, so a stale shared link does not look like a success.
-function htmlPage({ title, body, description = "", image = "", status = 200 }) {
+/// `wide` widens the card and left-aligns the text, for the detailed report.
+function htmlPage({
+  title,
+  body,
+  description = "",
+  image = "",
+  status = 200,
+  wide = false,
+}) {
   const safeTitle = escapeHtml(title);
   const head =
     `<meta property="og:title" content="${safeTitle}">` +
@@ -1196,6 +1210,20 @@ function htmlPage({ title, body, description = "", image = "", status = 200 }) {
       `.card{background:#fff;border:1.5px solid #C9E3B8;border-radius:24px;` +
       `padding:28px 24px;max-width:380px;width:100%;text-align:center;` +
       `box-shadow:0 18px 40px rgba(18,50,31,.12)}` +
+      `.card.wide{max-width:520px;text-align:left}` +
+      `.photos{display:grid;gap:8px;margin:16px 0 0}` +
+      `.photos.two{grid-template-columns:1fr 1fr}` +
+      `.photo{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;` +
+      `border:1px solid #E3EFDA;background:#F1F8EC}` +
+      `.desc{font-size:15px;line-height:1.5;margin:14px 0 0}` +
+      `.meta{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 0;` +
+      `font-size:13px;font-weight:700;color:#5B7166}` +
+      `.comments{border-top:1px solid #EAF1E4;margin-top:18px;padding-top:14px}` +
+      `.comments h2{font-size:14px;margin:0 0 10px;letter-spacing:-.2px}` +
+      `.comment{margin:0 0 12px}` +
+      `.comment b{font-size:13px}` +
+      `.comment p{margin:2px 0 0;font-size:13.5px;line-height:1.45}` +
+      `.comment time{font-size:11px;font-weight:700;color:#7C8E84;margin-left:6px}` +
       `.avatar{width:96px;height:96px;border-radius:50%;margin:0 auto 14px;` +
       `display:flex;align-items:center;justify-content:center;background:#14472A;` +
       `background-position:center;background-size:cover;background-repeat:no-repeat;` +
@@ -1216,7 +1244,8 @@ function htmlPage({ title, body, description = "", image = "", status = 200 }) {
       `.stat span{font-size:11px;font-weight:700;text-transform:uppercase;` +
       `letter-spacing:.6px;color:#7C8E84}` +
       `.foot{margin-top:18px;font-size:12px;color:#7C8E84}` +
-      `</style></head><body><main class="card">${body}</main></body></html>`,
+      `</style></head><body><main class="card${wide ? " wide" : ""}">` +
+      `${body}</main></body></html>`,
     {
       status,
       headers: {
@@ -1439,11 +1468,12 @@ async function publicProfile(env, rawHandle) {
 // ─── Public report timeline ─────────────────────────────────────────────
 //
 // `/r/{reportId}` is the page shared from a report's status timeline. It is
-// public and read-only: anyone with the link can see it. Only the approved
-// public fields are printed — title, ward, phase, date and a generic officer
-// label. Author identity, location, description and any other complaint detail
-// never leave this function. A missing or unreadable report returns the same
-// 404 page, so the link cannot confirm that a report exists.
+// public and read-only: anyone with the link can see the report detail —
+// description, photos, ward and place, status, like count, author name and the
+// newest comments. The author name is replaced by "Anonymous citizen" when the
+// report was filed anonymously. Contact details, coordinates and other private
+// fields never leave this function. A missing or unreadable report returns the
+// same 404 page, so the link cannot confirm that a report exists.
 
 const PUBLIC_PHASES = [
   { key: "submitted", label: "Submitted", color: "#57685A" },
@@ -1482,12 +1512,55 @@ function publicPhaseIndex(value) {
   return PUBLIC_PHASES.findIndex((phase) => phase.key === key);
 }
 
+/// How many comments a report has. Best effort: a failed query just hides the
+/// count so the page stays readable.
+async function countReportComments(env, accessToken, reportId) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) return 0;
+
+  try {
+    const response = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runAggregationQuery`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          structuredAggregationQuery: {
+            structuredQuery: {
+              from: [{ collectionId: "comments" }],
+              parent: {
+                database: `projects/${account.project_id}/databases/(default)`,
+                documents: [
+                  `projects/${account.project_id}/databases/(default)/documents/reports/${reportId}`,
+                ],
+              },
+            },
+            aggregations: [{ alias: "total", count: {} }],
+          },
+        }),
+      },
+    );
+    if (!response.ok) return 0;
+
+    const rows = await response.json().catch(() => null);
+    const total = Number(rows?.[0]?.result?.aggregateFields?.total?.integerValue);
+    return Number.isFinite(total) ? total : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function publicReport(env, rawId) {
   const reportId = String(rawId || "").trim();
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(reportId)) return reportNotFoundPage();
 
   let report = null;
   let milestones = [];
+  let commentCount = 0;
+  let comments = [];
   try {
     const accessToken = await getGoogleAccessToken(env);
     const document = await firestoreGetDocument(
@@ -1497,18 +1570,27 @@ async function publicReport(env, rawId) {
     );
     if (!document || !document.fields) return reportNotFoundPage();
     report = firestoreFieldsToObject(document.fields);
-    milestones = await firestoreListDocuments(
-      env,
-      accessToken,
-      `reports/${reportId}/timeline`,
-    );
+    [milestones, commentCount, comments] = await Promise.all([
+      firestoreListDocuments(
+        env,
+        accessToken,
+        `reports/${reportId}/timeline`,
+      ),
+      countReportComments(env, accessToken, reportId),
+      firestoreListDocuments(
+        env,
+        accessToken,
+        `reports/${reportId}/comments`,
+      ),
+    ]);
   } catch {
     return reportNotFoundPage();
   }
 
-  const title = String(report.title || report.category || "Report")
+  const description = String(report.description || "").trim();
+  const title = (description || String(report.title || report.category || ""))
     .trim()
-    .slice(0, 120);
+    .slice(0, 120) || "Report";
   const municipality = report.municipality
     ? String(report.municipality).trim().slice(0, 60)
     : "";
@@ -1558,14 +1640,94 @@ async function publicReport(env, rawId) {
     );
   }).join("");
 
+  // Photos: up to four, thumbnails first so the page loads light.
+  const thumbnails = Array.isArray(report.photoThumbnails)
+    ? report.photoThumbnails
+    : [];
+  const photoUrls = Array.isArray(report.photoUrls) ? report.photoUrls : [];
+  const photos = [];
+  for (let index = 0; index < Math.min(4, Math.max(photoUrls.length, thumbnails.length)); index++) {
+    const url = safeImageUrl(thumbnails[index]) || safeImageUrl(photoUrls[index]);
+    if (url) photos.push(url);
+  }
+  const photosHtml = photos.length
+    ? `<div class="photos${photos.length > 1 ? " two" : ""}">` +
+      photos
+        .map(
+          (url) =>
+            `<img class="photo" src="${escapeHtml(url)}" alt="Report photo" loading="lazy">`,
+        )
+        .join("") +
+      "</div>"
+    : "";
+
+  const place = report.locationLabel
+    ? String(report.locationLabel).trim().slice(0, 80)
+    : "";
+  const placeLine = [ward, place].filter(Boolean).join(" · ");
+
+  const anonymous = report.isAnonymous === true;
+  const authorName = String(report.authorName || "").trim().slice(0, 60);
+  const author = anonymous
+    ? "Anonymous citizen"
+    : authorName || "NagarSathi citizen";
+
+  const likes = Array.isArray(report.likedBy) ? report.likedBy.length : 0;
+
+  const newest = comments
+    .filter((comment) => String(comment.body || "").trim())
+    .sort(
+      (a, b) =>
+        new Date(String(b.createdAt || "")).getTime() -
+        new Date(String(a.createdAt || "")).getTime(),
+    )
+    .slice(0, 3);
+
+  const commentsHtml = newest.length
+    ? `<div class="comments"><h2>Comments (${commentCount})</h2>` +
+      newest
+        .map((comment) => {
+          const name =
+            comment.isAnonymous === true
+              ? "Anonymous citizen"
+              : String(comment.authorName || "").trim().slice(0, 60) ||
+                "NagarSathi citizen";
+          const when = publicWhen(comment.createdAt);
+          return (
+            '<div class="comment">' +
+            `<b>${escapeHtml(name)}</b>` +
+            (when ? `<time>${escapeHtml(when)}</time>` : "") +
+            `<p>${escapeHtml(
+              String(comment.body).trim().slice(0, 280),
+            )}</p></div>`
+          );
+        })
+        .join("") +
+      "</div>"
+    : commentCount > 0
+      ? `<div class="comments"><h2>Comments (${commentCount})</h2></div>`
+      : "";
+
   return htmlPage({
     title: `${title} · NagarSathi`,
-    description: `Public status timeline for a civic report in ${ward || "NagarSathi"}.`,
+    description: `Public report of a civic issue in ${placeLine || "NagarSathi"}.`,
+    image: photos[0] || "",
+    wide: true,
     body:
       `<h1>${escapeHtml(title)}</h1>` +
-      (ward ? `<p class="handle">${escapeHtml(ward)}</p>` : "") +
+      (placeLine ? `<p class="handle">${escapeHtml(placeLine)}</p>` : "") +
+      photosHtml +
+      (description.length > 120
+        ? `<p class="desc">${escapeHtml(description.slice(0, 800))}</p>`
+        : "") +
+      `<div class="meta"><span>${escapeHtml(author)}</span>` +
+      `<span>${likes} ${likes === 1 ? "like" : "likes"}</span>` +
+      `<span>${commentCount} ${
+        commentCount === 1 ? "comment" : "comments"
+      }</span></div>` +
       `<ol style="list-style:none;padding:0;margin:18px 0 0">${rows}</ol>` +
-      '<p class="foot">Public status timeline · NagarSathi</p>',
+      commentsHtml +
+      '<p class="foot">Public report · NagarSathi</p>',
   });
 }
 

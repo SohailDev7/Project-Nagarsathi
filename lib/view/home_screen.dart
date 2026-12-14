@@ -38,8 +38,8 @@ import 'feed_screen.dart';
 import 'login_screen.dart';
 import 'map_screen.dart';
 import 'notifications_screen.dart';
+import 'around_ward_screen.dart';
 import 'report_issue_screen.dart';
-import 'report_timeline_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -332,33 +332,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   void _openFeed() => _selectTab(1);
 
-  /// Opens the status timeline of the signed-in citizen's own report.
-  void _openReportTimeline(SubmittedReport report) {
-    final rawTitle = report.description.trim();
-    final title = rawTitle.isEmpty
-        ? report.category.label(context.l10n)
-        : rawTitle;
-    final ward = report.ward;
-
+  /// Opens the list of every report filed in the citizen's ward.
+  void _openAroundWard(int? ward) {
+    HapticFeedback.selectionClick();
     Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => ReportTimelineScreen(
-          reportId: report.id,
-          initialTitle: title,
-          initialWard: ward == null ? null : 'Ward $ward',
-        ),
-      ),
+      NsPageRoute<void>(builder: (_) => AroundWardScreen(ward: ward)),
     );
-  }
-
-  /// The signed-in uid, or null when Firebase is unavailable (as in tests).
-  String? _currentUid() {
-    try {
-      if (!AuthService.isConfigured) return null;
-      return FirebaseAuth.instance.currentUser?.uid;
-    } catch (_) {
-      return null;
-    }
   }
 
   Future<void> _showAccountSheet(HomeViewModel vm) async {
@@ -453,8 +432,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             : null;
         final locationLabel =
             vm.location?.label ?? wardLabel ?? strings.setYourLocation;
-        // Real community reports for the saved ward; nothing here is mocked.
-        final wardReports = vm.reportsForWard(savedHomeWard);
 
         return PopScope(
           // Back returns to Home from another tab instead of leaving the app,
@@ -519,22 +496,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                       category: category,
                                     ),
                                   ),
-                                  const SizedBox(height: 30),
-                                  _SectionTitle(
-                                    savedHomeWard == null
-                                        ? strings.aroundYou
-                                        : '${strings.aroundYou} · Ward $savedHomeWard',
-                                    action: strings.seeAll,
-                                    onAction: _openFeed,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  _WardReports(
-                                    reports: wardReports.take(4).toList(),
-                                    loading: vm.reportsLoading,
-                                    onTapReport: (_) => _openFeed(),
-                                    onTapTimeline: _openReportTimeline,
-                                    viewerUid: _currentUid(),
-                                    onReport: () => _openReportWizard(vm),
+                                  const SizedBox(height: 22),
+                                  _WardTileRow(
+                                    label: strings.yourWard,
+                                    onTap: () => _openAroundWard(savedHomeWard),
                                   ),
                                   const SizedBox(height: 24),
                                   Center(
@@ -935,6 +900,36 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
+/// One tile in the style of [ _CategoryRow ] that opens the ward screen.
+class _WardTileRow extends StatelessWidget {
+  const _WardTileRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _CategoryTile(
+            icon: Icons.location_city_rounded,
+            label: label,
+            tint: AppColors.sky,
+            onTap: onTap,
+          ),
+        ),
+        // Empty slots keep the tile the same width as the category tiles
+        // above, so more ward tiles can sit beside it later.
+        for (var slot = 0; slot < 3; slot++) ...[
+          const SizedBox(width: 9),
+          const Spacer(),
+        ],
+      ],
+    );
+  }
+}
+
 class _CategoryRow extends StatelessWidget {
   const _CategoryRow({required this.onSelect});
 
@@ -1034,333 +1029,6 @@ class _CategoryTile extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WardReports extends StatelessWidget {
-  const _WardReports({
-    required this.reports,
-    required this.loading,
-    required this.onTapReport,
-    required this.onTapTimeline,
-    required this.viewerUid,
-    required this.onReport,
-  });
-
-  final List<SubmittedReport> reports;
-  final bool loading;
-  final ValueChanged<SubmittedReport> onTapReport;
-  final ValueChanged<SubmittedReport> onTapTimeline;
-  final String? viewerUid;
-  final VoidCallback onReport;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-
-    if (loading) {
-      return const _GroupCard(
-        children: [_SkeletonRow(), _SkeletonRow(), _SkeletonRow()],
-      );
-    }
-
-    if (reports.isEmpty) {
-      return _EmptyHint(text: strings.noReportsYet);
-    }
-
-    return _GroupCard(
-      children: [
-        for (final report in reports)
-          _WardReportCard(
-            report: report,
-            onTap: () => onTapReport(report),
-            onOpenTimeline:
-                viewerUid != null && viewerUid == report.reporterId
-                    ? () => onTapTimeline(report)
-                    : null,
-          ),
-      ],
-    );
-  }
-}
-
-/// One rounded surface that groups rows with hairline dividers, iOS style.
-class _GroupCard extends StatelessWidget {
-  const _GroupCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: tokens.hairline, width: 1),
-      ),
-      child: Column(
-        children: [
-          for (var index = 0; index < children.length; index++) ...[
-            if (index > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                indent: 62,
-                endIndent: 0,
-                color: tokens.hairline,
-              ),
-            children[index],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _WardReportCard extends StatelessWidget {
-  const _WardReportCard({
-    required this.report,
-    required this.onTap,
-    this.onOpenTimeline,
-  });
-
-  final SubmittedReport report;
-  final VoidCallback onTap;
-  final VoidCallback? onOpenTimeline;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final (statusLabel, statusTone) = _statusStyle(report.status, strings);
-    final thumbnail = report.thumbnailUrl;
-    final place = report.locationLabel?.trim();
-    final author = report.authorName?.trim() ?? '';
-    final meta = [
-      _relativeTime(report.createdAt, strings),
-      if (place != null && place.isNotEmpty)
-        place
-      else if (report.ward != null)
-        'Ward ${report.ward}',
-      if (author.isNotEmpty) author,
-    ].join(' · ');
-
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: thumbnail == null || thumbnail.isEmpty
-                    ? _IconTile(icon: report.category.icon)
-                    : Image.network(
-                        thumbnail,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            _IconTile(icon: report.category.icon),
-                      ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    report.description.trim().isEmpty
-                        ? report.category.label(strings)
-                        : report.description.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.ink,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: tokens.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            NsChip(label: statusLabel, tone: statusTone, compact: true),
-            if (onOpenTimeline != null)
-              IconButton(
-                key: const Key('open-status-timeline'),
-                tooltip: strings.viewStatusTimeline,
-                onPressed: onOpenTimeline,
-                icon: Icon(
-                  Icons.timeline_rounded,
-                  size: 19,
-                  color: tokens.accentText,
-                ),
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                  minWidth: 32,
-                  minHeight: 32,
-                ),
-              )
-            else
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: tokens.muted,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _IconTile extends StatelessWidget {
-  const _IconTile({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.mint,
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: Icon(icon, size: 21, color: tokens.accentText),
-    );
-  }
-}
-
-class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 13.5,
-            height: 1.45,
-            fontWeight: FontWeight.w500,
-            color: tokens.muted,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SkeletonRow extends StatelessWidget {
-  const _SkeletonRow();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(11),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  height: 11,
-                  width: 150,
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 7),
-                Container(
-                  height: 9,
-                  width: 100,
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-(String, NsChipTone) _statusStyle(String status, AppStrings strings) {
-  return switch (status) {
-    SubmittedReport.statusPending => (
-      strings.reportStatusPending,
-      NsChipTone.muted,
-    ),
-    SubmittedReport.statusUnderReview => (
-      strings.reportStatusUnderReview,
-      NsChipTone.sky,
-    ),
-    SubmittedReport.statusAssigned => (
-      strings.reportStatusAssigned,
-      NsChipTone.sky,
-    ),
-    SubmittedReport.statusResolved => (
-      strings.reportStatusResolved,
-      NsChipTone.green,
-    ),
-    SubmittedReport.statusCancelled => (
-      strings.reportStatusCancelled,
-      NsChipTone.muted,
-    ),
-    _ => (strings.reportStatusSubmitted, NsChipTone.sun),
-  };
-}
-
-String _relativeTime(DateTime createdAt, AppStrings strings) {
-  final diff = DateTime.now().difference(createdAt.toLocal());
-  if (diff.inMinutes < 1) return strings.feedJustNow;
-  if (diff.inMinutes < 60) return strings.feedMinutesAgo(diff.inMinutes);
-  if (diff.inHours < 24) return strings.feedHoursAgo(diff.inHours);
-  if (diff.inDays < 7) return strings.feedDaysAgo(diff.inDays);
-  final local = createdAt.toLocal();
-  return '${local.day}/${local.month}/${local.year}';
 }
 
 class _AvatarButton extends StatelessWidget {
