@@ -88,3 +88,6 @@ test/failures/
 
 # Firebase service account key (never commit)
 firebasec.json
+
+# Developer-mode test credentials (fill in locally, never commit)
+dev_credentials.json
