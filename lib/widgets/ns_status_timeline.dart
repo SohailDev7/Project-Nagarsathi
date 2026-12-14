@@ -100,17 +100,20 @@ class _TimelineStep extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        if (entry == null)
-          Text(
-            strings.timelineWaiting,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.3,
-              fontWeight: FontWeight.w600,
-              color: faint,
+        // A reached phase without a recorded step has no detail to show; the
+        // steps may be unavailable to this reader even so.
+        if (entry == null) ...[
+          if (!reached)
+            Text(
+              strings.timelineWaiting,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.3,
+                fontWeight: FontWeight.w600,
+                color: faint,
+              ),
             ),
-          )
-        else ...[
+        ] else ...[
           Text(
             '${_formatDate(context, entry.occurredAt)} · '
             '${_formatTime(context, entry.occurredAt)}',
