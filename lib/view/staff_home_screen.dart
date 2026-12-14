@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +18,8 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_settings_sheet.dart';
 import '../widgets/ns_user_avatar.dart';
+import '../repo/developer_mode_service.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
@@ -86,9 +90,13 @@ class _StaffHomeView extends StatefulWidget {
 }
 
 class _StaffHomeViewState extends State<_StaffHomeView> {
+  /// Developer mode flag, cached for the account sheet.
+  bool _devMode = DeveloperModeService.cachedEnabled;
+
   @override
   void initState() {
     super.initState();
+    unawaited(_refreshDevMode());
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
@@ -142,9 +150,17 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
     );
   }
 
-  void _openSettings() {
-    Navigator.of(context)
+  Future<void> _openSettings() async {
+    await Navigator.of(context)
         .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+    await _refreshDevMode();
+  }
+
+  Future<void> _refreshDevMode() async {
+    await const DeveloperModeService().refresh();
+    if (!mounted) return;
+    final enabled = DeveloperModeService.cachedEnabled;
+    if (enabled != _devMode) setState(() => _devMode = enabled);
   }
 
   void _openProfile() {
@@ -179,6 +195,12 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           Navigator.of(sheetContext).pop();
           _signOut(vm);
         },
+        onSwitchAccount: _devMode
+            ? () {
+                Navigator.of(sheetContext).pop();
+                showDevSwitchSheet(context);
+              }
+            : null,
       ),
     );
   }
@@ -533,16 +555,20 @@ class _WardHeroCard extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.engineering_rounded, size: 13, color: tokens.accentText),
+                  Icon(
+                    Icons.engineering_rounded,
+                    size: 13,
+                    color: tokens.accentText,
+                  ),
                   const SizedBox(width: 5),
                   Text(
                     strings.staffSignedInLabel,
-                                          style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.primaryStrong,
-                        letterSpacing: 1.0,
-                      ),
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: tokens.primaryStrong,
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ],
               ),
@@ -1120,6 +1146,7 @@ class _StaffAccountSheet extends StatelessWidget {
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onSignOut,
+    this.onSwitchAccount,
   });
 
   final String identifier;
@@ -1127,6 +1154,7 @@ class _StaffAccountSheet extends StatelessWidget {
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final VoidCallback onSignOut;
+  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1157,7 +1185,7 @@ class _StaffAccountSheet extends StatelessWidget {
                           color: tokens.mint,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: AppColors.primary,
+                            color: Theme.of(context).colorScheme.primary,
                             width: 2,
                           ),
                         ),
@@ -1165,7 +1193,7 @@ class _StaffAccountSheet extends StatelessWidget {
                           isPhone
                               ? Icons.phone_android_rounded
                               : Icons.badge_rounded,
-                          size: 23,
+                          size: 24,
                           color: tokens.accentText,
                         ),
                       ),
@@ -1218,6 +1246,13 @@ class _StaffAccountSheet extends StatelessWidget {
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
+                if (onSwitchAccount != null)
+                  NsIosRow(
+                    icon: Icons.switch_account_rounded,
+                    title: 'Switch Account',
+                    chevron: true,
+                    onTap: onSwitchAccount,
+                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOutOfStaff,

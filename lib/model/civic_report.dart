@@ -378,6 +378,11 @@ class SubmittedReport {
     this.quickTags = const [],
     this.aiSuggestion,
     this.upvoteCount = 0,
+    this.rejectionReason,
+    this.rejectionNote,
+    this.rejectedAt,
+    this.reassignedFromWard,
+    this.transferNote,
   });
 
   static const statusReported = 'reported';
@@ -385,6 +390,12 @@ class SubmittedReport {
 
   /// The ward has started looking at the report; it is locked for the author.
   static const statusUnderReview = 'under_review';
+
+  /// The ward took the report in and is working on it.
+  static const statusAccepted = 'accepted';
+
+  /// The ward refused the report; [rejectionReason] says why.
+  static const statusRejected = 'rejected';
 
   /// The ward handed the report to a field team; also locked for the author.
   static const statusAssigned = 'assigned';
@@ -401,6 +412,8 @@ class SubmittedReport {
     statusReported,
     statusPending,
     statusUnderReview,
+    statusAccepted,
+    statusRejected,
     statusAssigned,
     statusResolved,
     statusCancelled,
@@ -505,6 +518,21 @@ class SubmittedReport {
   /// Number of citizen upvotes supporting this report.
   final int upvoteCount;
 
+  /// Wire value of the reason the ward rejected this report, when rejected.
+  final String? rejectionReason;
+
+  /// Optional note the ward added to the rejection.
+  final String? rejectionNote;
+
+  /// When the ward rejected the report, when stored.
+  final DateTime? rejectedAt;
+
+  /// Ward the report came from when another ward moved it here.
+  final int? reassignedFromWard;
+
+  /// Note the ward wrote when it moved the report to another ward.
+  final String? transferNote;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -530,6 +558,12 @@ class SubmittedReport {
 
   /// The author withdrew this report, so no ward will work on it.
   bool get isCancelled => status == statusCancelled;
+
+  /// The ward refused this report.
+  bool get isRejected => status == statusRejected;
+
+  /// The ward took this report in.
+  bool get isAccepted => status == statusAccepted;
 
   /// True once the author has revised the report at least once.
   bool get wasEdited => revision > 0;
@@ -603,6 +637,13 @@ class SubmittedReport {
     List<String>? quickTags,
     AiSuggestion? aiSuggestion,
     int? upvoteCount,
+    int? ward,
+    String? rejectionReason,
+    String? rejectionNote,
+    DateTime? rejectedAt,
+    int? reassignedFromWard,
+    String? transferNote,
+    bool clearRejection = false,
   }) {
     return SubmittedReport(
       id: id,
@@ -615,7 +656,7 @@ class SubmittedReport {
       voiceNoteUrl: voiceNoteUrl ?? this.voiceNoteUrl,
       voiceNoteDurationMs: voiceNoteDurationMs ?? this.voiceNoteDurationMs,
       voiceNoteWaveform: voiceNoteWaveform ?? this.voiceNoteWaveform,
-      ward: ward,
+      ward: ward ?? this.ward,
       municipality: municipality,
       latitude: latitude,
       longitude: longitude,
@@ -641,6 +682,15 @@ class SubmittedReport {
       quickTags: quickTags ?? this.quickTags,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       upvoteCount: upvoteCount ?? this.upvoteCount,
+      rejectionReason: clearRejection
+          ? null
+          : (rejectionReason ?? this.rejectionReason),
+      rejectionNote: clearRejection
+          ? null
+          : (rejectionNote ?? this.rejectionNote),
+      rejectedAt: clearRejection ? null : (rejectedAt ?? this.rejectedAt),
+      reassignedFromWard: reassignedFromWard ?? this.reassignedFromWard,
+      transferNote: transferNote ?? this.transferNote,
     );
   }
 
@@ -684,6 +734,11 @@ class SubmittedReport {
     'quickTags': quickTags,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
+    if (rejectionReason != null) 'rejectionReason': rejectionReason,
+    if (rejectionNote != null) 'rejectionNote': rejectionNote,
+    if (rejectedAt != null) 'rejectedAt': rejectedAt!.toUtc().toIso8601String(),
+    if (reassignedFromWard != null) 'reassignedFromWard': reassignedFromWard,
+    if (transferNote != null) 'transferNote': transferNote,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -789,6 +844,25 @@ class SubmittedReport {
           : raw['upvotes'] is num
           ? (raw['upvotes'] as num).toInt()
           : _stringList(raw['likedBy']).length,
+      rejectionReason:
+          raw['rejectionReason'] is String &&
+              (raw['rejectionReason'] as String).trim().isNotEmpty
+          ? (raw['rejectionReason'] as String).trim()
+          : null,
+      rejectionNote:
+          raw['rejectionNote'] is String &&
+              (raw['rejectionNote'] as String).trim().isNotEmpty
+          ? (raw['rejectionNote'] as String).trim()
+          : null,
+      rejectedAt: DateTime.tryParse('${raw['rejectedAt']}'),
+      reassignedFromWard: raw['reassignedFromWard'] is num
+          ? (raw['reassignedFromWard'] as num).toInt()
+          : null,
+      transferNote:
+          raw['transferNote'] is String &&
+              (raw['transferNote'] as String).trim().isNotEmpty
+          ? (raw['transferNote'] as String).trim()
+          : null,
     );
   }
 

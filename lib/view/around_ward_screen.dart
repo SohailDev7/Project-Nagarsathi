@@ -339,21 +339,13 @@ class _ReportTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  NsChip(
-                    label: statusLabel,
-                    tone: statusTone,
-                    compact: true,
-                  ),
+                  NsChip(label: statusLabel, tone: statusTone, compact: true),
                 ],
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(
-                    Icons.place_rounded,
-                    size: 14,
-                    color: tokens.muted,
-                  ),
+                  Icon(Icons.place_rounded, size: 14, color: tokens.muted),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
@@ -415,6 +407,10 @@ class _ReportTile extends StatelessWidget {
     switch (status) {
       case SubmittedReport.statusResolved:
         return (strings.statusResolved, NsChipTone.green);
+      case SubmittedReport.statusAccepted:
+        return (strings.reportStatusAccepted, NsChipTone.green);
+      case SubmittedReport.statusRejected:
+        return (strings.reportStatusRejected, NsChipTone.sun);
       case SubmittedReport.statusAssigned:
       case SubmittedReport.statusUnderReview:
       case 'in_progress':

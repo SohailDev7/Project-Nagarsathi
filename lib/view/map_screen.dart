@@ -1855,9 +1855,17 @@ class _ReportSheet extends StatelessWidget {
         strings.reportStatusAssigned,
         NsChipTone.sky,
       ),
+      SubmittedReport.statusAccepted => (
+        strings.reportStatusAccepted,
+        NsChipTone.green,
+      ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,
+      ),
+      SubmittedReport.statusRejected => (
+        strings.reportStatusRejected,
+        NsChipTone.sun,
       ),
       SubmittedReport.statusCancelled => (
         strings.reportStatusCancelled,
