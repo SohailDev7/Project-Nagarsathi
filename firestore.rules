@@ -182,17 +182,14 @@ service cloud.firestore {
           && resource.data.authorId == request.auth.uid;
       }
 
-      // Status milestones are readable by the report's owner only.
-      // The parent document is read again here because a subcollection
-      // rule cannot use the parent's `resource`. Writes are always
-      // refused: milestones come from the trusted back end. Staff read
-      // access is intentionally not granted yet.
+      // Status milestones are as public as the report itself: the shared
+      // page at /r/{reportId} already renders them for anyone with the
+      // link, so any signed-in citizen may read them. That keeps the app's
+      // status timeline working for every report in the feed, not only the
+      // citizen's own. Writes are always refused: milestones come from the
+      // trusted back end.
       match /timeline/{milestoneId} {
-        allow read: if request.auth != null && (
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
-        );
+        allow read: if request.auth != null;
         allow write: if false;
       }
     }

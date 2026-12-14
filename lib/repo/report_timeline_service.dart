@@ -66,10 +66,7 @@ class ReportTimelineService {
       final reportSnapshot = await reportRef.get();
       if (!reportSnapshot.exists) return null;
 
-      final timelineSnapshot = await reportRef
-          .collection(timelineCollection)
-          .get();
-      final milestones = [for (final doc in timelineSnapshot.docs) doc.data()];
+      final milestones = await _loadMilestones(reportRef);
 
       return timelineFromDocuments(
         reportId: reportSnapshot.id,
@@ -83,6 +80,23 @@ class ReportTimelineService {
         'We could not load this report timeline. Check your connection and '
         'try again.',
       );
+    }
+  }
+
+  /// Reads the milestone documents of [reportRef].
+  ///
+  /// The steps are a separate read from the report and may be refused while the
+  /// report itself is readable. A refusal then gives an empty step list, so the
+  /// screen still shows the report and its status instead of an error.
+  Future<List<Map<String, dynamic>>> _loadMilestones(
+    DocumentReference<Map<String, dynamic>> reportRef,
+  ) async {
+    try {
+      final snapshot = await reportRef.collection(timelineCollection).get();
+      return [for (final doc in snapshot.docs) doc.data()];
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') return const [];
+      rethrow;
     }
   }
 

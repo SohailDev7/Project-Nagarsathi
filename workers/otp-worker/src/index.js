@@ -1182,6 +1182,8 @@ function safeImageUrl(url) {
 /// `status` is 200 by default. The public report page passes 404 when a
 /// report is missing, so a stale shared link does not look like a success.
 /// `wide` widens the card and left-aligns the text, for the detailed report.
+/// `extraStyles` adds CSS for one page only, so a detailed page can carry its
+/// own layout without changing the shared card.
 function htmlPage({
   title,
   body,
@@ -1189,6 +1191,7 @@ function htmlPage({
   image = "",
   status = 200,
   wide = false,
+  extraStyles = "",
 }) {
   const safeTitle = escapeHtml(title);
   const head =
@@ -1211,19 +1214,6 @@ function htmlPage({
       `padding:28px 24px;max-width:380px;width:100%;text-align:center;` +
       `box-shadow:0 18px 40px rgba(18,50,31,.12)}` +
       `.card.wide{max-width:520px;text-align:left}` +
-      `.photos{display:grid;gap:8px;margin:16px 0 0}` +
-      `.photos.two{grid-template-columns:1fr 1fr}` +
-      `.photo{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;` +
-      `border:1px solid #E3EFDA;background:#F1F8EC}` +
-      `.desc{font-size:15px;line-height:1.5;margin:14px 0 0}` +
-      `.meta{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 0;` +
-      `font-size:13px;font-weight:700;color:#5B7166}` +
-      `.comments{border-top:1px solid #EAF1E4;margin-top:18px;padding-top:14px}` +
-      `.comments h2{font-size:14px;margin:0 0 10px;letter-spacing:-.2px}` +
-      `.comment{margin:0 0 12px}` +
-      `.comment b{font-size:13px}` +
-      `.comment p{margin:2px 0 0;font-size:13.5px;line-height:1.45}` +
-      `.comment time{font-size:11px;font-weight:700;color:#7C8E84;margin-left:6px}` +
       `.avatar{width:96px;height:96px;border-radius:50%;margin:0 auto 14px;` +
       `display:flex;align-items:center;justify-content:center;background:#14472A;` +
       `background-position:center;background-size:cover;background-repeat:no-repeat;` +
@@ -1244,6 +1234,7 @@ function htmlPage({
       `.stat span{font-size:11px;font-weight:700;text-transform:uppercase;` +
       `letter-spacing:.6px;color:#7C8E84}` +
       `.foot{margin-top:18px;font-size:12px;color:#7C8E84}` +
+      extraStyles +
       `</style></head><body><main class="card${wide ? " wide" : ""}">` +
       `${body}</main></body></html>`,
     {
@@ -1475,6 +1466,58 @@ async function publicProfile(env, rawHandle) {
 // fields never leave this function. A missing or unreadable report returns the
 // same 404 page, so the link cannot confirm that a report exists.
 
+// Layout of the public report page only. It keeps the shared palette and adds
+// a dark header, a hero photo, a stat row, a stepper and comment cards.
+const REPORT_PAGE_CSS = `
+body{background:#F2F9EB;padding:16px}
+.card.wide{max-width:560px;padding:0;border-radius:22px;overflow:hidden;text-align:left;border-color:#D6E8C6}
+.rp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:#14472A;color:#EAF7E2;border-bottom:1px solid #103A22}
+.rp-brand{font-size:14px;font-weight:800;letter-spacing:.2px}
+.rp-tag{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#B9D8A5}
+.rp-body{padding:20px 20px 22px}
+.rp-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:#F1F8EC;border:1px solid #DCEAD0;font-size:12px;font-weight:800;color:#14472A}
+.rp-pill_dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:0 0 auto}
+.rp-title{margin:12px 0 0;font-size:22px;line-height:1.28;font-weight:800;letter-spacing:-.5px;color:#12321F}
+.rp-place{margin:8px 0 0;font-size:13px;font-weight:700;color:#5B7166}
+.rp-gallery{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0 0}
+.rp-gallery .rp-photo:first-child{grid-column:1/-1}
+.rp-photo{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;background:#F1F8EC;border:1px solid #E6F0DC}
+.rp-gallery.multi .rp-photo:not(:first-child){aspect-ratio:1/1}
+.rp-desc{margin:16px 0 0;font-size:15px;line-height:1.6;color:#1B3B28}
+.rp-meta{display:flex;align-items:center;gap:10px;margin:18px 0 0;padding:12px 0;border-top:1px solid #EDF4E6;border-bottom:1px solid #EDF4E6}
+.rp-ava{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#14472A;color:#EAF7E2;font-size:12px;font-weight:800;flex:0 0 auto}
+.rp-ava.sm{width:28px;height:28px;font-size:11px}
+.rp-by{font-size:13.5px;font-weight:800;color:#12321F}
+.rp-spacer{flex:1}
+.rp-count{font-size:12.5px;font-weight:700;color:#5B7166;white-space:nowrap}
+.rp-count b{color:#12321F}
+.rp-section{margin:20px 0 0}
+.rp-h2{margin:0 0 12px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84}
+.rp-steps{list-style:none;margin:0;padding:0}
+.rp-step{position:relative;margin:0;padding:0 0 16px 30px}
+.rp-step:last-child{padding-bottom:0}
+.rp-step:before{content:"";position:absolute;left:9px;top:22px;bottom:2px;width:2px;background:#E4EFD9}
+.rp-step:last-child:before{display:none}
+.rp-mark{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #DCE9D2;box-sizing:border-box}
+.rp-step.reached .rp-mark{background:var(--c);border-color:var(--c)}
+.rp-step.current .rp-mark{box-shadow:0 0 0 4px rgba(20,71,42,.1)}
+.rp-label{margin:0;font-size:14px;font-weight:800;color:#8FA398}
+.rp-step.reached .rp-label{color:#12321F}
+.rp-when{margin:3px 0 0;font-size:12.5px;font-weight:700;color:#5B7166}
+.rp-officer{margin:2px 0 0;font-size:12px;font-weight:700;color:#8AA096}
+.rp-note{margin:4px 0 0;font-size:13px;line-height:1.5;color:#1B3B28}
+.rp-wait{margin:3px 0 0;font-size:12.5px;font-weight:600;color:#9DB0A5}
+.rp-comment{display:flex;gap:10px;padding:12px 0;border-top:1px solid #EDF4E6}
+.rp-comment:first-of-type{padding-top:0;border-top:0}
+.rp-comment_body{min-width:0}
+.rp-comment_head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.rp-comment_head b{font-size:13px;color:#12321F}
+.rp-comment time{font-size:11px;font-weight:700;color:#8AA096}
+.rp-comment p{margin:3px 0 0;font-size:13.5px;line-height:1.5;color:#1B3B28;overflow-wrap:anywhere}
+.rp-foot{margin:22px 0 0;text-align:center;font-size:11.5px;font-weight:700;color:#9DB0A5}
+@media (max-width:420px){.rp-title{font-size:20px}.rp-body{padding:18px 16px 20px}.rp-top{padding:13px 16px}}
+`;
+
 const PUBLIC_PHASES = [
   { key: "submitted", label: "Submitted", color: "#57685A" },
   { key: "assigned", label: "Assigned to ward", color: "#1CB0F6" },
@@ -1588,9 +1631,14 @@ async function publicReport(env, rawId) {
   }
 
   const description = String(report.description || "").trim();
-  const title = (description || String(report.title || report.category || ""))
-    .trim()
-    .slice(0, 120) || "Report";
+  const headingSource =
+    description || String(report.title || report.category || "").trim();
+  // A long heading is cut at a word-free point, so an ellipsis marks the cut.
+  const title = headingSource
+    ? headingSource.length > 120
+      ? `${headingSource.slice(0, 119)}…`
+      : headingSource
+    : "Report";
   const municipality = report.municipality
     ? String(report.municipality).trim().slice(0, 60)
     : "";
@@ -1618,25 +1666,25 @@ async function publicReport(env, rawId) {
   const furthest = recorded.size === 0 ? -1 : Math.max(...recorded.keys());
   const currentPhase = statusIndex >= 0 ? statusIndex : Math.max(furthest, 0);
 
-  const rows = PUBLIC_PHASES.map((phase, index) => {
+    const rows = PUBLIC_PHASES.map((phase, index) => {
     const entry = recorded.get(index);
     const reached = index <= currentPhase;
-    const color = reached ? phase.color : "#CBD5C4";
+    const isCurrent = index === currentPhase;
+    const color = reached ? phase.color : "#DCE9D2";
     const detail = entry
-      ? `${escapeHtml(entry.when)}<br>` +
-        '<span style="color:#5B7166">Ward Officer</span>' +
-        (entry.note
-          ? `<br><span style="color:#12321F">${escapeHtml(entry.note)}</span>`
-          : "")
-      : "Not reached yet";
+      ? `<p class="rp-when">${escapeHtml(entry.when)}</p>` +
+        '<p class="rp-officer">Ward Officer</p>' +
+        (entry.note ? `<p class="rp-note">${escapeHtml(entry.note)}</p>` : "")
+      : reached
+        ? ""
+        : '<p class="rp-wait">Not reached yet</p>';
     return (
-      '<li style="display:flex;gap:10px;padding:0 0 14px;text-align:left">' +
-      `<span style="flex:0 0 12px;width:12px;height:12px;margin-top:4px;` +
-      `border-radius:50%;background:${color}"></span>` +
-      `<span><strong style="color:${reached ? "#12321F" : "#7C8E84"}">` +
-      `${escapeHtml(phase.label)}</strong><br>` +
-      `<span style="font-size:13px;color:${reached ? "#12321F" : "#7C8E84"}">` +
-      `${detail}</span></span></li>`
+      `<li class="rp-step${reached ? " reached" : ""}` +
+      `${isCurrent ? " current" : ""}" style="--c:${color}">` +
+      '<span class="rp-mark"></span>' +
+      `<p class="rp-label">${escapeHtml(phase.label)}</p>` +
+      detail +
+      "</li>"
     );
   }).join("");
 
@@ -1651,11 +1699,11 @@ async function publicReport(env, rawId) {
     if (url) photos.push(url);
   }
   const photosHtml = photos.length
-    ? `<div class="photos${photos.length > 1 ? " two" : ""}">` +
+    ? `<div class="rp-gallery${photos.length > 1 ? " multi" : ""}">` +
       photos
         .map(
           (url) =>
-            `<img class="photo" src="${escapeHtml(url)}" alt="Report photo" loading="lazy">`,
+            `<img class="rp-photo" src="${escapeHtml(url)}" alt="Report photo" loading="lazy">`,
         )
         .join("") +
       "</div>"
@@ -1684,7 +1732,8 @@ async function publicReport(env, rawId) {
     .slice(0, 3);
 
   const commentsHtml = newest.length
-    ? `<div class="comments"><h2>Comments (${commentCount})</h2>` +
+    ? '<section class="rp-section">' +
+      `<h2 class="rp-h2">Comments (${commentCount})</h2>` +
       newest
         .map((comment) => {
           const name =
@@ -1694,40 +1743,67 @@ async function publicReport(env, rawId) {
                 "NagarSathi citizen";
           const when = publicWhen(comment.createdAt);
           return (
-            '<div class="comment">' +
+            '<div class="rp-comment">' +
+            `<span class="rp-ava sm">${escapeHtml(initialsFor(name))}</span>` +
+            '<div class="rp-comment_body">' +
+            '<div class="rp-comment_head">' +
             `<b>${escapeHtml(name)}</b>` +
             (when ? `<time>${escapeHtml(when)}</time>` : "") +
+            "</div>" +
             `<p>${escapeHtml(
               String(comment.body).trim().slice(0, 280),
-            )}</p></div>`
+            )}</p></div></div>`
           );
         })
         .join("") +
-      "</div>"
+      "</section>"
     : commentCount > 0
-      ? `<div class="comments"><h2>Comments (${commentCount})</h2></div>`
+      ? '<section class="rp-section">' +
+        `<h2 class="rp-h2">Comments (${commentCount})</h2>` +
+        "</section>"
       : "";
+
+  const phase = PUBLIC_PHASES[currentPhase] || PUBLIC_PHASES[0];
 
   return htmlPage({
     title: `${title} · NagarSathi`,
     description: `Public report of a civic issue in ${placeLine || "NagarSathi"}.`,
     image: photos[0] || "",
     wide: true,
+    extraStyles: REPORT_PAGE_CSS,
     body:
-      `<h1>${escapeHtml(title)}</h1>` +
-      (placeLine ? `<p class="handle">${escapeHtml(placeLine)}</p>` : "") +
+      '<div class="rp-top">' +
+      '<span class="rp-brand">NagarSathi</span>' +
+      '<span class="rp-tag">Public report</span>' +
+      "</div>" +
+      '<div class="rp-body">' +
+      `<span class="rp-pill" style="--c:${phase.color}">` +
+      '<span class="rp-pill_dot"></span>' +
+      `${escapeHtml(phase.label)}</span>` +
+      `<h1 class="rp-title">${escapeHtml(title)}</h1>` +
+      (placeLine ? `<p class="rp-place">${escapeHtml(placeLine)}</p>` : "") +
       photosHtml +
       (description.length > 120
-        ? `<p class="desc">${escapeHtml(description.slice(0, 800))}</p>`
+        ? `<p class="rp-desc">${escapeHtml(description.slice(0, 800))}</p>`
         : "") +
-      `<div class="meta"><span>${escapeHtml(author)}</span>` +
-      `<span>${likes} ${likes === 1 ? "like" : "likes"}</span>` +
-      `<span>${commentCount} ${
+      '<div class="rp-meta">' +
+      `<span class="rp-ava">${escapeHtml(initialsFor(author))}</span>` +
+      `<span class="rp-by">${escapeHtml(author)}</span>` +
+      '<span class="rp-spacer"></span>' +
+      `<span class="rp-count"><b>${likes}</b> ${
+        likes === 1 ? "like" : "likes"
+      }</span>` +
+      `<span class="rp-count"><b>${commentCount}</b> ${
         commentCount === 1 ? "comment" : "comments"
-      }</span></div>` +
-      `<ol style="list-style:none;padding:0;margin:18px 0 0">${rows}</ol>` +
+      }</span>` +
+      "</div>" +
+      '<section class="rp-section">' +
+      '<h2 class="rp-h2">Progress</h2>' +
+      `<ol class="rp-steps">${rows}</ol>` +
+      "</section>" +
       commentsHtml +
-      '<p class="foot">Public report · NagarSathi</p>',
+      '<p class="rp-foot">Shared from NagarSathi · report civic issues</p>' +
+      "</div>",
   });
 }
 
