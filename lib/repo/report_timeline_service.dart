@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../model/report_progress.dart';
 import '../model/report_timeline.dart';
 import 'auth_service.dart';
 
@@ -134,6 +135,11 @@ class ReportTimelineService {
       currentPhase:
           ReportPhase.tryFromKey(report[statusField]) ?? _furthestPhase(parsed),
       milestones: List.unmodifiable(parsed),
+      rejectionReason: _text(report['rejectionReason']),
+      rejectionNote: _text(report['rejectionNote']),
+      reassignedFromWard: _wardNumber(report['reassignedFromWard']),
+      transferNote: _text(report['transferNote']),
+      progressNotes: ReportProgressNote.listFrom(report['progressNotes']),
     );
   }
 

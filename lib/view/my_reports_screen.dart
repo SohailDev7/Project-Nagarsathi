@@ -68,8 +68,7 @@ class _MyReportsView extends StatelessWidget {
     SubmittedReport report,
   ) async {
     HapticFeedback.selectionClick();
-    final fresh =
-        await ReportService.instance.fetchReport(report.id) ?? report;
+    final fresh = await ReportService.instance.fetchReport(report.id) ?? report;
     if (!context.mounted) return;
     final action = await showReportActionsSheet(context, report: fresh);
     if (!context.mounted || action == null) return;
@@ -294,7 +293,10 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final share = total == 0 ? 0.0 : resolved / total;
+    // The bar compares resolved reports with the reports still open, so
+    // withdrawn reports do not change it.
+    final open = active + resolved;
+    final share = open == 0 ? 0.0 : resolved / open;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
@@ -774,11 +776,7 @@ class _MenuButton extends StatelessWidget {
                     color: tokens.accentText,
                   ),
                 )
-              : Icon(
-                  Icons.more_horiz_rounded,
-                  size: 19,
-                  color: tokens.muted,
-                ),
+              : Icon(Icons.more_horiz_rounded, size: 19, color: tokens.muted),
         ),
       ),
     );
@@ -971,9 +969,17 @@ class _EmptyState extends StatelessWidget {
       strings.reportStatusAssigned,
       NsChipTone.sky,
     ),
+    SubmittedReport.statusAccepted => (
+      strings.reportStatusAccepted,
+      NsChipTone.green,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       NsChipTone.green,
+    ),
+    SubmittedReport.statusRejected => (
+      strings.reportStatusRejected,
+      NsChipTone.sun,
     ),
     SubmittedReport.statusCancelled => (
       strings.reportStatusCancelled,

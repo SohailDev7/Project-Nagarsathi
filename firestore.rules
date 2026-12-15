@@ -164,8 +164,25 @@ service cloud.firestore {
           && request.resource.data.likedBy.size() <= 20000)
         || ((isActiveStaff() || isVerifiedSuperAdmin())
           && resource.data.status != 'cancelled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-          && request.resource.data.status in ['under_review', 'assigned', 'resolved']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectedBy',
+            'rejectionReason', 'rejectionNote', 'reopenedAt',
+            'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
+            // US-32: the field assignment and the public progress notes.
+            'assignedTeam', 'assignedStaff', 'assignedAt', 'inProgressAt',
+            'progressNotes'
+          ])
+          && request.resource.data.status in [
+            'reported', 'accepted', 'under_review', 'assigned', 'in_progress',
+            'resolved', 'rejected'
+          ]
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
+            || (request.resource.data.progressNotes is list
+              && request.resource.data.progressNotes.size() <= 200))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
+            || (request.resource.data.ward is int
+              && request.resource.data.ward >= 1
+              && request.resource.data.ward <= 40)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
@@ -180,6 +197,17 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if request.auth != null
           && resource.data.authorId == request.auth.uid;
+      }
+
+      // Internal coordination notes stay away from the citizen: only active
+      // ward staff and super admins may read or add them (US-32).
+      match /internal_notes/{noteId} {
+        allow read: if isActiveStaff() || isVerifiedSuperAdmin();
+        allow create: if (isActiveStaff() || isVerifiedSuperAdmin())
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 5
+          && request.resource.data.body.size() <= 280;
+        allow update, delete: if false;
       }
 
       // Status milestones are as public as the report itself: the shared

@@ -264,6 +264,7 @@ abstract class AppStrings {
   String get aroundWardTitle;
   String get aroundWardEmpty;
   String get aroundWardNoWard;
+  String get aroundWardSubtitle;
   String get seeAll;
   String get noReportsYet;
   String get yourWard;
@@ -576,6 +577,8 @@ abstract class AppStrings {
   String get myReportsLoadFailed;
   String get reportStatusSubmitted;
   String get reportStatusUnderReview;
+  String get reportStatusAccepted;
+  String get reportStatusRejected;
   String get reportStatusAssigned;
   String get reportStatusResolved;
   String get reportStatusCancelled;
@@ -1250,6 +1253,9 @@ class EnglishStrings extends AppStrings {
   String get aroundWardNoWard =>
       'Set your ward in your profile to see the reports filed there.';
   @override
+  String get aroundWardSubtitle =>
+      'Every report filed in your ward, with its live status.';
+  @override
   String get seeAll => 'See all';
   @override
   String get noReportsYet => 'No reports around you yet.';
@@ -1807,6 +1813,10 @@ class EnglishStrings extends AppStrings {
   String get reportStatusSubmitted => 'Submitted';
   @override
   String get reportStatusUnderReview => 'Under Review';
+  @override
+  String get reportStatusAccepted => 'Accepted';
+  @override
+  String get reportStatusRejected => 'Rejected';
   @override
   String get reportStatusAssigned => 'Assigned';
   @override
@@ -2996,6 +3006,9 @@ class NepaliStrings extends AppStrings {
   String get aroundWardNoWard =>
       'त्यहाँका रिपोर्ट हेर्न प्रोफाइलमा आफ्नो वार्ड सेट गर्नुहोस्।';
   @override
+  String get aroundWardSubtitle =>
+      'तपाईंको वार्डमा दर्ता भएका सबै रिपोर्ट र तिनको अवस्था।';
+  @override
   String get seeAll => 'सबै हेर्नुहोस्';
   @override
   String get noReportsYet => 'तपाईंको क्षेत्रमा हाल कुनै रिपोर्ट छैन।';
@@ -3551,6 +3564,10 @@ class NepaliStrings extends AppStrings {
   String get reportStatusSubmitted => 'पेश गरिएको';
   @override
   String get reportStatusUnderReview => 'समीक्षामा';
+  @override
+  String get reportStatusAccepted => 'स्वीकृत';
+  @override
+  String get reportStatusRejected => 'अस्वीकृत';
   @override
   String get reportStatusAssigned => 'जिम्मा दिइएको';
   @override

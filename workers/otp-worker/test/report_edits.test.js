@@ -352,6 +352,7 @@ test("a withdrawal stamps the moment the restore window starts", async () => {
 
 test("the author can permanently delete a report and its media", async () => {
   const destroyed = [];
+  const commits = [];
   const handlers = createReportEditHandlers({
     projectId: () => "project",
     accessToken: async () => "access-token",
@@ -362,6 +363,7 @@ test("the author can permanently delete a report and its media", async () => {
         );
       }
       if (url.includes(":commit")) {
+        commits.push(JSON.parse(init.body));
         return Promise.resolve(
           Response.json({ writeResults: [{ updateTime: COMMITTED_AT }] }),
         );
@@ -395,6 +397,16 @@ test("the author can permanently delete a report and its media", async () => {
   assert.equal(payload.report.status, "deleted");
   assert.equal(payload.report.mediaDeleted, 2);
   assert.deepEqual(destroyed, [PHOTO, THUMB]);
+
+  // The Firestore Commit API expects `delete` to be the document name string.
+  const write = commits[0].writes[0];
+  assert.equal(
+    write.delete,
+    "projects/project/databases/(default)/documents/reports/rep_1",
+  );
+  assert.deepEqual(write.currentDocument, {
+    updateTime: "2026-11-30T09:00:00.000Z",
+  });
 });
 
 test("a withdrawn report can be deleted during its restore window", async () => {
