@@ -264,6 +264,7 @@ abstract class AppStrings {
   String get aroundWardTitle;
   String get aroundWardEmpty;
   String get aroundWardNoWard;
+  String get aroundWardSubtitle;
   String get seeAll;
   String get noReportsYet;
   String get yourWard;
@@ -1251,6 +1252,9 @@ class EnglishStrings extends AppStrings {
   @override
   String get aroundWardNoWard =>
       'Set your ward in your profile to see the reports filed there.';
+  @override
+  String get aroundWardSubtitle =>
+      'Every report filed in your ward, with its live status.';
   @override
   String get seeAll => 'See all';
   @override
@@ -3001,6 +3005,9 @@ class NepaliStrings extends AppStrings {
   @override
   String get aroundWardNoWard =>
       'त्यहाँका रिपोर्ट हेर्न प्रोफाइलमा आफ्नो वार्ड सेट गर्नुहोस्।';
+  @override
+  String get aroundWardSubtitle =>
+      'तपाईंको वार्डमा दर्ता भएका सबै रिपोर्ट र तिनको अवस्था।';
   @override
   String get seeAll => 'सबै हेर्नुहोस्';
   @override

@@ -293,7 +293,10 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
-    final share = total == 0 ? 0.0 : resolved / total;
+    // The bar compares resolved reports with the reports still open, so
+    // withdrawn reports do not change it.
+    final open = active + resolved;
+    final share = open == 0 ? 0.0 : resolved / open;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
