@@ -1,3 +1,5 @@
+import 'report_progress.dart';
+
 /// The four stages a citizen's report moves through.
 ///
 /// The declaration order is the lifecycle order, so a phase is reached when its
@@ -69,6 +71,7 @@ class ReportTimeline {
     this.rejectionNote,
     this.reassignedFromWard,
     this.transferNote,
+    this.progressNotes = const [],
   });
 
   final String reportId;
@@ -96,6 +99,12 @@ class ReportTimeline {
 
   /// Note the ward wrote when it moved the report, when moved.
   final String? transferNote;
+
+  /// Public progress notes the ward posted, newest first (US-32).
+  final List<ReportProgressNote> progressNotes;
+
+  /// The ward posted at least one public update.
+  bool get hasProgressNotes => progressNotes.isNotEmpty;
 
   /// The ward refused this report.
   bool get hasRejection =>

@@ -7,6 +7,8 @@ import '../viewmodel/ward_triage_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
+import '../model/report_progress.dart';
+import '../repo/ward_triage_service.dart';
 import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
 import '../repo/location_service.dart';
@@ -19,6 +21,7 @@ import '../widgets/ns_case_location_map.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_voice_note_player.dart';
+import '../widgets/ward_case_updates.dart';
 
 /// One report, everything on one screen (US-25).
 ///
@@ -36,6 +39,7 @@ class WardCaseDetailScreen extends StatefulWidget {
     required this.viewModel,
     this.locationService = const LocationService(),
     this.wardZoneService,
+    this.triageService = const WardTriageService(),
   });
 
   final SubmittedReport report;
@@ -44,6 +48,9 @@ class WardCaseDetailScreen extends StatefulWidget {
   /// Overridable for tests.
   final LocationService locationService;
   final WardZoneService? wardZoneService;
+
+  /// Reads and writes the field assignment and the internal notes (US-32).
+  final WardTriageService triageService;
 
   @override
   State<WardCaseDetailScreen> createState() => _WardCaseDetailScreenState();
@@ -273,6 +280,37 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                               ),
                               const SizedBox(height: 10),
                               _CitizenCard(report: report),
+                              const SizedBox(height: 20),
+                              _SectionTitle(
+                                label: 'Field assignment',
+                                icon: Icons.engineering_rounded,
+                                trailing: report.hasFieldAssignment
+                                    ? _SectionAction(
+                                        label: 'Change',
+                                        icon: Icons.edit_rounded,
+                                        onTap: () => _openAssign(report),
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(height: 10),
+                              WardFieldAssignmentCard(
+                                report: report,
+                                onAssign: () => _openAssign(report),
+                              ),
+                              const SizedBox(height: 20),
+                              _SectionTitle(
+                                label: 'Updates',
+                                icon: Icons.campaign_rounded,
+                                count: report.progressNotes.isEmpty
+                                    ? null
+                                    : '${report.progressNotes.length}',
+                              ),
+                              const SizedBox(height: 10),
+                              WardCaseUpdatesCard(
+                                report: report,
+                                viewModel: widget.viewModel,
+                                service: widget.triageService,
+                              ),
                             ],
                           ),
                         ),
@@ -382,6 +420,41 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                         ),
                                   label: const Text('Accept Report'),
                                 )
+                              else if (report.status ==
+                                      SubmittedReport.statusUnderReview ||
+                                  report.status == SubmittedReport.statusAccepted)
+                                FilledButton.icon(
+                                  key: const Key('triage-assign-btn'),
+                                  onPressed: updating
+                                      ? null
+                                      : () => _openAssign(report),
+                                  icon: const Icon(
+                                    Icons.engineering_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Assign to field worker'),
+                                )
+                              else if (report.status ==
+                                  SubmittedReport.statusAssigned)
+                                FilledButton.icon(
+                                  key: const Key('triage-start-btn'),
+                                  onPressed: updating
+                                      ? null
+                                      : () => _startWork(report),
+                                  icon: updating
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.play_circle_fill_rounded,
+                                          size: 18,
+                                        ),
+                                  label: const Text('Start work (In Progress)'),
+                                )
                               else if (action != null)
                                 FilledButton.icon(
                                   key: action.buttonKey,
@@ -476,7 +549,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         ),
       ),
     );
-    if (ok) Navigator.of(context).maybePop();
+    // Stay on the case so the officer sees the new status and can keep
+    // working (assign, start work, post an update).
   }
 
   Future<void> _accept(SubmittedReport report) async {
@@ -489,8 +563,13 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     await _finish(ok, 'Report reopened and back in the ward queue.');
   }
 
-  /// Shows the outcome of one triage write, then closes the case screen.
-  Future<void> _finish(bool ok, String successMessage) async {
+  /// Shows the outcome of one triage write and keeps the case open, unless
+  /// the case has left this officer's queue (`close`).
+  Future<void> _finish(
+    bool ok,
+    String successMessage, {
+    bool close = false,
+  }) async {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
@@ -504,7 +583,35 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         ),
       ),
     );
-    if (ok) Navigator.of(context).maybePop();
+    if (ok && close) Navigator.of(context).maybePop();
+  }
+
+  /// Opens the sheet that names the team or the field worker (US-32).
+  Future<void> _openAssign(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result = await showWardAssignSheet(
+      context,
+      category: report.category,
+      currentTeam: MaintenanceTeam.tryFromKey(report.assignedTeam),
+      currentStaff: report.assignedStaff ?? '',
+    );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.assignToField(
+      reportId: report.id,
+      team: result.team,
+      staffName: result.staff,
+      note: result.note,
+    );
+    await _finish(ok, 'Report assigned. The citizen was told.');
+  }
+
+  /// Starts the field work and tells the reporter and the supporters.
+  Future<void> _startWork(SubmittedReport report) async {
+    final ok = await widget.viewModel.startWork(report.id);
+    await _finish(
+      ok,
+      'Report is In Progress. The citizen and supporters were told.',
+    );
   }
 
   Future<void> _openReject(SubmittedReport report) async {
@@ -566,6 +673,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     await _finish(
       ok,
       'Report moved to Ward ${result.toWard}. The citizen was told.',
+      close: true,
     );
   }
 }
@@ -590,6 +698,10 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
   ),
   SubmittedReport.statusAccepted => (label: 'Accepted', tone: NsChipTone.green),
   SubmittedReport.statusAssigned => (label: 'Assigned', tone: NsChipTone.sun),
+  SubmittedReport.statusInProgress => (
+    label: 'In progress',
+    tone: NsChipTone.sun,
+  ),
   SubmittedReport.statusRejected => (label: 'Rejected', tone: NsChipTone.sun),
   SubmittedReport.statusResolved => (label: 'Resolved', tone: NsChipTone.green),
   _ => (label: 'Reported', tone: NsChipTone.muted),
@@ -614,11 +726,18 @@ caseNextAction(String status) => switch (status) {
   SubmittedReport.statusUnderReview || SubmittedReport.statusAccepted => (
     buttonKey: const Key('triage-assign-btn'),
     nextStatus: SubmittedReport.statusAssigned,
-    label: 'Assign to field team',
+    label: 'Assign to field worker',
     icon: Icons.engineering_rounded,
     successMessage: 'Report assigned to field team.',
   ),
   SubmittedReport.statusAssigned => (
+    buttonKey: const Key('triage-start-btn'),
+    nextStatus: SubmittedReport.statusInProgress,
+    label: 'Start work (In Progress)',
+    icon: Icons.play_circle_fill_rounded,
+    successMessage: 'Report is In Progress.',
+  ),
+  SubmittedReport.statusInProgress => (
     buttonKey: const Key('triage-resolve-btn'),
     nextStatus: SubmittedReport.statusResolved,
     label: 'Mark resolved',
@@ -1185,6 +1304,11 @@ class _StatusTracker extends StatelessWidget {
       status: SubmittedReport.statusAssigned,
       label: 'Assigned',
       icon: Icons.engineering_rounded,
+    ),
+    (
+      status: SubmittedReport.statusInProgress,
+      label: 'In progress',
+      icon: Icons.construction_rounded,
     ),
     (
       status: SubmittedReport.statusResolved,
