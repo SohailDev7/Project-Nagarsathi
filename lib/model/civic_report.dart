@@ -7,6 +7,7 @@ import '../constants/tracking_code.dart';
 import 'issue_category.dart';
 import 'issue_suggestion.dart';
 import 'report_media.dart';
+import 'report_progress.dart';
 
 /// Issue categories a citizen can file a report under.
 ///
@@ -383,6 +384,10 @@ class SubmittedReport {
     this.rejectedAt,
     this.reassignedFromWard,
     this.transferNote,
+    this.assignedTeam,
+    this.assignedStaff,
+    this.assignedAt,
+    this.progressNotes = const [],
   });
 
   static const statusReported = 'reported';
@@ -400,6 +405,9 @@ class SubmittedReport {
   /// The ward handed the report to a field team; also locked for the author.
   static const statusAssigned = 'assigned';
 
+  /// The field team started the work (US-32).
+  static const statusInProgress = 'in_progress';
+
   /// The ward finished the work.
   static const statusResolved = 'resolved';
 
@@ -415,6 +423,7 @@ class SubmittedReport {
     statusAccepted,
     statusRejected,
     statusAssigned,
+    statusInProgress,
     statusResolved,
     statusCancelled,
   };
@@ -533,6 +542,18 @@ class SubmittedReport {
   /// Note the ward wrote when it moved the report to another ward.
   final String? transferNote;
 
+  /// Wire key of the maintenance team the report was handed to (US-32).
+  final String? assignedTeam;
+
+  /// Name of the field worker the report was handed to, when one was named.
+  final String? assignedStaff;
+
+  /// When the ward handed the report to the field team, when stored.
+  final DateTime? assignedAt;
+
+  /// Public progress notes the ward posted, newest first.
+  final List<ReportProgressNote> progressNotes;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -564,6 +585,25 @@ class SubmittedReport {
 
   /// The ward took this report in.
   bool get isAccepted => status == statusAccepted;
+
+  /// The field team started the work.
+  bool get isInProgress => status == statusInProgress;
+
+  /// The ward named a maintenance team or a field worker for this report.
+  bool get hasFieldAssignment =>
+      (assignedTeam?.trim().isNotEmpty ?? false) ||
+      (assignedStaff?.trim().isNotEmpty ?? false);
+
+  /// "Roads maintenance team · Ram Bahadur", or null when not assigned yet.
+  String? get fieldAssignmentLabel {
+    final team = MaintenanceTeam.tryFromKey(assignedTeam)?.label;
+    final staff = assignedStaff?.trim() ?? '';
+    final parts = [
+      ?team,
+      if (staff.isNotEmpty) staff,
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   /// True once the author has revised the report at least once.
   bool get wasEdited => revision > 0;
@@ -643,6 +683,10 @@ class SubmittedReport {
     DateTime? rejectedAt,
     int? reassignedFromWard,
     String? transferNote,
+    String? assignedTeam,
+    String? assignedStaff,
+    DateTime? assignedAt,
+    List<ReportProgressNote>? progressNotes,
     bool clearRejection = false,
   }) {
     return SubmittedReport(
@@ -691,6 +735,10 @@ class SubmittedReport {
       rejectedAt: clearRejection ? null : (rejectedAt ?? this.rejectedAt),
       reassignedFromWard: reassignedFromWard ?? this.reassignedFromWard,
       transferNote: transferNote ?? this.transferNote,
+      assignedTeam: assignedTeam ?? this.assignedTeam,
+      assignedStaff: assignedStaff ?? this.assignedStaff,
+      assignedAt: assignedAt ?? this.assignedAt,
+      progressNotes: progressNotes ?? this.progressNotes,
     );
   }
 
@@ -739,6 +787,11 @@ class SubmittedReport {
     if (rejectedAt != null) 'rejectedAt': rejectedAt!.toUtc().toIso8601String(),
     if (reassignedFromWard != null) 'reassignedFromWard': reassignedFromWard,
     if (transferNote != null) 'transferNote': transferNote,
+    if (assignedTeam != null) 'assignedTeam': assignedTeam,
+    if (assignedStaff != null) 'assignedStaff': assignedStaff,
+    if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
+    if (progressNotes.isNotEmpty)
+      'progressNotes': [for (final note in progressNotes) note.toMap()],
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -863,6 +916,18 @@ class SubmittedReport {
               (raw['transferNote'] as String).trim().isNotEmpty
           ? (raw['transferNote'] as String).trim()
           : null,
+      assignedTeam:
+          raw['assignedTeam'] is String &&
+              (raw['assignedTeam'] as String).trim().isNotEmpty
+          ? (raw['assignedTeam'] as String).trim()
+          : null,
+      assignedStaff:
+          raw['assignedStaff'] is String &&
+              (raw['assignedStaff'] as String).trim().isNotEmpty
+          ? (raw['assignedStaff'] as String).trim()
+          : null,
+      assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
+      progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
     );
   }
 

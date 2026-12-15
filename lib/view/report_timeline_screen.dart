@@ -283,6 +283,71 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
       );
     }
 
-    return NsStatusTimeline(timeline: timeline);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NsStatusTimeline(timeline: timeline),
+        if (timeline.hasProgressNotes) ...[
+          const SizedBox(height: 24),
+          Divider(color: tokens.hairline, height: 1),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(
+                Icons.campaign_rounded,
+                size: 17,
+                color: tokens.accentText,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'Updates from the ward',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w900,
+                  color: tokens.heading,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final note in timeline.progressNotes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                key: Key('timeline-note-${note.id}'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: tokens.hairline, width: 1),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      note.hasAuthor ? note.author : 'Ward office',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: tokens.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      note.body,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
   }
 }
