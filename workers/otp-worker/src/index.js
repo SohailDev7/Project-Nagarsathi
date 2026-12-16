@@ -20,6 +20,7 @@ import {
   encryptExportBundle,
   fetchUserExportData,
 } from "./export.js";
+import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -1096,7 +1097,13 @@ function firestoreValueToJs(field) {
   if ("booleanValue" in field) return Boolean(field.booleanValue);
   // ISO-8601 string, as the REST API returns it.
   if ("timestampValue" in field) return field.timestampValue;
+  if ("nullValue" in field) return null;
   if ("mapValue" in field) return firestoreFieldsToObject(field.mapValue?.fields);
+  if ("arrayValue" in field) {
+    const values = field.arrayValue?.values;
+    if (!Array.isArray(values)) return [];
+    return values.map((item) => firestoreValueToJs(item));
+  }
   return null;
 }
 
@@ -1174,7 +1181,18 @@ function safeImageUrl(url) {
 
 /// `status` is 200 by default. The public report page passes 404 when a
 /// report is missing, so a stale shared link does not look like a success.
-function htmlPage({ title, body, description = "", image = "", status = 200 }) {
+/// `wide` widens the card and left-aligns the text, for the detailed report.
+/// `extraStyles` adds CSS for one page only, so a detailed page can carry its
+/// own layout without changing the shared card.
+function htmlPage({
+  title,
+  body,
+  description = "",
+  image = "",
+  status = 200,
+  wide = false,
+  extraStyles = "",
+}) {
   const safeTitle = escapeHtml(title);
   const head =
     `<meta property="og:title" content="${safeTitle}">` +
@@ -1195,6 +1213,7 @@ function htmlPage({ title, body, description = "", image = "", status = 200 }) {
       `.card{background:#fff;border:1.5px solid #C9E3B8;border-radius:24px;` +
       `padding:28px 24px;max-width:380px;width:100%;text-align:center;` +
       `box-shadow:0 18px 40px rgba(18,50,31,.12)}` +
+      `.card.wide{max-width:520px;text-align:left}` +
       `.avatar{width:96px;height:96px;border-radius:50%;margin:0 auto 14px;` +
       `display:flex;align-items:center;justify-content:center;background:#14472A;` +
       `background-position:center;background-size:cover;background-repeat:no-repeat;` +
@@ -1215,7 +1234,9 @@ function htmlPage({ title, body, description = "", image = "", status = 200 }) {
       `.stat span{font-size:11px;font-weight:700;text-transform:uppercase;` +
       `letter-spacing:.6px;color:#7C8E84}` +
       `.foot{margin-top:18px;font-size:12px;color:#7C8E84}` +
-      `</style></head><body><main class="card">${body}</main></body></html>`,
+      extraStyles +
+      `</style></head><body><main class="card${wide ? " wide" : ""}">` +
+      `${body}</main></body></html>`,
     {
       status,
       headers: {
@@ -1438,11 +1459,64 @@ async function publicProfile(env, rawHandle) {
 // ─── Public report timeline ─────────────────────────────────────────────
 //
 // `/r/{reportId}` is the page shared from a report's status timeline. It is
-// public and read-only: anyone with the link can see it. Only the approved
-// public fields are printed — title, ward, phase, date and a generic officer
-// label. Author identity, location, description and any other complaint detail
-// never leave this function. A missing or unreadable report returns the same
-// 404 page, so the link cannot confirm that a report exists.
+// public and read-only: anyone with the link can see the report detail —
+// description, photos, ward and place, status, like count, author name and the
+// newest comments. The author name is replaced by "Anonymous citizen" when the
+// report was filed anonymously. Contact details, coordinates and other private
+// fields never leave this function. A missing or unreadable report returns the
+// same 404 page, so the link cannot confirm that a report exists.
+
+// Layout of the public report page only. It keeps the shared palette and adds
+// a dark header, a hero photo, a stat row, a stepper and comment cards.
+const REPORT_PAGE_CSS = `
+body{background:#F2F9EB;padding:16px}
+.card.wide{max-width:560px;padding:0;border-radius:22px;overflow:hidden;text-align:left;border-color:#D6E8C6}
+.rp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:#14472A;color:#EAF7E2;border-bottom:1px solid #103A22}
+.rp-brand{font-size:14px;font-weight:800;letter-spacing:.2px}
+.rp-tag{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#B9D8A5}
+.rp-body{padding:20px 20px 22px}
+.rp-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:#F1F8EC;border:1px solid #DCEAD0;font-size:12px;font-weight:800;color:#14472A}
+.rp-pill_dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:0 0 auto}
+.rp-title{margin:12px 0 0;font-size:22px;line-height:1.28;font-weight:800;letter-spacing:-.5px;color:#12321F}
+.rp-place{margin:8px 0 0;font-size:13px;font-weight:700;color:#5B7166}
+.rp-gallery{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0 0}
+.rp-gallery .rp-photo:first-child{grid-column:1/-1}
+.rp-photo{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;background:#F1F8EC;border:1px solid #E6F0DC}
+.rp-gallery.multi .rp-photo:not(:first-child){aspect-ratio:1/1}
+.rp-desc{margin:16px 0 0;font-size:15px;line-height:1.6;color:#1B3B28}
+.rp-meta{display:flex;align-items:center;gap:10px;margin:18px 0 0;padding:12px 0;border-top:1px solid #EDF4E6;border-bottom:1px solid #EDF4E6}
+.rp-ava{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#14472A;color:#EAF7E2;font-size:12px;font-weight:800;flex:0 0 auto}
+.rp-ava.sm{width:28px;height:28px;font-size:11px}
+.rp-by{font-size:13.5px;font-weight:800;color:#12321F}
+.rp-spacer{flex:1}
+.rp-count{font-size:12.5px;font-weight:700;color:#5B7166;white-space:nowrap}
+.rp-count b{color:#12321F}
+.rp-section{margin:20px 0 0}
+.rp-h2{margin:0 0 12px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84}
+.rp-steps{list-style:none;margin:0;padding:0}
+.rp-step{position:relative;margin:0;padding:0 0 16px 30px}
+.rp-step:last-child{padding-bottom:0}
+.rp-step:before{content:"";position:absolute;left:9px;top:22px;bottom:2px;width:2px;background:#E4EFD9}
+.rp-step:last-child:before{display:none}
+.rp-mark{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #DCE9D2;box-sizing:border-box}
+.rp-step.reached .rp-mark{background:var(--c);border-color:var(--c)}
+.rp-step.current .rp-mark{box-shadow:0 0 0 4px rgba(20,71,42,.1)}
+.rp-label{margin:0;font-size:14px;font-weight:800;color:#8FA398}
+.rp-step.reached .rp-label{color:#12321F}
+.rp-when{margin:3px 0 0;font-size:12.5px;font-weight:700;color:#5B7166}
+.rp-officer{margin:2px 0 0;font-size:12px;font-weight:700;color:#8AA096}
+.rp-note{margin:4px 0 0;font-size:13px;line-height:1.5;color:#1B3B28}
+.rp-wait{margin:3px 0 0;font-size:12.5px;font-weight:600;color:#9DB0A5}
+.rp-comment{display:flex;gap:10px;padding:12px 0;border-top:1px solid #EDF4E6}
+.rp-comment:first-of-type{padding-top:0;border-top:0}
+.rp-comment_body{min-width:0}
+.rp-comment_head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.rp-comment_head b{font-size:13px;color:#12321F}
+.rp-comment time{font-size:11px;font-weight:700;color:#8AA096}
+.rp-comment p{margin:3px 0 0;font-size:13.5px;line-height:1.5;color:#1B3B28;overflow-wrap:anywhere}
+.rp-foot{margin:22px 0 0;text-align:center;font-size:11.5px;font-weight:700;color:#9DB0A5}
+@media (max-width:420px){.rp-title{font-size:20px}.rp-body{padding:18px 16px 20px}.rp-top{padding:13px 16px}}
+`;
 
 const PUBLIC_PHASES = [
   { key: "submitted", label: "Submitted", color: "#57685A" },
@@ -1481,12 +1555,55 @@ function publicPhaseIndex(value) {
   return PUBLIC_PHASES.findIndex((phase) => phase.key === key);
 }
 
+/// How many comments a report has. Best effort: a failed query just hides the
+/// count so the page stays readable.
+async function countReportComments(env, accessToken, reportId) {
+  const account = readServiceAccount(env);
+  if (!account?.project_id) return 0;
+
+  try {
+    const response = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runAggregationQuery`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          structuredAggregationQuery: {
+            structuredQuery: {
+              from: [{ collectionId: "comments" }],
+              parent: {
+                database: `projects/${account.project_id}/databases/(default)`,
+                documents: [
+                  `projects/${account.project_id}/databases/(default)/documents/reports/${reportId}`,
+                ],
+              },
+            },
+            aggregations: [{ alias: "total", count: {} }],
+          },
+        }),
+      },
+    );
+    if (!response.ok) return 0;
+
+    const rows = await response.json().catch(() => null);
+    const total = Number(rows?.[0]?.result?.aggregateFields?.total?.integerValue);
+    return Number.isFinite(total) ? total : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function publicReport(env, rawId) {
   const reportId = String(rawId || "").trim();
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(reportId)) return reportNotFoundPage();
 
   let report = null;
   let milestones = [];
+  let commentCount = 0;
+  let comments = [];
   try {
     const accessToken = await getGoogleAccessToken(env);
     const document = await firestoreGetDocument(
@@ -1496,18 +1613,32 @@ async function publicReport(env, rawId) {
     );
     if (!document || !document.fields) return reportNotFoundPage();
     report = firestoreFieldsToObject(document.fields);
-    milestones = await firestoreListDocuments(
-      env,
-      accessToken,
-      `reports/${reportId}/timeline`,
-    );
+    [milestones, commentCount, comments] = await Promise.all([
+      firestoreListDocuments(
+        env,
+        accessToken,
+        `reports/${reportId}/timeline`,
+      ),
+      countReportComments(env, accessToken, reportId),
+      firestoreListDocuments(
+        env,
+        accessToken,
+        `reports/${reportId}/comments`,
+      ),
+    ]);
   } catch {
     return reportNotFoundPage();
   }
 
-  const title = String(report.title || report.category || "Report")
-    .trim()
-    .slice(0, 120);
+  const description = String(report.description || "").trim();
+  const headingSource =
+    description || String(report.title || report.category || "").trim();
+  // A long heading is cut at a word-free point, so an ellipsis marks the cut.
+  const title = headingSource
+    ? headingSource.length > 120
+      ? `${headingSource.slice(0, 119)}…`
+      : headingSource
+    : "Report";
   const municipality = report.municipality
     ? String(report.municipality).trim().slice(0, 60)
     : "";
@@ -1535,36 +1666,144 @@ async function publicReport(env, rawId) {
   const furthest = recorded.size === 0 ? -1 : Math.max(...recorded.keys());
   const currentPhase = statusIndex >= 0 ? statusIndex : Math.max(furthest, 0);
 
-  const rows = PUBLIC_PHASES.map((phase, index) => {
+    const rows = PUBLIC_PHASES.map((phase, index) => {
     const entry = recorded.get(index);
     const reached = index <= currentPhase;
-    const color = reached ? phase.color : "#CBD5C4";
+    const isCurrent = index === currentPhase;
+    const color = reached ? phase.color : "#DCE9D2";
     const detail = entry
-      ? `${escapeHtml(entry.when)}<br>` +
-        '<span style="color:#5B7166">Ward Officer</span>' +
-        (entry.note
-          ? `<br><span style="color:#12321F">${escapeHtml(entry.note)}</span>`
-          : "")
-      : "Not reached yet";
+      ? `<p class="rp-when">${escapeHtml(entry.when)}</p>` +
+        '<p class="rp-officer">Ward Officer</p>' +
+        (entry.note ? `<p class="rp-note">${escapeHtml(entry.note)}</p>` : "")
+      : reached
+        ? ""
+        : '<p class="rp-wait">Not reached yet</p>';
     return (
-      '<li style="display:flex;gap:10px;padding:0 0 14px;text-align:left">' +
-      `<span style="flex:0 0 12px;width:12px;height:12px;margin-top:4px;` +
-      `border-radius:50%;background:${color}"></span>` +
-      `<span><strong style="color:${reached ? "#12321F" : "#7C8E84"}">` +
-      `${escapeHtml(phase.label)}</strong><br>` +
-      `<span style="font-size:13px;color:${reached ? "#12321F" : "#7C8E84"}">` +
-      `${detail}</span></span></li>`
+      `<li class="rp-step${reached ? " reached" : ""}` +
+      `${isCurrent ? " current" : ""}" style="--c:${color}">` +
+      '<span class="rp-mark"></span>' +
+      `<p class="rp-label">${escapeHtml(phase.label)}</p>` +
+      detail +
+      "</li>"
     );
   }).join("");
 
+  // Photos: up to four, thumbnails first so the page loads light.
+  const thumbnails = Array.isArray(report.photoThumbnails)
+    ? report.photoThumbnails
+    : [];
+  const photoUrls = Array.isArray(report.photoUrls) ? report.photoUrls : [];
+  const photos = [];
+  for (let index = 0; index < Math.min(4, Math.max(photoUrls.length, thumbnails.length)); index++) {
+    const url = safeImageUrl(thumbnails[index]) || safeImageUrl(photoUrls[index]);
+    if (url) photos.push(url);
+  }
+  const photosHtml = photos.length
+    ? `<div class="rp-gallery${photos.length > 1 ? " multi" : ""}">` +
+      photos
+        .map(
+          (url) =>
+            `<img class="rp-photo" src="${escapeHtml(url)}" alt="Report photo" loading="lazy">`,
+        )
+        .join("") +
+      "</div>"
+    : "";
+
+  const place = report.locationLabel
+    ? String(report.locationLabel).trim().slice(0, 80)
+    : "";
+  const placeLine = [ward, place].filter(Boolean).join(" · ");
+
+  const anonymous = report.isAnonymous === true;
+  const authorName = String(report.authorName || "").trim().slice(0, 60);
+  const author = anonymous
+    ? "Anonymous citizen"
+    : authorName || "NagarSathi citizen";
+
+  const likes = Array.isArray(report.likedBy) ? report.likedBy.length : 0;
+
+  const newest = comments
+    .filter((comment) => String(comment.body || "").trim())
+    .sort(
+      (a, b) =>
+        new Date(String(b.createdAt || "")).getTime() -
+        new Date(String(a.createdAt || "")).getTime(),
+    )
+    .slice(0, 3);
+
+  const commentsHtml = newest.length
+    ? '<section class="rp-section">' +
+      `<h2 class="rp-h2">Comments (${commentCount})</h2>` +
+      newest
+        .map((comment) => {
+          const name =
+            comment.isAnonymous === true
+              ? "Anonymous citizen"
+              : String(comment.authorName || "").trim().slice(0, 60) ||
+                "NagarSathi citizen";
+          const when = publicWhen(comment.createdAt);
+          return (
+            '<div class="rp-comment">' +
+            `<span class="rp-ava sm">${escapeHtml(initialsFor(name))}</span>` +
+            '<div class="rp-comment_body">' +
+            '<div class="rp-comment_head">' +
+            `<b>${escapeHtml(name)}</b>` +
+            (when ? `<time>${escapeHtml(when)}</time>` : "") +
+            "</div>" +
+            `<p>${escapeHtml(
+              String(comment.body).trim().slice(0, 280),
+            )}</p></div></div>`
+          );
+        })
+        .join("") +
+      "</section>"
+    : commentCount > 0
+      ? '<section class="rp-section">' +
+        `<h2 class="rp-h2">Comments (${commentCount})</h2>` +
+        "</section>"
+      : "";
+
+  const phase = PUBLIC_PHASES[currentPhase] || PUBLIC_PHASES[0];
+
   return htmlPage({
     title: `${title} · NagarSathi`,
-    description: `Public status timeline for a civic report in ${ward || "NagarSathi"}.`,
+    description: `Public report of a civic issue in ${placeLine || "NagarSathi"}.`,
+    image: photos[0] || "",
+    wide: true,
+    extraStyles: REPORT_PAGE_CSS,
     body:
-      `<h1>${escapeHtml(title)}</h1>` +
-      (ward ? `<p class="handle">${escapeHtml(ward)}</p>` : "") +
-      `<ol style="list-style:none;padding:0;margin:18px 0 0">${rows}</ol>` +
-      '<p class="foot">Public status timeline · NagarSathi</p>',
+      '<div class="rp-top">' +
+      '<span class="rp-brand">NagarSathi</span>' +
+      '<span class="rp-tag">Public report</span>' +
+      "</div>" +
+      '<div class="rp-body">' +
+      `<span class="rp-pill" style="--c:${phase.color}">` +
+      '<span class="rp-pill_dot"></span>' +
+      `${escapeHtml(phase.label)}</span>` +
+      `<h1 class="rp-title">${escapeHtml(title)}</h1>` +
+      (placeLine ? `<p class="rp-place">${escapeHtml(placeLine)}</p>` : "") +
+      photosHtml +
+      (description.length > 120
+        ? `<p class="rp-desc">${escapeHtml(description.slice(0, 800))}</p>`
+        : "") +
+      '<div class="rp-meta">' +
+      `<span class="rp-ava">${escapeHtml(initialsFor(author))}</span>` +
+      `<span class="rp-by">${escapeHtml(author)}</span>` +
+      '<span class="rp-spacer"></span>' +
+      `<span class="rp-count"><b>${likes}</b> ${
+        likes === 1 ? "like" : "likes"
+      }</span>` +
+      `<span class="rp-count"><b>${commentCount}</b> ${
+        commentCount === 1 ? "comment" : "comments"
+      }</span>` +
+      "</div>" +
+      '<section class="rp-section">' +
+      '<h2 class="rp-h2">Progress</h2>' +
+      `<ol class="rp-steps">${rows}</ol>` +
+      "</section>" +
+      commentsHtml +
+      '<p class="rp-foot">Shared from NagarSathi · report civic issues</p>' +
+      "</div>",
   });
 }
 
@@ -1996,6 +2235,33 @@ const reportEdits = createReportEditHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
   logger: console,
+  // Signs and performs the Cloudinary destroys for a permanently deleted
+  // report; ownership was already verified by the handler.
+  destroyMedia: (env, urls) => destroyCloudinaryUrls(env, urls),
+});
+
+// US-24: one photo in, a category and severity out. The provider keys live only
+// here, and the caller's uid comes from the verified ID token.
+const issueClassifier = createIssueClassifyHandlers({
+  callerFor: async (request, env) => {
+    const authHeader = request.headers.get("Authorization") || "";
+    const idToken = authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    if (!idToken) {
+      return {
+        response: json({ error: "Sign in to scan a photo." }, 401),
+      };
+    }
+    const verified = await verifyFirebaseIdToken(env, idToken);
+    if (verified.error) {
+      return {
+        response: json({ error: verified.error }, verified.status || 401),
+      };
+    }
+    return { uid: verified.user.uid };
+  },
+  logger: console,
 });
 
 const citizenDeletion = createCitizenDeletionHandlers({
@@ -2310,6 +2576,88 @@ async function destroyCloudinaryUrls(env, urls) {
   return deleted;
 }
 
+// A withdrawn report outlives its 10-day restore window in Firestore until
+// this sweep permanently removes it: the document plus every Cloudinary asset
+// it referenced. Runs on the cron, so My reports never shows a report the
+// citizen can neither restore nor reach any more.
+async function purgeExpiredWithdrawnReports(env) {
+  const account = readServiceAccount(env);
+  const projectId = account?.project_id;
+  const accessToken = await getGoogleAccessToken(env);
+  if (!projectId || !accessToken) return 0;
+
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "reports" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "status" },
+              op: "EQUAL",
+              value: { stringValue: "cancelled" },
+            },
+          },
+        },
+      }),
+    },
+  ).catch(() => null);
+  if (!response || !response.ok) return 0;
+
+  const rows = await response.json().catch(() => []);
+  if (!Array.isArray(rows)) return 0;
+
+  const cutoff = Date.now() - 10 * 24 * 60 * 60 * 1000;
+  let purged = 0;
+  for (const row of rows.slice(0, 100)) {
+    const document = row?.document;
+    if (!document?.fields) continue;
+
+    const cancelledAt = document.fields.cancelledAt?.timestampValue;
+    const cancelledAtMs = cancelledAt ? Date.parse(cancelledAt) : NaN;
+    if (!Number.isFinite(cancelledAtMs) || cancelledAtMs > cutoff) continue;
+
+    const stringList = (raw) =>
+      (raw?.arrayValue?.values || [])
+        .map((value) => value?.stringValue)
+        .filter((value) => typeof value === "string" && value);
+
+    const mediaUrls = [
+      ...new Set(
+        [
+          ...stringList(document.fields.photoUrls),
+          ...stringList(document.fields.photoThumbnails),
+          document.fields.photoUrl?.stringValue,
+          document.fields.thumbnailUrl?.stringValue,
+          document.fields.videoUrl?.stringValue,
+          document.fields.voiceNoteUrl?.stringValue,
+        ].filter((url) => url),
+      ),
+    ];
+
+    const deleted = await fetch(
+      `https://firestore.googleapis.com/v1/${document.name}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+    ).catch(() => null);
+    if (!deleted || !deleted.ok) continue;
+
+    if (mediaUrls.length) {
+      await destroyCloudinaryUrls(env, mediaUrls);
+    }
+    purged += 1;
+  }
+  return purged;
+}
+
 export default {
   async scheduled(_event, env) {
     // Expired challenges contain email addresses; do not retain them after
@@ -2325,6 +2673,14 @@ export default {
       await citizenDeletion.purgeOrphanedCitizens(env);
     } catch (error) {
       console.error("Orphaned citizen sweep failed.", error?.message || error);
+    }
+    try {
+      await purgeExpiredWithdrawnReports(env);
+    } catch (error) {
+      console.error(
+        "Expired withdrawal sweep failed.",
+        error?.message || error,
+      );
     }
     await purgeExpiredRows(env, Date.now());
     await retryPendingExports(env, Date.now());
@@ -2401,8 +2757,14 @@ export default {
     if (url.pathname === "/reports/withdraw") {
       return reportEdits.withdrawReport(request, env);
     }
+    if (url.pathname === "/ai/classify-issue") {
+      return issueClassifier.classifyIssue(request, env);
+    }
     if (url.pathname === "/reports/restore") {
       return reportEdits.restoreReport(request, env);
+    }
+    if (url.pathname === "/reports/delete") {
+      return reportEdits.deleteReport(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

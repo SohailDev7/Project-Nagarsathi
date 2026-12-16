@@ -17,6 +17,7 @@ Firebase custom token so the app can call `signInWithCustomToken`.
 | `GET /data-export/download?token=...` | Encrypted AES-256-GCM token (`&format=zip\|json\|pdf`) | Encrypted-at-rest ZIP (JSON + PDF), JSON, or PDF download; expires in 48 hours |
 | `POST /reports/edit` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "category", "description", "photos": [{ "url", "thumbnailUrl" }] }` | `{ report: { id, status, revision, updatedAt, photoUrls, photoThumbnails } }` |
 | `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
+| `POST /ai/classify-issue` | `Authorization: Bearer <firebaseIdToken>`, `{ "image": "<base64 JPEG>", "mimeType": "image/jpeg", "language": "en\|ne", "categories": [{ "key", "label" }] }` | `{ category, confidence, severity, provider, latencyMs }`, or `{ unclear: true, reason }` when the photo cannot be classified — the app then keeps manual selection. Needs `GEMINI_API_KEY` and/or `GROQ_API_KEY`; without a key it answers `503` and the app continues. |
 | `POST /reports/delete-media` | `Authorization: Bearer <firebaseIdToken>`, `{ "urls": ["https://res.cloudinary.com/..."] }` | `{ deleted, failed }` — destroys report photos/clips that no report references any more (a replaced picture, or uploads from a filing that never saved). Only the citizen who filed the report may remove its media. Needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`; without them it answers 503 and the app carries on. |
 | `GET /u/{username}` | none — public page | Shareable citizen profile: avatar photo (or initials), display name, handle, ward, verified badge and reports filed, plus Open Graph tags so the photo and name show in link previews. Deactivated or deleted accounts answer as not found. |
 
@@ -153,6 +154,41 @@ open a session from it and falls back to the password/reset message.
    ```bash
    flutter run --dart-define=OTP_WORKER_URL=https://your-worker.workers.dev
    ```
+
+## AI photo suggestions (US-24)
+
+`POST /ai/classify-issue` powers Smart Capture: the report wizard sends one
+photo and the list of categories the citizen can actually pick, and gets back
+the closest category, a confidence and a severity, which pre-fill the form.
+
+- **The keys never reach the app.** Set them once:
+
+  ```bash
+  npx wrangler secret put GEMINI_API_KEY
+  npx wrangler secret put GROQ_API_KEY   # optional, used when Gemini fails
+  ```
+
+  For local `wrangler dev` runs put the same names in `.dev.vars` (git-ignored).
+- Providers are tried in the order they are configured: Gemini
+  `gemini-3.5-flash-lite` (measured 1.1–1.6 s for a 217 KB photo), then Groq's
+  `qwen/qwen3.8-27b` (0.7–0.9 s, but its free tier rate-limits image requests
+  quickly, so it only covers a Gemini failure). A provider that errors or
+  exceeds 2.5 s falls through to the next; if none answers the endpoint still
+  returns `200` with `{ "unclear": true, "reason": "unavailable" }` so the
+  wizard just keeps manual selection. Add a provider in `providerList()` in
+  `src/ai_classify.js`.
+- Google retires model names: `gemini-2.5-flash` and Groq's
+  `llama-4-scout` both answer `404` now. If suggestions stop working, check the
+  model ids against `GET /v1beta/models` (Gemini) and `GET /openai/v1/models`
+  (Groq) before changing anything else.
+- Answers are validated before they leave the worker: the category must be one
+  of the keys the app sent, the confidence must be at least `0.55`, and the
+  severity one of `low | medium | high | critical`. An invented category, an
+  unclear photo or a low-confidence guess returns `unclear` instead of a bad
+  pre-fill.
+- Each citizen is metered in D1 (`ai_classify_calls`, created on first use) at
+  20 scans an hour, so a modified client cannot spend the project's credits.
+  Photos are never stored or logged; only the call's uid and time are kept.
 
 ## How sign-in works
 

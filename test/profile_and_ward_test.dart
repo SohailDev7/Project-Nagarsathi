@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/data/wards_catalog.dart';
-import 'package:projectnagarsathi/models/user_profile.dart';
-import 'package:projectnagarsathi/screens/home_screen.dart';
-import 'package:projectnagarsathi/screens/profile_screen.dart';
-import 'package:projectnagarsathi/services/profile_service.dart';
-import 'package:projectnagarsathi/utils/validators.dart';
+import 'package:projectnagarsathi/constants/wards_catalog.dart';
+import 'package:projectnagarsathi/model/user_profile.dart';
+import 'package:projectnagarsathi/view/home_screen.dart';
+import 'package:projectnagarsathi/view/profile_screen.dart';
+import 'package:projectnagarsathi/repo/profile_service.dart';
+import 'package:projectnagarsathi/constants/validators.dart';
 
 void main() {
   setUp(() {

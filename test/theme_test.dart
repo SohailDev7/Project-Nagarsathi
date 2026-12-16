@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/main.dart';
-import 'package:projectnagarsathi/screens/settings_screen.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
-import 'package:projectnagarsathi/theme/theme_controller.dart';
+import 'package:projectnagarsathi/view/settings_screen.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
+import 'package:projectnagarsathi/constants/theme_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -81,9 +81,12 @@ void main() {
       final theme = Theme.of(context);
 
       expect(theme.brightness, Brightness.dark);
-      expect(NsColors.of(context).background, const Color(0xFF072A1C));
-      expect(NsColors.of(context).surface, const Color(0xFF0E3B27));
-      expect(theme.colorScheme.onPrimary, const Color(0xFF163B2B));
+      expect(NsColors.of(context).background, const Color(0xFF000000));
+      expect(NsColors.of(context).surface, const Color(0xFF1C1C1E));
+      // Dark mode uses its own deep green button with light ink, so a filled
+      // button does not look the same as in light mode.
+      expect(theme.colorScheme.primary, AppColors.primaryNight);
+      expect(theme.colorScheme.onPrimary, Colors.white);
     });
 
     testWidgets('changing the controller switches the theme immediately', (

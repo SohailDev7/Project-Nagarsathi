@@ -1,15 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_locale.dart';
-import '../l10n/app_strings.dart';
-import '../l10n/language_controller.dart';
-import '../screens/settings_screen.dart';
-import '../theme/app_theme.dart';
-import '../theme/theme_controller.dart';
+import '../constants/app_locale.dart';
+import '../constants/app_strings.dart';
+import '../constants/language_controller.dart';
+import '../view/settings_screen.dart';
+import '../constants/app_theme.dart';
+import '../constants/theme_controller.dart';
 import 'ns_pressable.dart';
 import 'ns_route.dart';
-import 'view_models/settings_sheet_view_model.dart';
+import '../viewmodel/settings_sheet_view_model.dart';
 
 /// Opens the quick settings sheet used across the citizen, staff and admin
 /// dashboards. Both appearance (dark mode) and language live here so the

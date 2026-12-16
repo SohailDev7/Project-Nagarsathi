@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/civic_report.dart';
-import 'package:projectnagarsathi/models/issue_category.dart';
-import 'package:projectnagarsathi/models/user_profile.dart';
-import 'package:projectnagarsathi/screens/feed_screen.dart';
-import 'package:projectnagarsathi/services/profile_service.dart';
-import 'package:projectnagarsathi/services/report_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/issue_category.dart';
+import 'package:projectnagarsathi/model/user_profile.dart';
+import 'package:projectnagarsathi/view/feed_screen.dart';
+import 'package:projectnagarsathi/repo/profile_service.dart';
+import 'package:projectnagarsathi/repo/report_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 Future<void> _loadFonts() async {
   final loader = FontLoader('Nunito');
@@ -48,7 +48,9 @@ class _FakeFeedReportService extends ReportService {
 }
 
 void main() {
-  testWidgets('feed filters by area, ward, search and category', (tester) async {
+  testWidgets('feed filters by area, ward, search and category', (
+    tester,
+  ) async {
     await _loadFonts();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -146,6 +148,9 @@ void main() {
 
     // Category sheet filters to one category, then Clear filters resets it.
     await tester.tap(find.text('Category'));
+    await tester.pumpAndSettle();
+    // Categories have two levels: pick the parent group, then the subcategory.
+    await tester.tap(find.text('Sanitation'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Waste').last);
     await tester.pumpAndSettle();

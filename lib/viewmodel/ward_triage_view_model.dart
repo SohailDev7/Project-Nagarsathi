@@ -1,0 +1,473 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../model/civic_report.dart';
+import '../model/issue_category.dart';
+import '../model/report_progress.dart';
+import '../model/ward_triage_decision.dart';
+import '../repo/ward_triage_service.dart';
+
+enum WardTriageSort {
+  mostRecent('Most recent'),
+  priority('Priority'),
+  upvotes('Upvotes');
+
+  const WardTriageSort(this.label);
+
+  final String label;
+}
+
+enum WardCategoryFilter {
+  all('All'),
+  roads('Roads'),
+  sanitation('Sanitation'),
+  lighting('Lighting'),
+  water('Water');
+
+  const WardCategoryFilter(this.label);
+
+  final String label;
+
+  bool matches(IssueCategory category) => switch (this) {
+    WardCategoryFilter.all => true,
+    WardCategoryFilter.roads =>
+      category.desk == 'roads' || category.key == 'pothole',
+    WardCategoryFilter.sanitation =>
+      category.desk == 'sanitation' || category.key == 'waste',
+    WardCategoryFilter.lighting =>
+      category.desk == 'electricity' || category.key == 'streetlight',
+    WardCategoryFilter.water =>
+      category.desk == 'water' ||
+          category.desk == 'drainage' ||
+          category.key == 'water' ||
+          category.key == 'sewer',
+  };
+}
+
+class WardTriageViewModel extends ChangeNotifier {
+  WardTriageViewModel({
+    WardTriageService? service,
+    VoidCallback? onNewReportChime,
+    Stream<List<SubmittedReport>>? reportsStream,
+  }) : _service = service ?? const WardTriageService(),
+       _onNewReportChime = onNewReportChime ?? _defaultChime,
+       _overrideStream = reportsStream;
+
+  final WardTriageService _service;
+  final VoidCallback _onNewReportChime;
+  final Stream<List<SubmittedReport>>? _overrideStream;
+
+  StreamSubscription<List<SubmittedReport>>? _subscription;
+  int? _wardNumber;
+  bool _hasBoundWard = false;
+  bool _initialSnapshotLoaded = false;
+  bool _loading = false;
+  String? _error;
+
+  WardTriageSort _sort = WardTriageSort.mostRecent;
+  WardCategoryFilter _categoryFilter = WardCategoryFilter.all;
+  ReportPriority? _priorityFilter;
+
+  final List<SubmittedReport> _allWardReports = [];
+  final Set<String> _knownReportIds = {};
+  final Set<String> _unreadIds = {};
+  final Set<String> _updatingReportIds = {};
+  String? _actionError;
+
+  int? get wardNumber => _wardNumber;
+  bool get isLoading => _loading;
+  String? get error => _error;
+  String? get actionError => _actionError;
+  WardTriageSort get sort => _sort;
+  WardCategoryFilter get categoryFilter => _categoryFilter;
+  ReportPriority? get priorityFilter => _priorityFilter;
+
+  int get unreadCount => _unreadIds.length;
+  int get totalWardReports => _allWardReports.length;
+
+  bool isUnread(String reportId) => _unreadIds.contains(reportId);
+  bool isUpdating(String reportId) => _updatingReportIds.contains(reportId);
+
+  List<SubmittedReport> get filteredReports {
+    final items = _allWardReports.where((report) {
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      if (report.isCancelled) return false;
+      if (!_categoryFilter.matches(report.category)) return false;
+      if (_priorityFilter != null && report.priority != _priorityFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    items.sort((a, b) {
+      switch (_sort) {
+        case WardTriageSort.mostRecent:
+          return b.createdAt.compareTo(a.createdAt);
+        case WardTriageSort.priority:
+          final byPriority = b.priority.rank.compareTo(a.priority.rank);
+          if (byPriority != 0) return byPriority;
+          final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
+          if (byUpvotes != 0) return byUpvotes;
+          return b.createdAt.compareTo(a.createdAt);
+        case WardTriageSort.upvotes:
+          final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
+          if (byUpvotes != 0) return byUpvotes;
+          final byPriority = b.priority.rank.compareTo(a.priority.rank);
+          if (byPriority != 0) return byPriority;
+          return b.createdAt.compareTo(a.createdAt);
+      }
+    });
+
+    return items;
+  }
+
+  void bindToWard(int? wardNumber) {
+    if (_hasBoundWard && _wardNumber == wardNumber) return;
+
+    _hasBoundWard = true;
+    _wardNumber = wardNumber;
+    _subscription?.cancel();
+    _subscription = null;
+    _initialSnapshotLoaded = false;
+    _allWardReports.clear();
+    _knownReportIds.clear();
+    _unreadIds.clear();
+    _error = null;
+
+    final stream = _overrideStream ?? _service.watchWardReports(wardNumber);
+    if (stream == null) {
+      _loading = false;
+      notifyListeners();
+      return;
+    }
+
+    _loading = true;
+    notifyListeners();
+
+    _subscription = stream.listen(
+      _ingestSnapshot,
+      onError: (Object error) {
+        _loading = false;
+        _error = 'Could not load ward reports.';
+        notifyListeners();
+      },
+    );
+  }
+
+  @visibleForTesting
+  void ingestReports(List<SubmittedReport> incoming) =>
+      _ingestSnapshot(incoming);
+
+  void _ingestSnapshot(List<SubmittedReport> incoming) {
+    final strictlyWard = incoming.where((report) {
+      if (report.isCancelled) return false;
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      return true;
+    }).toList();
+
+    var hasNewReport = false;
+    if (_initialSnapshotLoaded) {
+      for (final report in strictlyWard) {
+        if (!_knownReportIds.contains(report.id)) {
+          _unreadIds.add(report.id);
+          hasNewReport = true;
+        }
+      }
+    }
+
+    _knownReportIds
+      ..clear()
+      ..addAll(strictlyWard.map((report) => report.id));
+    _allWardReports
+      ..clear()
+      ..addAll(strictlyWard);
+    _initialSnapshotLoaded = true;
+    _loading = false;
+    _error = null;
+
+    if (hasNewReport) _onNewReportChime();
+
+    notifyListeners();
+  }
+
+  void setSort(WardTriageSort value) {
+    if (_sort == value) return;
+    _sort = value;
+    notifyListeners();
+  }
+
+  void setCategoryFilter(WardCategoryFilter value) {
+    if (_categoryFilter == value) return;
+    _categoryFilter = value;
+    notifyListeners();
+  }
+
+  void setPriorityFilter(ReportPriority? value) {
+    if (_priorityFilter == value) return;
+    _priorityFilter = value;
+    notifyListeners();
+  }
+
+  void markRead(String reportId) {
+    if (_unreadIds.remove(reportId)) notifyListeners();
+  }
+
+  void markAllRead() {
+    if (_unreadIds.isEmpty) return;
+    _unreadIds.clear();
+    notifyListeners();
+  }
+
+  /// Approves or advances a report's triage status (`under_review`,
+  /// `assigned`, or `resolved`).
+  Future<bool> updateReportStatus(String reportId, String nextStatus) async {
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      await _service.updateReportStatus(reportId: reportId, status: nextStatus);
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) {
+        _allWardReports[index] = _allWardReports[index].copyWith(
+          status: nextStatus,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      }
+      _unreadIds.remove(reportId);
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not update report status.');
+      return false;
+    } catch (_) {
+      _actionError = 'Could not update report status.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
+  }
+
+  /// The ward takes the report in.
+  Future<bool> acceptReport(String reportId) {
+    return _runDecision(
+      reportId,
+      () => _service.acceptReport(reportId: reportId),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusAccepted,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// The ward refuses the report and the citizen gets the official reason.
+  Future<bool> rejectReport({
+    required String reportId,
+    required TriageRejectionReason reason,
+    String? note,
+  }) {
+    final text = (note ?? '').trim();
+    return _runDecision(
+      reportId,
+      () =>
+          _service.rejectReport(reportId: reportId, reason: reason, note: text),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusRejected,
+        rejectionReason: reason.wire,
+        rejectionNote: text.isEmpty ? '' : text,
+        rejectedAt: DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Hands the report to a maintenance team or a named field worker (US-32).
+  Future<bool> assignToField({
+    required String reportId,
+    required MaintenanceTeam team,
+    String? staffName,
+    String? note,
+  }) {
+    final staff = (staffName ?? '').trim();
+    final text = (note ?? '').trim();
+    return _runDecision(
+      reportId,
+      () => _service.assignToField(
+        reportId: reportId,
+        team: team,
+        staffName: staff,
+        note: text,
+      ),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusAssigned,
+        assignedTeam: team.key,
+        assignedStaff: staff,
+        assignedAt: DateTime.now().toUtc(),
+        progressNotes: text.isEmpty
+            ? report.progressNotes
+            : [
+                ReportProgressNote(
+                  id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+                  body: text,
+                  createdAt: DateTime.now().toUtc(),
+                ),
+                ...report.progressNotes,
+              ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// The field team starts the work, so the status becomes In Progress.
+  Future<bool> startWork(String reportId, {String? note}) {
+    final text = (note ?? '').trim();
+    return _runDecision(
+      reportId,
+      () => _service.startWork(reportId: reportId, note: text),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusInProgress,
+        progressNotes: text.isEmpty
+            ? report.progressNotes
+            : [
+                ReportProgressNote(
+                  id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+                  body: text,
+                  createdAt: DateTime.now().toUtc(),
+                ),
+                ...report.progressNotes,
+              ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Posts a public progress note the citizen can read.
+  Future<bool> postProgressNote(String reportId, String body) {
+    final text = body.trim();
+    return _runDecision(
+      reportId,
+      () => _service.postProgressNote(reportId: reportId, body: text),
+      (report) => report.copyWith(
+        progressNotes: [
+          ReportProgressNote(
+            id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+            body: text,
+            createdAt: DateTime.now().toUtc(),
+          ),
+          ...report.progressNotes,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Posts a staff-only internal note. The citizen never sees it.
+  Future<bool> postInternalNote(String reportId, String body) async {
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+    try {
+      await _service.postInternalNote(reportId: reportId, body: body.trim());
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not post the internal note.');
+      return false;
+    } catch (_) {
+      _actionError = 'Could not post the internal note.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
+  }
+
+  /// Moves the report to another ward, so it leaves this officer's queue.
+  Future<bool> reassignReport({
+    required String reportId,
+    required int fromWard,
+    required int toWard,
+    required String note,
+  }) {
+    final text = note.trim();
+    return _runDecision(
+      reportId,
+      () => _service.reassignReport(
+        reportId: reportId,
+        fromWard: fromWard,
+        toWard: toWard,
+        note: text,
+      ),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusReported,
+        ward: toWard,
+        reassignedFromWard: fromWard,
+        transferNote: text,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Puts a rejected report back in the queue.
+  Future<bool> reopenReport(String reportId) {
+    return _runDecision(
+      reportId,
+      () => _service.reopenReport(reportId: reportId),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusReported,
+        clearRejection: true,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Runs one triage write and keeps the row in step with it.
+  Future<bool> _runDecision(
+    String reportId,
+    Future<void> Function() action,
+    SubmittedReport Function(SubmittedReport report) patch,
+  ) async {
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      await action();
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) _allWardReports[index] = patch(_allWardReports[index]);
+      _unreadIds.remove(reportId);
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not update report status.');
+      return false;
+    } catch (_) {
+      _actionError = 'Could not update report status.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
+  }
+
+  static void _defaultChime() {
+    SystemSound.play(SystemSoundType.alert);
+    HapticFeedback.mediumImpact();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+}

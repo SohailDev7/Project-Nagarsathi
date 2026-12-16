@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 import 'package:projectnagarsathi/widgets/ns_auth_heading.dart';
 import 'package:projectnagarsathi/widgets/ns_back_button.dart';
 import 'package:projectnagarsathi/widgets/ns_background.dart';

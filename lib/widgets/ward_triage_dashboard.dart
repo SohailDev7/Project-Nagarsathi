@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../features/staff/view_models/ward_triage_view_model.dart';
-import '../l10n/app_strings.dart';
-import '../models/civic_report.dart';
-import '../screens/ward_case_detail_screen.dart';
-import '../theme/app_theme.dart';
+import '../viewmodel/ward_triage_view_model.dart';
+import '../constants/app_strings.dart';
+import '../model/civic_report.dart';
+import '../view/ward_case_detail_screen.dart';
+import '../constants/app_theme.dart';
 import 'ns_card.dart';
 import 'ns_chip.dart';
 import 'ns_route.dart';
@@ -265,7 +265,7 @@ class _TriageReportCard extends StatelessWidget {
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
+                          color: Theme.of(context).colorScheme.primary,
                           shape: BoxShape.circle,
                           border: Border.all(color: tokens.surface, width: 1.5),
                         ),
@@ -312,6 +312,27 @@ class _TriageReportCard extends StatelessWidget {
                         color: tokens.ink,
                       ),
                     ),
+                    if (report.quickTags.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final tag in report.quickTags)
+                            NsChip(
+                              label: tag,
+                              tone:
+                                  (ReportQuickTag.fromValue(
+                                        tag,
+                                      )?.flagsHighPriority ??
+                                      false)
+                                  ? NsChipTone.sun
+                                  : NsChipTone.muted,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [

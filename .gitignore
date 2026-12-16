@@ -72,6 +72,8 @@ workers/*/.wrangler/
 workers/*/node_modules/
 workers/*/dist/
 workers/release-proxy-worker/.github-token
+# Worker secrets for local `wrangler dev` runs
+workers/*/.dev.vars
 
 # Test failures
 test/failures/
@@ -83,3 +85,11 @@ test/failures/
 
 # IPA artifacts downloaded from the iOS workflow
 /ipa_builds/
+
+# Firebase service account key (never commit)
+firebasec.json
+
+# Developer-mode test credentials (fill in locally, never commit)
+dev_credentials.json
+
+.claude/

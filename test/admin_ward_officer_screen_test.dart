@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:projectnagarsathi/models/municipality.dart';
-import 'package:projectnagarsathi/models/ward_officer.dart';
-import 'package:projectnagarsathi/screens/admin/ward_officer_management_screen.dart';
-import 'package:projectnagarsathi/services/admin_officer_service.dart';
-import 'package:projectnagarsathi/theme/app_theme.dart';
+import 'package:projectnagarsathi/model/municipality.dart';
+import 'package:projectnagarsathi/model/ward_officer.dart';
+import 'package:projectnagarsathi/view/ward_officer_management_screen.dart';
+import 'package:projectnagarsathi/repo/admin_officer_service.dart';
+import 'package:projectnagarsathi/constants/app_theme.dart';
 
 class _FakeAdminOfficerService extends AdminOfficerService {
   _FakeAdminOfficerService({

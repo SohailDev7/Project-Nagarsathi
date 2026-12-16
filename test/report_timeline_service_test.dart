@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projectnagarsathi/models/report_timeline.dart';
-import 'package:projectnagarsathi/services/report_timeline_service.dart';
+import 'package:projectnagarsathi/model/report_timeline.dart';
+import 'package:projectnagarsathi/repo/report_timeline_service.dart';
 
 void main() {
   group('ReportPhase', () {
@@ -58,6 +58,7 @@ void main() {
 
   group('ReportTimelineService.timelineFromDocuments', () {
     Map<String, dynamic> report({
+      Object? description,
       Object? title = 'Overflowing bin',
       Object? category,
       Object? status,
@@ -65,6 +66,7 @@ void main() {
       Object? municipality = 'KMC',
     }) {
       return {
+        'description': ?description,
         'title': ?title,
         'category': ?category,
         'status': ?status,
@@ -214,6 +216,18 @@ void main() {
       expect(timeline.ward, '');
       expect(timeline.currentPhase, ReportPhase.submitted);
       expect(timeline.milestones, isEmpty);
+    });
+
+    test('prefers the description over the title', () {
+      final timeline = ReportTimelineService.timelineFromDocuments(
+        reportId: 'rep-desc',
+        report: report(
+          description: 'Waste near Navodit College',
+          title: 'Waste',
+        ),
+      );
+
+      expect(timeline!.title, 'Waste near Navodit College');
     });
 
     test('uses the category when the title is missing', () {
