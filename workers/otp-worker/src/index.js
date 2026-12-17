@@ -22,6 +22,7 @@ import {
 } from "./export.js";
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
+import { createReportStatusHandlers } from "./report_status.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WINDOW_MS = 60 * 60 * 1000;
@@ -109,11 +110,15 @@ const IDENTITY_TOOLKIT_AUDIENCE =
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_SCOPE =
   "https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform";
+// FCM HTTP v1 accepts only this scope, so it needs its own token.
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
 let serviceAccountCache = null;
 let privateKeyCache = null;
 let accessTokenCache = null;
 let accessTokenExpiry = 0;
+let fcmTokenCache = null;
+let fcmTokenExpiry = 0;
 
 function readServiceAccount(env) {
   if (serviceAccountCache) return serviceAccountCache;
@@ -216,6 +221,47 @@ async function getGoogleAccessToken(env) {
   accessTokenCache = payload.access_token;
   accessTokenExpiry = now + Number(payload.expires_in || 3600);
   return accessTokenCache;
+}
+
+/// Access token for FCM HTTP v1. Same service account, different scope, kept
+/// in its own cache so the Firestore token is not replaced.
+///
+/// `forceRefresh` drops the cache first, used once after FCM rejects a token.
+async function getMessagingAccessToken(env, forceRefresh = false) {
+  const now = Math.floor(Date.now() / 1000);
+  if (forceRefresh) {
+    fcmTokenCache = null;
+    fcmTokenExpiry = 0;
+  }
+  if (fcmTokenCache && fcmTokenExpiry > now + 60) return fcmTokenCache;
+
+  const account = readServiceAccount(env);
+  if (!account) return null;
+
+  const assertion = await signServiceJwt(account, {
+    iss: account.client_email,
+    scope: FCM_SCOPE,
+    aud: GOOGLE_TOKEN_URL,
+    iat: now,
+    exp: now + 3600,
+  });
+
+  const response = await fetch(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  if (!response.ok) return null;
+
+  const payload = await response.json().catch(() => null);
+  if (!payload || !payload.access_token) return null;
+
+  fcmTokenCache = payload.access_token;
+  fcmTokenExpiry = now + Number(payload.expires_in || 3600);
+  return fcmTokenCache;
 }
 
 /// Returns the Firebase Auth uid that already owns [email], or `null`.
@@ -2242,6 +2288,17 @@ const reportEdits = createReportEditHandlers({
 
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
+const reportStatus = createReportStatusHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  messagingAccessToken: (env, forceRefresh = false) =>
+    getMessagingAccessToken(env, forceRefresh),
+  superAdminEmails: SUPER_ADMIN_EMAILS,
+  logger: console,
+});
+
+// US-24: one photo in, a category and severity out. The provider keys live only
+// here, and the caller's uid comes from the verified ID token.
 const issueClassifier = createIssueClassifyHandlers({
   callerFor: async (request, env) => {
     const authHeader = request.headers.get("Authorization") || "";
@@ -2684,6 +2741,12 @@ export default {
     }
     await purgeExpiredRows(env, Date.now());
     await retryPendingExports(env, Date.now());
+    // US-27: finish any report push the immediate send could not deliver.
+    try {
+      await reportStatus.retryPending(env);
+    } catch (error) {
+      console.error("Push retry sweep failed.", error?.message || error);
+    }
   },
 
   async fetch(request, env) {
@@ -2765,6 +2828,12 @@ export default {
     }
     if (url.pathname === "/reports/delete") {
       return reportEdits.deleteReport(request, env);
+    }
+    if (url.pathname === "/reports/status") {
+      return reportStatus.updateStatus(request, env);
+    }
+    if (url.pathname === "/reports/comments") {
+      return reportStatus.addComment(request, env);
     }
     return json({ error: "Not found." }, 404);
   },
