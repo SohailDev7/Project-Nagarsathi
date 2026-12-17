@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../model/app_update.dart';
 import '../repo/background_update_service.dart';
 import '../repo/release_notification_service.dart';
+import '../repo/report_notification_service.dart';
 import '../repo/shorebird_service.dart';
 import '../repo/update_service.dart';
 
@@ -77,6 +78,9 @@ class UpdateGateViewModel extends ChangeNotifier {
       onForegroundReleasePush: () async {
         if (_disposed) return;
         await _runChecks(checkPatch: false, force: true);
+      },
+      onReportNotificationTap: (payload) {
+        ReportNotificationCoordinator.instance.handleTap(payload);
       },
     );
   }

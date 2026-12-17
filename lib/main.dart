@@ -17,6 +17,7 @@ import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
 import 'repo/push_token_service.dart';
+import 'repo/report_notification_service.dart';
 import 'repo/session_service.dart';
 import 'repo/staff_auth_service.dart';
 import 'constants/app_theme.dart';
@@ -247,6 +248,13 @@ class NagarSathiApp extends StatefulWidget {
 
 class _NagarSathiAppState extends State<NagarSathiApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    // US-27: report notification taps open the public timeline on this navigator.
+    ReportNotificationCoordinator.instance.attach(_navigatorKey);
+  }
 
   /// Built once: the start screen depends only on the arguments this widget was
   /// created with. Recomputing it on every theme or language rebuild made the
