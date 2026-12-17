@@ -11,6 +11,7 @@ import '../model/report_progress.dart';
 import '../repo/ward_triage_service.dart';
 import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
+import '../repo/field_worker_service.dart';
 import '../repo/location_service.dart';
 import '../repo/ward_zone_service.dart';
 import '../constants/app_theme.dart';
@@ -40,6 +41,7 @@ class WardCaseDetailScreen extends StatefulWidget {
     this.locationService = const LocationService(),
     this.wardZoneService,
     this.triageService = const WardTriageService(),
+    this.workerService = const FieldWorkerService(),
   });
 
   final SubmittedReport report;
@@ -51,6 +53,9 @@ class WardCaseDetailScreen extends StatefulWidget {
 
   /// Reads and writes the field assignment and the internal notes (US-32).
   final WardTriageService triageService;
+
+  /// Looks up the worker account for the worker ID typed in the assign sheet.
+  final FieldWorkerService workerService;
 
   @override
   State<WardCaseDetailScreen> createState() => _WardCaseDetailScreenState();
@@ -586,20 +591,21 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     if (ok && close) Navigator.of(context).maybePop();
   }
 
-  /// Opens the sheet that names the team or the field worker (US-32).
+  /// Opens the sheet that picks the team and the worker ID (US-32).
   Future<void> _openAssign(SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final result = await showWardAssignSheet(
       context,
       category: report.category,
       currentTeam: MaintenanceTeam.tryFromKey(report.assignedTeam),
-      currentStaff: report.assignedStaff ?? '',
+      currentWorkerId: report.assignedWorkerId ?? '',
+      workerService: widget.workerService,
     );
     if (result == null || !mounted) return;
     final ok = await widget.viewModel.assignToField(
       reportId: report.id,
       team: result.team,
-      staffName: result.staff,
+      workerId: result.workerId,
       note: result.note,
     );
     await _finish(ok, 'Report assigned. The citizen was told.');

@@ -386,6 +386,7 @@ class SubmittedReport {
     this.transferNote,
     this.assignedTeam,
     this.assignedStaff,
+    this.assignedWorkerId,
     this.assignedAt,
     this.progressNotes = const [],
   });
@@ -548,6 +549,9 @@ class SubmittedReport {
   /// Name of the field worker the report was handed to, when one was named.
   final String? assignedStaff;
 
+  /// Worker ID of the field worker account the report was assigned to (US-32).
+  final String? assignedWorkerId;
+
   /// When the ward handed the report to the field team, when stored.
   final DateTime? assignedAt;
 
@@ -592,15 +596,21 @@ class SubmittedReport {
   /// The ward named a maintenance team or a field worker for this report.
   bool get hasFieldAssignment =>
       (assignedTeam?.trim().isNotEmpty ?? false) ||
-      (assignedStaff?.trim().isNotEmpty ?? false);
+      (assignedStaff?.trim().isNotEmpty ?? false) ||
+      (assignedWorkerId?.trim().isNotEmpty ?? false);
 
-  /// "Roads maintenance team · Ram Bahadur", or null when not assigned yet.
+  /// "Roads maintenance team · Ram Bahadur (102345)", or null when not
+  /// assigned yet.
   String? get fieldAssignmentLabel {
     final team = MaintenanceTeam.tryFromKey(assignedTeam)?.label;
     final staff = assignedStaff?.trim() ?? '';
+    final workerId = assignedWorkerId?.trim() ?? '';
     final parts = [
       ?team,
-      if (staff.isNotEmpty) staff,
+      if (staff.isNotEmpty)
+        workerId.isEmpty ? staff : '$staff ($workerId)'
+      else if (workerId.isNotEmpty)
+        workerId,
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }
@@ -685,6 +695,7 @@ class SubmittedReport {
     String? transferNote,
     String? assignedTeam,
     String? assignedStaff,
+    String? assignedWorkerId,
     DateTime? assignedAt,
     List<ReportProgressNote>? progressNotes,
     bool clearRejection = false,
@@ -737,6 +748,7 @@ class SubmittedReport {
       transferNote: transferNote ?? this.transferNote,
       assignedTeam: assignedTeam ?? this.assignedTeam,
       assignedStaff: assignedStaff ?? this.assignedStaff,
+      assignedWorkerId: assignedWorkerId ?? this.assignedWorkerId,
       assignedAt: assignedAt ?? this.assignedAt,
       progressNotes: progressNotes ?? this.progressNotes,
     );
@@ -789,6 +801,7 @@ class SubmittedReport {
     if (transferNote != null) 'transferNote': transferNote,
     if (assignedTeam != null) 'assignedTeam': assignedTeam,
     if (assignedStaff != null) 'assignedStaff': assignedStaff,
+    if (assignedWorkerId != null) 'assignedWorkerId': assignedWorkerId,
     if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
@@ -925,6 +938,11 @@ class SubmittedReport {
           raw['assignedStaff'] is String &&
               (raw['assignedStaff'] as String).trim().isNotEmpty
           ? (raw['assignedStaff'] as String).trim()
+          : null,
+      assignedWorkerId:
+          raw['assignedWorkerId'] is String &&
+              (raw['assignedWorkerId'] as String).trim().isNotEmpty
+          ? (raw['assignedWorkerId'] as String).trim()
           : null,
       assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),

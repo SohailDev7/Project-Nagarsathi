@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../model/civic_report.dart';
+import '../model/field_worker.dart';
 import '../model/issue_category.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
@@ -287,41 +288,66 @@ class WardTriageViewModel extends ChangeNotifier {
     );
   }
 
-  /// Hands the report to a maintenance team or a named field worker (US-32).
+  /// Hands the report to a maintenance team and an active field worker
+  /// account, located by worker ID (US-32).
   Future<bool> assignToField({
     required String reportId,
     required MaintenanceTeam team,
-    String? staffName,
+    required String workerId,
     String? note,
-  }) {
-    final staff = (staffName ?? '').trim();
+  }) async {
+    final id = FieldWorker.normalizeId(workerId);
     final text = (note ?? '').trim();
-    return _runDecision(
-      reportId,
-      () => _service.assignToField(
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      final worker = await _service.assignToField(
         reportId: reportId,
         team: team,
-        staffName: staff,
+        workerId: id,
         note: text,
-      ),
-      (report) => report.copyWith(
-        status: SubmittedReport.statusAssigned,
-        assignedTeam: team.key,
-        assignedStaff: staff,
-        assignedAt: DateTime.now().toUtc(),
-        progressNotes: text.isEmpty
-            ? report.progressNotes
-            : [
-                ReportProgressNote(
-                  id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
-                  body: text,
-                  createdAt: DateTime.now().toUtc(),
-                ),
-                ...report.progressNotes,
-              ],
-        updatedAt: DateTime.now().toUtc(),
-      ),
-    );
+      );
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) {
+        _allWardReports[index] = _allWardReports[index].copyWith(
+          status: SubmittedReport.statusAssigned,
+          assignedTeam: team.key,
+          assignedWorkerId: worker.workerId,
+          assignedStaff: worker.fullName,
+          assignedAt: DateTime.now().toUtc(),
+          progressNotes: text.isEmpty
+              ? null
+              : [
+                  ReportProgressNote(
+                    id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+                    body: text,
+                    createdAt: DateTime.now().toUtc(),
+                  ),
+                  ..._allWardReports[index].progressNotes,
+                ],
+          updatedAt: DateTime.now().toUtc(),
+        );
+      }
+      _unreadIds.remove(reportId);
+      return true;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not assign the report.');
+      return false;
+    } on ArgumentError catch (error) {
+      _actionError = '${error.message}';
+      return false;
+    } catch (_) {
+      _actionError = 'Could not assign the report.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
   }
 
   /// The field team starts the work, so the status becomes In Progress.

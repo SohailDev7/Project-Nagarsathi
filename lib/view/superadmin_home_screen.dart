@@ -22,6 +22,7 @@ import '../widgets/ns_dev_switch_sheet.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
+import 'field_worker_management_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
 import 'settings_screen.dart';
@@ -107,6 +108,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
       NsPageRoute<void>(
         builder: (_) => WardOfficerManagementScreen(initialTab: tab),
       ),
+    );
+  }
+
+  void _openFieldWorkers() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const FieldWorkerManagementScreen()),
     );
   }
 
@@ -315,6 +323,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                     },
                   ),
                   NsIosRow(
+                    icon: Icons.engineering_rounded,
+                    title: 'Field worker accounts',
+                    chevron: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _openFieldWorkers();
+                    },
+                  ),
+                  NsIosRow(
                     icon: Icons.tune_rounded,
                     title: strings.settings,
                     chevron: true,
@@ -413,6 +430,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               subtitle: strings.wardOfficerManagementDesc,
                               chevron: true,
                               onTap: _openOfficers,
+                            ),
+                            NsIosRow(
+                              key: const Key('open-field-workers'),
+                              icon: Icons.engineering_rounded,
+                              title: 'Field worker accounts',
+                              subtitle:
+                                  'Create worker accounts and worker IDs for assignments',
+                              chevron: true,
+                              onTap: _openFieldWorkers,
                             ),
                             NsIosRow(
                               icon: Icons.receipt_long_rounded,

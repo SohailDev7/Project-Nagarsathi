@@ -4,8 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 
 import '../model/civic_report.dart';
+import '../model/field_worker.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
+import 'field_worker_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_sender.dart';
 
@@ -108,22 +110,34 @@ class WardTriageService {
     );
   }
 
-  /// Hands the report to a maintenance team and, when named, one field worker
-  /// (US-32). The field team starts from the `assigned` status.
-  Future<void> assignToField({
+  /// Hands the report to a maintenance team and one active field worker
+  /// account, located by worker ID (US-32). The report starts from the
+  /// `assigned` status.
+  Future<FieldWorker> assignToField({
     required String reportId,
     required MaintenanceTeam team,
-    String? staffName,
+    required String workerId,
     String? note,
   }) async {
+    final worker = await const FieldWorkerService().findActiveByWorkerId(
+      workerId,
+    );
+    if (worker == null) {
+      throw ArgumentError.value(
+        workerId,
+        'workerId',
+        'No active field worker account matches this worker ID.',
+      );
+    }
     final ward = await _wardOf(reportId);
-    final staff = (staffName ?? '').trim();
     final text = (note ?? '').trim();
-    final assignment = [if (staff.isNotEmpty) staff else team.label].join(' · ');
+    final assignment =
+        '${team.label} · ${worker.fullName} (${worker.workerId})';
     await _apply(reportId, {
       'status': SubmittedReport.statusAssigned,
       'assignedTeam': team.key,
-      'assignedStaff': staff.isEmpty ? FieldValue.delete() : staff,
+      'assignedWorkerId': worker.workerId,
+      'assignedStaff': worker.fullName,
       'assignedAt': FieldValue.serverTimestamp(),
       if (text.isNotEmpty)
         'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
@@ -136,6 +150,7 @@ class WardTriageService {
         body: '${_wardLabel(ward)} assigned $assignment to your report.',
       ),
     );
+    return worker;
   }
 
   /// The field team starts the work. The citizen and the supporters hear it at

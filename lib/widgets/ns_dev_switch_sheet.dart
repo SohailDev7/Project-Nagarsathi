@@ -125,6 +125,7 @@ class _DevSwitchSheetState extends State<_DevSwitchSheet> {
       identifier: email,
       isPhone: false,
       isSuperAdmin: effectiveSuperAdmin,
+      isWorker: !effectiveSuperAdmin && session.isWorker,
     );
   }
 
