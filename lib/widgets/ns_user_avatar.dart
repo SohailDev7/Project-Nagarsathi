@@ -98,7 +98,7 @@ class NsUserAvatar extends StatelessWidget {
           initials,
           style: TextStyle(
             fontSize: size * 0.34,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: tokens.accentText,
             letterSpacing: -0.4,
           ),

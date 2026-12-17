@@ -163,13 +163,6 @@ class _AreaSegmentedControl extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: tokens.surface,
                     borderRadius: BorderRadius.circular(9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.08),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -243,7 +236,7 @@ class FeedFilterChip extends StatelessWidget {
       selected: active,
       label: label,
       child: Material(
-        color: active ? tokens.primaryStrong : tokens.surface,
+        color: active ? tokens.accentText : tokens.surface,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
@@ -383,7 +376,7 @@ class FeedCollapsedFilterBar extends StatelessWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: tokens.primaryStrong,
+                      color: tokens.accentText,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(

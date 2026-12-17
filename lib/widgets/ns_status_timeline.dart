@@ -108,7 +108,7 @@ class _DecisionNote extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13.5,
                     height: 1.25,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                     letterSpacing: -0.2,
                   ),
@@ -192,7 +192,7 @@ class _TimelineStep extends StatelessWidget {
           style: TextStyle(
             fontSize: 14.5,
             height: 1.2,
-            fontWeight: reached ? FontWeight.w900 : FontWeight.w800,
+            fontWeight: reached ? FontWeight.w700 : FontWeight.w800,
             color: reached ? tokens.heading : faint,
             letterSpacing: -0.2,
           ),

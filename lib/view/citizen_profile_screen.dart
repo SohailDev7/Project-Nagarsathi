@@ -252,8 +252,9 @@ class _CitizenProfileView extends StatelessWidget {
                             height: 50,
                             applePill: true,
                             color: Theme.of(context).colorScheme.primary,
-                            foregroundColor:
-                                Theme.of(context).colorScheme.onPrimary,
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .onPrimary,
                             onPressed: () => _openEditProfile(context, vm),
                           ),
                           const SizedBox(height: 22),
@@ -405,7 +406,10 @@ class _CitizenProfileView extends StatelessWidget {
       children: [
         Row(
           children: [
-            _StatTile(value: '${vm.reportCount}', label: strings.profileReports),
+            _StatTile(
+              value: '${vm.reportCount}',
+              label: strings.profileReports,
+            ),
             const _StatDivider(),
             _StatTile(
               value: ward == null ? '—' : '$ward',
@@ -421,7 +425,6 @@ class _CitizenProfileView extends StatelessWidget {
       ],
     );
   }
-
 }
 
 /// The iOS large title: heavy, tight, left aligned, with one round button on
@@ -503,10 +506,7 @@ class _SectionHeader extends StatelessWidget {
 /// One rounded surface that holds a stack of rows, the way iOS groups list
 /// items. Rows draw their own dividers.
 class _GroupedCard extends StatelessWidget {
-  const _GroupedCard({
-    required this.children,
-    this.padding = EdgeInsets.zero,
-  });
+  const _GroupedCard({required this.children, this.padding = EdgeInsets.zero});
 
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
@@ -514,22 +514,14 @@ class _GroupedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       clipBehavior: Clip.antiAlias,
       padding: padding,
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairline, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow.withValues(alpha: isDark ? 0.0 : 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -654,13 +646,6 @@ class _AvatarButton extends StatelessWidget {
                     color: tokens.surface,
                     shape: BoxShape.circle,
                     border: Border.all(color: tokens.hairline, width: 1),
-                    boxShadow: [
-                      BoxShadow(
-                        color: tokens.shadow.withValues(alpha: 0.08),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                   child: Icon(
                     Icons.photo_camera_rounded,
@@ -760,4 +745,3 @@ class _CircleButton extends StatelessWidget {
     );
   }
 }
-

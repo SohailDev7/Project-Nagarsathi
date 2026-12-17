@@ -169,13 +169,6 @@ class _MapPinDot extends StatelessWidget {
               shape: BoxShape.circle,
               color: color,
               border: Border.all(color: Colors.white, width: 3),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  offset: const Offset(0, 2),
-                  blurRadius: 7,
-                ),
-              ],
             ),
             child: const Icon(
               Icons.location_on_rounded,
@@ -458,20 +451,8 @@ class _CaseLocationMapScreenState extends State<CaseLocationMapScreen> {
                     color: tokens.surface.withValues(
                       alpha: isDark ? 0.93 : 0.96,
                     ),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: tokens.border.withValues(alpha: 0.85),
-                      width: 1.4,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.36 : 0.12,
-                        ),
-                        offset: const Offset(0, 6),
-                        blurRadius: 18,
-                      ),
-                    ],
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: tokens.hairline, width: 1),
                   ),
                   child: Row(
                     children: [
@@ -491,7 +472,7 @@ class _CaseLocationMapScreenState extends State<CaseLocationMapScreen> {
                               style: TextStyle(
                                 fontSize: 15,
                                 height: 1.2,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: -0.3,
                                 color: tokens.heading,
                               ),
@@ -593,16 +574,9 @@ class _CaseLocationMapScreenState extends State<CaseLocationMapScreen> {
       key: const Key('case-map-info'),
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
       decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: isDark ? 0.95 : 0.97),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: tokens.border, width: NsTokens.borderWidth),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.14),
-            offset: const Offset(0, 8),
-            blurRadius: 22,
-          ),
-        ],
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -633,7 +607,7 @@ class _CaseLocationMapScreenState extends State<CaseLocationMapScreen> {
                       style: TextStyle(
                         fontSize: 9.2,
                         letterSpacing: 0.8,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.muted,
                       ),
                     ),
@@ -644,7 +618,7 @@ class _CaseLocationMapScreenState extends State<CaseLocationMapScreen> {
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                       ),
                     ),
@@ -804,16 +778,9 @@ class _MapControlButton extends StatelessWidget {
                 border: Border.all(
                   color: primary
                       ? AppColors.primaryDeep.withValues(alpha: 0.55)
-                      : tokens.border.withValues(alpha: 0.8),
-                  width: 1.3,
+                      : tokens.hairline,
+                  width: 1,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.12),
-                    offset: const Offset(0, 6),
-                    blurRadius: 18,
-                  ),
-                ],
               ),
               child: Center(
                 child: Icon(icon, size: primary ? 23 : 19, color: foreground),

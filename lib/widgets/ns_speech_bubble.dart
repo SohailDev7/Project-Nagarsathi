@@ -123,28 +123,21 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
     String message,
   ) {
     final radius = BorderRadius.only(
-      topLeft: Radius.circular(widget.tailOnRight ? 16 : 5),
-      topRight: Radius.circular(widget.tailOnRight ? 5 : 16),
-      bottomLeft: const Radius.circular(16),
-      bottomRight: const Radius.circular(16),
+      topLeft: Radius.circular(widget.tailOnRight ? 14 : 4),
+      topRight: Radius.circular(widget.tailOnRight ? 4 : 14),
+      bottomLeft: const Radius.circular(14),
+      bottomRight: const Radius.circular(14),
     );
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(13, 9, 13, 11),
+          padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
           decoration: BoxDecoration(
             color: style.background,
             borderRadius: radius,
-            border: Border.all(color: style.border, width: 1.3),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                offset: const Offset(0, 4),
-                blurRadius: 12,
-              ),
-            ],
+            border: Border.all(color: style.border, width: 1),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -167,10 +160,10 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                     Text(
                       widget.speaker.toUpperCase(),
                       style: TextStyle(
-                        fontSize: 9.5,
+                        fontSize: 10,
                         height: 1,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.7,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
                         color: style.label,
                       ),
                     ),
@@ -206,10 +199,10 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                         instant: _viewModel.reduceMotion,
                         caretColor: style.label,
                         style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.32,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.heading,
+                          fontSize: 14,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.ink,
                         ),
                       )
                     : Text(
@@ -220,10 +213,10 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                             ? null
                             : TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.32,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.heading,
+                          fontSize: 14,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.ink,
                         ),
                       ),
               ),
@@ -243,12 +236,12 @@ class _NsSpeechBubbleState extends State<NsSpeechBubble> {
                 color: style.background,
                 border: widget.tailOnRight
                     ? Border(
-                        top: BorderSide(color: style.border, width: 1.3),
-                        right: BorderSide(color: style.border, width: 1.3),
+                        top: BorderSide(color: style.border, width: 1),
+                        right: BorderSide(color: style.border, width: 1),
                       )
                     : Border(
-                        left: BorderSide(color: style.border, width: 1.3),
-                        bottom: BorderSide(color: style.border, width: 1.3),
+                        left: BorderSide(color: style.border, width: 1),
+                        bottom: BorderSide(color: style.border, width: 1),
                       ),
               ),
             ),
@@ -362,21 +355,15 @@ class _BubbleTone {
     switch (tone) {
       case NsSpeechTone.success:
         return _BubbleTone(
-          background: Color.alphaBlend(
-            tokens.accentBright.withValues(alpha: 0.1),
-            tokens.surface,
-          ),
-          border: tokens.accentBright.withValues(alpha: 0.55),
-          dot: tokens.accentBright,
+          background: tokens.surface,
+          border: tokens.hairline,
+          dot: tokens.accentText,
           label: tokens.accentText,
         );
       case NsSpeechTone.error:
         return _BubbleTone(
-          background: Color.alphaBlend(
-            tokens.errorBorder.withValues(alpha: 0.1),
-            tokens.surface,
-          ),
-          border: tokens.errorBorder.withValues(alpha: 0.7),
+          background: tokens.surface,
+          border: tokens.errorBorder.withValues(alpha: 0.45),
           dot: tokens.errorBorder,
           label: brightness == Brightness.dark
               ? tokens.errorBorder
@@ -384,20 +371,17 @@ class _BubbleTone {
         );
       case NsSpeechTone.info:
         return _BubbleTone(
-          background: Color.alphaBlend(
-            AppColors.sky.withValues(alpha: 0.08),
-            tokens.surface,
-          ),
-          border: tokens.border,
+          background: tokens.surface,
+          border: tokens.hairline,
           dot: AppColors.sky,
-          label: tokens.accentText,
+          label: tokens.muted,
         );
       case NsSpeechTone.neutral:
         return _BubbleTone(
           background: tokens.surface,
-          border: tokens.border,
-          dot: tokens.accentBright,
-          label: tokens.accentText,
+          border: tokens.hairline,
+          dot: tokens.accentText,
+          label: tokens.muted,
         );
     }
   }

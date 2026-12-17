@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
+import '../repo/account_switcher_service.dart';
 import '../repo/auth_service.dart';
 
 /// Owns the email-verification checkpoint: deciding whether the signed-in
@@ -139,7 +140,10 @@ class EmailVerificationGateViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> signOut() => authService.signOut();
+  Future<void> signOut() async {
+    await AccountSwitcherService.instance.clearAll();
+    await authService.signOut();
+  }
 
   void _startCountdown() {
     _timer?.cancel();

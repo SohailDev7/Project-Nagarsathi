@@ -20,12 +20,12 @@ Future<ReportWithdrawChoice> showReportWithdrawSheet(
   SubmittedReport report,
 ) async {
   return await showModalBottomSheet<ReportWithdrawChoice>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withValues(alpha: 0.45),
-    builder: (_) => _ReportWithdrawSheet(report: report),
-  ) ??
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(alpha: 0.45),
+        builder: (_) => _ReportWithdrawSheet(report: report),
+      ) ??
       ReportWithdrawChoice.dismissed;
 }
 
@@ -40,7 +40,6 @@ class _ReportWithdrawSheet extends StatelessWidget {
     final strings = viewModel.strings;
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SafeArea(
       top: false,
@@ -48,18 +47,11 @@ class _ReportWithdrawSheet extends StatelessWidget {
         margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         decoration: BoxDecoration(
           color: tokens.surface,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: tokens.border, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
-              offset: const Offset(0, 14),
-              blurRadius: 34,
-            ),
-          ],
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: tokens.hairline, width: 1),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(27),
+          borderRadius: BorderRadius.circular(20),
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
             child: Column(
@@ -68,27 +60,16 @@ class _ReportWithdrawSheet extends StatelessWidget {
               children: [
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        tokens.errorBorder.withValues(
-                          alpha: isDark ? 0.2 : 0.13,
-                        ),
-                        tokens.surface,
-                      ],
-                    ),
-                  ),
+                  color: tokens.surface,
                   child: Column(
                     children: [
                       Center(
                         child: Container(
-                          width: 42,
-                          height: 4.5,
+                          width: 36,
+                          height: 5,
                           decoration: BoxDecoration(
-                            color: tokens.border,
-                            borderRadius: BorderRadius.circular(999),
+                            color: tokens.hairline,
+                            borderRadius: BorderRadius.circular(3),
                           ),
                         ),
                       ),
@@ -98,21 +79,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
                         height: 56,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color.lerp(scheme.error, Colors.white, 0.12)!,
-                              scheme.error,
-                            ],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: scheme.error.withValues(alpha: 0.32),
-                              offset: const Offset(0, 6),
-                              blurRadius: 16,
-                            ),
-                          ],
+                          color: scheme.error,
                         ),
                         child: Icon(
                           Icons.delete_outline_rounded,
@@ -127,7 +94,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 19,
                           height: 1.2,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: -0.5,
                           color: tokens.heading,
                         ),
@@ -187,7 +154,7 @@ class _ReportWithdrawSheet extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.w700,
                                       color: tokens.heading,
                                     ),
                                   ),
@@ -221,9 +188,9 @@ class _ReportWithdrawSheet extends StatelessWidget {
                           Color.lerp(scheme.error, Colors.white, 0.1)!,
                           scheme.error,
                         ],
-                        onPressed: () => Navigator.of(
-                          context,
-                        ).pop(ReportWithdrawChoice.withdraw),
+                        onPressed: () =>
+                            Navigator.of(context)
+                                .pop(ReportWithdrawChoice.withdraw),
                       ),
                       const SizedBox(height: 10),
                       // The permanent option sits below the reversible one,
@@ -255,9 +222,9 @@ class _ReportWithdrawSheet extends StatelessWidget {
                           ),
                           padding: const EdgeInsets.symmetric(vertical: 13),
                         ),
-                        onPressed: () => Navigator.of(
-                          context,
-                        ).pop(ReportWithdrawChoice.deleteNow),
+                        onPressed: () =>
+                            Navigator.of(context)
+                                .pop(ReportWithdrawChoice.deleteNow),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -272,9 +239,9 @@ class _ReportWithdrawSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       TextButton(
-                        onPressed: () => Navigator.of(
-                          context,
-                        ).pop(ReportWithdrawChoice.dismissed),
+                        onPressed: () =>
+                            Navigator.of(context)
+                                .pop(ReportWithdrawChoice.dismissed),
                         style: TextButton.styleFrom(
                           foregroundColor: tokens.heading,
                           padding: const EdgeInsets.symmetric(vertical: 10),

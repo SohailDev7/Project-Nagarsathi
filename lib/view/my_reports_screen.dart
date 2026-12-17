@@ -299,7 +299,7 @@ class _SummaryCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
         color: tokens.mint,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Column(
@@ -375,7 +375,7 @@ class _Stat extends StatelessWidget {
             style: TextStyle(
               fontSize: 26,
               height: 1.05,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.8,
               color: tokens.heading,
             ),
@@ -582,15 +582,8 @@ class _ReportCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: tokens.hairline, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.shadow.withValues(alpha: 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -728,19 +721,7 @@ class _PhotoFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            tokens.surfaceSoft,
-            Color.alphaBlend(
-              tokens.accentBright.withValues(alpha: 0.22),
-              tokens.surfaceSoft,
-            ),
-          ],
-        ),
-      ),
+      decoration: BoxDecoration(color: tokens.surfaceSoft),
       child: Icon(icon, size: 24, color: tokens.heading),
     );
   }
@@ -912,7 +893,7 @@ class _EmptyState extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 26, 22, 26),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Column(

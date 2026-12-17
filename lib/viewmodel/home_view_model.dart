@@ -209,6 +209,19 @@ class HomeViewModel extends ChangeNotifier {
         prefs = await SharedPreferences.getInstance();
         cachedName = prefs.getString('cached_display_name');
         cachedEmail = prefs.getString('cached_email');
+        final cachedProfileUid = prefs.getString('cached_profile_uid');
+        final liveUser = FirebaseAuth.instance.currentUser;
+        if (liveUser != null) {
+          final sameUser = cachedProfileUid != null
+              ? cachedProfileUid == liveUser.uid
+              : cachedEmail == null ||
+                    cachedEmail.trim().toLowerCase() ==
+                        (liveUser.email ?? '').trim().toLowerCase();
+          if (!sameUser) {
+            cachedName = null;
+            cachedEmail = null;
+          }
+        }
       } catch (_) {}
 
       final user = FirebaseAuth.instance.currentUser;
@@ -441,6 +454,7 @@ class HomeViewModel extends ChangeNotifier {
 
   Future<void> signOut() async {
     await authService.signOut();
+    await const SessionService().clearStaffSession();
     await const SessionService().saveRememberMe(false);
     await const SessionService().saveAppLock(false);
   }

@@ -125,7 +125,7 @@ class _EmailVerificationGateView extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 24,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.6,
                         color: tokens.heading,
                       ),
@@ -170,7 +170,7 @@ class _EmailVerificationGateView extends StatelessWidget {
                         strings.verificationCode,
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.muted,
                         ),
                       ),

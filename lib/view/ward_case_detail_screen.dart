@@ -156,15 +156,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
                       decoration: BoxDecoration(
                         color: tokens.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: tokens.border, width: 1.4),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.shadow.withValues(alpha: 0.7),
-                            offset: const Offset(0, 3),
-                            blurRadius: 14,
-                          ),
-                        ],
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: tokens.hairline, width: 1),
                       ),
                       child: Row(
                         children: [
@@ -182,7 +175,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                   style: TextStyle(
                                     fontSize: 18,
                                     height: 1.15,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                     letterSpacing: -0.4,
                                     color: tokens.heading,
                                   ),
@@ -287,15 +280,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       decoration: BoxDecoration(
                         color: tokens.surface,
                         border: Border(
-                          top: BorderSide(color: tokens.border, width: 1.2),
+                          top: BorderSide(color: tokens.hairline, width: 1),
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.shadow.withValues(alpha: 0.6),
-                            offset: const Offset(0, -6),
-                            blurRadius: 18,
-                          ),
-                        ],
                       ),
                       child: SafeArea(
                         top: false,
@@ -518,7 +504,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           backgroundColor: NsColors.of(context).surface,
           showDragHandle: true,
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
           ),
           builder: (_) => _RejectReportSheet(ward: report.ward),
         );
@@ -549,7 +535,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _ReassignWardSheet(
         fromWard: fromWard,
@@ -951,7 +937,6 @@ class _CaseHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       key: const Key('case-hero'),
@@ -960,20 +945,7 @@ class _CaseHero extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(NsTokens.cardRadius),
         border: Border.all(color: tokens.border, width: NsTokens.borderWidth),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(tokens.mint, tokens.surface, isDark ? 0.35 : 0.1)!,
-            tokens.surface,
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow,
-            offset: const Offset(0, NsTokens.cardDepth),
-          ),
-        ],
+        color: tokens.surface,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1008,7 +980,7 @@ class _CaseHero extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10,
                         letterSpacing: 0.8,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.muted,
                       ),
                     ),
@@ -1019,7 +991,7 @@ class _CaseHero extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 18,
                         height: 1.2,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.35,
                         color: tokens.heading,
                       ),
@@ -1141,7 +1113,7 @@ class _StatTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.1,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),
@@ -1153,7 +1125,7 @@ class _StatTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 8.6,
               letterSpacing: 0.6,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.muted,
             ),
           ),
@@ -1223,7 +1195,7 @@ class _StatusTracker extends StatelessWidget {
                   'Progress',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -1273,7 +1245,7 @@ class _StatusTracker extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11,
                         height: 1.2,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                       ),
                     ),
@@ -1360,15 +1332,7 @@ class _StepNode extends StatelessWidget {
                         : tokens.border,
                     width: active ? 2 : 1.4,
                   ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.45),
-                            blurRadius: 10,
-                            spreadRadius: 1,
-                          ),
-                        ]
-                      : null,
+                  boxShadow: null,
                 ),
                 child: Icon(
                   done ? Icons.check_rounded : step.icon,
@@ -1392,7 +1356,7 @@ class _StepNode extends StatelessWidget {
           style: TextStyle(
             fontSize: 9.5,
             height: 1.1,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: active || done ? tokens.heading : tokens.muted,
           ),
         ),
@@ -1546,17 +1510,8 @@ class _LocationCard extends StatelessWidget {
       children: [
         Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: tokens.border,
-              width: NsTokens.borderWidth,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.shadow,
-                offset: const Offset(0, NsTokens.cardDepth - 2),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline, width: 1),
           ),
           child: NsCaseLocationMap(
             latitude: latitude,
@@ -1704,7 +1659,7 @@ class _CitizenCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                         color: tokens.heading,
                       ),
@@ -1868,7 +1823,7 @@ class _SectionTitle extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.2,
               color: tokens.heading,
             ),
@@ -1915,7 +1870,7 @@ class _SectionAction extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: tokens.accentText,
                 ),
               ),
@@ -1963,7 +1918,7 @@ class _TrackingChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10.5,
                     letterSpacing: 0.3,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.muted,
                   ),
                 ),
@@ -2009,7 +1964,7 @@ class _CitizenAvatar extends StatelessWidget {
               initials,
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.accentText,
               ),
             ),
@@ -2066,7 +2021,7 @@ class _ContactAction extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: enabled ? tokens.accentText : tokens.muted,
                   ),
                 ),
@@ -2302,7 +2257,7 @@ class _CasePhotoState extends State<_CasePhoto> {
                       style: const TextStyle(
                         fontSize: 10,
                         height: 1,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
                     ),
@@ -2529,7 +2484,7 @@ class _CaseVideoPlayerState extends State<_CaseVideoPlayer> {
                               _speed == 1.5 ? '1.5x' : '1x',
                               style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: Colors.white,
                               ),
                             ),

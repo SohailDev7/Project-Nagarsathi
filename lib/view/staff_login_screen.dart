@@ -235,7 +235,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
               decoration: BoxDecoration(
                 color: isDark ? tokens.surface : Colors.white,
                 borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
+                  top: Radius.circular(20),
                 ),
               ),
               child: Form(
@@ -246,10 +246,10 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                   children: [
                     Center(
                       child: Container(
-                        width: 40,
-                        height: 4,
+                        width: 36,
+                        height: 5,
                         decoration: BoxDecoration(
-                          color: tokens.border,
+                          color: tokens.hairline,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -324,12 +324,6 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                     NsPrimaryButton(
                       label: context.l10n.staffUpdateAndSignIn,
                       isLoading: isSubmitting,
-                      gradientColors: isDark
-                          ? const [Color(0xFF5FAE7A), Color(0xFF4C9467)]
-                          : const [Color(0xFF106B47), Color(0xFF095035)],
-                      foregroundColor: isDark
-                          ? tokens.background
-                          : Colors.white,
                       onPressed: isSubmitting
                           ? null
                           : () async {
@@ -415,7 +409,12 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
                 return Column(
                   children: [
                     Padding(
-                      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 4),
+                      padding: EdgeInsets.fromLTRB(
+                        horizontal,
+                        8,
+                        horizontal,
+                        4,
+                      ),
                       child: Center(
                         child: SizedBox(
                           width: contentWidth,
@@ -571,23 +570,15 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
     ColorScheme scheme,
   ) {
     final strings = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return NsShake(
       controller: _shakeController,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
         decoration: BoxDecoration(
           color: tokens.surface,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: tokens.hairline, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: tokens.shadow.withValues(alpha: isDark ? 0.0 : 0.05),
-              blurRadius: 24,
-              offset: const Offset(0, 12),
-            ),
-          ],
         ),
         child: AutofillGroup(
           child: AnimatedSize(
@@ -836,11 +827,7 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: Icon(
-                Icons.shield_outlined,
-                size: 15,
-                color: tokens.muted,
-              ),
+              child: Icon(Icons.shield_outlined, size: 15, color: tokens.muted),
             ),
             const SizedBox(width: 7),
             Flexible(

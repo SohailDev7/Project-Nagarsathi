@@ -118,7 +118,7 @@ class _SettingsViewState extends State<_SettingsView>
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => const _ChangePasswordSheet(),
     );
@@ -509,6 +509,7 @@ class _DevModeSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tokens = NsColors.of(context);
 
     return NsSettingsGroup(
       title: 'Developer',
@@ -521,8 +522,8 @@ class _DevModeSection extends StatelessWidget {
         NsSettingsRow(
           key: const Key('settings-dev-mode-toggle'),
           icon: Icons.developer_mode_rounded,
-          iconBackground: const Color(0xFF1E1A17).withValues(alpha: 0.08),
-          iconColor: const Color(0xFF1E1A17),
+          iconBackground: tokens.surfaceSoft,
+          iconColor: tokens.ink,
           title: 'Developer Mode',
           subtitle: vm.devModeEnabled ? 'On' : 'Off',
           trailing: CupertinoSwitch(

@@ -160,7 +160,7 @@ class _AroundWardScreenState extends State<AroundWardScreen> {
                               style: TextStyle(
                                 fontSize: 19,
                                 height: 1.05,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: tokens.heading,
                                 letterSpacing: -0.5,
                               ),

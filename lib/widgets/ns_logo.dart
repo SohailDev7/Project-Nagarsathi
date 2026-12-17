@@ -13,7 +13,6 @@ class NsLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final tokens = NsColors.of(context);
     final viewModel = NsLogoViewModel(size: size, depth: depth);
 
     return Container(
@@ -21,14 +20,6 @@ class NsLogo extends StatelessWidget {
       height: viewModel.boxHeight,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(viewModel.radius),
-        boxShadow: [
-          if (depth > 0)
-            BoxShadow(
-              color: tokens.primaryStrong.withValues(alpha: 0.28),
-              offset: Offset(0, depth),
-              blurRadius: 0,
-            ),
-        ],
       ),
       child: Container(
         padding: EdgeInsets.all(viewModel.padding),
@@ -80,7 +71,7 @@ class NsBrand extends StatelessWidget {
               style: TextStyle(
                 fontSize: viewModel.titleSize,
                 height: 1.05,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.heading,
                 letterSpacing: -0.5,
               ),
@@ -92,7 +83,7 @@ class NsBrand extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 8,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: tokens.accentText,
                   letterSpacing: 0.5,
                 ),

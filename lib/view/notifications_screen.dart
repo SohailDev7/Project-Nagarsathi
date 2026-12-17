@@ -99,26 +99,17 @@ class _NotificationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final (icon, tint) = switch (notification.type) {
-      AppNotificationType.submitted => (
-        Icons.outbox_rounded,
-        AppColors.sky,
-      ),
+      AppNotificationType.submitted => (Icons.outbox_rounded, AppColors.sky),
       AppNotificationType.accepted => (
         Icons.verified_rounded,
         AppColors.primary,
       ),
-      AppNotificationType.rejected => (
-        Icons.cancel_rounded,
-        AppColors.error,
-      ),
+      AppNotificationType.rejected => (Icons.cancel_rounded, AppColors.error),
       AppNotificationType.resolved => (
         Icons.check_circle_rounded,
         AppColors.primary,
       ),
-      AppNotificationType.comment => (
-        Icons.chat_bubble_rounded,
-        AppColors.sun,
-      ),
+      AppNotificationType.comment => (Icons.chat_bubble_rounded, AppColors.sun),
       AppNotificationType.update => (
         Icons.system_update_rounded,
         AppColors.sky,
@@ -221,11 +212,7 @@ class _NotificationTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 19,
-                color: tokens.muted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 19, color: tokens.muted),
             ],
           ),
         ),

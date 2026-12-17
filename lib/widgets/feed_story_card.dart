@@ -87,7 +87,7 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
       child: AspectRatio(
         aspectRatio: 4 / 5,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(20),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -421,13 +421,7 @@ class _CategoryBackdrop extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [tokens.surfaceSoft, tokens.background]
-              : [AppColors.forestSoft, AppColors.forest],
-        ),
+        color: isDark ? tokens.surfaceSoft : tokens.heading,
       ),
       child: Center(
         child: Icon(
