@@ -7,6 +7,7 @@ import '../viewmodel/ward_triage_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
+import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../repo/ward_triage_service.dart';
 import '../model/ward_triage_decision.dart';
@@ -59,12 +60,56 @@ class WardCaseDetailScreen extends StatefulWidget {
 class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
   List<String> _landmarks = const [];
   WardZone? _zone;
+  final TextEditingController _commentController = TextEditingController();
+  List<OfficialComment> _comments = const [];
 
   @override
   void initState() {
     super.initState();
     _loadLandmarks();
     _loadWardZone();
+    _loadComments();
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadComments() async {
+    final comments = await widget.viewModel.loadOfficialComments(
+      widget.report.id,
+    );
+    if (!mounted) return;
+    setState(() => _comments = comments);
+  }
+
+  /// Posts the typed official comment through the worker, then clears the box
+  /// and refreshes the list. The status action stays separate.
+  Future<void> _sendComment(SubmittedReport report) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await widget.viewModel.addOfficialComment(
+      report.id,
+      _commentController.text,
+    );
+    if (!mounted) return;
+    messenger.clearSnackBars();
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.viewModel.commentError ?? 'Could not add the comment.',
+          ),
+        ),
+      );
+      return;
+    }
+    _commentController.clear();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Official comment added.')),
+    );
+    await _loadComments();
   }
 
   Future<void> _loadLandmarks() async {
@@ -235,6 +280,17 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 key: const Key('case-status-timeline'),
                                 status: report.status,
                               ),
+                              const SizedBox(height: 20),
+                              _SectionTitle(
+                                label: 'Official comments',
+                                icon: Icons.forum_rounded,
+                                count: _comments.isEmpty
+                                    ? null
+                                    : '${_comments.length} '
+                                          '${_comments.length == 1 ? 'comment' : 'comments'}',
+                              ),
+                              const SizedBox(height: 10),
+                              _buildOfficialComments(report),
                               const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Evidence',
@@ -519,6 +575,162 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         );
       },
     );
+  }
+
+  /// Official comment list and composer. Staff comments go through the worker,
+  /// so a status update and a comment stay separate paths.
+  Widget _buildOfficialComments(SubmittedReport report) {
+    final tokens = NsColors.of(context);
+    final commenting = widget.viewModel.isCommenting(report.id);
+    final error = widget.viewModel.commentError;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_comments.isEmpty)
+          NsCard(
+            key: const Key('case-comments-empty'),
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              'No official comments yet. Comments you add here are saved on '
+              'the report and the citizen is notified.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+          )
+        else
+          for (final comment in _comments) ...[
+            NsCard(
+              key: Key('case-comment-${comment.id}'),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_rounded,
+                        size: 14,
+                        color: tokens.accentText,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          comment.authorName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.heading,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        _commentTime(comment.createdAt),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    comment.text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        NsCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('case-comment-field'),
+                controller: _commentController,
+                enabled: !commenting,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  hintText: 'Write an official comment for this report…',
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (error != null) ...[
+                Text(
+                  error,
+                  key: const Key('case-comment-error'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton.icon(
+                key: const Key('case-comment-send'),
+                onPressed: commenting ? null : () => _sendComment(report),
+                icon: commenting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded, size: 18),
+                label: const Text('Add official comment'),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The citizen gets a notification with this excerpt.',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _commentTime(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.day}/${local.month}/${local.year} $hour:$minute';
   }
 
   Future<void> _advance(
