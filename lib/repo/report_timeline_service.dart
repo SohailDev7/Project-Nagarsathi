@@ -122,6 +122,11 @@ class ReportTimelineService {
     }
     parsed.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
 
+    final slaHoursRaw = report['slaHours'];
+    final slaHours = slaHoursRaw is num && slaHoursRaw.toInt() > 0
+        ? slaHoursRaw.toInt()
+        : 48;
+
     return ReportTimeline(
       reportId: id,
       // The citizen writes the description, so it reads best as the heading.
@@ -140,6 +145,14 @@ class ReportTimelineService {
       reassignedFromWard: _wardNumber(report['reassignedFromWard']),
       transferNote: _text(report['transferNote']),
       progressNotes: ReportProgressNote.listFrom(report['progressNotes']),
+      wardNumber: _wardNumber(report[wardField]),
+      municipality: _text(report[municipalityField]),
+      categoryKey: _text(report[categoryField]),
+      desk: _text(report['desk']),
+      submittedAt: _dateTime(report['createdAt']),
+      slaHours: slaHours,
+      slaExtendedUntil: _dateTime(report['slaExtendedUntil']),
+      slaExtensionReason: _text(report['slaExtensionReason']),
     );
   }
 

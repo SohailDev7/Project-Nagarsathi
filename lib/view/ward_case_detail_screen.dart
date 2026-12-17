@@ -311,6 +311,15 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 viewModel: widget.viewModel,
                                 service: widget.triageService,
                               ),
+                              if (canTriage) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  key: const Key('case-extend-sla-btn'),
+                                  onPressed: () => _openExtendSla(report),
+                                  icon: const Icon(Icons.update_rounded, size: 18),
+                                  label: const Text('Issue SLA extension notice'),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -519,6 +528,102 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         );
       },
     );
+  }
+
+  Future<void> _openExtendSla(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    var selectedHours = 24;
+    final reasonController = TextEditingController();
+    String? errorText;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final bottom = MediaQuery.of(ctx).viewInsets.bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Issue SLA extension notice',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final hours in const [24, 48, 72])
+                        ChoiceChip(
+                          label: Text('+$hours hours'),
+                          selected: selectedHours == hours,
+                          onSelected: (_) =>
+                              setSheetState(() => selectedHours = hours),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonController,
+                    maxLines: 3,
+                    maxLength: 280,
+                    decoration: InputDecoration(
+                      labelText: 'Formal extension reason',
+                      hintText:
+                          'e.g. Awaiting equipment dispatch from central depot.',
+                      errorText: errorText,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () {
+                      if (reasonController.text.trim().length < 5) {
+                        setSheetState(
+                          () => errorText = 'Enter at least 5 characters.',
+                        );
+                        return;
+                      }
+                      Navigator.of(ctx).pop(true);
+                    },
+                    child: const Text('Confirm SLA Extension'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    final reason = reasonController.text.trim();
+    reasonController.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final base = report.createdAt.add(const Duration(hours: 48));
+    final extendedUntil = (base.isAfter(DateTime.now()) ? base : DateTime.now())
+        .add(Duration(hours: selectedHours));
+
+    try {
+      await widget.triageService.extendSla(
+        reportId: report.id,
+        extendedUntil: extendedUntil,
+        reason: reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SLA extension notice published.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not extend SLA: $error')),
+      );
+    }
   }
 
   Future<void> _advance(

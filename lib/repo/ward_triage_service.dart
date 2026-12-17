@@ -183,6 +183,31 @@ class WardTriageService {
     );
   }
 
+  /// Issues a formal SLA extension notice for a report (US-29).
+  Future<void> extendSla({
+    required String reportId,
+    required DateTime extendedUntil,
+    required String reason,
+  }) async {
+    final text = reason.trim();
+    _checkNote(text);
+    final ward = await _wardOf(reportId);
+    await _apply(reportId, {
+      'slaExtendedUntil': Timestamp.fromDate(extendedUntil.toUtc()),
+      'slaExtensionReason': text,
+      'slaExtendedAt': FieldValue.serverTimestamp(),
+      'slaExtendedBy': _staffAuthor(),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'SLA Extended',
+        body: '${_wardLabel(ward)} extended the response window: $text',
+      ),
+    );
+  }
+
   /// Posts one internal note. It stays in the staff-only subcollection and the
   /// citizen never receives a notice for it.
   Future<void> postInternalNote({

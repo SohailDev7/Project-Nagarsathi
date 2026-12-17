@@ -81,14 +81,79 @@ enum ReportPriority {
 
 /// Preset quick tags citizens can attach to a report (US-23).
 ///
-/// Selecting [urgentHazard] automatically flags the report's priority as
+/// Tags are tailored to the selected problem category/desk via [forCategory]
+/// so each "What's the problem?" answer shows relevant quick tags. Tags with
+/// [flagsHighPriority] automatically promote the report to
 /// [ReportPriority.high].
 enum ReportQuickTag {
+  // Shared / core tags (kept for backward compatibility)
   urgentHazard('urgent_hazard', 'Urgent Hazard', flagsHighPriority: true),
   blockingTraffic('blocking_traffic', 'Blocking Traffic'),
   healthRisk('health_risk', 'Health Risk'),
   nearSchool('near_school', 'Near School'),
-  recurringIssue('recurring_issue', 'Recurring Issue');
+  recurringIssue('recurring_issue', 'Recurring Issue'),
+
+  // Roads
+  vehicleFallRisk('vehicle_fall_risk', 'Vehicle / Fall Risk'),
+  noWarningSign('no_warning_sign', 'No Warning Sign'),
+
+  // Sanitation
+  foulOdor('foul_odor', 'Foul Odor'),
+  attractingPests('attracting_pests', 'Attracting Pests / Dogs'),
+  spillingOntoRoad('spilling_onto_road', 'Spilling onto Road'),
+
+  // Electricity & Streetlights
+  liveWireSparking(
+    'live_wire_sparking',
+    'Live Wire / Sparking',
+    flagsHighPriority: true,
+  ),
+  pitchDarkSafetyRisk('pitch_dark_safety_risk', 'Pitch Dark / Safety Risk'),
+  entireStreetOut('entire_street_out', 'Entire Street Out'),
+
+  // Water supply
+  contaminatedMuddy('contaminated_muddy', 'Contaminated / Muddy'),
+  noWaterOver24h('no_water_over_24h', 'No Water > 24h'),
+  majorPipeBurst(
+    'major_pipe_burst',
+    'Major Pipe Burst',
+    flagsHighPriority: true,
+  ),
+  wastingWater('wasting_water', 'Wasting Water'),
+
+  // Drainage & Sewer
+  openUncoveredManhole(
+    'open_uncovered_manhole',
+    'Open / Uncovered Manhole',
+    flagsHighPriority: true,
+  ),
+  floodingRoadHomes('flooding_road_homes', 'Flooding Road / Homes'),
+
+  // Parks & Trees
+  blockingPath('blocking_path', 'Blocking Road / Path'),
+  touchingPowerLines(
+    'touching_power_lines',
+    'Touching Power Lines',
+    flagsHighPriority: true,
+  ),
+  unsafeForChildren('unsafe_for_children', 'Unsafe for Children'),
+
+  // General / Other subcategories
+  aggressiveBiteRisk(
+    'aggressive_bite_risk',
+    'Aggressive / Bite Risk',
+    flagsHighPriority: true,
+  ),
+  injuredAnimal('injured_animal', 'Injured Animal'),
+  packMultiple('pack_multiple', 'Pack / Multiple'),
+  lateNightNoise('late_night_noise', 'Late Night'),
+  constructionNoise('construction_noise', 'Construction'),
+  loudspeaker('loudspeaker', 'Loudspeaker'),
+  toxicSmoke('toxic_smoke', 'Toxic Smoke', flagsHighPriority: true),
+  fireRisk('fire_risk', 'Fire Risk', flagsHighPriority: true),
+  publicSafetyRisk('public_safety_risk', 'Public Safety Risk'),
+  noPermit('no_permit', 'No Permit'),
+  noiseDust('noise_dust', 'Noise / Dust');
 
   const ReportQuickTag(this.key, this.label, {this.flagsHighPriority = false});
 
@@ -106,6 +171,115 @@ enum ReportQuickTag {
     }
     return null;
   }
+
+  /// Returns the contextual quick tags relevant to [category].
+  ///
+  /// When [category] is null, returns the general fallback tag set.
+  static List<ReportQuickTag> forCategory(IssueCategory? category) {
+    if (category == null) return _generalDefault;
+    return forContext(categoryKey: category.key, desk: category.desk);
+  }
+
+  /// Returns the contextual quick tags for a [categoryKey] and/or [desk].
+  static List<ReportQuickTag> forContext({String? categoryKey, String? desk}) {
+    final key = categoryKey?.trim().toLowerCase();
+    if (key != null) {
+      switch (key) {
+        case 'stray_animals':
+          return const [
+            urgentHazard,
+            aggressiveBiteRisk,
+            injuredAnimal,
+            packMultiple,
+            nearSchool,
+          ];
+        case 'noise':
+          return const [
+            lateNightNoise,
+            constructionNoise,
+            loudspeaker,
+            nearSchool,
+            recurringIssue,
+          ];
+        case 'burning_waste':
+          return const [
+            urgentHazard,
+            toxicSmoke,
+            healthRisk,
+            fireRisk,
+            nearSchool,
+          ];
+        case 'illegal_construction':
+          return const [
+            blockingPath,
+            publicSafetyRisk,
+            noPermit,
+            noiseDust,
+            recurringIssue,
+          ];
+      }
+    }
+
+    return switch (desk?.trim().toLowerCase()) {
+      'roads' => const [
+        urgentHazard,
+        blockingTraffic,
+        vehicleFallRisk,
+        nearSchool,
+        noWarningSign,
+        recurringIssue,
+      ],
+      'sanitation' => const [
+        urgentHazard,
+        healthRisk,
+        foulOdor,
+        attractingPests,
+        spillingOntoRoad,
+        nearSchool,
+      ],
+      'electricity' => const [
+        urgentHazard,
+        liveWireSparking,
+        pitchDarkSafetyRisk,
+        entireStreetOut,
+        nearSchool,
+        recurringIssue,
+      ],
+      'water' => const [
+        urgentHazard,
+        healthRisk,
+        contaminatedMuddy,
+        noWaterOver24h,
+        majorPipeBurst,
+        wastingWater,
+      ],
+      'drainage' => const [
+        urgentHazard,
+        openUncoveredManhole,
+        floodingRoadHomes,
+        healthRisk,
+        foulOdor,
+        blockingTraffic,
+      ],
+      'parks' => const [
+        urgentHazard,
+        blockingPath,
+        touchingPowerLines,
+        unsafeForChildren,
+        nearSchool,
+        recurringIssue,
+      ],
+      _ => _generalDefault,
+    };
+  }
+
+  static const List<ReportQuickTag> _generalDefault = [
+    urgentHazard,
+    publicSafetyRisk,
+    healthRisk,
+    nearSchool,
+    recurringIssue,
+  ];
 }
 
 /// How a report's location was established.

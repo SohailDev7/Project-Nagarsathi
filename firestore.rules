@@ -170,7 +170,10 @@ service cloud.firestore {
             'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
             // US-32: the field assignment and the public progress notes.
             'assignedTeam', 'assignedStaff', 'assignedAt', 'inProgressAt',
-            'progressNotes'
+            'progressNotes',
+            // US-29: formal SLA extension notice by ward staff.
+            'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
+            'slaExtendedBy'
           ])
           && request.resource.data.status in [
             'reported', 'accepted', 'under_review', 'assigned', 'in_progress',
