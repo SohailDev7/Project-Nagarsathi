@@ -67,7 +67,28 @@ class ReleaseNotificationService {
   StreamSubscription<RemoteMessage>? _openedAppSub;
 
   VoidCallback? _onUpdateNotificationTap;
+  void Function(ReportNotificationPayload payload)? _onReportNotificationTap;
   Future<void> Function()? _onForegroundReleasePush;
+  int _reportNotificationId = 4120;
+
+  /// Extracts a US-27 report payload from an FCM message, or null when the
+  /// message is not one of the report notification types.
+  static ReportNotificationPayload? reportPayloadFromMessage(
+    RemoteMessage message,
+  ) {
+    final data = Map<String, dynamic>.from(message.data);
+    final title = (message.notification?.title ?? '').trim().isNotEmpty
+        ? message.notification!.title!.trim()
+        : (data['title'] ?? '').toString();
+    final body = (message.notification?.body ?? '').trim().isNotEmpty
+        ? message.notification!.body!.trim()
+        : (data['body'] ?? '').toString();
+    return ReportNotificationPayload.tryParseData(
+      data,
+      title: title,
+      body: body,
+    );
+  }
 
   /// Whether FCM [data] represents a GitHub release update payload.
   static bool isReleaseMessage(Map<String, dynamic> data) {
@@ -122,9 +143,12 @@ class ReleaseNotificationService {
   Future<void> initialize({
     required VoidCallback onUpdateNotificationTap,
     Future<void> Function()? onForegroundReleasePush,
+    void Function(ReportNotificationPayload payload)?
+    onReportNotificationTap,
   }) async {
     _onUpdateNotificationTap = onUpdateNotificationTap;
     _onForegroundReleasePush = onForegroundReleasePush;
+    _onReportNotificationTap = onReportNotificationTap;
 
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
@@ -170,9 +194,11 @@ class ReleaseNotificationService {
           await _localNotifications.getNotificationAppLaunchDetails();
       final response = launchDetails?.notificationResponse;
       if ((launchDetails?.didNotificationLaunchApp ?? false) &&
-          response != null &&
-          _isUpdatePayload(response.payload)) {
-        _onUpdateNotificationTap?.call();
+          response != null) {
+        if (_handleReportLocalPayload(response.payload)) return;
+        if (_isUpdatePayload(response.payload)) {
+          _onUpdateNotificationTap?.call();
+        }
       }
     } catch (error) {
       debugPrint('Local release notifications unavailable: $error');
@@ -189,6 +215,13 @@ class ReleaseNotificationService {
 
       await _foregroundSub?.cancel();
       _foregroundSub = FirebaseMessaging.onMessage.listen((message) async {
+        // US-27 report notifications show a local banner in the foreground;
+        // the banner carries the report payload so its tap opens the report.
+        final report = reportPayloadFromMessage(message);
+        if (report != null) {
+          await showLocalReportNotification(report);
+          return;
+        }
         if (!isReleaseMessage(message.data) && message.notification == null) {
           return;
         }
@@ -210,16 +243,25 @@ class ReleaseNotificationService {
 
       await _openedAppSub?.cancel();
       _openedAppSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        final report = reportPayloadFromMessage(message);
+        if (report != null) {
+          _onReportNotificationTap?.call(report);
+          return;
+        }
         if (isReleaseMessage(message.data) || message.notification != null) {
           _onUpdateNotificationTap?.call();
         }
       });
 
       final initialMessage = await messaging.getInitialMessage();
-      if (initialMessage != null &&
-          (isReleaseMessage(initialMessage.data) ||
-              initialMessage.notification != null)) {
-        _onUpdateNotificationTap?.call();
+      if (initialMessage != null) {
+        final report = reportPayloadFromMessage(initialMessage);
+        if (report != null) {
+          _onReportNotificationTap?.call(report);
+        } else if (isReleaseMessage(initialMessage.data) ||
+            initialMessage.notification != null) {
+          _onUpdateNotificationTap?.call();
+        }
       }
     } catch (error) {
       debugPrint('FCM release subscription unavailable: $error');
@@ -227,13 +269,56 @@ class ReleaseNotificationService {
   }
 
   void _handleNotificationResponse(NotificationResponse response) {
+    if (_handleReportLocalPayload(response.payload)) return;
     if (_isUpdatePayload(response.payload)) {
       _onUpdateNotificationTap?.call();
     }
   }
 
+  bool _handleReportLocalPayload(String? payload) {
+    final report = ReportNotificationPayload.tryParseLocalPayload(payload);
+    if (report == null) return false;
+    _onReportNotificationTap?.call(report);
+    return true;
+  }
+
   static bool _isUpdatePayload(String? payload) =>
       payload != null && payload.startsWith(payloadPrefix);
+
+  /// Shows a local banner for a report notification received in the foreground.
+  /// Its payload opens the report through [_handleNotificationResponse].
+  Future<void> showLocalReportNotification(
+    ReportNotificationPayload payload,
+  ) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_localReady) {
+      await _initLocalNotifications();
+    }
+    if (!_localReady) return;
+
+    try {
+      final id = _reportNotificationId;
+      _reportNotificationId = 4120 + ((_reportNotificationId - 4120 + 1) % 20);
+      await _localNotifications.show(
+        id: id,
+        title: payload.title ?? 'Report update',
+        body: payload.body ?? '',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: '@mipmap/ic_launcher',
+          ),
+        ),
+        payload: payload.toLocalPayload(),
+      );
+    } catch (error) {
+      debugPrint('Could not show report notification: $error');
+    }
+  }
 
   /// Records [version] as already notified so repeat checks do not spam users.
   Future<void> markVersionNotified(

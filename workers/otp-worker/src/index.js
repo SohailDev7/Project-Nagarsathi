@@ -22,6 +22,7 @@ import {
 } from "./export.js";
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
+import { createReportStatusHandlers } from "./report_status.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WINDOW_MS = 60 * 60 * 1000;
@@ -109,11 +110,15 @@ const IDENTITY_TOOLKIT_AUDIENCE =
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_SCOPE =
   "https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform";
+// FCM HTTP v1 accepts only this scope, so it needs its own token.
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
 let serviceAccountCache = null;
 let privateKeyCache = null;
 let accessTokenCache = null;
 let accessTokenExpiry = 0;
+let fcmTokenCache = null;
+let fcmTokenExpiry = 0;
 
 function readServiceAccount(env) {
   if (serviceAccountCache) return serviceAccountCache;
@@ -216,6 +221,47 @@ async function getGoogleAccessToken(env) {
   accessTokenCache = payload.access_token;
   accessTokenExpiry = now + Number(payload.expires_in || 3600);
   return accessTokenCache;
+}
+
+/// Access token for FCM HTTP v1. Same service account, different scope, kept
+/// in its own cache so the Firestore token is not replaced.
+///
+/// `forceRefresh` drops the cache first, used once after FCM rejects a token.
+async function getMessagingAccessToken(env, forceRefresh = false) {
+  const now = Math.floor(Date.now() / 1000);
+  if (forceRefresh) {
+    fcmTokenCache = null;
+    fcmTokenExpiry = 0;
+  }
+  if (fcmTokenCache && fcmTokenExpiry > now + 60) return fcmTokenCache;
+
+  const account = readServiceAccount(env);
+  if (!account) return null;
+
+  const assertion = await signServiceJwt(account, {
+    iss: account.client_email,
+    scope: FCM_SCOPE,
+    aud: GOOGLE_TOKEN_URL,
+    iat: now,
+    exp: now + 3600,
+  });
+
+  const response = await fetch(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  if (!response.ok) return null;
+
+  const payload = await response.json().catch(() => null);
+  if (!payload || !payload.access_token) return null;
+
+  fcmTokenCache = payload.access_token;
+  fcmTokenExpiry = now + Number(payload.expires_in || 3600);
+  return fcmTokenCache;
 }
 
 /// Returns the Firebase Auth uid that already owns [email], or `null`.
@@ -1809,6 +1855,60 @@ async function publicReport(env, rawId) {
 
 // Marks the signed-in citizen's email as verified. The app calls this only
 // after the OTP worker has confirmed a 6-digit code for that address.
+// Exchanges a saved Firebase refresh token for a short-lived custom token, so
+// the app can switch back to a saved account without asking for its password.
+// The refresh token never leaves the device except for this one exchange.
+async function accountSwitchToken(request, env) {
+  const body = await parseJson(request);
+  const refreshToken =
+    typeof body?.refreshToken === "string" ? body.refreshToken.trim() : "";
+  if (!refreshToken) {
+    return json({ error: "Missing saved account session." }, 400);
+  }
+
+  const apiKey =
+    env.FIREBASE_API_KEY || "AIzaSyDOkcMhw7gpQWvHhbecJsOtvp-ToEYXwxU";
+  let response;
+  try {
+    response = await fetch(
+      `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      },
+    );
+  } catch {
+    return json({ error: "Could not reach the account service." }, 503);
+  }
+
+  const payload = await response.json().catch(() => null);
+  const uid = typeof payload?.user_id === "string" ? payload.user_id : "";
+  if (!response.ok || !uid) {
+    return json(
+      { error: "This saved account needs to sign in again." },
+      401,
+    );
+  }
+
+  const customToken = await createFirebaseCustomToken(env, uid);
+  if (!customToken) {
+    return json({ error: "Account switching is not available." }, 503);
+  }
+
+  return json({
+    customToken,
+    uid,
+    refreshToken:
+      typeof payload.refresh_token === "string" && payload.refresh_token
+        ? payload.refresh_token
+        : refreshToken,
+  });
+}
+
 async function markEmailVerified(request, env) {
   const account = readServiceAccount(env);
   if (!account?.project_id) {
@@ -2238,6 +2338,17 @@ const reportEdits = createReportEditHandlers({
   // Signs and performs the Cloudinary destroys for a permanently deleted
   // report; ownership was already verified by the handler.
   destroyMedia: (env, urls) => destroyCloudinaryUrls(env, urls),
+});
+
+// US-24: one photo in, a category and severity out. The provider keys live only
+// here, and the caller's uid comes from the verified ID token.
+const reportStatus = createReportStatusHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  messagingAccessToken: (env, forceRefresh = false) =>
+    getMessagingAccessToken(env, forceRefresh),
+  superAdminEmails: SUPER_ADMIN_EMAILS,
+  logger: console,
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2684,6 +2795,12 @@ export default {
     }
     await purgeExpiredRows(env, Date.now());
     await retryPendingExports(env, Date.now());
+    // US-27: finish any report push the immediate send could not deliver.
+    try {
+      await reportStatus.retryPending(env);
+    } catch (error) {
+      console.error("Push retry sweep failed.", error?.message || error);
+    }
   },
 
   async fetch(request, env) {
@@ -2730,6 +2847,9 @@ export default {
     if (url.pathname === "/mark-email-verified") {
       return markEmailVerified(request, env);
     }
+    if (url.pathname === "/account-switch-token") {
+      return accountSwitchToken(request, env);
+    }
     if (url.pathname === "/reports/delete-media") {
       return deleteReportMedia(request, env);
     }
@@ -2765,6 +2885,12 @@ export default {
     }
     if (url.pathname === "/reports/delete") {
       return reportEdits.deleteReport(request, env);
+    }
+    if (url.pathname === "/reports/status") {
+      return reportStatus.updateStatus(request, env);
+    }
+    if (url.pathname === "/reports/comments") {
+      return reportStatus.addComment(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

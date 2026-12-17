@@ -58,7 +58,7 @@ class _EditReportView extends StatelessWidget {
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => SafeArea(
         child: Padding(
@@ -71,7 +71,7 @@ class _EditReportView extends StatelessWidget {
                 context.l10n.reportChangePhoto,
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: NsColors.of(context).heading,
                 ),
               ),
@@ -156,7 +156,7 @@ class _EditReportView extends StatelessWidget {
                           strings.reportEditTitle,
                           style: TextStyle(
                             fontSize: 19,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                             letterSpacing: -0.4,
                           ),
@@ -189,7 +189,7 @@ class _EditReportView extends StatelessWidget {
                               strings.reportSelectCategoryTitle,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: tokens.heading,
                               ),
                             ),
@@ -239,7 +239,7 @@ class _EditReportView extends StatelessWidget {
                               strings.reportPhotoLabel,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: tokens.heading,
                               ),
                             ),
@@ -287,7 +287,7 @@ class _EditReportView extends StatelessWidget {
                               strings.reportDetailsLabel,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: tokens.heading,
                               ),
                             ),

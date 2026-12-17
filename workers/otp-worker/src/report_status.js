@@ -1,0 +1,1881 @@
+// US-27 Phase 2: a ward officer moves a report forward, and the owner is told.
+//
+// Firestore rules let staff write `status` directly, but a direct write cannot
+// send a push and cannot record the timeline, so this module is the only app
+// path for a status change. It checks the caller's Firebase ID token, then the
+// officer's stored ward, then writes three documents in one atomic commit:
+//
+//   1. reports/{id}                  status + updatedAt
+//   2. reports/{id}/timeline/{phase} the citizen-facing milestone
+//   3. notification_outbox/{jobId}   the push job, retried by the cron
+//
+// The push itself is best effort and happens after the commit. A failure keeps
+// the job `pending`, so the cron sweeps it instead of losing the alert.
+//
+// Nothing here logs a service-account key, an OAuth token or a device token.
+
+const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
+const AUTH_BASE = "https://identitytoolkit.googleapis.com/v1";
+const FCM_BASE = "https://fcm.googleapis.com/v1";
+
+const REPORT_ID = /^[A-Za-z0-9_-]{3,128}$/;
+const OUTBOX_COLLECTION = "notification_outbox";
+const DEVICES_COLLECTION = "devices";
+
+// Destination status flow (US-21/US-32). Each status lists the moves the
+// ward may make next. A skip, a backwards move, `cancelled` or an unknown
+// stored status is refused. The legacy `under_review` status stays supported.
+const STATUS_FLOW = new Map([
+  ["reported", ["under_review", "accepted", "rejected"]],
+  ["under_review", ["accepted", "rejected", "assigned", "in_progress"]],
+  ["accepted", ["assigned", "in_progress"]],
+  ["rejected", ["under_review", "accepted"]],
+  ["assigned", ["in_progress", "resolved"]],
+  ["in_progress", ["resolved", "assigned"]],
+  ["resolved", ["in_progress", "assigned"]],
+]);
+
+// Status -> timeline phase. The destination timeline has four phases:
+// submitted, assigned, in_progress and resolved. `accepted` and legacy
+// `under_review` both mean the ward has taken the case.
+const STATUS_PHASE = new Map([
+  ["under_review", "assigned"],
+  ["accepted", "assigned"],
+  ["assigned", "assigned"],
+  ["in_progress", "in_progress"],
+  ["resolved", "resolved"],
+  ["rejected", "submitted"],
+]);
+
+const PHASE_NOTE = new Map([
+  ["assigned", "Report accepted by the ward."],
+  ["in_progress", "Field work started on this report."],
+  ["resolved", "Report marked as resolved."],
+]);
+
+// How often a failed device is retried, in seconds. The cron runs every five
+// minutes, so the first step is already the cron granularity.
+const RETRY_DELAYS_SECONDS = [60, 300, 900, 3600, 21600];
+const MAX_DEVICE_ATTEMPTS = 5;
+const MAX_JOB_AGE_MS = 24 * 60 * 60 * 1000;
+
+// Cloudflare's free plan allows 50 subrequests per invocation. A sweep of 3
+// jobs costs up to 2 queries + 3 x (2 commits + 10 sends) = 38, which leaves
+// room for the FCM access token. A single status change costs about 20.
+const MAX_DEVICES_PER_RUN = 10;
+const MAX_JOBS_PER_SWEEP = 3;
+const LEASE_MS = 120 * 1000;
+const NOTIFICATION_CHANNEL = "app_updates";
+
+// US-27 Phase 3: official staff comments. The comment text is capped on the
+// server, and the push carries only a short one-line excerpt of it.
+const OFFICIAL_COMMENTS_COLLECTION = "official_comments";
+const COMMENT_MAX_LENGTH = 1000;
+const COMMENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const COMMENT_EXCERPT_LENGTH = 120;
+
+// US-27 Phase 4: supporter fan-out. One fan-out job pages through the report's
+// `likedBy` list and creates one small delivery job per supporter. Each
+// supporter costs 2 reads (profile + devices), so a batch of 6 costs about 15
+// subrequests: 3 fan-out jobs in one sweep stay under the 50 limit.
+const FANOUT_TYPE = "report_fanout";
+const SUPPORTERS_BATCH_SIZE = 6;
+// US-27 review: the supporter list is snapshotted at event time into bounded
+// chunk documents in the same atomic commit as the event. A chunk holds at
+// most 500 UIDs (well below the 1 MiB Firestore document limit), and the
+// report's own `likedBy` field caps the total list, so the number of chunks
+// stays far below the 500-write commit limit and the Worker subrequest budget.
+const SNAPSHOT_COLLECTION = "notification_snapshots";
+const SNAPSHOT_CHUNK_SIZE = 500;
+const SUPPORTER_EVENT_TYPES = new Set([
+  "report_status_supporter",
+  "report_comment_supporter",
+]);
+// The app stores the push preference under NotificationChannel.push.key.
+const NOTIFICATION_PREF_KEY = "push";
+
+// A staff record must say exactly `staff`. `admin` is refused on purpose:
+// this endpoint advances a ward's work, not staff administration. Super admins
+// are recognised by their verified email plus `config/admins` instead.
+const OFFICER_ROLE = "staff";
+
+// Known spellings of the two municipalities. Ward numbers stay strict.
+function municipalityKey(value) {
+  const text = String(value || "").trim().toUpperCase();
+  if (!text) return "";
+  if (text === "KMC" || text === "KTM" || text.includes("KATHMANDU")) {
+    return "KMC";
+  }
+  if (text === "LMC" || text.includes("LALITPUR")) return "LMC";
+  return text;
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+    },
+  });
+}
+
+function readBearerToken(request) {
+  const header = request.headers.get("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : "";
+}
+
+async function parseJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+function fieldToJs(field) {
+  if (!field || typeof field !== "object") return null;
+  if ("stringValue" in field) return field.stringValue;
+  if ("integerValue" in field) return Number(field.integerValue);
+  if ("doubleValue" in field) return Number(field.doubleValue);
+  if ("booleanValue" in field) return Boolean(field.booleanValue);
+  if ("timestampValue" in field) return field.timestampValue;
+  if ("nullValue" in field) return null;
+  if ("arrayValue" in field) {
+    return (field.arrayValue?.values || []).map(fieldToJs);
+  }
+  if ("mapValue" in field) return fieldsToObject(field.mapValue?.fields);
+  return null;
+}
+
+function fieldsToObject(fields) {
+  const result = {};
+  for (const [key, value] of Object.entries(fields || {})) {
+    result[key] = fieldToJs(value);
+  }
+  return result;
+}
+
+function stringValue(value) {
+  return { stringValue: String(value) };
+}
+
+function intValue(value) {
+  return { integerValue: String(Math.trunc(Number(value) || 0)) };
+}
+
+function timeValue(millis) {
+  return { timestampValue: new Date(millis).toISOString() };
+}
+
+/// The short code the citizen reads out, e.g. `NS-MGK31S`.
+///
+/// Must match `lib/utils/tracking_code.dart`: FNV-1a over the report id, then
+/// base 32 with the letters I, L, O and U removed. It is derived, never stored.
+/// Both sides are pinned to the same known value in their tests:
+/// `rep_1` -> `NS-MGK31S`.
+function trackingCodeFor(reportId) {
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let hash = 0x811c9dc5;
+  for (const unit of String(reportId).split("").map((c) => c.charCodeAt(0))) {
+    hash ^= unit;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  let value = hash;
+  let code = "";
+  for (let index = 0; index < 6; index += 1) {
+    code += alphabet[value % alphabet.length];
+    value = Math.floor(value / alphabet.length);
+  }
+  return `NS-${code}`;
+}
+
+/// One safe line of an official comment for the push body: whitespace runs
+/// collapse to one space, and long text is cut at [max] with an ellipsis. The
+/// stored comment keeps the full text; only the notification is shortened.
+function safeExcerpt(text, max = COMMENT_EXCERPT_LENGTH) {
+  const flat = String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1).trimEnd()}…`;
+}
+
+/// Short stable key for a device token, used as a map key so a token is never
+/// printed in a log or a response. FCM tokens are long and may hold characters
+/// Firestore map keys dislike; a hash avoids both problems.
+async function deviceKey(token) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(String(token)),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 20);
+}
+
+/// Reads a stored timestamp, or `null` when the field is missing or unreadable.
+/// A missing field must never be treated as "due now".
+function timestampMillis(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/// Firestore returns a stored timestamp as an ISO string, while a job built in
+/// this run still holds a number. Accept both.
+function toMillis(value, fallback = 0) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const parsed = Date.parse(String(value || ""));
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/// Supporters are the citizen UIDs in `report.likedBy`. The report owner is
+/// left out here: the owner gets their own notification job, so they never get
+/// a second "report you supported" copy. Duplicate or blank entries are dropped.
+function supporterUids(report, ownerUid) {
+  const raw = Array.isArray(report?.likedBy) ? report.likedBy : [];
+  const owner = String(ownerUid || "").trim();
+  const seen = new Set();
+  const result = [];
+  for (const value of raw) {
+    const uid = String(value || "").trim();
+    if (!uid || uid === owner || seen.has(uid)) continue;
+    seen.add(uid);
+    result.push(uid);
+  }
+  return result;
+}
+
+/// Mirrors `UserProfile.fromFirestore`: a missing or empty `notificationChannels`
+/// list means push is on. Push is off only when the list names other channels
+/// and leaves out `push`.
+function pushDisabledFor(userData) {
+  const raw = userData?.notificationChannels;
+  if (!Array.isArray(raw) || raw.length === 0) return false;
+  const channels = raw.map((entry) =>
+    String(entry || "")
+      .trim()
+      .toLowerCase(),
+  );
+  return !channels.includes(NOTIFICATION_PREF_KEY);
+}
+
+function retryDelayMillis(attempts) {
+  const index = Math.min(Math.max(attempts, 0), RETRY_DELAYS_SECONDS.length - 1);
+  return RETRY_DELAYS_SECONDS[index] * 1000;
+}
+
+export function createReportStatusHandlers({
+  projectId,
+  accessToken,
+  messagingAccessToken,
+  superAdminEmails = new Set(),
+  fetch: fetchImpl = (...args) => fetch(...args),
+  now = Date.now,
+  logger = console,
+}) {
+  async function contextFor(env) {
+    const project = projectId(env);
+    const token = project ? await accessToken(env) : null;
+    if (!project || !token) return null;
+    return { project, token };
+  }
+
+  function documentName(project, path) {
+    return `projects/${project}/databases/(default)/documents/${path}`;
+  }
+
+  async function readDocument(ctx, path) {
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${ctx.project}/databases/(default)/documents/${path}`,
+      { headers: { Authorization: `Bearer ${ctx.token}` } },
+    ).catch(() => null);
+    if (!response) return { state: "error" };
+    if (response.status === 404) return { state: "missing" };
+    if (!response.ok) return { state: "error" };
+    const document = await response.json().catch(() => null);
+    if (!document) return { state: "error" };
+    return {
+      state: "found",
+      document,
+      data: fieldsToObject(document.fields),
+    };
+  }
+
+  async function listDocuments(ctx, path) {
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${ctx.project}/databases/(default)/documents/${path}?pageSize=100`,
+      { headers: { Authorization: `Bearer ${ctx.token}` } },
+    ).catch(() => null);
+    if (!response || !response.ok) return null;
+    const payload = await response.json().catch(() => null);
+    const documents = Array.isArray(payload?.documents) ? payload.documents : [];
+    return documents.map((document) => ({
+      id: String(document.name || "").split("/").pop() || "",
+      name: document.name,
+      updateTime: document.updateTime,
+      data: fieldsToObject(document.fields),
+    }));
+  }
+
+  /// Asks Firestore for documents whose [fieldPath] timestamp is at or before
+  /// [millis]. A single-field range needs no composite index, and due jobs
+  /// outside the first page are still found because the filter runs in
+  /// Firestore, not after the fact.
+  async function queryDueJobs(ctx, fieldPath, millis, limit) {
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${ctx.project}/databases/(default)/documents:runQuery`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ctx.token}`,
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: OUTBOX_COLLECTION }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath },
+                op: "LESS_THAN_OR_EQUAL",
+                value: { timestampValue: new Date(millis).toISOString() },
+              },
+            },
+            limit,
+          },
+        }),
+      },
+    ).catch(() => null);
+    if (!response || !response.ok) return [];
+    const rows = await response.json().catch(() => null);
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((row) => row?.document?.name)
+      .map((row) => ({
+        name: row.document.name,
+        updateTime: row.document.updateTime,
+        data: fieldsToObject(row.document.fields),
+      }));
+  }
+
+  /// The caller's uid comes from Identity Toolkit, never from the request body.
+  async function callerFor(request, ctx) {
+    const idToken = readBearerToken(request);
+    if (!idToken) {
+      return { response: json({ error: "Sign in as a ward officer." }, 401) };
+    }
+
+    const lookup = await fetchImpl(
+      `${AUTH_BASE}/projects/${ctx.project}/accounts:lookup`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ctx.token}`,
+        },
+        body: JSON.stringify({ idToken }),
+      },
+    ).catch(() => null);
+    if (!lookup || !lookup.ok) {
+      return {
+        response: json({ error: "Your session has expired. Sign in again." }, 401),
+      };
+    }
+
+    const payload = await lookup.json().catch(() => null);
+    const user = Array.isArray(payload?.users) ? payload.users[0] : null;
+    if (!user?.localId) {
+      return { response: json({ error: "Sign in as a ward officer." }, 401) };
+    }
+
+    return {
+      uid: String(user.localId),
+      email: String(user.email || "").trim().toLowerCase(),
+    };
+  }
+
+  /// Super admins are chosen by the stored config, never by the request.
+  /// `config/admins` wins when it is readable; the built-in list is the
+  /// fallback while that document is missing.
+  async function isSuperAdmin(ctx, email) {
+    if (!email) return false;
+    const config = await readDocument(ctx, "config/admins");
+    const configured = (config?.data?.emails || [])
+      .map((entry) => String(entry || "").trim().toLowerCase())
+      .filter(Boolean);
+    if (configured.length > 0) return configured.includes(email);
+    return superAdminEmails.has(email);
+  }
+
+  /// An ordinary active ward officer passes: role `staff`, active, and the
+  /// report sits in their ward. The manager flag is deliberately not required.
+  function officerForWard(staffData, report) {
+    if (!staffData) return "Your staff record was not found.";
+    if (staffData.active !== true) return "This staff account is not active.";
+    if (staffData.role !== OFFICER_ROLE) {
+      return "Your account cannot change reports.";
+    }
+
+    const ward = Number(staffData.assignedWard ?? staffData.ward);
+    const reportWard = Number(report.ward);
+    if (!Number.isFinite(ward) || !Number.isFinite(reportWard)) {
+      return "This report has no ward on record.";
+    }
+    if (ward !== reportWard) {
+      return "This report belongs to another ward.";
+    }
+
+    const staffMunicipality = municipalityKey(staffData.municipality);
+    const reportMunicipality = municipalityKey(report.municipality);
+    if (
+      staffMunicipality &&
+      reportMunicipality &&
+      staffMunicipality !== reportMunicipality
+    ) {
+      return "This report belongs to another municipality.";
+    }
+    return null;
+  }
+
+  async function ownerOf(report) {
+    for (const field of ["reporterId", "userId", "authorId"]) {
+      const value = String(report[field] || "").trim();
+      if (value) return value;
+    }
+    return "";
+  }
+
+  /// Reads the owner's registered devices. The document id is the FCM token,
+  /// so a token appears here once even after a re-registration.
+  async function deviceTokensFor(ctx, uid) {
+    if (!uid) return [];
+    const rows = await listDocuments(ctx, `users/${uid}/${DEVICES_COLLECTION}`);
+    if (!rows) return [];
+    const tokens = [];
+    for (const row of rows) {
+      const token = String(row.data?.token || row.id || "").trim();
+      if (token) tokens.push(token);
+    }
+    return tokens;
+  }
+
+  async function writeCommit(ctx, writes) {
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${ctx.project}/databases/(default)/documents:commit`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ctx.token}`,
+        },
+        body: JSON.stringify({ writes }),
+      },
+    ).catch(() => null);
+    if (!response) return { ok: false, conflict: false };
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      const status = String(detail?.error?.status || "");
+      const conflict =
+        response.status === 409 ||
+        response.status === 412 ||
+        response.status === 400 ||
+        status === "FAILED_PRECONDITION" ||
+        status === "ABORTED" ||
+        status === "ALREADY_EXISTS";
+      return { ok: false, conflict };
+    }
+    const payload = await response.json().catch(() => null);
+    const results = Array.isArray(payload?.writeResults)
+      ? payload.writeResults
+      : [];
+    return {
+      ok: true,
+      // One result per write, in the same order. Callers must pick their own
+      // document, never the first one.
+      results,
+      commitTime: payload?.commitTime || new Date(now()).toISOString(),
+      raw: payload,
+    };
+  }
+
+  function devicesMapValue(entries) {
+    const fields = {};
+    for (const entry of entries) {
+      fields[entry.key] = {
+        mapValue: {
+          fields: {
+            token: stringValue(entry.token),
+            state: stringValue(entry.state || "pending"),
+            attempts: intValue(entry.attempts || 0),
+          },
+        },
+      };
+    }
+    return { mapValue: { fields } };
+  }
+
+  function statusLabelFor(status) {
+    switch (status) {
+      case "under_review":
+        return "under review";
+      case "accepted":
+        return "accepted by the ward";
+      case "rejected":
+        return "not accepted by the ward";
+      case "assigned":
+        return "assigned to a field team";
+      case "in_progress":
+        return "in progress";
+      default:
+        return "resolved";
+    }
+  }
+
+  function notificationCopy({ type, trackingCode, status, excerpt }) {
+    if (type === "report_comment") {
+      const line = String(excerpt || "").trim();
+      return {
+        title: `New official comment on report ${trackingCode}`,
+        body: line
+          ? `Official comment: ${line}`
+          : "An official comment was added to your report.",
+      };
+    }
+    if (type === "report_comment_supporter") {
+      const line = String(excerpt || "").trim();
+      return {
+        title: `New official comment on report ${trackingCode}`,
+        body: line
+          ? `A report you supported got an official comment: ${line}`
+          : "A report you supported got a new official comment.",
+      };
+    }
+    if (type === "report_status_supporter") {
+      return {
+        title: `Report ${trackingCode} update`,
+        body: `A report you supported is now ${statusLabelFor(status)}.`,
+      };
+    }
+    return {
+      title: `Report ${trackingCode} update`,
+      body: `Your report is now ${statusLabelFor(status)}.`,
+    };
+  }
+
+  /// Sends one message. A 404 means the token is dead and must be dropped; any
+  /// other failure is worth retrying. Only the status code leaves this call.
+  ///
+  /// `forceRefresh` asks for a new OAuth token after a 401/403, used once.
+  async function sendPush(
+    env,
+    ctx,
+    {
+      type = "report_status",
+      token,
+      reportId,
+      status,
+      phase,
+      trackingCode,
+      excerpt,
+      commentId,
+    },
+    { forceRefresh = false } = {},
+  ) {
+    const access = forceRefresh
+      ? await messagingAccessToken(env, true)
+      : await messagingAccessToken(env);
+    if (!access) return { ok: false, retry: true, code: "no-access-token" };
+
+    const knownTypes = new Set([
+      "report_status",
+      "report_comment",
+      "report_status_supporter",
+      "report_comment_supporter",
+    ]);
+    const kind = knownTypes.has(type) ? type : "report_status";
+    const copy = notificationCopy({ type: kind, trackingCode, status, excerpt });
+    // Only the fields the app needs leave the worker. A comment push carries
+    // no comment text beyond the short excerpt that is already in the body,
+    // and no push carries a UID, a name or any other supporter's data.
+    const data = { type: kind, reportId, trackingCode };
+    if (kind === "report_comment" || kind === "report_comment_supporter") {
+      if (commentId) data.commentId = commentId;
+    } else {
+      data.status = status;
+      data.phase = phase;
+    }
+    const response = await fetchImpl(
+      `${FCM_BASE}/projects/${ctx.project}/messages:send`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${access}`,
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title: copy.title, body: copy.body },
+            data,
+            android: {
+              priority: "high",
+              notification: { channel_id: NOTIFICATION_CHANNEL },
+            },
+          },
+        }),
+      },
+    ).catch(() => null);
+    if (!response) return { ok: false, retry: true, code: "network" };
+    if (response.ok) return { ok: true };
+
+    const detail = await response.json().catch(() => null);
+    const errorStatus = String(detail?.error?.status || "");
+    const message = String(detail?.error?.message || "");
+    const invalid =
+      response.status === 404 ||
+      errorStatus === "UNREGISTERED" ||
+      errorStatus === "NOT_FOUND" ||
+      (errorStatus === "INVALID_ARGUMENT" && /token/i.test(message));
+    return {
+      ok: false,
+      invalid,
+      retry: !invalid,
+      authInvalid: response.status === 401 || response.status === 403,
+      code: `status-${response.status}`,
+    };
+  }
+
+  /// Delivers one outbox job, tracking each device separately.
+  ///
+  /// A short lease stops two runs from sending the same job at once. The lease
+  /// is claimed with the document's updateTime, so a second claimer fails.
+  ///
+  /// Delivery is at-least-once, never exactly once. FCM has no idempotency key,
+  /// so if the worker dies after FCM accepts a message but before the final
+  /// write lands, that one device can receive the alert twice. The trade-off is
+  /// deliberate: a rare duplicate is better than a lost alert.
+  async function deliverJob(env, ctx, job) {
+    const at = now();
+    const devices = job.data.devices || {};
+    const entries = Object.entries(devices).map(([key, value]) => ({
+      key,
+      token: String(value?.token || ""),
+      state: String(value?.state || "pending"),
+      attempts: Number(value?.attempts || 0),
+      lastCode: value?.lastCode || null,
+    }));
+
+    const pending = entries.filter((entry) => entry.state === "pending");
+    if (pending.length === 0) {
+      // Every device is settled but the job never closed, most likely because a
+      // run died between the send and the final write. Close it, so the sweep
+      // stops picking it forever without sending anything again.
+      // A terminal job keeps neither timestamp: listing a field in the mask
+      // without a value deletes it (Firestore Write.updateMask).
+      await writeCommit(ctx, [
+        {
+          update: {
+            name: job.name,
+            fields: { state: stringValue("done") },
+          },
+          updateMask: { fieldPaths: ["state", "nextAttemptAt", "leaseUntil"] },
+        },
+      ]);
+      return { skipped: true, settled: true };
+    }
+
+    // Pending and sending jobs hold exactly one timestamp each, so neither
+    // range query can be filled by jobs of the other state. Leaving
+    // `nextAttemptAt` out of the fields while it is in the mask deletes it.
+    const lease = await writeCommit(ctx, [
+      {
+        update: {
+          name: job.name,
+          fields: {
+            state: stringValue("sending"),
+            leaseUntil: timeValue(at + LEASE_MS),
+          },
+        },
+        updateMask: { fieldPaths: ["state", "leaseUntil", "nextAttemptAt"] },
+        currentDocument: { updateTime: job.updateTime },
+      },
+    ]);
+    if (!lease.ok) return { skipped: true };
+
+    let notified = 0;
+    let failed = 0;
+    const deletions = [];
+
+    for (const entry of pending.slice(0, MAX_DEVICES_PER_RUN)) {
+      const payload = {
+        type: String(job.data.type || "report_status"),
+        token: entry.token,
+        reportId: job.data.reportId,
+        status: job.data.status,
+        phase: job.data.phase,
+        trackingCode: job.data.trackingCode,
+        excerpt: job.data.excerpt,
+        commentId: job.data.commentId,
+      };
+      let result = await sendPush(env, ctx, payload);
+      // A rejected OAuth token gets one fresh attempt, never a loop.
+      if (result.authInvalid) {
+        result = await sendPush(env, ctx, payload, { forceRefresh: true });
+      }
+
+      if (result.ok) {
+        entry.state = "sent";
+        notified += 1;
+        continue;
+      }
+
+      entry.attempts += 1;
+      entry.lastCode = result.code;
+      if (result.invalid) {
+        entry.state = "invalid";
+        deletions.push(entry.token);
+      } else if (entry.attempts >= MAX_DEVICE_ATTEMPTS) {
+        entry.state = "invalid";
+      } else {
+        entry.state = "pending";
+        failed += 1;
+      }
+    }
+
+    const age = at - toMillis(job.data.createdAt, at);
+    const stillPending = entries.some((entry) => entry.state === "pending");
+    const expired = age > MAX_JOB_AGE_MS;
+    const attempts = Number(job.data.attempts || 0) + 1;
+    const state_ = stillPending && !expired ? "pending" : expired ? "failed" : "done";
+
+    const fields = {
+      state: stringValue(state_),
+      attempts: intValue(attempts),
+      devices: devicesMapValue(entries),
+    };
+    if (state_ === "pending") {
+      fields.nextAttemptAt = timeValue(at + retryDelayMillis(attempts));
+    }
+
+    const updates = [
+      {
+        update: { name: job.name, fields },
+        updateMask: {
+          // `leaseUntil` is never sent, so this deletes it. `nextAttemptAt` is
+          // deleted for terminal jobs for the same reason.
+          fieldPaths: [
+            "state",
+            "attempts",
+            "nextAttemptAt",
+            "leaseUntil",
+            "devices",
+          ],
+        },
+      },
+    ];
+
+    for (const token of deletions) {
+      // The token IS the document id. It may hold `:`, which is legal in an id
+      // and must not be URL-encoded, or the delete aims at a different name.
+      updates.push({
+        delete: documentName(
+          ctx.project,
+          `users/${job.data.ownerUid}/${DEVICES_COLLECTION}/${token}`,
+        ),
+      });
+    }
+
+    await writeCommit(ctx, updates);
+    if (stillPending && expired) {
+      logger.error?.("Push job gave up after 24h", {
+        type: String(job.data.type || "report_status"),
+        reportId: job.data.reportId,
+      });
+    }
+    return { notified, failed };
+  }
+
+  async function updateStatus(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Report changes are not available right now." }, 500);
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The change could not be read." }, 400);
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const target = String(body.status || "").trim();
+    if (!STATUS_PHASE.has(target)) {
+      return json({ error: "Choose a valid report status." }, 400);
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+    const current = String(report.status || "").trim();
+
+    const admin = await isSuperAdmin(ctx, caller.email);
+    if (!admin) {
+      const staff = await readDocument(ctx, `staff/${caller.uid}`);
+      if (staff.state !== "found") {
+        return json({ error: "Your staff record was not found." }, 403);
+      }
+      const refused = officerForWard(staff.data, report);
+      if (refused) return json({ error: refused }, 403);
+    }
+
+    const trackingCode = trackingCodeFor(reportId);
+
+    if (current === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+
+    if (current === target) {
+      return json({
+        report: { id: reportId, status: current, trackingCode },
+        notification: { state: "unchanged", notified: 0, failed: 0 },
+      });
+    }
+
+    if (!(STATUS_FLOW.get(current) || []).includes(target)) {
+      return json(
+        {
+          error: "This report cannot move to that status from here.",
+          code: "invalid_transition",
+        },
+        409,
+      );
+    }
+
+    const phase = STATUS_PHASE.get(target);
+    const ownerUid = await ownerOf(report);
+    const supporters = supporterUids(report, ownerUid);
+    const tokens = await deviceTokensFor(ctx, ownerUid);
+
+    const devices = [];
+    for (const token of tokens) {
+      devices.push({
+        key: await deviceKey(token),
+        token,
+        state: "pending",
+        attempts: 0,
+      });
+    }
+
+    // The baseline "Submitted" step has no writer yet; add it once, but never
+    // replace a milestone that an earlier release already stored.
+    const timeline = await listDocuments(ctx, `reports/${reportId}/timeline`);
+    const hasSubmitted =
+      Array.isArray(timeline) &&
+      timeline.some((row) => String(row.data?.phase || "") === "submitted");
+
+    const at = now();
+    const jobId = `report_status_${reportId}_${phase}`;
+    const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
+
+    // Supporter fan-out rides on the same outbox. The job id is fixed per
+    // event, so the same status event can never queue two fan-outs.
+    let ownerHistoryWrite = null;
+    if (ownerUid) {
+      ownerHistoryWrite = historyWriteFor(ctx, ownerUid, jobId, {
+        copy: notificationCopy({
+          type: "report_status",
+          trackingCode,
+          status: target,
+        }),
+        data: {
+          type: "report_status",
+          reportId,
+          trackingCode,
+          status: target,
+          phase,
+        },
+        at,
+      });
+    }
+    let fanoutJob = null;
+    let fanoutWrite = null;
+    let snapshotWrites = [];
+    if (supporters.length > 0) {
+      const fanoutId = `${jobId}_fanout`;
+      const fanoutName = documentName(
+        ctx.project,
+        `${OUTBOX_COLLECTION}/${fanoutId}`,
+      );
+      snapshotWrites = snapshotWritesFor(ctx, jobId, supporters, at);
+      const fanoutData = fanoutJobData({
+        eventType: "report_status_supporter",
+        reportId,
+        status: target,
+        phase,
+        trackingCode,
+        ownerUid,
+        totalSupporters: supporters.length,
+        snapshotChunks: snapshotWrites.length,
+        createdAt: at,
+      });
+      fanoutWrite = {
+        update: { name: fanoutName, fields: fanoutJobFields(fanoutData) },
+        currentDocument: { exists: false },
+      };
+      fanoutJob = { name: fanoutName, data: fanoutData };
+    }
+
+    const writes = [
+      {
+        update: {
+          name: documentName(ctx.project, `reports/${reportId}`),
+          fields: { status: stringValue(target) },
+        },
+        updateMask: { fieldPaths: ["status"] },
+        updateTransforms: [
+          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+        ],
+        currentDocument: { updateTime: loaded.document.updateTime },
+      },
+      {
+        update: {
+          name: documentName(
+            ctx.project,
+            `reports/${reportId}/timeline/${encodeURIComponent(phase)}`,
+          ),
+          fields: {
+            phase: stringValue(phase),
+            occurredAt: timeValue(at),
+            officerDesignation: stringValue("Ward Officer"),
+            note: stringValue(PHASE_NOTE.get(phase) || ""),
+          },
+        },
+        currentDocument: { exists: false },
+      },
+    ];
+
+    if (!hasSubmitted) {
+      const createdAt = Date.parse(String(report.createdAt || ""));
+      writes.push({
+        update: {
+          name: documentName(
+            ctx.project,
+            `reports/${reportId}/timeline/submitted`,
+          ),
+          fields: {
+            phase: stringValue("submitted"),
+            occurredAt: timeValue(
+              Number.isFinite(createdAt) ? createdAt : at,
+            ),
+            officerDesignation: stringValue("Citizen"),
+          },
+        },
+        currentDocument: { exists: false },
+      });
+    }
+
+    const pendingJob = devices.length > 0;
+    const jobFields = {
+      type: stringValue("report_status"),
+      reportId: stringValue(reportId),
+      status: stringValue(target),
+      phase: stringValue(phase),
+      trackingCode: stringValue(trackingCode),
+      ownerUid: stringValue(ownerUid),
+      state: stringValue(pendingJob ? "pending" : "done"),
+      attempts: intValue(0),
+      createdAt: timeValue(at),
+      devices: devicesMapValue(devices),
+    };
+    // Only a pending job carries a retry time. A done job carries neither
+    // timestamp; a sending job later gets only `leaseUntil`.
+    if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
+
+    writes.push({
+      update: { name: jobName, fields: jobFields },
+      currentDocument: { exists: false },
+    });
+    if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
+    writes.push(...snapshotWrites);
+    if (fanoutWrite) writes.push(fanoutWrite);
+
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return json(
+          { error: "This report changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      logger.error?.("Report status commit failed", { reportId, status: target });
+      return json({ error: "Could not save the change. Try again." }, 502);
+    }
+
+    // The lease precondition must be the outbox document's own updateTime.
+    // Using the report's (write 0) would claim the wrong document.
+    const jobWriteIndex = writes.findIndex(
+      (write) => write.update?.name === jobName,
+    );
+    const jobUpdateTime =
+      committed.results?.[jobWriteIndex]?.updateTime || committed.commitTime;
+
+    let notification = { state: "done", notified: 0, failed: 0 };
+    if (devices.length > 0) {
+      const job = {
+        name: jobName,
+        updateTime: jobUpdateTime,
+        data: {
+          reportId,
+          status: target,
+          phase,
+          trackingCode,
+          ownerUid,
+          state: "pending",
+          attempts: 0,
+          createdAt: at,
+          devices: Object.fromEntries(
+            devices.map((entry) => [
+              entry.key,
+              { token: entry.token, state: "pending", attempts: 0 },
+            ]),
+          ),
+        },
+      };
+      const sent = await deliverJob(env, ctx, job).catch((error) => {
+        logger.error?.("Immediate push failed", {
+          code: String(error?.message || error),
+        });
+        return { skipped: true };
+      });
+      notification = sent.skipped
+        ? { state: "pending", notified: 0, failed: 0 }
+        : {
+            state: sent.failed > 0 ? "pending" : "done",
+            notified: sent.notified || 0,
+            failed: sent.failed || 0,
+          };
+    }
+
+    // Start the first supporter batch now; the cron finishes the rest and
+    // delivers the child jobs. A failure here leaves the job for the sweep.
+    if (fanoutJob) {
+      const fanoutIndex = writes.findIndex(
+        (write) => write.update?.name === fanoutJob.name,
+      );
+      const fanoutUpdateTime =
+        committed.results?.[fanoutIndex]?.updateTime || committed.commitTime;
+      await processFanoutJob(env, ctx, {
+        ...fanoutJob,
+        updateTime: fanoutUpdateTime,
+      }).catch((error) => {
+        logger.error?.("Supporter fan-out start failed", {
+          code: String(error?.message || error),
+        });
+      });
+    }
+
+    return json({
+      report: { id: reportId, status: target, trackingCode, phase },
+      notification,
+    });
+  }
+
+  function fanoutJobData({
+    eventType,
+    reportId,
+    status,
+    phase,
+    commentId,
+    trackingCode,
+    excerpt,
+    ownerUid,
+    totalSupporters,
+    snapshotChunks,
+    createdAt,
+  }) {
+    const data = {
+      type: FANOUT_TYPE,
+      eventType,
+      reportId,
+      trackingCode,
+      ownerUid,
+      totalSupporters,
+      snapshotChunks,
+      cursor: 0,
+      state: "pending",
+      attempts: 0,
+      createdAt,
+    };
+    if (status !== undefined) data.status = status;
+    if (phase !== undefined) data.phase = phase;
+    if (commentId !== undefined) data.commentId = commentId;
+    if (excerpt !== undefined) data.excerpt = excerpt;
+    return data;
+  }
+
+  /// US-27 Phase 5: one recipient-scoped history row under
+  /// `users/{uid}/notifications/{historyId}`. The Worker writes it inside the
+  /// same commit as the notification, so a retried request finds the fixed id
+  /// and writes nothing again. Only the copy and ids are stored, never a token.
+  function historyWriteFor(ctx, uid, historyId, { copy, data, at }) {
+    const fields = {
+      title: stringValue(copy.title),
+      body: stringValue(copy.body),
+      type: stringValue(data.type),
+      reportId: stringValue(data.reportId),
+      trackingCode: stringValue(data.trackingCode || ""),
+      read: { booleanValue: false },
+      createdAt: timeValue(at),
+    };
+    if (data.commentId) fields.commentId = stringValue(data.commentId);
+    if (data.status) fields.status = stringValue(data.status);
+    if (data.phase) fields.phase = stringValue(data.phase);
+    return {
+      update: {
+        name: documentName(
+          ctx.project,
+          `users/${uid}/notifications/${historyId}`,
+        ),
+        fields,
+      },
+      currentDocument: { exists: false },
+    };
+  }
+
+  /// Stable snapshot of the supporter UIDs at event time, split into bounded
+  /// chunk documents. The writes go in the event commit together with the
+  /// fan-out job, so a retry of the event finds the fixed ids and changes
+  /// nothing. Later `likedBy` edits cannot shift the cursor or miss a supporter.
+  function snapshotWritesFor(ctx, eventKey, uids, at) {
+    const writes = [];
+    for (let index = 0; index < uids.length; index += SNAPSHOT_CHUNK_SIZE) {
+      const chunk = uids.slice(index, index + SNAPSHOT_CHUNK_SIZE);
+      writes.push({
+        update: {
+          name: documentName(
+            ctx.project,
+            `${SNAPSHOT_COLLECTION}/${eventKey}_c_${Math.floor(index / SNAPSHOT_CHUNK_SIZE)}`,
+          ),
+          fields: {
+            eventId: stringValue(eventKey),
+            chunkIndex: intValue(index / SNAPSHOT_CHUNK_SIZE),
+            createdAt: timeValue(at),
+            uids: {
+              arrayValue: { values: chunk.map((uid) => stringValue(uid)) },
+            },
+          },
+        },
+        currentDocument: { exists: false },
+      });
+    }
+    return writes;
+  }
+
+  function fanoutJobFields(data) {
+    const fields = {
+      type: stringValue(FANOUT_TYPE),
+      eventType: stringValue(data.eventType),
+      reportId: stringValue(data.reportId),
+      trackingCode: stringValue(data.trackingCode),
+      ownerUid: stringValue(data.ownerUid),
+      totalSupporters: intValue(data.totalSupporters),
+      snapshotChunks: intValue(data.snapshotChunks),
+      cursor: intValue(0),
+      state: stringValue("pending"),
+      attempts: intValue(0),
+      createdAt: timeValue(data.createdAt),
+      nextAttemptAt: timeValue(data.createdAt),
+    };
+    if (data.status !== undefined) fields.status = stringValue(data.status);
+    if (data.phase !== undefined) fields.phase = stringValue(data.phase);
+    if (data.commentId !== undefined) fields.commentId = stringValue(data.commentId);
+    if (data.excerpt !== undefined) fields.excerpt = stringValue(data.excerpt);
+    return fields;
+  }
+
+  /// Advances one supporter fan-out batch.
+  ///
+  /// The report is read again here, so a long `likedBy` list never has to fit
+  /// in the event request. Each batch reads at most
+  /// [SUPPORTERS_BATCH_SIZE] profiles and their devices, then writes one child
+  /// delivery job per supporter who has push on and at least one device. Child
+  /// ids use the supporter's index in the filtered list, and the cursor moves
+  /// in the same commit, so a retry never creates a second job for one index.
+  async function processFanoutJob(env, ctx, job) {
+    const at = now();
+    const data = job.data || {};
+    const reportId = String(data.reportId || "").trim();
+    const eventType = String(data.eventType || "");
+    const ownerUid = String(data.ownerUid || "").trim();
+    const cursor = Math.max(0, Number(data.cursor || 0));
+    const attempts = Number(data.attempts || 0) + 1;
+    const fanoutId = String(job.name || "").split("/").pop() || "fanout";
+
+    // Claim the short lease with the document's own updateTime.
+    const lease = await writeCommit(ctx, [
+      {
+        update: {
+          name: job.name,
+          fields: {
+            state: stringValue("sending"),
+            leaseUntil: timeValue(at + LEASE_MS),
+          },
+        },
+        updateMask: { fieldPaths: ["state", "leaseUntil", "nextAttemptAt"] },
+        currentDocument: { updateTime: job.updateTime },
+      },
+    ]);
+    if (!lease.ok) return { skipped: true };
+
+    // A fan-out older than a day is given up, like a delivery job.
+    const age = at - toMillis(data.createdAt, at);
+    if (age > MAX_JOB_AGE_MS) {
+      await writeCommit(ctx, [
+        {
+          update: {
+            name: job.name,
+            fields: { state: stringValue("failed"), attempts: intValue(attempts) },
+          },
+          updateMask: {
+            fieldPaths: ["state", "attempts", "nextAttemptAt", "leaseUntil"],
+          },
+        },
+      ]);
+      return { skipped: true, expired: true };
+    }
+
+    const releasePending = () =>
+      writeCommit(ctx, [
+        {
+          update: {
+            name: job.name,
+            fields: {
+              state: stringValue("pending"),
+              attempts: intValue(attempts),
+              nextAttemptAt: timeValue(at + retryDelayMillis(attempts)),
+            },
+          },
+          updateMask: {
+            fieldPaths: ["state", "attempts", "nextAttemptAt", "leaseUntil"],
+          },
+        },
+      ]);
+
+    if (!reportId || !SUPPORTER_EVENT_TYPES.has(eventType)) {
+      await writeCommit(ctx, [
+        {
+          update: {
+            name: job.name,
+            fields: { state: stringValue("done"), attempts: intValue(attempts) },
+          },
+          updateMask: {
+            fieldPaths: ["state", "attempts", "nextAttemptAt", "leaseUntil"],
+          },
+        },
+      ]);
+      return { skipped: true };
+    }
+
+    // US-27 review: read the supporter snapshot captured at event time, not
+    // the live report, so a later like/unlike cannot shift indexes or skip a
+    // supporter. Only the chunks for this small batch are read.
+    const eventKey = fanoutId.replace(/_fanout$/, "");
+    const snapshotChunks = Number(data.snapshotChunks || 0);
+    const totalSupporters = Math.max(0, Number(data.totalSupporters || 0));
+    const start = Math.min(cursor, totalSupporters);
+    const windowEnd = Math.min(start + SUPPORTERS_BATCH_SIZE, totalSupporters);
+    const batch = [];
+    if (windowEnd > start) {
+      const firstChunk = Math.floor(start / SNAPSHOT_CHUNK_SIZE);
+      const lastChunk = Math.floor((windowEnd - 1) / SNAPSHOT_CHUNK_SIZE);
+      for (let chunkIndex = firstChunk; chunkIndex <= lastChunk; chunkIndex += 1) {
+        if (chunkIndex >= snapshotChunks) {
+          await releasePending();
+          return { skipped: true };
+        }
+        const chunk = await readDocument(
+          ctx,
+          `${SNAPSHOT_COLLECTION}/${eventKey}_c_${chunkIndex}`,
+        );
+        if (
+          chunk.state !== "found" ||
+          !Array.isArray(chunk.data?.uids) ||
+          (chunk.data?.eventId && String(chunk.data.eventId) !== eventKey)
+        ) {
+          // Keep the fan-out; the next sweep tries the same batch again.
+          await releasePending();
+          return { skipped: true };
+        }
+        const chunkStart = chunkIndex * SNAPSHOT_CHUNK_SIZE;
+        for (let offset = 0; offset < chunk.data.uids.length; offset += 1) {
+          const index = chunkStart + offset;
+          if (index < start || index >= windowEnd) continue;
+          const uid = String(chunk.data.uids[offset] || "").trim();
+          if (!uid || uid === ownerUid) continue;
+          batch.push({ uid, index });
+        }
+      }
+    }
+    const trackingCode = String(data.trackingCode || trackingCodeFor(reportId));
+
+    const children = [];
+    let created = 0;
+    for (const entry of batch) {
+      const uid = entry.uid;
+      const index = entry.index;
+      const profile = await readDocument(ctx, `users/${uid}`);
+      const pushAllowed =
+        profile.state === "found" && !pushDisabledFor(profile.data);
+      let tokens = [];
+      if (pushAllowed) {
+        tokens = await deviceTokensFor(ctx, uid);
+      }
+
+      let childWrite = null;
+      if (pushAllowed && tokens.length > 0) {
+        const devices = [];
+        for (const token of tokens) {
+          devices.push({
+            key: await deviceKey(token),
+            token,
+            state: "pending",
+            attempts: 0,
+          });
+        }
+
+        const childFields = {
+          type: stringValue(eventType),
+          reportId: stringValue(reportId),
+          trackingCode: stringValue(trackingCode),
+          ownerUid: stringValue(uid),
+          state: stringValue("pending"),
+          attempts: intValue(0),
+          createdAt: timeValue(at),
+          nextAttemptAt: timeValue(at),
+          devices: devicesMapValue(devices),
+        };
+        if (data.status !== undefined) {
+          childFields.status = stringValue(data.status);
+        }
+        if (data.phase !== undefined) {
+          childFields.phase = stringValue(data.phase);
+        }
+        if (data.commentId !== undefined) {
+          childFields.commentId = stringValue(data.commentId);
+        }
+        if (data.excerpt !== undefined) {
+          childFields.excerpt = stringValue(data.excerpt);
+        }
+
+        childWrite = {
+          update: {
+            name: documentName(
+              ctx.project,
+              `${OUTBOX_COLLECTION}/${fanoutId}_s_${index}`,
+            ),
+            fields: childFields,
+          },
+          // One job per supporter index, even if a batch is ever retried.
+          currentDocument: { exists: false },
+        };
+        created += 1;
+      }
+      // History is independent of push: every supporter in the snapshot gets
+      // one row, even when push is off or no device exists. The row and any
+      // push job share one atomic commit and fixed ids, so a retry cannot
+      // duplicate either. Push is still sent only to allowed devices.
+      const historyWrite = historyWriteFor(ctx, uid, `${eventKey}_s_${index}`, {
+        copy: notificationCopy({
+          type: eventType,
+          trackingCode,
+          status: data.status,
+          excerpt: data.excerpt,
+        }),
+        data: {
+          type: eventType,
+          reportId,
+          trackingCode,
+          commentId: data.commentId,
+          status: data.status,
+          phase: data.phase,
+        },
+        at,
+      });
+      children.push({ childWrite, historyWrite });
+    }
+    const writes = children.flatMap((child) => [
+      ...(child.childWrite ? [child.childWrite] : []),
+      child.historyWrite,
+    ]);
+
+    const nextCursor = windowEnd;
+    const finished = nextCursor >= totalSupporters;
+    const fanoutUpdate = {
+      update: {
+        name: job.name,
+        fields: {
+          state: stringValue(finished ? "done" : "pending"),
+          cursor: intValue(nextCursor),
+          totalSupporters: intValue(totalSupporters),
+          attempts: intValue(attempts),
+          ...(finished ? {} : { nextAttemptAt: timeValue(at) }),
+        },
+      },
+      updateMask: {
+        fieldPaths: [
+          "state",
+          "cursor",
+          "totalSupporters",
+          "attempts",
+          "nextAttemptAt",
+          "leaseUntil",
+        ],
+      },
+    };
+
+    let committed = await writeCommit(ctx, [...writes, fanoutUpdate]);
+    if (!committed.ok && committed.conflict && children.length > 0) {
+      // A child from an earlier attempt already exists. Keep only the child
+      // job and history rows that are still missing, then move the cursor in
+      // the same commit, so a retry neither duplicates nor loses a supporter.
+      const stillMissing = [];
+      for (const child of children) {
+        // A push job and its history row are written together, so checking the
+        // child job is enough to decide for both. A history-only supporter has
+        // no child job, so check the history row itself.
+        const guardWrite = child.childWrite || child.historyWrite;
+        const relative = String(guardWrite.update?.name || "")
+          .split("/documents/")
+          .pop();
+        const existing = await readDocument(ctx, relative);
+        if (existing.state !== "found") {
+          if (child.childWrite) stillMissing.push(child.childWrite);
+          stillMissing.push(child.historyWrite);
+        }
+      }
+      committed = await writeCommit(ctx, [...stillMissing, fanoutUpdate]);
+    }
+    if (!committed.ok) {
+      await releasePending();
+      return { skipped: true };
+    }
+    return { created, finished, nextCursor };
+  }
+
+  /// US-27 Phase 3: an active ward officer adds an official comment, and the
+  /// report owner is told.
+  ///
+  /// The caller is identified by the Firebase ID token only; a uid, role or
+  /// ward in the request body is ignored. The comment and its outbox job go in
+  /// one atomic commit, so a duplicate request with the same `commentId` finds
+  /// the stored comment and sends nothing again.
+  async function addComment(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Comments are not available right now." }, 500);
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The comment could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const commentId = String(body.commentId || "").trim();
+    if (!COMMENT_ID.test(commentId)) {
+      return json({ error: "A valid comment id is required." }, 400);
+    }
+
+    const rawText = body.text;
+    if (typeof rawText !== "string") {
+      return json({ error: "Write a comment first." }, 400);
+    }
+    const text = rawText.trim();
+    if (!text) {
+      return json({ error: "Write a comment first." }, 400);
+    }
+    if (text.length > COMMENT_MAX_LENGTH) {
+      return json(
+        { error: `Comments can be up to ${COMMENT_MAX_LENGTH} characters.` },
+        400,
+      );
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+
+    const admin = await isSuperAdmin(ctx, caller.email);
+    let authorName = "";
+    if (!admin) {
+      const staff = await readDocument(ctx, `staff/${caller.uid}`);
+      if (staff.state !== "found") {
+        return json({ error: "Your staff record was not found." }, 403);
+      }
+      const refused = officerForWard(staff.data, report);
+      if (refused) return json({ error: refused }, 403);
+      authorName = String(
+        staff.data?.name || staff.data?.fullName || "Ward Officer",
+      ).trim();
+    } else {
+      authorName = caller.email || "Super Admin";
+    }
+
+    if (String(report.status || "").trim() === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+
+    const commentPath = `reports/${reportId}/${OFFICIAL_COMMENTS_COLLECTION}/${commentId}`;
+    const existing = await readDocument(ctx, commentPath);
+    if (existing.state === "found") {
+      // Same request again: return the saved comment and send nothing new.
+      if (
+        String(existing.data?.authorUid || "") === caller.uid &&
+        String(existing.data?.text || "") === text
+      ) {
+        return json({
+          comment: {
+            id: commentId,
+            reportId,
+            createdAt: existing.data?.createdAt || null,
+          },
+          notification: { state: "unchanged", notified: 0, failed: 0 },
+        });
+      }
+      return json(
+        { error: "This comment already exists.", code: "conflict" },
+        409,
+      );
+    }
+    if (existing.state !== "missing") {
+      return json({ error: "Could not save the comment. Try again." }, 502);
+    }
+
+    const trackingCode = trackingCodeFor(reportId);
+    const excerpt = safeExcerpt(text);
+    const ownerUid = await ownerOf(report);
+    const supporters = supporterUids(report, ownerUid);
+    const tokens = await deviceTokensFor(ctx, ownerUid);
+
+    const devices = [];
+    for (const token of tokens) {
+      devices.push({
+        key: await deviceKey(token),
+        token,
+        state: "pending",
+        attempts: 0,
+      });
+    }
+
+    const at = now();
+    const jobId = `report_comment_${reportId}_${commentId}`;
+    const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
+
+    // Supporter fan-out for this comment, fixed per comment id.
+    let ownerHistoryWrite = null;
+    if (ownerUid) {
+      ownerHistoryWrite = historyWriteFor(ctx, ownerUid, jobId, {
+        copy: notificationCopy({
+          type: "report_comment",
+          trackingCode,
+          excerpt,
+        }),
+        data: {
+          type: "report_comment",
+          reportId,
+          trackingCode,
+          commentId,
+        },
+        at,
+      });
+    }
+    let fanoutJob = null;
+    let fanoutWrite = null;
+    let snapshotWrites = [];
+    if (supporters.length > 0) {
+      const fanoutId = `${jobId}_fanout`;
+      const fanoutName = documentName(
+        ctx.project,
+        `${OUTBOX_COLLECTION}/${fanoutId}`,
+      );
+      snapshotWrites = snapshotWritesFor(ctx, jobId, supporters, at);
+      const fanoutData = fanoutJobData({
+        eventType: "report_comment_supporter",
+        reportId,
+        commentId,
+        trackingCode,
+        excerpt,
+        ownerUid,
+        totalSupporters: supporters.length,
+        snapshotChunks: snapshotWrites.length,
+        createdAt: at,
+      });
+      fanoutWrite = {
+        update: { name: fanoutName, fields: fanoutJobFields(fanoutData) },
+        currentDocument: { exists: false },
+      };
+      fanoutJob = { name: fanoutName, data: fanoutData };
+    }
+
+    const writes = [
+      {
+        update: {
+          name: documentName(ctx.project, commentPath),
+          fields: {
+            reportId: stringValue(reportId),
+            authorUid: stringValue(caller.uid),
+            authorName: stringValue(authorName || "Ward Officer"),
+            text: stringValue(text),
+            createdAt: timeValue(at),
+          },
+        },
+        // A second writer with the same commentId cannot overwrite the first.
+        currentDocument: { exists: false },
+      },
+    ];
+
+    const pendingJob = devices.length > 0;
+    const jobFields = {
+      type: stringValue("report_comment"),
+      reportId: stringValue(reportId),
+      commentId: stringValue(commentId),
+      trackingCode: stringValue(trackingCode),
+      excerpt: stringValue(excerpt),
+      ownerUid: stringValue(ownerUid),
+      state: stringValue(pendingJob ? "pending" : "done"),
+      attempts: intValue(0),
+      createdAt: timeValue(at),
+      devices: devicesMapValue(devices),
+    };
+    if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
+
+    writes.push({
+      update: { name: jobName, fields: jobFields },
+      currentDocument: { exists: false },
+    });
+    if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
+    writes.push(...snapshotWrites);
+    if (fanoutWrite) writes.push(fanoutWrite);
+
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return json(
+          { error: "This comment changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      logger.error?.("Official comment commit failed", { reportId });
+      return json({ error: "Could not save the comment. Try again." }, 502);
+    }
+
+    const jobWriteIndex = writes.findIndex(
+      (write) => write.update?.name === jobName,
+    );
+    const jobUpdateTime =
+      committed.results?.[jobWriteIndex]?.updateTime || committed.commitTime;
+
+    let notification = { state: "done", notified: 0, failed: 0 };
+    if (devices.length > 0) {
+      const job = {
+        name: jobName,
+        updateTime: jobUpdateTime,
+        data: {
+          type: "report_comment",
+          reportId,
+          commentId,
+          trackingCode,
+          excerpt,
+          ownerUid,
+          state: "pending",
+          attempts: 0,
+          createdAt: at,
+          devices: Object.fromEntries(
+            devices.map((entry) => [
+              entry.key,
+              { token: entry.token, state: "pending", attempts: 0 },
+            ]),
+          ),
+        },
+      };
+      const sent = await deliverJob(env, ctx, job).catch((error) => {
+        logger.error?.("Immediate comment push failed", {
+          code: String(error?.message || error),
+        });
+        return { skipped: true };
+      });
+      notification = sent.skipped
+        ? { state: "pending", notified: 0, failed: 0 }
+        : {
+            state: sent.failed > 0 ? "pending" : "done",
+            notified: sent.notified || 0,
+            failed: sent.failed || 0,
+          };
+    }
+
+    if (fanoutJob) {
+      const fanoutIndex = writes.findIndex(
+        (write) => write.update?.name === fanoutJob.name,
+      );
+      const fanoutUpdateTime =
+        committed.results?.[fanoutIndex]?.updateTime || committed.commitTime;
+      await processFanoutJob(env, ctx, {
+        ...fanoutJob,
+        updateTime: fanoutUpdateTime,
+      }).catch((error) => {
+        logger.error?.("Supporter fan-out start failed", {
+          code: String(error?.message || error),
+        });
+      });
+    }
+
+    return json({
+      comment: { id: commentId, reportId, createdAt: new Date(at).toISOString() },
+      notification,
+    });
+  }
+
+  /// Cron sweep: resume jobs the immediate send could not finish.
+  ///
+  /// Two single-field queries keep this free of a composite index. A job whose
+  /// lease expired is picked up again, which covers a run that died midway.
+  async function retryPending(env) {
+    const ctx = await contextFor(env);
+    if (!ctx) return;
+
+    const at = now();
+    const [pendingDue, sendingDue] = await Promise.all([
+      queryDueJobs(ctx, "nextAttemptAt", at, MAX_JOBS_PER_SWEEP),
+      queryDueJobs(ctx, "leaseUntil", at, MAX_JOBS_PER_SWEEP),
+    ]);
+
+    const due = [];
+    const seen = new Set();
+    for (const job of [...pendingDue, ...sendingDue]) {
+      if (seen.has(job.name)) continue;
+      const state = String(job.data.state || "");
+      // A job whose own timestamp is missing is not due. Guessing "now" would
+      // send a job that was never scheduled or never leased.
+      let isDue = false;
+      if (state === "sending") {
+        const lease = timestampMillis(job.data.leaseUntil);
+        isDue = lease !== null && lease <= at;
+      } else if (state === "pending") {
+        const next = timestampMillis(job.data.nextAttemptAt);
+        isDue = next !== null && next <= at;
+      }
+      if (!isDue) continue;
+      seen.add(job.name);
+      due.push(job);
+    }
+
+    // Fair sweep: one supporter fan-out batch plus up to two delivery jobs. A
+    // long fan-out therefore cannot starve the pushes its earlier batches
+    // created, and the subrequest budget stays bounded.
+    const fanouts = due.filter((job) => job.data?.type === FANOUT_TYPE);
+    const deliveries = due.filter((job) => job.data?.type !== FANOUT_TYPE);
+    const chosen = [];
+    if (fanouts.length > 0) chosen.push(fanouts[0]);
+    for (const job of deliveries) {
+      if (chosen.length >= MAX_JOBS_PER_SWEEP) break;
+      chosen.push(job);
+    }
+
+    for (const job of chosen) {
+      try {
+        if (job.data?.type === FANOUT_TYPE) {
+          await processFanoutJob(env, ctx, job);
+        } else {
+          await deliverJob(env, ctx, job);
+        }
+      } catch (error) {
+        logger.error?.("Push job retry failed", {
+          code: String(error?.message || error),
+        });
+      }
+    }
+  }
+
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeUpdateStatus(request, env) {
+    try {
+      return await updateStatus(request, env);
+    } catch (error) {
+      logger.error?.("Report status request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeAddComment(request, env) {
+    try {
+      return await addComment(request, env);
+    } catch (error) {
+      logger.error?.("Official comment request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
+  async function safeRetryPending(env) {
+    try {
+      await retryPending(env);
+    } catch (error) {
+      logger.error?.("Push retry sweep failed", {
+        code: String(error?.message || error),
+      });
+    }
+  }
+
+  return {
+    updateStatus: safeUpdateStatus,
+    addComment: safeAddComment,
+    retryPending: safeRetryPending,
+    trackingCodeFor,
+    STATUS_PHASE,
+  };
+}

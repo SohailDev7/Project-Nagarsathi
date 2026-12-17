@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,9 +13,12 @@ import 'view/login_screen.dart';
 import 'view/staff_home_screen.dart';
 import 'view/superadmin_home_screen.dart';
 import 'view/ward_officer_management_screen.dart';
+import 'repo/account_switcher_service.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
+import 'repo/push_token_service.dart';
+import 'repo/report_notification_service.dart';
 import 'repo/session_service.dart';
 import 'repo/staff_auth_service.dart';
 import 'constants/app_theme.dart';
@@ -137,6 +142,15 @@ Future<_Startup> _resolveStartup() async {
     }
   }
 
+  // US-27: a signed-in citizen keeps this Android device registered for push.
+  // A denial or a missing token only logs a reason; start-up still continues.
+  // A staff session stores no citizen token.
+  if (startSignedIn && staffSession == null) {
+    unawaited(
+      PushTokenService.instance.startForSignedInUser(isStaff: false),
+    );
+  }
+
   return _Startup(
     startSignedIn: startSignedIn,
     staffSession: staffSession,
@@ -235,6 +249,13 @@ class NagarSathiApp extends StatefulWidget {
 
 class _NagarSathiAppState extends State<NagarSathiApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    // US-27: report notification taps open the public timeline on this navigator.
+    ReportNotificationCoordinator.instance.attach(_navigatorKey);
+  }
 
   /// Built once: the start screen depends only on the arguments this widget was
   /// created with. Recomputing it on every theme or language rebuild made the
@@ -340,6 +361,7 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
   }
 
   void _returnToSignIn() {
+    AccountSwitcherService.instance.clearAll();
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => LoginScreen(

@@ -125,25 +125,20 @@ class _OtpDigitBox extends StatelessWidget {
     final borderColor = hasError
         ? tokens.errorBorder
         : focused
-        ? primary
-        : filled
-        ? tokens.primaryStrong.withValues(alpha: 0.7)
+        ? tokens.accentText
         : tokens.inputBorder;
-
-    final fillColor = focused
-        ? tokens.mint.withValues(alpha: 0.45)
-        : filled
-        ? tokens.surfaceSoft
-        : tokens.surface;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       curve: Curves.easeOut,
       height: 54,
       decoration: BoxDecoration(
-        color: fillColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor, width: focused ? 2.4 : 1.8),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: borderColor,
+          width: focused || hasError ? 1.6 : 1,
+        ),
       ),
       child: Center(
         child: TextField(
@@ -159,7 +154,7 @@ class _OtpDigitBox extends StatelessWidget {
           style: TextStyle(
             fontSize: 22,
             height: 1.1,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w600,
             color: tokens.heading,
           ),
           cursorColor: tokens.accentText,

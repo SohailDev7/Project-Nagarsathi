@@ -7,6 +7,7 @@ import '../viewmodel/ward_triage_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
+import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../repo/ward_triage_service.dart';
 import '../model/ward_triage_decision.dart';
@@ -59,12 +60,56 @@ class WardCaseDetailScreen extends StatefulWidget {
 class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
   List<String> _landmarks = const [];
   WardZone? _zone;
+  final TextEditingController _commentController = TextEditingController();
+  List<OfficialComment> _comments = const [];
 
   @override
   void initState() {
     super.initState();
     _loadLandmarks();
     _loadWardZone();
+    _loadComments();
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadComments() async {
+    final comments = await widget.viewModel.loadOfficialComments(
+      widget.report.id,
+    );
+    if (!mounted) return;
+    setState(() => _comments = comments);
+  }
+
+  /// Posts the typed official comment through the worker, then clears the box
+  /// and refreshes the list. The status action stays separate.
+  Future<void> _sendComment(SubmittedReport report) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await widget.viewModel.addOfficialComment(
+      report.id,
+      _commentController.text,
+    );
+    if (!mounted) return;
+    messenger.clearSnackBars();
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.viewModel.commentError ?? 'Could not add the comment.',
+          ),
+        ),
+      );
+      return;
+    }
+    _commentController.clear();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Official comment added.')),
+    );
+    await _loadComments();
   }
 
   Future<void> _loadLandmarks() async {
@@ -163,15 +208,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
                       decoration: BoxDecoration(
                         color: tokens.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: tokens.border, width: 1.4),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.shadow.withValues(alpha: 0.7),
-                            offset: const Offset(0, 3),
-                            blurRadius: 14,
-                          ),
-                        ],
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: tokens.hairline, width: 1),
                       ),
                       child: Row(
                         children: [
@@ -189,7 +227,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                   style: TextStyle(
                                     fontSize: 18,
                                     height: 1.15,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                     letterSpacing: -0.4,
                                     color: tokens.heading,
                                   ),
@@ -235,6 +273,17 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 key: const Key('case-status-timeline'),
                                 status: report.status,
                               ),
+                              const SizedBox(height: 20),
+                              _SectionTitle(
+                                label: 'Official comments',
+                                icon: Icons.forum_rounded,
+                                count: _comments.isEmpty
+                                    ? null
+                                    : '${_comments.length} '
+                                          '${_comments.length == 1 ? 'comment' : 'comments'}',
+                              ),
+                              const SizedBox(height: 10),
+                              _buildOfficialComments(report),
                               const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Evidence',
@@ -334,15 +383,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       decoration: BoxDecoration(
                         color: tokens.surface,
                         border: Border(
-                          top: BorderSide(color: tokens.border, width: 1.2),
+                          top: BorderSide(color: tokens.hairline, width: 1),
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.shadow.withValues(alpha: 0.6),
-                            offset: const Offset(0, -6),
-                            blurRadius: 18,
-                          ),
-                        ],
                       ),
                       child: SafeArea(
                         top: false,
@@ -626,6 +668,162 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     }
   }
 
+  /// Official comment list and composer. Staff comments go through the worker,
+  /// so a status update and a comment stay separate paths.
+  Widget _buildOfficialComments(SubmittedReport report) {
+    final tokens = NsColors.of(context);
+    final commenting = widget.viewModel.isCommenting(report.id);
+    final error = widget.viewModel.commentError;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_comments.isEmpty)
+          NsCard(
+            key: const Key('case-comments-empty'),
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              'No official comments yet. Comments you add here are saved on '
+              'the report and the citizen is notified.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+          )
+        else
+          for (final comment in _comments) ...[
+            NsCard(
+              key: Key('case-comment-${comment.id}'),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_rounded,
+                        size: 14,
+                        color: tokens.accentText,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          comment.authorName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.heading,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        _commentTime(comment.createdAt),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    comment.text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        NsCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('case-comment-field'),
+                controller: _commentController,
+                enabled: !commenting,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  hintText: 'Write an official comment for this report…',
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (error != null) ...[
+                Text(
+                  error,
+                  key: const Key('case-comment-error'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton.icon(
+                key: const Key('case-comment-send'),
+                onPressed: commenting ? null : () => _sendComment(report),
+                icon: commenting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded, size: 18),
+                label: const Text('Add official comment'),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The citizen gets a notification with this excerpt.',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _commentTime(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.day}/${local.month}/${local.year} $hour:$minute';
+  }
+
   Future<void> _advance(
     SubmittedReport report,
     ({
@@ -730,7 +928,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           backgroundColor: NsColors.of(context).surface,
           showDragHandle: true,
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
           ),
           builder: (_) => _RejectReportSheet(ward: report.ward),
         );
@@ -761,7 +959,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _ReassignWardSheet(
         fromWard: fromWard,
@@ -1175,7 +1373,6 @@ class _CaseHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       key: const Key('case-hero'),
@@ -1184,20 +1381,7 @@ class _CaseHero extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(NsTokens.cardRadius),
         border: Border.all(color: tokens.border, width: NsTokens.borderWidth),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(tokens.mint, tokens.surface, isDark ? 0.35 : 0.1)!,
-            tokens.surface,
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow,
-            offset: const Offset(0, NsTokens.cardDepth),
-          ),
-        ],
+        color: tokens.surface,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1232,7 +1416,7 @@ class _CaseHero extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10,
                         letterSpacing: 0.8,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.muted,
                       ),
                     ),
@@ -1243,7 +1427,7 @@ class _CaseHero extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 18,
                         height: 1.2,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.35,
                         color: tokens.heading,
                       ),
@@ -1365,7 +1549,7 @@ class _StatTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.1,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),
@@ -1377,7 +1561,7 @@ class _StatTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 8.6,
               letterSpacing: 0.6,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.muted,
             ),
           ),
@@ -1452,7 +1636,7 @@ class _StatusTracker extends StatelessWidget {
                   'Progress',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -1502,7 +1686,7 @@ class _StatusTracker extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11,
                         height: 1.2,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                       ),
                     ),
@@ -1589,15 +1773,7 @@ class _StepNode extends StatelessWidget {
                         : tokens.border,
                     width: active ? 2 : 1.4,
                   ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.45),
-                            blurRadius: 10,
-                            spreadRadius: 1,
-                          ),
-                        ]
-                      : null,
+                  boxShadow: null,
                 ),
                 child: Icon(
                   done ? Icons.check_rounded : step.icon,
@@ -1621,7 +1797,7 @@ class _StepNode extends StatelessWidget {
           style: TextStyle(
             fontSize: 9.5,
             height: 1.1,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: active || done ? tokens.heading : tokens.muted,
           ),
         ),
@@ -1775,17 +1951,8 @@ class _LocationCard extends StatelessWidget {
       children: [
         Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: tokens.border,
-              width: NsTokens.borderWidth,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.shadow,
-                offset: const Offset(0, NsTokens.cardDepth - 2),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline, width: 1),
           ),
           child: NsCaseLocationMap(
             latitude: latitude,
@@ -1933,7 +2100,7 @@ class _CitizenCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                         color: tokens.heading,
                       ),
@@ -2097,7 +2264,7 @@ class _SectionTitle extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.2,
               color: tokens.heading,
             ),
@@ -2144,7 +2311,7 @@ class _SectionAction extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: tokens.accentText,
                 ),
               ),
@@ -2192,7 +2359,7 @@ class _TrackingChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10.5,
                     letterSpacing: 0.3,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.muted,
                   ),
                 ),
@@ -2238,7 +2405,7 @@ class _CitizenAvatar extends StatelessWidget {
               initials,
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.accentText,
               ),
             ),
@@ -2295,7 +2462,7 @@ class _ContactAction extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: enabled ? tokens.accentText : tokens.muted,
                   ),
                 ),
@@ -2531,7 +2698,7 @@ class _CasePhotoState extends State<_CasePhoto> {
                       style: const TextStyle(
                         fontSize: 10,
                         height: 1,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
                     ),
@@ -2758,7 +2925,7 @@ class _CaseVideoPlayerState extends State<_CaseVideoPlayer> {
                               _speed == 1.5 ? '1.5x' : '1x',
                               style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: Colors.white,
                               ),
                             ),

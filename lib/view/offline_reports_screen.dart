@@ -120,7 +120,7 @@ class _OfflineReportsView extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 19,
                               height: 1.2,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: -0.4,
                               color: tokens.heading,
                             ),
@@ -230,6 +230,7 @@ class _OfflineReportsView extends StatelessWidget {
     );
   }
 }
+
 class _QueuedReportCard extends StatelessWidget {
   const _QueuedReportCard({required this.item, required this.onRemove});
 
@@ -240,7 +241,6 @@ class _QueuedReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final report = item.report;
     final place = report.locationLabel ?? report.coordinates;
     final created = report.createdAt.toLocal();
@@ -271,15 +271,8 @@ class _QueuedReportCard extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.border, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
-            offset: const Offset(0, 5),
-            blurRadius: 14,
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,7 +295,7 @@ class _QueuedReportCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13.5,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                         ),
                       ),
