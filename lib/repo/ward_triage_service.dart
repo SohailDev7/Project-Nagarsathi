@@ -75,13 +75,19 @@ class WardTriageService {
         });
   }
 
-  /// Advances a citizen report's triage status in Firestore (US-21).
+  /// Advances a citizen report's triage status through the OTP worker (US-27).
+  ///
+  /// The worker re-checks the officer's ward and the report's current status,
+  /// writes the timeline and the notification outbox, and notifies the citizen
+  /// and supporters. There is no direct-write fallback, because a direct write
+  /// sends no notification.
   Future<void> updateReportStatus({
     required String reportId,
     required String status,
   }) async {
-    if (!FirebaseBootstrap.isReady) {
-      throw StateError('Firebase is not initialized.');
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
     }
     const allowed = <String>{
       SubmittedReport.statusUnderReview,
@@ -92,10 +98,17 @@ class WardTriageService {
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update(
-      {'status': status, 'updatedAt': FieldValue.serverTimestamp()},
+
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': status},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
     );
-    unawaited(_notifyCitizen(reportId, status: status));
   }
 
   /// The ward takes the report in.
