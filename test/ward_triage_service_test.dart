@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/report_progress.dart';
+import 'package:projectnagarsathi/model/ward_triage_decision.dart';
 import 'package:projectnagarsathi/repo/ward_triage_service.dart';
 
 WardTriageService _service(
@@ -195,6 +198,202 @@ void main() {
 
       await expectLater(
         service.addOfficialComment(reportId: 'rep_1', text: 'Update'),
+        throwsA(isA<WardTriageException>()),
+      );
+      expect(calls, 0);
+    });
+  });
+
+  group('US-27 report status transitions use the worker', () {
+    test('updateReportStatus posts the status to /reports/status', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'assigned'}}, 200);
+      });
+
+      await service.updateReportStatus(reportId: 'rep_1', status: SubmittedReport.statusAssigned);
+
+      expect(captured.method, 'POST');
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(captured.headers['Authorization'], 'Bearer id-token');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+    });
+
+    test('updateReportStatus allows reported to under_review through the worker',
+        () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'under_review'}}, 200);
+      });
+
+      await service.updateReportStatus(
+        reportId: 'rep_1',
+        status: SubmittedReport.statusUnderReview,
+      );
+
+      expect(captured.method, 'POST');
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(captured.headers['Authorization'], 'Bearer id-token');
+      expect(
+        jsonDecode(captured.body),
+        {'reportId': 'rep_1', 'status': SubmittedReport.statusUnderReview},
+      );
+    });
+
+    test('assignToField posts an assigned status change', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'assigned'}}, 200);
+      });
+
+      await service.assignToField(
+        reportId: 'rep_1',
+        team: MaintenanceTeam.roads,
+        staffName: 'Ram Bahadur',
+        note: 'Roads crew starts tomorrow.',
+      );
+
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+    });
+
+    test('startWork posts an in progress status change', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'in_progress'}}, 200);
+      });
+
+      await service.startWork(reportId: 'rep_1', note: 'Crew reached the site.');
+
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusInProgress});
+    });
+
+    test('unsupported status is rejected before any request', () async {
+      var calls = 0;
+      final service = _service((request) async {
+        calls++;
+        return _json({}, 200);
+      });
+
+      await expectLater(
+        service.updateReportStatus(reportId: 'rep_1', status: 'nope'),
+        throwsArgumentError,
+      );
+      expect(calls, 0);
+    });
+
+    test('a missing session never calls the worker', () async {
+      var calls = 0;
+      final service = _service((request) async {
+        calls++;
+        return _json({}, 200);
+      }, idToken: () async => null);
+
+      await expectLater(
+        service.updateReportStatus(reportId: 'rep_1', status: SubmittedReport.statusAssigned),
+        throwsA(isA<WardTriageException>()),
+      );
+      expect(calls, 0);
+    });
+  });
+
+  group('US-27 report status transitions use the worker', () {
+    test('updateReportStatus posts the status to /reports/status', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'assigned'}}, 200);
+      });
+
+      await service.updateReportStatus(reportId: 'rep_1', status: SubmittedReport.statusAssigned);
+
+      expect(captured.method, 'POST');
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(captured.headers['Authorization'], 'Bearer id-token');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+    });
+
+    test('updateReportStatus allows reported to under_review through the worker',
+        () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'under_review'}}, 200);
+      });
+
+      await service.updateReportStatus(
+        reportId: 'rep_1',
+        status: SubmittedReport.statusUnderReview,
+      );
+
+      expect(captured.method, 'POST');
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(captured.headers['Authorization'], 'Bearer id-token');
+      expect(
+        jsonDecode(captured.body),
+        {'reportId': 'rep_1', 'status': SubmittedReport.statusUnderReview},
+      );
+    });
+
+    test('assignToField posts an assigned status change', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'assigned'}}, 200);
+      });
+
+      await service.assignToField(
+        reportId: 'rep_1',
+        team: MaintenanceTeam.roads,
+        staffName: 'Ram Bahadur',
+        note: 'Roads crew starts tomorrow.',
+      );
+
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+    });
+
+    test('startWork posts an in progress status change', () async {
+      late http.Request captured;
+      final service = _service((request) async {
+        captured = request;
+        return _json({'report': {'id': 'rep_1', 'status': 'in_progress'}}, 200);
+      });
+
+      await service.startWork(reportId: 'rep_1', note: 'Crew reached the site.');
+
+      expect(captured.url.toString(), 'https://worker.test/reports/status');
+      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusInProgress});
+    });
+
+    test('unsupported status is rejected before any request', () async {
+      var calls = 0;
+      final service = _service((request) async {
+        calls++;
+        return _json({}, 200);
+      });
+
+      await expectLater(
+        service.updateReportStatus(reportId: 'rep_1', status: 'nope'),
+        throwsArgumentError,
+      );
+      expect(calls, 0);
+    });
+
+    test('a missing session never calls the worker', () async {
+      var calls = 0;
+      final service = _service((request) async {
+        calls++;
+        return _json({}, 200);
+      }, idToken: () async => null);
+
+      await expectLater(
+        service.updateReportStatus(reportId: 'rep_1', status: SubmittedReport.statusAssigned),
         throwsA(isA<WardTriageException>()),
       );
       expect(calls, 0);
