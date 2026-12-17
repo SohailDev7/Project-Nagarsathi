@@ -574,87 +574,23 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
 
   Future<void> _openExtendSla(SubmittedReport report) async {
     HapticFeedback.selectionClick();
-    var selectedHours = 24;
-    final reasonController = TextEditingController();
-    String? errorText;
-
-    final confirmed = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<({int hours, String reason})>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final bottom = MediaQuery.of(ctx).viewInsets.bottom;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Issue SLA extension notice',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final hours in const [24, 48, 72])
-                        ChoiceChip(
-                          label: Text('+$hours hours'),
-                          selected: selectedHours == hours,
-                          onSelected: (_) =>
-                              setSheetState(() => selectedHours = hours),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: reasonController,
-                    maxLines: 3,
-                    maxLength: 280,
-                    decoration: InputDecoration(
-                      labelText: 'Formal extension reason',
-                      hintText:
-                          'e.g. Awaiting equipment dispatch from central depot.',
-                      errorText: errorText,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () {
-                      if (reasonController.text.trim().length < 5) {
-                        setSheetState(
-                          () => errorText = 'Enter at least 5 characters.',
-                        );
-                        return;
-                      }
-                      Navigator.of(ctx).pop(true);
-                    },
-                    child: const Text('Confirm SLA Extension'),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => const _ExtendSlaSheet(),
     );
 
-    final reason = reasonController.text.trim();
-    reasonController.dispose();
-    if (confirmed != true || !mounted) return;
+    if (result == null || !mounted) return;
 
     final base = report.createdAt.add(const Duration(hours: 48));
     final extendedUntil = (base.isAfter(DateTime.now()) ? base : DateTime.now())
-        .add(Duration(hours: selectedHours));
+        .add(Duration(hours: result.hours));
 
     try {
       await widget.triageService.extendSla(
         reportId: report.id,
         extendedUntil: extendedUntil,
-        reason: reason,
+        reason: result.reason,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2936,6 +2872,81 @@ class _CaseVideoPlayerState extends State<_CaseVideoPlayer> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+class _ExtendSlaSheet extends StatefulWidget {
+  const _ExtendSlaSheet();
+
+  @override
+  State<_ExtendSlaSheet> createState() => _ExtendSlaSheetState();
+}
+
+class _ExtendSlaSheetState extends State<_ExtendSlaSheet> {
+  int _selectedHours = 24;
+  final _reasonController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _reasonController.text.trim();
+    if (reason.length < 5) {
+      setState(() => _errorText = 'Enter at least 5 characters.');
+      return;
+    }
+    Navigator.of(context).pop((hours: _selectedHours, reason: reason));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Issue SLA extension notice',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final hours in const [24, 48, 72])
+                ChoiceChip(
+                  label: Text('+$hours hours'),
+                  selected: _selectedHours == hours,
+                  onSelected: (_) => setState(() => _selectedHours = hours),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reasonController,
+            maxLines: 3,
+            maxLength: 280,
+            decoration: InputDecoration(
+              labelText: 'Formal extension reason',
+              hintText: 'e.g. Awaiting equipment dispatch from central depot.',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _submit,
+            child: const Text('Confirm SLA Extension'),
+          ),
+        ],
       ),
     );
   }
