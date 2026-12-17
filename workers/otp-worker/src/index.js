@@ -1855,6 +1855,60 @@ async function publicReport(env, rawId) {
 
 // Marks the signed-in citizen's email as verified. The app calls this only
 // after the OTP worker has confirmed a 6-digit code for that address.
+// Exchanges a saved Firebase refresh token for a short-lived custom token, so
+// the app can switch back to a saved account without asking for its password.
+// The refresh token never leaves the device except for this one exchange.
+async function accountSwitchToken(request, env) {
+  const body = await parseJson(request);
+  const refreshToken =
+    typeof body?.refreshToken === "string" ? body.refreshToken.trim() : "";
+  if (!refreshToken) {
+    return json({ error: "Missing saved account session." }, 400);
+  }
+
+  const apiKey =
+    env.FIREBASE_API_KEY || "AIzaSyDOkcMhw7gpQWvHhbecJsOtvp-ToEYXwxU";
+  let response;
+  try {
+    response = await fetch(
+      `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      },
+    );
+  } catch {
+    return json({ error: "Could not reach the account service." }, 503);
+  }
+
+  const payload = await response.json().catch(() => null);
+  const uid = typeof payload?.user_id === "string" ? payload.user_id : "";
+  if (!response.ok || !uid) {
+    return json(
+      { error: "This saved account needs to sign in again." },
+      401,
+    );
+  }
+
+  const customToken = await createFirebaseCustomToken(env, uid);
+  if (!customToken) {
+    return json({ error: "Account switching is not available." }, 503);
+  }
+
+  return json({
+    customToken,
+    uid,
+    refreshToken:
+      typeof payload.refresh_token === "string" && payload.refresh_token
+        ? payload.refresh_token
+        : refreshToken,
+  });
+}
+
 async function markEmailVerified(request, env) {
   const account = readServiceAccount(env);
   if (!account?.project_id) {
@@ -2792,6 +2846,9 @@ export default {
     }
     if (url.pathname === "/mark-email-verified") {
       return markEmailVerified(request, env);
+    }
+    if (url.pathname === "/account-switch-token") {
+      return accountSwitchToken(request, env);
     }
     if (url.pathname === "/reports/delete-media") {
       return deleteReportMedia(request, env);

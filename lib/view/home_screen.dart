@@ -35,7 +35,8 @@ import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../repo/developer_mode_service.dart';
-import '../widgets/ns_dev_switch_sheet.dart';
+import '../widgets/ns_account_switcher_sheet.dart';
+import '../repo/account_switcher_service.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
 import 'feed_screen.dart';
@@ -424,7 +425,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => _AccountSheet(
         name: displayName,
@@ -453,12 +454,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           );
           await _refreshDevMode();
         },
-        onSwitchAccount: _devMode
-            ? () {
-                Navigator.of(sheetContext).pop();
-                showDevSwitchSheet(context);
-              }
-            : null,
+        onSwitchAccount: () {
+          Navigator.of(sheetContext).pop();
+          showAccountSwitcherSheet(context);
+        },
       ),
     );
   }
@@ -471,7 +470,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   }
 
   Future<void> _signOut() async {
-    await context.read<HomeViewModel>().signOut();
+    final vm = context.read<HomeViewModel>();
+    await AccountSwitcherService.instance.clearAll();
+    await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
@@ -1363,7 +1364,7 @@ class _AccountSheet extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                           letterSpacing: -0.4,
                         ),
@@ -1457,7 +1458,7 @@ class _ConfirmWardDialog extends StatelessWidget {
       backgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 24, 22, 14),
         child: Column(
@@ -1500,7 +1501,7 @@ class _ConfirmWardDialog extends StatelessWidget {
               style: TextStyle(
                 fontSize: 24,
                 height: 1.1,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.heading,
                 letterSpacing: -0.7,
               ),

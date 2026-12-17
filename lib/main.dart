@@ -13,6 +13,7 @@ import 'view/login_screen.dart';
 import 'view/staff_home_screen.dart';
 import 'view/superadmin_home_screen.dart';
 import 'view/ward_officer_management_screen.dart';
+import 'repo/account_switcher_service.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
@@ -360,6 +361,7 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
   }
 
   void _returnToSignIn() {
+    AccountSwitcherService.instance.clearAll();
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => LoginScreen(

@@ -651,11 +651,7 @@ class _LocalNotificationTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 19,
-                color: tokens.muted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 19, color: tokens.muted),
             ],
           ),
         ),

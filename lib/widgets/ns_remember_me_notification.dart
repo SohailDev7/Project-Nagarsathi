@@ -86,14 +86,10 @@ Future<bool?> showRememberMeNotification({
             constraints: const BoxConstraints(maxWidth: 300),
             child: NsRememberMeNotification(
               isStaff: isStaff,
-              onDismiss: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(false),
-              onRemember: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(true),
+              onDismiss: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(false),
+              onRemember: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(true),
             ),
           ),
         ),

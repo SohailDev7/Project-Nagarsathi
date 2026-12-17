@@ -166,7 +166,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                             style: TextStyle(
                               fontSize: 16.5,
                               height: 1.05,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                               letterSpacing: -0.5,
                             ),
@@ -181,7 +181,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                       style: TextStyle(
                         fontSize: 25,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                         letterSpacing: -0.8,
                       ),
@@ -313,7 +313,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),
