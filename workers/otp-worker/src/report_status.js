@@ -833,7 +833,9 @@ export function createReportStatusHandlers({
       return json({ error: "Could not load this report. Try again." }, 502);
     }
     const report = loaded.data;
-    const current = String(report.status || "").trim();
+    const current = String(report.status || "reported")
+      .trim()
+      .toLowerCase();
 
     const admin = await isSuperAdmin(ctx, caller.email);
     if (!admin) {
