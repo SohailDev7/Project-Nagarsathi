@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +16,7 @@ import 'view/ward_officer_management_screen.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
+import 'repo/push_token_service.dart';
 import 'repo/session_service.dart';
 import 'repo/staff_auth_service.dart';
 import 'constants/app_theme.dart';
@@ -135,6 +138,15 @@ Future<_Startup> _resolveStartup() async {
         );
       }
     }
+  }
+
+  // US-27: a signed-in citizen keeps this Android device registered for push.
+  // A denial or a missing token only logs a reason; start-up still continues.
+  // A staff session stores no citizen token.
+  if (startSignedIn && staffSession == null) {
+    unawaited(
+      PushTokenService.instance.startForSignedInUser(isStaff: false),
+    );
   }
 
   return _Startup(

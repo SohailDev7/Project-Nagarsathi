@@ -7,6 +7,7 @@ import '../model/municipality.dart';
 import '../constants/validators.dart';
 import 'auth_service.dart';
 import 'firebase_bootstrap.dart';
+import 'push_token_service.dart';
 
 class StaffPhoneChallenge {
   const StaffPhoneChallenge({
@@ -233,6 +234,7 @@ class StaffAuthService {
   }
 
   static Future<void> signOut() async {
+    await PushTokenService.instance.stop();
     if (!isConfigured) return;
     try {
       await FirebaseAuth.instance.signOut();
@@ -265,6 +267,7 @@ class StaffAuthService {
     // Read the admin list before deciding the role, so adding or removing a
     // super admin in Firestore takes effect on the next sign-in.
     await loadSuperAdminEmails();
+    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
     return _loadEmailStaffSession(result.user, normalizedEmail);
   }
 
@@ -368,6 +371,8 @@ class StaffAuthService {
       throw AuthFailure(_friendlyPhoneMessage(error));
     }
 
+    // US-27: staff phone sessions store no citizen push token.
+    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
     return _loadStaffSession(result.user, challenge.phoneNumber);
   }
 
