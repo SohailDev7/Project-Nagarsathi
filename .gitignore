@@ -91,3 +91,5 @@ firebasec.json
 
 # Developer-mode test credentials (fill in locally, never commit)
 dev_credentials.json
+
+.claude/

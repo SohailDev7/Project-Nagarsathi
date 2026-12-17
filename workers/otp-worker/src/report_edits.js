@@ -654,10 +654,9 @@ export function createReportEditHandlers({
     // The document goes first: once it is gone the report is no longer
     // anywhere in the app, so a media failure afterwards only leaves an
     // orphaned asset on the CDN for the cleanup sweep to pick up.
+    // Firestore's `delete` write takes the document name as a plain string.
     const write = {
-      delete: {
-        name: `projects/${caller.projectId}/databases/(default)/documents/reports/${reportId}`,
-      },
+      delete: `projects/${caller.projectId}/databases/(default)/documents/reports/${reportId}`,
     };
     if (loaded.document?.updateTime) {
       write.currentDocument = { updateTime: loaded.document.updateTime };
