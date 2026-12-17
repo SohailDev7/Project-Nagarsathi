@@ -674,6 +674,7 @@ abstract class AppStrings {
 
   // ── Report status timeline ────────────────────────────────────────────────
   String get timelineTitle;
+  String get timelineCommentContext;
   String get timelineUntitled;
   String get timelineWaiting;
   String get phaseSubmitted;
@@ -2123,6 +2124,9 @@ class EnglishStrings extends AppStrings {
   String get phaseResolved => 'Resolved';
   @override
   String get shareTimeline => 'Share timeline';
+  @override
+  String get timelineCommentContext =>
+      'You opened this report from an official comment.';
   @override
   String get shareTimelineUnavailable =>
       'The public timeline link is not available yet.';
@@ -3880,6 +3884,9 @@ class NepaliStrings extends AppStrings {
   String get phaseResolved => 'समाधान भयो';
   @override
   String get shareTimeline => 'समयरेखा साझा गर्नुहोस्';
+  @override
+  String get timelineCommentContext =>
+      'तपाईंले यो रिपोर्ट आधिकारिक टिप्पणीबाट खोल्नुभयो।';
   @override
   String get shareTimelineUnavailable =>
       'सार्वजनिक समयरेखा लिंक अझै उपलब्ध छैन।';
