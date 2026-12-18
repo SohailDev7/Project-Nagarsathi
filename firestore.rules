@@ -131,6 +131,30 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if request.auth != null && request.auth.uid == uid;
       }
+
+      // US-27: Android push tokens for this citizen's devices. The document id
+      // is the FCM token, so a repeat registration overwrites its own row and
+      // a rotated token replaces the old one. Only the owner reads or writes
+      // here; the worker reads the rows with its service account.
+      match /devices/{tokenId} {
+        allow read: if isCurrentCitizen(uid);
+        allow create, update: if isCurrentCitizen(uid)
+          && request.resource.data.uid == uid
+          && request.resource.data.token == tokenId;
+        allow delete: if isCurrentCitizen(uid);
+      }
+
+      // US-27 Phase 5: in-app notification history. The trusted worker writes
+      // each row with the event commit; only the recipient can read their own
+      // rows, and a client may only change `read` from false to true. Nobody
+      // can create, delete or rewrite a notification from the app.
+      match /notifications/{notificationId} {
+        allow read: if isCurrentCitizen(uid);
+        allow update: if isCurrentCitizen(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true;
+        allow create, delete: if false;
+      }
     }
 
     // The feed shows each author's name, handle, photo and avatar colour from
@@ -208,6 +232,20 @@ service cloud.firestore {
           && request.resource.data.body.size() >= 5
           && request.resource.data.body.size() <= 280;
         allow update, delete: if false;
+      }
+
+      // US-27 Phase 3: official staff comments. The trusted worker writes
+      // them and notifies the owner; no client may create, change or delete
+      // one. Active staff and the report owner may read them.
+      match /official_comments/{commentId} {
+        allow read: if request.auth != null && (
+          isActiveStaff() ||
+          isVerifiedSuperAdmin() ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
+        );
+        allow write: if false;
       }
 
       // Status milestones are as public as the report itself: the shared
@@ -331,6 +369,17 @@ service cloud.firestore {
 
     match /notifications/{notificationId} {
       allow read, write: if isActiveStaffManager();
+    }
+
+    // US-27: push jobs and supporter UID snapshot chunks are written and read
+    // by the trusted worker only. They hold FCM device tokens and supporter
+    // UIDs, so no client may see them.
+    match /notification_snapshots/{snapshotId} {
+      allow read, write: if false;
+    }
+
+    match /notification_outbox/{jobId} {
+      allow read, write: if false;
     }
   }
 }

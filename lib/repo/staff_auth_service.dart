@@ -4,9 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../model/municipality.dart';
+import '../model/saved_account.dart';
 import '../constants/validators.dart';
+import 'account_switcher_service.dart';
 import 'auth_service.dart';
 import 'firebase_bootstrap.dart';
+import 'push_token_service.dart';
 
 class StaffPhoneChallenge {
   const StaffPhoneChallenge({
@@ -194,8 +197,8 @@ class StaffAuthService {
         : int.tryParse('${rawWard ?? ''}');
     final rawMunicipality =
         details?['municipality'] ?? details?['municipalityName'];
-    final municipality = rawMunicipality is String &&
-            rawMunicipality.trim().isNotEmpty
+    final municipality =
+        rawMunicipality is String && rawMunicipality.trim().isNotEmpty
         ? rawMunicipality.trim()
         : null;
 
@@ -270,6 +273,7 @@ class StaffAuthService {
   }
 
   static Future<void> signOut() async {
+    await PushTokenService.instance.stop();
     if (!isConfigured) return;
     try {
       await FirebaseAuth.instance.signOut();
@@ -302,7 +306,26 @@ class StaffAuthService {
     // Read the admin list before deciding the role, so adding or removing a
     // super admin in Firestore takes effect on the next sign-in.
     await loadSuperAdminEmails();
-    return _loadEmailStaffSession(result.user, normalizedEmail);
+    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
+    final session = await _loadEmailStaffSession(result.user, normalizedEmail);
+    final service = AccountSwitcherService.instance;
+    final save = await service.capturePasswordAccount(
+      email: normalizedEmail,
+      password: password,
+      role: session.isSuperAdmin ? AccountRole.superAdmin : AccountRole.staff,
+      fallbackName: result.user?.displayName,
+    );
+    if (save.limitReached && service.addingAccount) {
+      await signOut();
+      throw AuthFailure(
+        session.isSuperAdmin
+            ? 'You already have 1 super admin account on this device. '
+                  'Remove it before adding another.'
+            : 'You already have 1 staff account on this device. '
+                  'Remove it before adding another.',
+      );
+    }
+    return session;
   }
 
   Future<StaffPhoneChallenge> sendPhoneCode(
@@ -405,6 +428,8 @@ class StaffAuthService {
       throw AuthFailure(_friendlyPhoneMessage(error));
     }
 
+    // US-27: staff phone sessions store no citizen push token.
+    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
     return _loadStaffSession(result.user, challenge.phoneNumber);
   }
 

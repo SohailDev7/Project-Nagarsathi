@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../view/app_lock_screen.dart';
 import '../repo/biometric_service.dart';
+import '../repo/report_notification_service.dart';
 import '../repo/session_service.dart';
 import '../viewmodel/app_lock_gate_view_model.dart';
 
@@ -52,6 +53,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ReportNotificationCoordinator.instance.setAppLockActive(false);
     super.dispose();
   }
 
@@ -77,25 +79,31 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     if (!mounted || !shouldLock || _showingLock) return;
 
     _showingLock = true;
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 220),
-        pageBuilder: (routeContext, animation, secondaryAnimation) {
-          return AppLockScreen(
-            isStaff: widget.isStaff,
-            resumeMode: true,
-            target: (targetContext) => const SizedBox.shrink(),
-            biometricService: widget.biometricService,
-            sessionService: widget.sessionService,
-          );
-        },
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
-    _showingLock = false;
+    // US-27 review: a notification tap waits while the lock screen is up.
+    ReportNotificationCoordinator.instance.setAppLockActive(true);
+    try {
+      await Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          opaque: true,
+          transitionDuration: const Duration(milliseconds: 220),
+          pageBuilder: (routeContext, animation, secondaryAnimation) {
+            return AppLockScreen(
+              isStaff: widget.isStaff,
+              resumeMode: true,
+              target: (targetContext) => const SizedBox.shrink(),
+              biometricService: widget.biometricService,
+              sessionService: widget.sessionService,
+            );
+          },
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
+        ),
+      );
+    } finally {
+      _showingLock = false;
+      ReportNotificationCoordinator.instance.setAppLockActive(false);
+    }
   }
 
   @override

@@ -48,7 +48,7 @@ class WardTriageDashboard extends StatelessWidget {
                             : 'Ward ${viewModel.wardNumber} queue'),
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                       color: tokens.heading,
                     ),
                   ),
@@ -287,7 +287,7 @@ class _TriageReportCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -322,9 +322,8 @@ class _TriageReportCard extends StatelessWidget {
                             NsChip(
                               label: tag,
                               tone:
-                                  (ReportQuickTag.fromValue(
-                                        tag,
-                                      )?.flagsHighPriority ??
+                                  (ReportQuickTag.fromValue(tag)
+                                          ?.flagsHighPriority ??
                                       false)
                                   ? NsChipTone.sun
                                   : NsChipTone.muted,

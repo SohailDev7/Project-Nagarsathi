@@ -26,6 +26,8 @@ class ReportTimelineScreen extends StatefulWidget {
     this.service = const ReportTimelineService(),
     this.initialTitle,
     this.initialWard,
+    this.initialTrackingCode,
+    this.focusCommentId,
   });
 
   /// Firestore document id of the report.
@@ -39,6 +41,12 @@ class ReportTimelineScreen extends StatefulWidget {
 
   /// Ward already known by the feed, shown before the record loads.
   final String? initialWard;
+
+  /// Tracking code carried by a notification, shown as a chip when known.
+  final String? initialTrackingCode;
+
+  /// Set when the screen was opened from an official-comment notification.
+  final String? focusCommentId;
 
   @override
   State<ReportTimelineScreen> createState() => _ReportTimelineScreenState();
@@ -127,6 +135,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
     final rawTitle = (timeline?.title ?? widget.initialTitle ?? '').trim();
     final title = rawTitle.isEmpty ? strings.timelineUntitled : rawTitle;
     final ward = ((timeline?.ward ?? widget.initialWard) ?? '').trim();
+    final trackingCode = (widget.initialTrackingCode ?? '').trim();
 
     return Scaffold(
       body: NsBackground(
@@ -157,7 +166,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                             style: TextStyle(
                               fontSize: 16.5,
                               height: 1.05,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                               letterSpacing: -0.5,
                             ),
@@ -172,7 +181,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                       style: TextStyle(
                         fontSize: 25,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                         letterSpacing: -0.8,
                       ),
@@ -185,6 +194,46 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                           label: ward,
                           icon: Icons.location_on_rounded,
                           compact: true,
+                        ),
+                      ),
+                    ],
+                    if (trackingCode.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: NsChip(
+                          key: const Key('timeline-tracking-code'),
+                          label: trackingCode,
+                          icon: Icons.confirmation_number_outlined,
+                          compact: true,
+                        ),
+                      ),
+                    ],
+                    if ((widget.focusCommentId ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      NsCard(
+                        key: const Key('timeline-comment-context'),
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.forum_rounded,
+                              size: 18,
+                              color: tokens.accentText,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                strings.timelineCommentContext,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.heading,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -264,7 +313,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),

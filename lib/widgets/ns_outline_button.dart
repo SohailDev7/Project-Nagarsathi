@@ -68,12 +68,9 @@ class _NsOutlineButtonState extends State<NsOutlineButton> {
       height: widget.height,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: enabled ? fill : tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: enabled ? border : tokens.hairline,
-          width: 1.4,
-        ),
+        color: enabled ? tokens.surface : tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: enabled ? border : tokens.hairline, width: 1),
       ),
       child: Center(
         child: Row(
@@ -85,10 +82,10 @@ class _NsOutlineButtonState extends State<NsOutlineButton> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                   color: enabled ? foreground : tokens.muted,
-                  letterSpacing: 0.1,
+                  letterSpacing: -0.2,
                 ),
               ),
             ),

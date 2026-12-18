@@ -29,7 +29,9 @@ class _NsVideoTileState extends State<NsVideoTile> {
 
   Future<void> _load() async {
     try {
-      final controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      final controller = VideoPlayerController.networkUrl(
+        Uri.parse(widget.url),
+      );
       _controller = controller;
       controller.addListener(_onPlayerChanged);
       await controller.initialize();

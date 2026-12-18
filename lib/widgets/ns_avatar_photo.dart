@@ -25,7 +25,7 @@ Future<Uint8List?> pickAvatarPhoto(
     backgroundColor: tokens.surface,
     showDragHandle: true,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (sheetContext) => SafeArea(
       child: Padding(
@@ -38,7 +38,7 @@ Future<Uint8List?> pickAvatarPhoto(
               'Add a profile photo',
               style: TextStyle(
                 fontSize: 19,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.4,
                 color: tokens.heading,
               ),
@@ -244,7 +244,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
                   'Adjust your photo',
                   style: TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
                     color: Colors.white,
                   ),
@@ -496,7 +496,7 @@ class _SaveButton extends StatelessWidget {
                   'Save',
                   style: TextStyle(
                     fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: active
                         ? AppColors.forest
                         : Colors.white.withValues(alpha: 0.34),

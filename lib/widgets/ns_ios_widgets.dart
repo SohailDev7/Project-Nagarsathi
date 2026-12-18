@@ -8,12 +8,7 @@ import '../constants/app_theme.dart';
 
 /// Section heading above a group, like the small gray caption in Settings.
 class NsIosSectionTitle extends StatelessWidget {
-  const NsIosSectionTitle(
-    this.label, {
-    super.key,
-    this.action,
-    this.onAction,
-  });
+  const NsIosSectionTitle(this.label, {super.key, this.action, this.onAction});
 
   final String label;
   final String? action;
@@ -50,7 +45,7 @@ class NsIosSectionTitle extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: tokens.primaryStrong,
+                  color: tokens.accentText,
                 ),
               ),
             ),
@@ -240,8 +235,8 @@ class NsIosRow extends StatelessWidget {
                 child: Icon(
                   icon,
                   size: 17,
-                  color: iconColor ??
-                      (danger ? scheme.error : tokens.accentText),
+                  color:
+                      iconColor ?? (danger ? scheme.error : tokens.accentText),
                 ),
               ),
               const SizedBox(width: 12),
@@ -280,10 +275,7 @@ class NsIosRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailing != null) ...[
-              const SizedBox(width: 10),
-              trailing!,
-            ],
+            if (trailing != null) ...[const SizedBox(width: 10), trailing!],
             if (chevron)
               Icon(
                 Icons.chevron_right_rounded,
@@ -327,8 +319,7 @@ class NsIosStatGroup extends StatelessWidget {
             child: Row(
               children: [
                 for (var i = 0; i < stats.length; i++) ...[
-                  if (i > 0)
-                    Container(width: 0.66, color: tokens.hairline),
+                  if (i > 0) Container(width: 0.66, color: tokens.hairline),
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -406,7 +397,7 @@ class NsIosTintedButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 17, color: tokens.primaryStrong),
+              Icon(icon, size: 17, color: tokens.accentText),
               const SizedBox(width: 7),
             ],
             Flexible(
@@ -418,7 +409,7 @@ class NsIosTintedButton extends StatelessWidget {
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
-                  color: tokens.primaryStrong,
+                  color: tokens.accentText,
                 ),
               ),
             ),
@@ -431,12 +422,7 @@ class NsIosTintedButton extends StatelessWidget {
 
 /// Small neutral pill for labels such as the ward name.
 class NsIosPill extends StatelessWidget {
-  const NsIosPill({
-    super.key,
-    required this.label,
-    this.icon,
-    this.tint,
-  });
+  const NsIosPill({super.key, required this.label, this.icon, this.tint});
 
   final String label;
   final IconData? icon;

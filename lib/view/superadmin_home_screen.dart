@@ -18,7 +18,8 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
-import '../widgets/ns_dev_switch_sheet.dart';
+import '../widgets/ns_account_switcher_sheet.dart';
+import '../repo/account_switcher_service.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
@@ -225,6 +226,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
   }
 
   Future<void> _signOut(SuperAdminHomeViewModel vm) async {
+    await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -246,7 +248,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
       backgroundColor: tokens.surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => SafeArea(
         top: false,
@@ -287,7 +289,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 17,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                             letterSpacing: -0.4,
                           ),
@@ -340,16 +342,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       _openSettings();
                     },
                   ),
-                  if (_devMode)
-                    NsIosRow(
-                      icon: Icons.switch_account_rounded,
-                      title: 'Switch Account',
-                      chevron: true,
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        showDevSwitchSheet(context);
-                      },
-                    ),
+                  NsIosRow(
+                    icon: Icons.switch_account_rounded,
+                    title: 'Switch Account',
+                    chevron: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      showAccountSwitcherSheet(context);
+                    },
+                  ),
                   NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,
@@ -537,7 +538,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
             style: TextStyle(
               fontSize: 16.5,
               height: 1.05,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
               letterSpacing: -0.5,
             ),

@@ -1,20 +1,55 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
+import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
 import 'field_worker_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_sender.dart';
 
+/// A status change or official comment that the trusted backend refused or
+/// could not complete.
+class WardTriageException implements Exception {
+  const WardTriageException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
 /// Reads live report snapshots for a ward and writes the ward office's triage
 /// decisions; presentation state belongs to the staff feature's ViewModel.
 class WardTriageService {
-  const WardTriageService();
+  const WardTriageService({this.client, this.idToken, this.baseUrl});
+
+  /// Injectable for tests; production uses the default client.
+  final http.Client? client;
+
+  /// Injectable for tests; production reads the signed-in staff ID token.
+  final Future<String?> Function()? idToken;
+
+  /// Injectable for tests; production uses [backendUrl].
+  final String? baseUrl;
+
+  /// Trusted backend for official comments.
+  static const backendUrl = String.fromEnvironment(
+    'OTP_WORKER_URL',
+    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+  );
+
+  static const reportsCollection = 'reports';
+  static const officialCommentsCollection = 'official_comments';
+  static const commentMaxLength = 1000;
 
   Stream<List<SubmittedReport>>? watchWardReports(int? wardNumber) {
     if (!FirebaseBootstrap.isReady || wardNumber == null) return null;
@@ -241,6 +276,181 @@ class WardTriageService {
     }
   }
 
+  /// Adds an official ward comment to a report (US-27 Phase 3) through the
+  /// worker, which checks the officer's ward and notifies the report owner.
+  ///
+  /// [commentId] is an idempotency key: the same id twice returns the first
+  /// saved comment and sends no second push. A fresh id is made per call when
+  /// the caller does not pass one.
+  Future<OfficialCommentResult> addOfficialComment({
+    required String reportId,
+    required String text,
+    String? commentId,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final commentText = text.trim();
+    if (commentText.isEmpty) {
+      throw ArgumentError.value(text, 'text', 'Write a comment first.');
+    }
+    if (commentText.length > commentMaxLength) {
+      throw ArgumentError.value(
+        text,
+        'text',
+        'Comments can be up to $commentMaxLength characters.',
+      );
+    }
+
+    final key = (commentId ?? newCommentId()).trim();
+    if (!_commentIdPattern.hasMatch(key)) {
+      throw ArgumentError.value(
+        commentId,
+        'commentId',
+        'A valid comment id is required.',
+      );
+    }
+
+    final payload = await _postJson(
+      path: '/reports/comments',
+      body: {'reportId': id, 'commentId': key, 'text': commentText},
+      signInMessage: 'Sign in again to add an official comment.',
+      timeoutMessage:
+          'The comment timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not add the comment.',
+    );
+
+    final comment = payload['comment'];
+    final notification = payload['notification'];
+    return OfficialCommentResult(
+      id: comment is Map ? (comment['id']?.toString() ?? key) : key,
+      reportId: id,
+      notificationState: notification is Map
+          ? (notification['state']?.toString() ?? '')
+          : '',
+    );
+  }
+
+  /// Loads the stored official comments of one report, oldest first.
+  Future<List<OfficialComment>> loadOfficialComments(String reportId) async {
+    final id = reportId.trim();
+    if (id.isEmpty || !FirebaseBootstrap.isReady) return const [];
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(reportsCollection)
+          .doc(id)
+          .collection(officialCommentsCollection)
+          .orderBy('createdAt')
+          .get();
+      final comments = <OfficialComment>[];
+      for (final doc in snapshot.docs) {
+        final comment = OfficialComment.tryFromMap(doc.id, doc.data());
+        if (comment != null) comments.add(comment);
+      }
+      return comments;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static final RegExp _commentIdPattern = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
+  static final Random _random = Random.secure();
+
+  /// A random, URL-safe id for one comment request, at least 24 characters.
+  static String newCommentId() {
+    final buffer = StringBuffer('c');
+    for (var index = 0; index < 12; index++) {
+      buffer.write(_random.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buffer.toString();
+  }
+
+  /// Posts a JSON body to the worker with the staff bearer token, and returns
+  /// the decoded 200 payload or throws a [WardTriageException].
+  Future<Map<String, dynamic>> _postJson({
+    required String path,
+    required Map<String, Object?> body,
+    required String signInMessage,
+    required String timeoutMessage,
+    required String networkMessage,
+    required String defaultFailure,
+  }) async {
+    final injected = client;
+    if (injected == null && !FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+
+    String? token;
+    try {
+      token = idToken != null
+          ? await idToken!()
+          : await fb.FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.trim().isEmpty) {
+      throw WardTriageException(signInMessage);
+    }
+
+    final uri = Uri.parse('${baseUrl ?? backendUrl}$path');
+    final httpClient = injected ?? http.Client();
+    final http.Response response;
+    try {
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Authorization'] = 'Bearer $token'
+        ..body = jsonEncode(body);
+      final streamed = await httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw WardTriageException(timeoutMessage);
+    } catch (_) {
+      throw WardTriageException(networkMessage);
+    } finally {
+      if (injected == null) httpClient.close();
+    }
+
+    var payload = const <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // The status code still tells us what happened.
+      }
+    }
+
+    if (response.statusCode == 200) return payload;
+
+    final message = payload['error'];
+    final readable = message is String && message.trim().isNotEmpty
+        ? message.trim()
+        : defaultFailure;
+
+    switch (response.statusCode) {
+      case 401:
+        throw WardTriageException(signInMessage);
+      case 403:
+        throw WardTriageException(readable);
+      case 409:
+        throw WardTriageException(
+          readable,
+          code: payload['code'] is String ? payload['code'] as String : null,
+        );
+      default:
+        throw WardTriageException(readable);
+    }
+  }
+
   /// Staff-only notes live beside the report, never on the public document.
   static const internalNotesCollection = 'internal_notes';
 
@@ -420,4 +630,19 @@ class WardTriageService {
       // The status write already succeeded; a missed notice is not fatal.
     }
   }
+}
+
+/// What the worker saved for one official comment request.
+class OfficialCommentResult {
+  const OfficialCommentResult({
+    required this.id,
+    required this.reportId,
+    required this.notificationState,
+  });
+
+  final String id;
+  final String reportId;
+
+  /// `done`, `pending` (the cron will retry), or `unchanged` for a repeat.
+  final String notificationState;
 }

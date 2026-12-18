@@ -674,6 +674,21 @@ abstract class AppStrings {
 
   // ── Report status timeline ────────────────────────────────────────────────
   String get timelineTitle;
+  String get timelineCommentContext;
+
+  // ── Notifications (US-27 Phase 5) ────────────────────────────────────────
+  String get notificationsTitle;
+  String get notificationsMarkAllRead;
+  String get notificationsMarkAllFailed;
+  String get notificationsUpdateFailed;
+  String get notificationsEmptyTitle;
+  String get notificationsEmptyBody;
+  String get notificationsLoadFailed;
+  String get notificationsSignInRequired;
+  String get notificationsMarkRead;
+  String get notificationsUnread;
+  String get notificationsRead;
+  String get notificationsNoReport;
   String get timelineUntitled;
   String get timelineWaiting;
   String get phaseSubmitted;
@@ -2123,6 +2138,38 @@ class EnglishStrings extends AppStrings {
   String get phaseResolved => 'Resolved';
   @override
   String get shareTimeline => 'Share timeline';
+  @override
+  String get timelineCommentContext => 'Official ward comment update';
+  @override
+  String get notificationsTitle => 'Notifications';
+  @override
+  String get notificationsMarkAllRead => 'Mark all as read';
+  @override
+  String get notificationsMarkAllFailed =>
+      'Could not mark notifications as read. Try again.';
+  @override
+  String get notificationsUpdateFailed =>
+      'Could not update the notification. Try again.';
+  @override
+  String get notificationsEmptyTitle => 'No notifications yet';
+  @override
+  String get notificationsEmptyBody =>
+      'Updates about your reports and reports you support will appear here.';
+  @override
+  String get notificationsLoadFailed =>
+      'Could not load notifications. Check your connection and try again.';
+  @override
+  String get notificationsSignInRequired =>
+      'Sign in to see your notifications.';
+  @override
+  String get notificationsMarkRead => 'Mark as read';
+  @override
+  String get notificationsUnread => 'New';
+  @override
+  String get notificationsRead => 'Read';
+  @override
+  String get notificationsNoReport =>
+      'This notification is not linked to a report.';
   @override
   String get shareTimelineUnavailable =>
       'The public timeline link is not available yet.';
@@ -3880,6 +3927,37 @@ class NepaliStrings extends AppStrings {
   String get phaseResolved => 'समाधान भयो';
   @override
   String get shareTimeline => 'समयरेखा साझा गर्नुहोस्';
+  @override
+  String get timelineCommentContext => 'वडा अधिकारीको आधिकारिक टिप्पणी अपडेट';
+  @override
+  String get notificationsTitle => 'सूचनाहरू';
+  @override
+  String get notificationsMarkAllRead => 'सबै पढिएको चिन्ह लगाउनुहोस्';
+  @override
+  String get notificationsMarkAllFailed =>
+      'सूचनाहरू पढिएको चिन्ह लगाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get notificationsUpdateFailed =>
+      'सूचना अपडेट गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get notificationsEmptyTitle => 'अहिलेसम्म कुनै सूचना छैन';
+  @override
+  String get notificationsEmptyBody =>
+      'तपाईंको रिपोर्ट र तपाईंले समर्थन गरेका रिपोर्टका अपडेट यहाँ देखिनेछन्।';
+  @override
+  String get notificationsLoadFailed =>
+      'सूचनाहरू लोड गर्न सकिएन। इन्टरनेट जाँच गरेर फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get notificationsSignInRequired => 'सूचना हेर्न साइन इन गर्नुहोस्।';
+  @override
+  String get notificationsMarkRead => 'पढिएको चिन्ह लगाउनुहोस्';
+  @override
+  String get notificationsUnread => 'नयाँ';
+  @override
+  String get notificationsRead => 'पढिएको';
+  @override
+  String get notificationsNoReport =>
+      'यो सूचना कुनै रिपोर्टसँग जोडिएको छैन।';
   @override
   String get shareTimelineUnavailable =>
       'सार्वजनिक समयरेखा लिंक अझै उपलब्ध छैन।';

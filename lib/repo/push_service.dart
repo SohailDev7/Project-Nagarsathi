@@ -13,6 +13,7 @@ import 'auth_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_store.dart';
 import 'profile_service.dart';
+import 'release_notification_service.dart';
 
 /// Storage key for the push channel switch, readable from the background
 /// isolate without a Firestore round trip.
@@ -50,6 +51,11 @@ Future<bool> _pushEnabledInBackground() async {
 }
 
 AppNotification? _notificationFromMessage(RemoteMessage message) {
+  // US-27 report notifications are handled by ReleaseNotificationService and
+  // the report notification coordinator, not by the local bell message parser.
+  if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
+    return null;
+  }
   final data = message.data;
   if (data.isEmpty && message.notification == null) return null;
 
@@ -299,6 +305,9 @@ class PushService {
   }
 
   void _openFromMessage(RemoteMessage message) {
+    if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
+      return;
+    }
     final type = AppNotificationType.fromKey(message.data['type'] as String?);
     if (type == AppNotificationType.update) {
       _onOpenUpdate?.call();
@@ -310,6 +319,7 @@ class PushService {
   void _handleTap(NotificationResponse response) {
     final payload = response.payload?.trim() ?? '';
     if (payload.isEmpty) return;
+    if (ReportNotificationPayload.tryParseLocalPayload(payload) != null) return;
     if (RegExp(r'^\d+\.\d+').hasMatch(payload)) {
       _onOpenUpdate?.call();
     } else {

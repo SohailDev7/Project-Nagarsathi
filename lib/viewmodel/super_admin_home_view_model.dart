@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../model/ward_officer.dart';
+import '../repo/account_switcher_service.dart';
 import '../repo/admin_officer_service.dart';
 import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
@@ -55,6 +56,7 @@ class SuperAdminHomeViewModel extends ChangeNotifier {
       _service.deleteCitizenAccount(uid: uid, email: email);
 
   Future<void> signOut() async {
+    await AccountSwitcherService.instance.clearAll();
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();
     await const SessionService().saveRememberMe(false);

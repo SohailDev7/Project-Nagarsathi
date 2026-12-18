@@ -121,7 +121,7 @@ class _DeleteProfileViewState extends State<_DeleteProfileView> {
             'Delete your profile?',
             style: TextStyle(
               fontSize: 27,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),
@@ -238,9 +238,7 @@ class _DeleteProfileViewState extends State<_DeleteProfileView> {
           const SizedBox(height: 14),
           NsOutlineButton(
             label: 'Keep my profile',
-            onPressed: vm.isLoading
-                ? null
-                : () => Navigator.of(context).pop(),
+            onPressed: vm.isLoading ? null : () => Navigator.of(context).pop(),
           ),
         ],
       ),
@@ -269,7 +267,7 @@ class _DeleteProfileViewState extends State<_DeleteProfileView> {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 27,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: tokens.heading,
           ),
         ),

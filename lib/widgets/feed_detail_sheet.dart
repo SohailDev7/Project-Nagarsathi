@@ -360,7 +360,7 @@ class FeedMessageCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairline, width: 1),
       ),
       child: Column(

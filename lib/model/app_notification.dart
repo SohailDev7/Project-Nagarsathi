@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// The kind of event behind one in-app notification.
 enum AppNotificationType {
   submitted('report_submitted'),
@@ -126,5 +130,210 @@ class AppNotification {
           ? (data['version'] as String).trim()
           : null,
     );
+  }
+}
+
+/// Notification type keys shared with the Worker FCM payloads (US-27).
+const String reportStatusNotificationType = 'report_status';
+const String reportCommentNotificationType = 'report_comment';
+const String reportStatusSupporterNotificationType = 'report_status_supporter';
+const String reportCommentSupporterNotificationType =
+    'report_comment_supporter';
+
+const Set<String> _reportNotificationTypes = {
+  reportStatusNotificationType,
+  reportCommentNotificationType,
+  reportStatusSupporterNotificationType,
+  reportCommentSupporterNotificationType,
+};
+
+/// Same shape the Worker enforces for a report id.
+final RegExp _reportIdPattern = RegExp(r'^[A-Za-z0-9_-]{3,128}$');
+
+bool isReportNotificationType(Object? value) {
+  final type = (value ?? '').toString().trim().toLowerCase();
+  return _reportNotificationTypes.contains(type);
+}
+
+bool _isValidReportId(String value) => _reportIdPattern.hasMatch(value);
+
+String? _clean(Object? value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  return text.isEmpty ? null : text;
+}
+
+/// A report notification taken from an FCM message or a stored history row.
+///
+/// Only the routing keys are kept. The build refuses a payload whose type is
+/// unknown or whose report id is missing or malformed, so a bad push can never
+/// open an arbitrary screen.
+class ReportNotificationPayload {
+  const ReportNotificationPayload({
+    required this.type,
+    required this.reportId,
+    this.trackingCode,
+    this.commentId,
+    this.title,
+    this.body,
+  });
+
+  final String type;
+  final String reportId;
+  final String? trackingCode;
+  final String? commentId;
+  final String? title;
+  final String? body;
+
+  bool get isComment =>
+      type == reportCommentNotificationType ||
+      type == reportCommentSupporterNotificationType;
+
+  bool get isSupporter =>
+      type == reportStatusSupporterNotificationType ||
+      type == reportCommentSupporterNotificationType;
+
+  static ReportNotificationPayload? tryParseData(
+    Map<String, dynamic> data, {
+    String? title,
+    String? body,
+  }) {
+    final rawType = _clean(data['type']);
+    if (rawType == null) return null;
+    final type = rawType.toLowerCase();
+    if (!_reportNotificationTypes.contains(type)) return null;
+
+    final reportId = _clean(data['reportId']) ?? '';
+    if (!_isValidReportId(reportId)) return null;
+
+    return ReportNotificationPayload(
+      type: type,
+      reportId: reportId,
+      trackingCode: _clean(data['trackingCode']),
+      commentId: _clean(data['commentId']),
+      title: _clean(title),
+      body: _clean(body),
+    );
+  }
+
+  /// Prefix used by the local foreground notification payload.
+  static const String localPrefix = 'report_update:';
+
+  String toLocalPayload() =>
+      '$localPrefix${jsonEncode({
+        'type': type,
+        'reportId': reportId,
+        if (trackingCode != null) 'trackingCode': trackingCode,
+        if (commentId != null) 'commentId': commentId,
+        if (title != null) 'title': title,
+        if (body != null) 'body': body,
+      })}';
+
+  static ReportNotificationPayload? tryParseLocalPayload(String? payload) {
+    final text = payload?.trim() ?? '';
+    if (!text.startsWith(localPrefix)) return null;
+    try {
+      final decoded = jsonDecode(text.substring(localPrefix.length));
+      if (decoded is! Map) return null;
+      return tryParseData(
+        Map<String, dynamic>.from(decoded),
+        title: _clean(decoded['title']),
+        body: _clean(decoded['body']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// One row in `users/{uid}/notifications` (US-27 server history).
+///
+/// Kept separate from the local bell [AppNotification] model so teammate code
+/// and existing local notifications stay unchanged.
+class ReportNotification {
+  const ReportNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.type,
+    required this.reportId,
+    required this.trackingCode,
+    required this.read,
+    required this.createdAt,
+    this.commentId,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String type;
+  final String reportId;
+  final String trackingCode;
+  final bool read;
+  final DateTime? createdAt;
+  final String? commentId;
+
+  bool get isUnread => !read;
+
+  /// True when this notification can open a report timeline.
+  bool get hasReport =>
+      isReportNotificationType(type) &&
+      reportId.isNotEmpty &&
+      _isValidReportId(reportId);
+
+  /// The routing payload for a tap, or null when the row has no valid report.
+  ReportNotificationPayload? toPayload() {
+    if (!hasReport) return null;
+    return ReportNotificationPayload(
+      type: type,
+      reportId: reportId,
+      trackingCode: trackingCode.isEmpty ? null : trackingCode,
+      commentId: commentId,
+      title: title.isEmpty ? null : title,
+      body: body.isEmpty ? null : body,
+    );
+  }
+
+  ReportNotification copyWith({bool? read}) => ReportNotification(
+    id: id,
+    title: title,
+    body: body,
+    type: type,
+    reportId: reportId,
+    trackingCode: trackingCode,
+    read: read ?? this.read,
+    createdAt: createdAt,
+    commentId: commentId,
+  );
+
+  /// Reads a stored history row. Rows with no title and no body are dropped.
+  static ReportNotification? tryFromMap(String id, Map<String, dynamic> data) {
+    if (id.trim().isEmpty) return null;
+    final title = _clean(data['title']) ?? '';
+    final body = _clean(data['body']) ?? '';
+    if (title.isEmpty && body.isEmpty) return null;
+
+    final rawReportId = _clean(data['reportId']) ?? '';
+    final rawType = (_clean(data['type']) ?? '').toLowerCase();
+    final createdAt = _dateTime(data['createdAt']);
+
+    return ReportNotification(
+      id: id.trim(),
+      title: title,
+      body: body,
+      type: rawType,
+      reportId: _isValidReportId(rawReportId) ? rawReportId : '',
+      trackingCode: _clean(data['trackingCode']) ?? '',
+      read: data['read'] == true,
+      createdAt: createdAt,
+      commentId: _clean(data['commentId']),
+    );
+  }
+
+  static DateTime? _dateTime(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value.trim());
+    return null;
   }
 }

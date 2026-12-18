@@ -75,7 +75,7 @@ class NsAuthHeading extends StatelessWidget {
             style: TextStyle(
               fontSize: 27,
               height: 1.06,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
               letterSpacing: -0.9,
             ),
