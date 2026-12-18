@@ -13,6 +13,7 @@ import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_status_timeline.dart';
+import '../widgets/ns_ward_accountability_card.dart';
 
 /// Full-screen status timeline of one citizen report.
 ///
@@ -238,6 +239,10 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
                       ),
                     ],
                     const SizedBox(height: 20),
+                    if (timeline != null) ...[
+                      NsWardAccountabilityCard(timeline: timeline),
+                      const SizedBox(height: 16),
+                    ],
                     NsCard(
                       padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
                       child: _buildBody(context, timeline),

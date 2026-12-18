@@ -372,6 +372,15 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 viewModel: widget.viewModel,
                                 service: widget.triageService,
                               ),
+                              if (canTriage) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  key: const Key('case-extend-sla-btn'),
+                                  onPressed: () => _openExtendSla(report),
+                                  icon: const Icon(Icons.update_rounded, size: 18),
+                                  label: const Text('Issue SLA extension notice'),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -552,6 +561,38 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         );
       },
     );
+  }
+
+  Future<void> _openExtendSla(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result = await showModalBottomSheet<({int hours, String reason})>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _ExtendSlaSheet(),
+    );
+
+    if (result == null || !mounted) return;
+
+    final base = report.createdAt.add(const Duration(hours: 48));
+    final extendedUntil = (base.isAfter(DateTime.now()) ? base : DateTime.now())
+        .add(Duration(hours: result.hours));
+
+    try {
+      await widget.triageService.extendSla(
+        reportId: report.id,
+        extendedUntil: extendedUntil,
+        reason: result.reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SLA extension notice published.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not extend SLA: $error')),
+      );
+    }
   }
 
   /// Official comment list and composer. Staff comments go through the worker,
@@ -2908,6 +2949,81 @@ class _ResolutionProofCard extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ExtendSlaSheet extends StatefulWidget {
+  const _ExtendSlaSheet();
+
+  @override
+  State<_ExtendSlaSheet> createState() => _ExtendSlaSheetState();
+}
+
+class _ExtendSlaSheetState extends State<_ExtendSlaSheet> {
+  int _selectedHours = 24;
+  final _reasonController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _reasonController.text.trim();
+    if (reason.length < 5) {
+      setState(() => _errorText = 'Enter at least 5 characters.');
+      return;
+    }
+    Navigator.of(context).pop((hours: _selectedHours, reason: reason));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Issue SLA extension notice',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final hours in const [24, 48, 72])
+                ChoiceChip(
+                  label: Text('+$hours hours'),
+                  selected: _selectedHours == hours,
+                  onSelected: (_) => setState(() => _selectedHours = hours),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reasonController,
+            maxLines: 3,
+            maxLength: 280,
+            decoration: InputDecoration(
+              labelText: 'Formal extension reason',
+              hintText: 'e.g. Awaiting equipment dispatch from central depot.',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _submit,
+            child: const Text('Confirm SLA Extension'),
+          ),
         ],
       ),
     );

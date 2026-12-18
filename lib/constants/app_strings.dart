@@ -707,6 +707,30 @@ abstract class AppStrings {
   String daysAgo(int days);
   String get yesterdayLabel;
 
+  // ── Ward desk & SLA accountability (US-29) ────────────────────────────────
+  String get wardAccountabilityTitle;
+  String get wardOfficeLabel;
+  String get departmentDeskLabel;
+  String get contactOfficeLabel;
+  String get slaWindowLabel;
+  String slaWithinHours(int hours);
+  String slaTimeRemaining(String span);
+  String slaOverdueBy(String span);
+  String get slaLessThanMinute;
+  String get slaOnTrackBadge;
+  String get slaExtendedBadge;
+  String get slaOverdueBadge;
+  String get slaCompletedBadge;
+  String get slaExtensionNoticeLabel;
+  String get slaNumberCopied;
+  String get deskRoads;
+  String get deskSanitation;
+  String get deskElectricity;
+  String get deskWater;
+  String get deskDrainage;
+  String get deskParks;
+  String get deskGeneral;
+
   // ── Location notices ──────────────────────────────────────────────────────
   String get locationTimeout;
   String get wardNotConfirmed;
@@ -2177,6 +2201,50 @@ class EnglishStrings extends AppStrings {
   String timelineHandledBy(String officer) => 'Handled by $officer';
   @override
   String get viewStatusTimeline => 'View status timeline';
+  @override
+  String get wardAccountabilityTitle => 'Handling ward desk & SLA';
+  @override
+  String get wardOfficeLabel => 'Ward office';
+  @override
+  String get departmentDeskLabel => 'Department desk';
+  @override
+  String get contactOfficeLabel => 'Office contact';
+  @override
+  String get slaWindowLabel => 'Expected response';
+  @override
+  String slaWithinHours(int hours) => 'Within $hours hours';
+  @override
+  String slaTimeRemaining(String span) => '$span remaining';
+  @override
+  String slaOverdueBy(String span) => 'Overdue by $span';
+  @override
+  String get slaLessThanMinute => '< 1m';
+  @override
+  String get slaOnTrackBadge => 'On track';
+  @override
+  String get slaExtendedBadge => 'SLA Extended';
+  @override
+  String get slaOverdueBadge => 'Response overdue';
+  @override
+  String get slaCompletedBadge => 'Responded';
+  @override
+  String get slaExtensionNoticeLabel => 'Extension notice';
+  @override
+  String get slaNumberCopied => 'Office number copied';
+  @override
+  String get deskRoads => 'Roads & Infrastructure Desk';
+  @override
+  String get deskSanitation => 'Sanitation & Waste Desk';
+  @override
+  String get deskElectricity => 'Street Lighting & Electrical Desk';
+  @override
+  String get deskWater => 'Water Supply Desk';
+  @override
+  String get deskDrainage => 'Drainage & Sewerage Desk';
+  @override
+  String get deskParks => 'Parks & Environment Desk';
+  @override
+  String get deskGeneral => 'General Ward Desk';
   @override
   String get timelineEmptyTitle => 'No timeline recorded yet';
   @override
@@ -3965,6 +4033,50 @@ class NepaliStrings extends AppStrings {
   String timelineHandledBy(String officer) => '$officer द्वारा सम्हालिएको';
   @override
   String get viewStatusTimeline => 'स्थिति समयरेखा हेर्नुहोस्';
+  @override
+  String get wardAccountabilityTitle => 'जिम्मेवार वडा डेस्क र SLA';
+  @override
+  String get wardOfficeLabel => 'वडा कार्यालय';
+  @override
+  String get departmentDeskLabel => 'विभाग डेस्क';
+  @override
+  String get contactOfficeLabel => 'कार्यालय सम्पर्क';
+  @override
+  String get slaWindowLabel => 'अपेक्षित प्रतिक्रिया';
+  @override
+  String slaWithinHours(int hours) => '$hours घण्टाभित्र';
+  @override
+  String slaTimeRemaining(String span) => '$span बाँकी';
+  @override
+  String slaOverdueBy(String span) => '$span ढिला';
+  @override
+  String get slaLessThanMinute => '< १ मिनेट';
+  @override
+  String get slaOnTrackBadge => 'समयभित्र';
+  @override
+  String get slaExtendedBadge => 'SLA म्याद थपिएको';
+  @override
+  String get slaOverdueBadge => 'प्रतिक्रिया ढिला';
+  @override
+  String get slaCompletedBadge => 'प्रतिक्रिया सम्पन्न';
+  @override
+  String get slaExtensionNoticeLabel => 'म्याद थप सूचना';
+  @override
+  String get slaNumberCopied => 'कार्यालय नम्बर कपी गरियो';
+  @override
+  String get deskRoads => 'सडक तथा पूर्वाधार डेस्क';
+  @override
+  String get deskSanitation => 'सरसफाइ तथा फोहोर डेस्क';
+  @override
+  String get deskElectricity => 'सडक बत्ती तथा विद्युत डेस्क';
+  @override
+  String get deskWater => 'खानेपानी आपूर्ति डेस्क';
+  @override
+  String get deskDrainage => 'ढल निकास डेस्क';
+  @override
+  String get deskParks => 'पार्क तथा वातावरण डेस्क';
+  @override
+  String get deskGeneral => 'सामान्य वडा डेस्क';
   @override
   String get timelineEmptyTitle => 'अझै समयरेखा अभिलेख गरिएको छैन';
   @override

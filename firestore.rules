@@ -204,7 +204,10 @@ service cloud.firestore {
             'assignedTeam', 'assignedStaff', 'assignedWorkerId',
             'assignedAt', 'inProgressAt', 'progressNotes',
             // The ward officer's approval of the worker's finished work.
-            'resolvedAt'
+            'resolvedAt',
+            // US-29: formal SLA extension notice by ward staff.
+            'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
+            'slaExtendedBy'
           ])
           // The worker starts and finishes the field work. The ward officer
           // may only close a report the worker already marked resolved
