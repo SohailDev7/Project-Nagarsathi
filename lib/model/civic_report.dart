@@ -388,6 +388,10 @@ class SubmittedReport {
     this.assignedStaff,
     this.assignedWorkerId,
     this.assignedAt,
+    this.resolutionPhotos = const [],
+    this.resolutionNote,
+    this.resolvedPendingAt,
+    this.resolvedAt,
     this.progressNotes = const [],
   });
 
@@ -409,7 +413,10 @@ class SubmittedReport {
   /// The field team started the work (US-32).
   static const statusInProgress = 'in_progress';
 
-  /// The ward finished the work.
+  /// The worker finished the work and uploaded proof; the ward must approve.
+  static const statusResolvedPending = 'resolved_pending';
+
+  /// The ward approved the work and closed the report.
   static const statusResolved = 'resolved';
 
   /// The author withdrew the report before a ward accepted it.
@@ -425,6 +432,7 @@ class SubmittedReport {
     statusRejected,
     statusAssigned,
     statusInProgress,
+    statusResolvedPending,
     statusResolved,
     statusCancelled,
   };
@@ -555,6 +563,18 @@ class SubmittedReport {
   /// When the ward handed the report to the field team, when stored.
   final DateTime? assignedAt;
 
+  /// Photo URLs the worker uploaded as proof of the finished work.
+  final List<String> resolutionPhotos;
+
+  /// Optional note the worker wrote when marking the work resolved.
+  final String? resolutionNote;
+
+  /// When the worker marked the work resolved, waiting for ward approval.
+  final DateTime? resolvedPendingAt;
+
+  /// When the ward approved the work and closed the report.
+  final DateTime? resolvedAt;
+
   /// Public progress notes the ward posted, newest first.
   final List<ReportProgressNote> progressNotes;
 
@@ -592,6 +612,15 @@ class SubmittedReport {
 
   /// The field team started the work.
   bool get isInProgress => status == statusInProgress;
+
+  /// The worker marked the work done; the ward must approve it.
+  bool get isResolvedPending => status == statusResolvedPending;
+
+  /// True once the ward approved the work and closed the report.
+  bool get isResolved => status == statusResolved;
+
+  /// True when the worker uploaded at least one photo of the finished work.
+  bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
 
   /// The ward named a maintenance team or a field worker for this report.
   bool get hasFieldAssignment =>
@@ -697,6 +726,10 @@ class SubmittedReport {
     String? assignedStaff,
     String? assignedWorkerId,
     DateTime? assignedAt,
+    List<String>? resolutionPhotos,
+    String? resolutionNote,
+    DateTime? resolvedPendingAt,
+    DateTime? resolvedAt,
     List<ReportProgressNote>? progressNotes,
     bool clearRejection = false,
   }) {
@@ -750,6 +783,10 @@ class SubmittedReport {
       assignedStaff: assignedStaff ?? this.assignedStaff,
       assignedWorkerId: assignedWorkerId ?? this.assignedWorkerId,
       assignedAt: assignedAt ?? this.assignedAt,
+      resolutionPhotos: resolutionPhotos ?? this.resolutionPhotos,
+      resolutionNote: resolutionNote ?? this.resolutionNote,
+      resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
       progressNotes: progressNotes ?? this.progressNotes,
     );
   }
@@ -803,6 +840,11 @@ class SubmittedReport {
     if (assignedStaff != null) 'assignedStaff': assignedStaff,
     if (assignedWorkerId != null) 'assignedWorkerId': assignedWorkerId,
     if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
+    if (resolutionPhotos.isNotEmpty) 'resolutionPhotos': resolutionPhotos,
+    if (resolutionNote != null) 'resolutionNote': resolutionNote,
+    if (resolvedPendingAt != null)
+      'resolvedPendingAt': resolvedPendingAt!.toUtc().toIso8601String(),
+    if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
   };
@@ -945,6 +987,14 @@ class SubmittedReport {
           ? (raw['assignedWorkerId'] as String).trim()
           : null,
       assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
+      resolutionPhotos: _stringList(raw['resolutionPhotos']),
+      resolutionNote:
+          raw['resolutionNote'] is String &&
+              (raw['resolutionNote'] as String).trim().isNotEmpty
+          ? (raw['resolutionNote'] as String).trim()
+          : null,
+      resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
+      resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
     );
   }

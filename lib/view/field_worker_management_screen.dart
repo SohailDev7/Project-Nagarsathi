@@ -401,8 +401,8 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
   String? _phoneError;
   WorkerSmsChallenge? _smsChallenge;
 
-  bool get _canCreate =>
-      !_submitting && _emailVerified && _phoneVerified;
+  // Phone verification is optional for now; email verification is required.
+  bool get _canCreate => !_submitting && _emailVerified;
 
   @override
   void dispose() {
@@ -583,9 +583,9 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (!_emailVerified || !_phoneVerified) {
+    if (!_emailVerified) {
       setState(() {
-        _error = 'Verify the worker email and phone before creating the account.';
+        _error = 'Verify the worker email before creating the account.';
       });
       return;
     }
@@ -722,7 +722,7 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
               child: Text(
                 _phoneCodeSent
                     ? 'Enter the 6-digit SMS code sent to ${_phone.text.trim()}.'
-                    : 'Verify the worker phone with an SMS code.',
+                    : 'Optional: verify the worker phone with an SMS code.',
                 style: TextStyle(fontSize: 12, color: tokens.muted),
               ),
             ),
@@ -849,7 +849,7 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
               const SizedBox(height: 12),
               NsTextField(
                 controller: _phone,
-                label: 'Phone number',
+                label: 'Phone number (optional)',
                 hint: '98XXXXXXXX',
                 icon: Icons.phone_iphone_rounded,
                 keyboardType: TextInputType.phone,
@@ -858,7 +858,9 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
                 ],
                 onChanged: _onPhoneChanged,
-                validator: Validators.nepaliPhone,
+                validator: (value) => (value == null || value.trim().isEmpty)
+                    ? null
+                    : Validators.nepaliPhone(value),
               ),
               const SizedBox(height: 8),
               _buildPhoneVerification(tokens),
@@ -919,10 +921,10 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                   ),
                 ),
               ],
-              if (!_emailVerified || !_phoneVerified) ...[
+              if (!_emailVerified) ...[
                 const SizedBox(height: 10),
                 Text(
-                  'Verify the worker email and phone to enable account creation.',
+                  'Verify the worker email to enable account creation.',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

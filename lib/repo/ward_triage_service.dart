@@ -94,9 +94,12 @@ class WardTriageService {
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update(
-      {'status': status, 'updatedAt': FieldValue.serverTimestamp()},
-    );
+    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
+      'status': status,
+      if (status == SubmittedReport.statusResolved)
+        'resolvedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
     unawaited(_notifyCitizen(reportId, status: status));
   }
 

@@ -256,7 +256,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.byKey(const Key('case-assignment-card')), findsOneWidget);
-      expect(find.byKey(const Key('triage-start-btn')), findsOneWidget);
+      // The ward officer never starts the work or resolves it; the assigned
+      // worker does that from the worker dashboard.
+      expect(find.byKey(const Key('triage-start-btn')), findsNothing);
+      expect(find.byKey(const Key('triage-resolve-btn')), findsNothing);
       expect(find.byKey(const Key('case-updates-card')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('case-note-field')));

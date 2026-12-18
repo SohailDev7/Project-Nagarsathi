@@ -228,16 +228,16 @@ class AdminOfficerService {
     required String workerId,
     required String fullName,
     required String email,
-    required String phoneNumber,
+    String phoneNumber = '',
     required int assignedWard,
     Municipality municipality = Municipality.kmc,
     bool emailVerified = false,
     bool phoneVerified = false,
   }) {
     return _guard('Could not create the field worker.', () async {
-      if (!emailVerified || !phoneVerified) {
+      if (!emailVerified) {
         throw const AdminOfficerException(
-          'Verify the worker email and phone before creating the account.',
+          'Verify the worker email before creating the account.',
         );
       }
       final idError = FieldWorker.idError(workerId);
@@ -260,9 +260,12 @@ class AdminOfficerService {
           'Use the worker\'s own email address.',
         );
       }
-      final phoneDigits = phone.replaceAll(RegExp(r'[^\d]'), '');
-      if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-        throw const AdminOfficerException('Enter a valid phone number.');
+      // Phone is optional for now; validate it only when the admin enters one.
+      if (phone.isNotEmpty) {
+        final phoneDigits = phone.replaceAll(RegExp(r'[^\d]'), '');
+        if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+          throw const AdminOfficerException('Enter a valid phone number.');
+        }
       }
       _validateWard(assignedWard);
       if (!municipality.hasWard(assignedWard)) {
@@ -327,7 +330,7 @@ class AdminOfficerService {
         municipality: municipality.code,
         active: true,
         emailVerified: true,
-        phoneVerified: true,
+        phoneVerified: phone.isNotEmpty && phoneVerified,
         mustChangePassword: true,
         tempPassword: tempPassword,
       );

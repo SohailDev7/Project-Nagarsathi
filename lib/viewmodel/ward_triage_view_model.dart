@@ -241,6 +241,9 @@ class WardTriageViewModel extends ChangeNotifier {
       if (index != -1) {
         _allWardReports[index] = _allWardReports[index].copyWith(
           status: nextStatus,
+          resolvedAt: nextStatus == SubmittedReport.statusResolved
+              ? DateTime.now().toUtc()
+              : null,
           updatedAt: DateTime.now().toUtc(),
         );
       }

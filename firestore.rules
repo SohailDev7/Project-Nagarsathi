@@ -167,6 +167,14 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
+      // The assigned field worker: an active `field_workers` account whose
+      // worker ID matches the report's `assignedWorkerId`.
+      function isAssignedWorker() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/field_workers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.workerId == resource.data.assignedWorkerId;
+      }
       // A community feed shows every report, so any signed-in citizen or
       // ward officer may read one. Writes stay locked down below.
       allow read: if request.auth != null;
@@ -194,19 +202,42 @@ service cloud.firestore {
             'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
             // US-32: the field assignment and the public progress notes.
             'assignedTeam', 'assignedStaff', 'assignedWorkerId',
-            'assignedAt', 'inProgressAt', 'progressNotes'
+            'assignedAt', 'inProgressAt', 'progressNotes',
+            // The ward officer's approval of the worker's finished work.
+            'resolvedAt'
           ])
+          // The worker starts and finishes the field work. The ward officer
+          // may only close a report the worker already marked resolved
+          // (`resolved_pending`).
           && request.resource.data.status in [
-            'reported', 'accepted', 'under_review', 'assigned', 'in_progress',
-            'resolved', 'rejected'
+            'reported', 'accepted', 'under_review', 'assigned', 'resolved',
+            'rejected'
           ]
+          && (request.resource.data.status != 'resolved'
+            || resource.data.status == 'resolved_pending')
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
             || (request.resource.data.progressNotes is list
               && request.resource.data.progressNotes.size() <= 200))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
             || (request.resource.data.ward is int
               && request.resource.data.ward >= 1
-              && request.resource.data.ward <= 40)));
+              && request.resource.data.ward <= 40)))
+        // The assigned field worker starts the job (assigned -> in_progress),
+        // then marks it resolved with proof photos (in_progress ->
+        // resolved_pending). The ward officer approves after that.
+        || (isAssignedWorker()
+          && resource.data.status != 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'inProgressAt', 'resolvedPendingAt',
+            'resolvedByWorkerId', 'resolutionPhotos', 'resolutionNote'
+          ])
+          && ((resource.data.status == 'assigned'
+              && request.resource.data.status == 'in_progress')
+            || (resource.data.status == 'in_progress'
+              && request.resource.data.status == 'resolved_pending'
+              && request.resource.data.resolutionPhotos is list
+              && request.resource.data.resolutionPhotos.size() >= 1
+              && request.resource.data.resolutionPhotos.size() <= 5)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
@@ -343,6 +374,8 @@ service cloud.firestore {
 
     // Field worker accounts (US-32). Super admins create and manage them; a
     // worker may read their own record so the worker dashboard can load it.
+    // Active ward staff may read workers assigned to their own ward so the
+    // assign sheet can check a worker ID.
     match /field_workers/{workerUid} {
       function isOwnWorkerRecord() {
         return request.auth != null && (
@@ -352,7 +385,12 @@ service cloud.firestore {
             && resource.data.emailLower == request.auth.token.email.lower())
         );
       }
+      function isSameWardStaff() {
+        return isActiveStaff()
+          && resource.data.assignedWard == get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.assignedWard;
+      }
       allow get, list: if isActiveStaffManager()
+        || isSameWardStaff()
         || (isOwnWorkerRecord() && resource.data.active == true);
       allow create, delete: if isActiveStaffManager();
       allow update: if isActiveStaffManager()

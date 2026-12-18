@@ -351,6 +351,13 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 report: report,
                                 onAssign: () => _openAssign(report),
                               ),
+                              if (report.hasResolutionPhotos ||
+                                  (report.resolutionNote ?? '')
+                                      .trim()
+                                      .isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                _ResolutionProofCard(report: report),
+                              ],
                               const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Updates',
@@ -480,27 +487,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                     size: 18,
                                   ),
                                   label: const Text('Assign to field worker'),
-                                )
-                              else if (report.status ==
-                                  SubmittedReport.statusAssigned)
-                                FilledButton.icon(
-                                  key: const Key('triage-start-btn'),
-                                  onPressed: updating
-                                      ? null
-                                      : () => _startWork(report),
-                                  icon: updating
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.play_circle_fill_rounded,
-                                          size: 18,
-                                        ),
-                                  label: const Text('Start work (In Progress)'),
                                 )
                               else if (action != null)
                                 FilledButton.icon(
@@ -809,14 +795,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     await _finish(ok, 'Report assigned. The citizen was told.');
   }
 
-  /// Starts the field work and tells the reporter and the supporters.
-  Future<void> _startWork(SubmittedReport report) async {
-    final ok = await widget.viewModel.startWork(report.id);
-    await _finish(
-      ok,
-      'Report is In Progress. The citizen and supporters were told.',
-    );
-  }
 
   Future<void> _openReject(SubmittedReport report) async {
     HapticFeedback.selectionClick();
@@ -906,6 +884,10 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
     label: 'In progress',
     tone: NsChipTone.sun,
   ),
+  SubmittedReport.statusResolvedPending => (
+    label: 'Awaiting approval',
+    tone: NsChipTone.sky,
+  ),
   SubmittedReport.statusRejected => (label: 'Rejected', tone: NsChipTone.sun),
   SubmittedReport.statusResolved => (label: 'Resolved', tone: NsChipTone.green),
   _ => (label: 'Reported', tone: NsChipTone.muted),
@@ -934,19 +916,14 @@ caseNextAction(String status) => switch (status) {
     icon: Icons.engineering_rounded,
     successMessage: 'Report assigned to field team.',
   ),
-  SubmittedReport.statusAssigned => (
-    buttonKey: const Key('triage-start-btn'),
-    nextStatus: SubmittedReport.statusInProgress,
-    label: 'Start work (In Progress)',
-    icon: Icons.play_circle_fill_rounded,
-    successMessage: 'Report is In Progress.',
-  ),
-  SubmittedReport.statusInProgress => (
-    buttonKey: const Key('triage-resolve-btn'),
+  // Assigned and in-progress work is started and finished by the worker,
+  // never by the ward officer. The officer only approves the finished work.
+  SubmittedReport.statusResolvedPending => (
+    buttonKey: const Key('triage-approve-resolution-btn'),
     nextStatus: SubmittedReport.statusResolved,
-    label: 'Mark resolved',
+    label: 'Approve resolution',
     icon: Icons.task_alt_rounded,
-    successMessage: 'Report marked as resolved.',
+    successMessage: 'Resolution approved. The report is resolved.',
   ),
   _ => null,
 };
@@ -1508,6 +1485,9 @@ class _StatusTracker extends StatelessWidget {
   ];
 
   int get _current {
+    if (status == SubmittedReport.statusResolvedPending) {
+      return _steps.length - 2;
+    }
     for (var index = 0; index < _steps.length; index++) {
       if (_steps[index].status == status) return index;
     }
@@ -2837,6 +2817,98 @@ class _CaseVideoPlayerState extends State<_CaseVideoPlayer> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// Proof photos and note the assigned worker uploaded when marking the job
+/// resolved. The officer checks them before approving.
+class _ResolutionProofCard extends StatelessWidget {
+  const _ResolutionProofCard({required this.report});
+
+  final SubmittedReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final photos = report.resolutionPhotos;
+    final note = (report.resolutionNote ?? '').trim();
+
+    return NsCard(
+      key: const Key('case-resolution-proof'),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      radius: 18,
+      depth: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.photo_camera_back_rounded,
+                size: 18,
+                color: tokens.accentText,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Worker resolution proof',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (photos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 120,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: photos.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    photos[index],
+                    key: Key('case-resolution-photo-$index'),
+                    width: 140,
+                    height: 120,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 140,
+                      height: 120,
+                      color: tokens.surfaceSoft,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_rounded,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              note,
+              key: const Key('case-resolution-note'),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
