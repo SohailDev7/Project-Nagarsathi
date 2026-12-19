@@ -467,9 +467,11 @@ class StaffAuthService {
         if (!_isDeniedOrMissing(error)) rethrow;
       }
 
-      // Fallback: check by email in staff collection or ward_officers collection
+      // Only the live `staff/{uid}` record may grant a staff session. The
+      // Firestore rules and the OTP worker both check that same document, so
+      // the roster copy is used for profile labels only (never as a session
+      // fallback) to avoid entering a portal that every write rejects.
       data ??= await _findStaffByEmail(email);
-      data ??= await _findActiveOfficerByEmail(email);
 
       // A record explicitly marked as an administrator wins over the email
       // allowlist, so a renamed or mistyped login address still opens the

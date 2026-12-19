@@ -74,6 +74,14 @@ const COMMENT_MAX_LENGTH = 1000;
 const COMMENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const COMMENT_EXCERPT_LENGTH = 120;
 
+// US-32 assignment and progress fields accepted with a status transition. The
+// worker writes them in the same service-account commit as the status, so the
+// app never needs a direct Firestore write that security rules could reject.
+const ASSIGNED_TEAM = /^[a-z][a-z0-9_]{1,31}$/;
+const ASSIGNED_STAFF_MAX = 80;
+const PROGRESS_NOTE_MIN = 5;
+const PROGRESS_NOTE_MAX = 280;
+
 // US-27 Phase 4: supporter fan-out. One fan-out job pages through the report's
 // `likedBy` list and creates one small delivery job per supporter. Each
 // supporter costs 2 reads (profile + devices), so a batch of 6 costs about 15
@@ -196,6 +204,36 @@ function trackingCodeFor(reportId) {
 /// One safe line of an official comment for the push body: whitespace runs
 /// collapse to one space, and long text is cut at [max] with an ellipsis. The
 /// stored comment keeps the full text; only the notification is shortened.
+/// Short, stable key for one report state (its stored updateTime). Two status
+/// transitions on the same report therefore get different outbox and history
+/// ids, while a retried request sees the new status and returns unchanged.
+function eventStamp(updateTime, fallbackAt) {
+  const parsed = Date.parse(String(updateTime || ""));
+  const millis = Number.isFinite(parsed) ? parsed : fallbackAt;
+  return Math.trunc(Number(millis) || 0).toString(36);
+}
+
+/// Appends one public progress note without replacing older notes.
+function progressNoteTransform(note, callerEmail, at) {
+  return {
+    fieldPath: "progressNotes",
+    appendMissingElements: {
+      values: [
+        {
+          mapValue: {
+            fields: {
+              id: stringValue(`note_${at.toString(36)}`),
+              body: stringValue(note),
+              createdAt: stringValue(new Date(at).toISOString()),
+              author: stringValue(callerEmail || "Ward officer"),
+            },
+          },
+        },
+      ],
+    },
+  };
+}
+
 function safeExcerpt(text, max = COMMENT_EXCERPT_LENGTH) {
   const flat = String(text || "")
     .replace(/\s+/g, " ")
@@ -457,12 +495,29 @@ export function createReportStatusHandlers({
   /// so a token appears here once even after a re-registration.
   async function deviceTokensFor(ctx, uid) {
     if (!uid) return [];
-    const rows = await listDocuments(ctx, `users/${uid}/${DEVICES_COLLECTION}`);
-    if (!rows) return [];
     const tokens = [];
-    for (const row of rows) {
-      const token = String(row.data?.token || row.id || "").trim();
-      if (token) tokens.push(token);
+    const seen = new Set();
+    const add = (value) => {
+      const token = String(value || "").trim();
+      if (!token || seen.has(token)) return;
+      seen.add(token);
+      tokens.push(token);
+    };
+
+    const rows = await listDocuments(ctx, `users/${uid}/${DEVICES_COLLECTION}`);
+    for (const row of rows || []) {
+      add(row.data?.token || row.id);
+    }
+    if (tokens.length > 0) return tokens;
+
+    // Legacy fallback: the app's original registration writes
+    // `users/{uid}.fcmTokens`, which is where the initial report notification
+    // still goes. A device that only has that list must receive status pushes
+    // too, until its next sign-in saves a `devices/{token}` row.
+    const profile = await readDocument(ctx, `users/${uid}`);
+    const legacy = profile.state === "found" ? profile.data?.fcmTokens : null;
+    if (Array.isArray(legacy)) {
+      for (const value of legacy) add(value);
     }
     return tokens;
   }
@@ -825,6 +880,53 @@ export function createReportStatusHandlers({
       return json({ error: "Choose a valid report status." }, 400);
     }
 
+    const assignedTeam =
+      typeof body.assignedTeam === "string" ? body.assignedTeam.trim() : "";
+    const assignedStaff =
+      typeof body.assignedStaff === "string" ? body.assignedStaff.trim() : "";
+    const progressNote =
+      typeof body.progressNote === "string" ? body.progressNote.trim() : "";
+    if (assignedTeam && target !== "assigned") {
+      return json(
+        { error: "Assignment details only apply when assigning a report." },
+        400,
+      );
+    }
+    if (assignedTeam && !ASSIGNED_TEAM.test(assignedTeam)) {
+      return json({ error: "Choose a valid maintenance team." }, 400);
+    }
+    if (assignedStaff && target !== "assigned") {
+      return json(
+        { error: "Assignment details only apply when assigning a report." },
+        400,
+      );
+    }
+    if (assignedStaff.length > ASSIGNED_STAFF_MAX) {
+      return json({ error: "The worker name is too long." }, 400);
+    }
+    if (progressNote) {
+      if (target !== "assigned" && target !== "in_progress") {
+        return json(
+          {
+            error:
+              "A progress note can be added with an assignment or a start of work.",
+          },
+          400,
+        );
+      }
+      if (
+        progressNote.length < PROGRESS_NOTE_MIN ||
+        progressNote.length > PROGRESS_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `A progress note must be ${PROGRESS_NOTE_MIN}-${PROGRESS_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+    }
+
     const loaded = await readDocument(ctx, `reports/${reportId}`);
     if (loaded.state === "missing") {
       return json({ error: "This report is no longer available." }, 404);
@@ -891,12 +993,19 @@ export function createReportStatusHandlers({
     // The baseline "Submitted" step has no writer yet; add it once, but never
     // replace a milestone that an earlier release already stored.
     const timeline = await listDocuments(ctx, `reports/${reportId}/timeline`);
-    const hasSubmitted =
-      Array.isArray(timeline) &&
-      timeline.some((row) => String(row.data?.phase || "") === "submitted");
+    const timelineRows = Array.isArray(timeline) ? timeline : [];
+    const hasSubmitted = timelineRows.some(
+      (row) => String(row.data?.phase || "") === "submitted",
+    );
+    const existingMilestone = timelineRows.find(
+      (row) => String(row.data?.phase || "") === phase,
+    );
 
     const at = now();
-    const jobId = `report_status_${reportId}_${phase}`;
+    const stamp = eventStamp(loaded.document.updateTime, at);
+    // One id per report state, target status and transition, so `under_review`,
+    // `accepted` and `assigned` never collide on the same job or history row.
+    const jobId = `report_status_${reportId}_${target}_${stamp}`;
     const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
 
     // Supporter fan-out rides on the same outbox. The job id is fixed per
@@ -947,33 +1056,82 @@ export function createReportStatusHandlers({
       fanoutJob = { name: fanoutName, data: fanoutData };
     }
 
+    // Status fields and their transforms. The update mask only names direct
+    // fields; a masked field with no value (empty assignedStaff) is deleted.
+    const reportFields = { status: stringValue(target) };
+    const reportMask = ["status"];
+    const reportTransforms = [
+      { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+    ];
+    if (target === "assigned") {
+      if (assignedTeam) {
+        reportFields.assignedTeam = stringValue(assignedTeam);
+        reportMask.push("assignedTeam");
+      }
+      if (assignedStaff) {
+        reportFields.assignedStaff = stringValue(assignedStaff);
+        reportMask.push("assignedStaff");
+      } else {
+        reportMask.push("assignedStaff");
+      }
+      reportTransforms.push({
+        fieldPath: "assignedAt",
+        setToServerValue: "REQUEST_TIME",
+      });
+      if (progressNote) {
+        reportTransforms.push(
+          progressNoteTransform(progressNote, caller.email, at),
+        );
+      }
+    }
+    if (target === "in_progress") {
+      reportTransforms.push({
+        fieldPath: "inProgressAt",
+        setToServerValue: "REQUEST_TIME",
+      });
+      if (progressNote) {
+        reportTransforms.push(
+          progressNoteTransform(progressNote, caller.email, at),
+        );
+      }
+    }
+
+    const milestoneWrite = {
+      update: {
+        name: documentName(
+          ctx.project,
+          `reports/${reportId}/timeline/${encodeURIComponent(phase)}`,
+        ),
+        fields: {
+          phase: stringValue(phase),
+          occurredAt: timeValue(at),
+          officerDesignation: stringValue("Ward Officer"),
+          note: stringValue(PHASE_NOTE.get(phase) || ""),
+        },
+      },
+      updateMask: {
+        fieldPaths: ["phase", "occurredAt", "officerDesignation", "note"],
+      },
+      // A repeated phase (under_review -> assigned, or a reopen cycle) updates
+      // the one milestone document instead of failing the whole commit.
+      ...(existingMilestone
+        ? existingMilestone.updateTime
+          ? { currentDocument: { updateTime: existingMilestone.updateTime } }
+          : {}
+        : { currentDocument: { exists: false } }),
+    };
+
     const writes = [
       {
         update: {
           name: documentName(ctx.project, `reports/${reportId}`),
-          fields: { status: stringValue(target) },
+          fields: reportFields,
         },
-        updateMask: { fieldPaths: ["status"] },
-        updateTransforms: [
-          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
-        ],
+        updateMask: { fieldPaths: reportMask },
+        updateTransforms: reportTransforms,
         currentDocument: { updateTime: loaded.document.updateTime },
       },
-      {
-        update: {
-          name: documentName(
-            ctx.project,
-            `reports/${reportId}/timeline/${encodeURIComponent(phase)}`,
-          ),
-          fields: {
-            phase: stringValue(phase),
-            occurredAt: timeValue(at),
-            officerDesignation: stringValue("Ward Officer"),
-            note: stringValue(PHASE_NOTE.get(phase) || ""),
-          },
-        },
-        currentDocument: { exists: false },
-      },
+      milestoneWrite,
     ];
 
     if (!hasSubmitted) {

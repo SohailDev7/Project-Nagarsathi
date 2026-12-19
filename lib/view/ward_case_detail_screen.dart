@@ -458,10 +458,10 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                               if (report.status ==
                                   SubmittedReport.statusReported)
                                 FilledButton.icon(
-                                  key: const Key('triage-accept-btn'),
-                                  onPressed: updating
+                                  key: const Key('triage-approve-btn'),
+                                  onPressed: updating || action == null
                                       ? null
-                                      : () => _accept(report),
+                                      : () => _advance(report, action),
                                   icon: updating
                                       ? const SizedBox(
                                           width: 16,
@@ -470,11 +470,14 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(
-                                          Icons.verified_rounded,
+                                      : Icon(
+                                          action?.icon ??
+                                              Icons.verified_rounded,
                                           size: 18,
                                         ),
-                                  label: const Text('Accept Report'),
+                                  label: Text(
+                                    action?.label ?? 'Approve (Under review)',
+                                  ),
                                 )
                               else if (report.status ==
                                       SubmittedReport.statusUnderReview ||
@@ -763,11 +766,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     );
     // Stay on the case so the officer sees the new status and can keep
     // working (assign, start work, post an update).
-  }
-
-  Future<void> _accept(SubmittedReport report) async {
-    final ok = await widget.viewModel.acceptReport(report.id);
-    await _finish(ok, 'Report accepted. The citizen was told.');
   }
 
   Future<void> _reopen(SubmittedReport report) async {
