@@ -527,6 +527,7 @@ class _FeedViewState extends State<_FeedView> {
                                 showMyWard: hasHomeWard,
                                 wardNumber: profile?.homeWard,
                                 nearMe: vm.nearMe,
+                                savedOnly: vm.savedOnly,
                                 category: category,
                                 desk: vm.deskKey,
                                 hasActiveFilters: hasFilters,
@@ -539,6 +540,7 @@ class _FeedViewState extends State<_FeedView> {
                                   vm.setMyWard(!vm.myWardOnly, profile);
                                 },
                                 onToggleNearMe: () => _toggleNearMe(vm),
+                                onToggleSaved: () => vm.setSavedOnly(!vm.savedOnly),
                                 onOpenCategories: () => _openCategories(vm),
                                 onClear: () => _clearFilters(vm),
                               ),
