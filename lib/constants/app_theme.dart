@@ -81,6 +81,10 @@ class NsColors extends ThemeExtension<NsColors> {
     required this.errorBorder,
     required this.mint,
     required this.progressOrange,
+    required this.amberText,
+    required this.amberSurface,
+    required this.skyText,
+    required this.skySurface,
   });
 
   final Color background;
@@ -128,6 +132,18 @@ class NsColors extends ThemeExtension<NsColors> {
   /// Status colour for a report that is in progress.
   final Color progressOrange;
 
+  /// Semantic warning/SLA extension foreground ink (WCAG >= 4.5:1 on [amberSurface]).
+  final Color amberText;
+
+  /// Semantic warning/SLA extension tinted container fill.
+  final Color amberSurface;
+
+  /// Semantic official notice foreground ink (WCAG >= 4.5:1 on [skySurface]).
+  final Color skyText;
+
+  /// Semantic official notice tinted container fill.
+  final Color skySurface;
+
   static const light = NsColors(
     background: Color(0xFFF2F2F7),
     staffBackground: Color(0xFFF2F2F7),
@@ -147,6 +163,10 @@ class NsColors extends ThemeExtension<NsColors> {
     errorBorder: Color(0xFFC0392B),
     mint: Color(0xFFE6F4D8),
     progressOrange: Color(0xFFE8730C),
+    amberText: Color(0xFF8A4B00),
+    amberSurface: Color(0xFFFFF4E0),
+    skyText: Color(0xFF0B5D8C),
+    skySurface: Color(0xFFE5F4FC),
   );
 
   static const dark = NsColors(
@@ -168,6 +188,10 @@ class NsColors extends ThemeExtension<NsColors> {
     errorBorder: Color(0xFFE6A9A3),
     mint: Color(0xFF1E2B25),
     progressOrange: Color(0xFFFFA94D),
+    amberText: Color(0xFFFFB340),
+    amberSurface: Color(0xFF2E2414),
+    skyText: Color(0xFF64D2FF),
+    skySurface: Color(0xFF152733),
   );
 
   /// The tokens for the nearest enclosing theme, falling back to light.
@@ -195,6 +219,10 @@ class NsColors extends ThemeExtension<NsColors> {
     Color? errorBorder,
     Color? mint,
     Color? progressOrange,
+    Color? amberText,
+    Color? amberSurface,
+    Color? skyText,
+    Color? skySurface,
   }) {
     return NsColors(
       background: background ?? this.background,
@@ -215,6 +243,10 @@ class NsColors extends ThemeExtension<NsColors> {
       errorBorder: errorBorder ?? this.errorBorder,
       mint: mint ?? this.mint,
       progressOrange: progressOrange ?? this.progressOrange,
+      amberText: amberText ?? this.amberText,
+      amberSurface: amberSurface ?? this.amberSurface,
+      skyText: skyText ?? this.skyText,
+      skySurface: skySurface ?? this.skySurface,
     );
   }
 
@@ -240,6 +272,10 @@ class NsColors extends ThemeExtension<NsColors> {
       errorBorder: Color.lerp(errorBorder, other.errorBorder, t)!,
       mint: Color.lerp(mint, other.mint, t)!,
       progressOrange: Color.lerp(progressOrange, other.progressOrange, t)!,
+      amberText: Color.lerp(amberText, other.amberText, t)!,
+      amberSurface: Color.lerp(amberSurface, other.amberSurface, t)!,
+      skyText: Color.lerp(skyText, other.skyText, t)!,
+      skySurface: Color.lerp(skySurface, other.skySurface, t)!,
     );
   }
 }

@@ -1,28 +1,23 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_theme.dart';
 import '../constants/validators.dart';
 import '../model/field_worker.dart';
-import '../model/municipality.dart';
 import '../repo/admin_officer_service.dart';
-import '../repo/auth_service.dart';
 import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
-import '../repo/worker_verification_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
-import '../widgets/ns_otp_input.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_text_field.dart';
 
 /// Super admin screen that creates and manages field worker accounts.
 ///
 /// A worker account signs in through the staff portal and lands on the worker
-/// dashboard. Ward officers assign reports to the worker by worker ID.
+/// dashboard. Any ward officer assigns reports to the worker by worker ID.
+/// A worker is not tied to a ward.
 class FieldWorkerManagementScreen extends StatefulWidget {
   const FieldWorkerManagementScreen({
     super.key,
@@ -91,12 +86,12 @@ class _FieldWorkerManagementScreenState
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Field worker created'),
+        title: const Text('Worker invite sent'),
         content: Text(
-          'Give these sign-in details to the worker.\n\n'
-          'Worker ID: ${created.workerId}\n'
-          'Email: ${created.email}\n'
-          'Temporary password: ${created.tempPassword ?? 'sent by email'}',
+          'An invite link was sent to ${created.email}.\n\n'
+          'The worker opens the link, sets a password, then signs in through '
+          'the Staff portal.\n\n'
+          'Worker ID: ${created.workerId}',
         ),
         actions: [
           TextButton(
@@ -119,6 +114,48 @@ class _FieldWorkerManagementScreenState
       final message = error is AdminOfficerException
           ? error.message
           : 'Could not update the field worker.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    } finally {
+      if (mounted) setState(() => _busyUid = null);
+    }
+  }
+
+  Future<void> _delete(FieldWorker worker) async {
+    if (_busyUid != null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete field worker?'),
+        content: Text(
+          'Delete ${worker.fullName.isEmpty ? worker.email : worker.fullName} '
+          '(${worker.workerId})? The worker can no longer sign in. '
+          'Assigned reports stay in the feed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete-field-worker'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyUid = worker.uid);
+    try {
+      await _service.deleteFieldWorker(worker);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is AdminOfficerException
+          ? error.message
+          : 'Could not delete the field worker.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
@@ -231,6 +268,7 @@ class _FieldWorkerManagementScreenState
                             worker: worker,
                             busy: _busyUid == worker.uid,
                             onToggle: () => _toggle(worker),
+                            onDelete: () => _delete(worker),
                           ),
                     ],
                   ),
@@ -249,17 +287,17 @@ class _WorkerCard extends StatelessWidget {
     required this.worker,
     required this.busy,
     required this.onToggle,
+    required this.onDelete,
   });
 
   final FieldWorker worker;
   final bool busy;
   final VoidCallback onToggle;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final municipality = Municipality.fromValue(worker.municipality);
-    final ward = worker.assignedWard;
 
     return Container(
       key: Key('field-worker-${worker.workerId}'),
@@ -302,24 +340,6 @@ class _WorkerCard extends StatelessWidget {
                 tone: NsChipTone.sky,
                 compact: true,
               ),
-              if (ward != null)
-                NsChip(
-                  label: municipality.wardLabel(ward),
-                  tone: NsChipTone.muted,
-                  compact: true,
-                ),
-              if (worker.emailVerified)
-                const NsChip(
-                  label: 'Email verified',
-                  tone: NsChipTone.green,
-                  compact: true,
-                ),
-              if (worker.phoneVerified)
-                const NsChip(
-                  label: 'Phone verified',
-                  tone: NsChipTone.green,
-                  compact: true,
-                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -341,18 +361,28 @@ class _WorkerCard extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: busy ? null : onToggle,
-              child: Text(
-                busy
-                    ? 'Working…'
-                    : worker.active
-                    ? 'Suspend'
-                    : 'Reactivate',
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                key: Key('delete-field-worker-${worker.workerId}'),
+                onPressed: busy ? null : onDelete,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                ),
+                child: const Text('Delete'),
               ),
-            ),
+              TextButton(
+                onPressed: busy ? null : onToggle,
+                child: Text(
+                  busy
+                      ? 'Working…'
+                      : worker.active
+                      ? 'Suspend'
+                      : 'Reactivate',
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -375,220 +405,22 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
-  final _emailCode = TextEditingController();
-  final _phoneCode = TextEditingController();
 
-  late final WorkerVerificationService _verification =
-      WorkerVerificationService();
-
-  Municipality _municipality = Municipality.kmc;
-  int _ward = 1;
   bool _submitting = false;
   String? _error;
 
-  // Email verification state.
-  bool _emailCodeSent = false;
-  bool _emailVerified = false;
-  bool _emailSending = false;
-  bool _emailVerifying = false;
-  String? _emailError;
-
-  // Phone verification state.
-  bool _phoneCodeSent = false;
-  bool _phoneVerified = false;
-  bool _phoneSending = false;
-  bool _phoneVerifying = false;
-  String? _phoneError;
-  WorkerSmsChallenge? _smsChallenge;
-
-  // Phone verification is optional for now; email verification is required.
-  bool get _canCreate => !_submitting && _emailVerified;
-
   @override
   void dispose() {
-    unawaited(_verification.dispose());
     _workerId.dispose();
     _name.dispose();
     _email.dispose();
     _phone.dispose();
-    _emailCode.dispose();
-    _phoneCode.dispose();
     super.dispose();
-  }
-
-  void _onEmailChanged(String _) {
-    if (!_emailCodeSent && !_emailVerified && _emailError == null) return;
-    setState(() {
-      _emailCodeSent = false;
-      _emailVerified = false;
-      _emailError = null;
-      _emailCode.clear();
-    });
-  }
-
-  void _onPhoneChanged(String _) {
-    if (!_phoneCodeSent && !_phoneVerified && _phoneError == null) return;
-    setState(() {
-      _phoneCodeSent = false;
-      _phoneVerified = false;
-      _phoneError = null;
-      _smsChallenge = null;
-      _phoneCode.clear();
-    });
-  }
-
-  Future<void> _sendEmailCode() async {
-    if (_emailSending || _emailVerifying) return;
-    FocusScope.of(context).unfocus();
-    final email = _email.text.trim();
-    final emailError = Validators.email(email);
-    if (emailError != null) {
-      setState(() => _emailError = emailError);
-      return;
-    }
-    setState(() {
-      _emailSending = true;
-      _emailError = null;
-    });
-    try {
-      await _verification.sendEmailCode(email);
-      if (!mounted) return;
-      setState(() {
-        _emailSending = false;
-        _emailCodeSent = true;
-        _emailCode.clear();
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _emailSending = false;
-        _emailError = error is AuthFailure
-            ? error.message
-            : 'Could not send the email code. Please try again.';
-      });
-    }
-  }
-
-  Future<void> _verifyEmailCode() async {
-    if (_emailVerifying || _emailVerified) return;
-    FocusScope.of(context).unfocus();
-    final email = _email.text.trim();
-    final code = _emailCode.text.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(
-        () => _emailError = 'Enter the 6-digit code sent to the worker email.',
-      );
-      return;
-    }
-    setState(() {
-      _emailVerifying = true;
-      _emailError = null;
-    });
-    try {
-      await _verification.verifyEmailCode(email: email, code: code);
-      if (!mounted) return;
-      setState(() {
-        _emailVerifying = false;
-        _emailVerified = true;
-        _emailCodeSent = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _emailVerifying = false;
-        _emailError = error is AuthFailure
-            ? error.message
-            : 'Could not verify the email. Please try again.';
-      });
-    }
-  }
-
-  Future<void> _sendPhoneCode({bool resending = false}) async {
-    if (_phoneSending || _phoneVerifying) return;
-    FocusScope.of(context).unfocus();
-    final phoneError = Validators.nepaliPhone(_phone.text);
-    if (phoneError != null) {
-      setState(
-        () => _phoneError =
-            'Enter a valid Nepali mobile number. Example: 98XXXXXXXX',
-      );
-      return;
-    }
-    setState(() {
-      _phoneSending = true;
-      _phoneError = null;
-    });
-    try {
-      final challenge = await _verification.sendPhoneCode(
-        _phone.text,
-        previous: resending ? _smsChallenge : null,
-      );
-      if (!mounted) return;
-      setState(() {
-        _phoneSending = false;
-        _smsChallenge = challenge;
-        _phoneCodeSent = true;
-        _phoneCode.clear();
-      });
-      if (challenge.autoCredential != null) {
-        await _verifyPhoneCode(autoVerified: true);
-      }
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _phoneSending = false;
-        _phoneError = error is AuthFailure
-            ? error.message
-            : 'Could not send the SMS code. Please try again.';
-      });
-    }
-  }
-
-  Future<void> _verifyPhoneCode({bool autoVerified = false}) async {
-    if (_phoneVerifying || _phoneVerified) return;
-    final challenge = _smsChallenge;
-    if (challenge == null) {
-      setState(() => _phoneError = 'Send an SMS code first.');
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    final code = _phoneCode.text.trim();
-    if (!autoVerified && !RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(() => _phoneError = 'Enter the 6-digit SMS code.');
-      return;
-    }
-    setState(() {
-      _phoneVerifying = true;
-      _phoneError = null;
-    });
-    try {
-      await _verification.verifyPhoneCode(challenge: challenge, code: code);
-      if (!mounted) return;
-      setState(() {
-        _phoneVerifying = false;
-        _phoneVerified = true;
-        _phoneCodeSent = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _phoneVerifying = false;
-        _phoneError = error is AuthFailure
-            ? error.message
-            : 'Could not verify the phone. Please try again.';
-      });
-    }
   }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (!_emailVerified) {
-      setState(() {
-        _error = 'Verify the worker email before creating the account.';
-      });
-      return;
-    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -599,10 +431,6 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
         fullName: _name.text,
         email: _email.text,
         phoneNumber: _phone.text,
-        assignedWard: _ward,
-        municipality: _municipality,
-        emailVerified: _emailVerified,
-        phoneVerified: _phoneVerified,
       );
       if (!mounted) return;
       Navigator.of(context).pop(worker);
@@ -615,164 +443,6 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
             : 'Could not create the field worker. Please try again.';
       });
     }
-  }
-
-  Widget _buildEmailVerification(NsColors tokens) {
-    if (_emailVerified) {
-      return Row(
-        key: const Key('worker-email-verified'),
-        children: [
-          Icon(Icons.verified_rounded, size: 17, color: tokens.accentText),
-          const SizedBox(width: 6),
-          Text(
-            'Email verified',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: tokens.heading,
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _emailCodeSent
-                    ? 'Enter the 6-digit code sent to ${_email.text.trim()}.'
-                    : 'Verify the worker email with a 6-digit code.',
-                style: TextStyle(fontSize: 12, color: tokens.muted),
-              ),
-            ),
-            TextButton(
-              key: const Key('worker-email-send-code'),
-              onPressed: _emailSending ? null : _sendEmailCode,
-              child: Text(
-                _emailSending
-                    ? 'Sending…'
-                    : _emailCodeSent
-                    ? 'Resend code'
-                    : 'Send code',
-              ),
-            ),
-          ],
-        ),
-        if (_emailCodeSent) ...[
-          NsOtpInput(
-            key: const Key('worker-email-otp'),
-            controller: _emailCode,
-            enabled: !_emailVerifying,
-            hasError: _emailError != null,
-            autofocus: false,
-            onChanged: (_) => setState(() => _emailError = null),
-            onCompleted: (_) => _verifyEmailCode(),
-          ),
-          const SizedBox(height: 8),
-          NsPrimaryButton(
-            key: const Key('worker-email-verify'),
-            label: 'Verify email',
-            height: 44,
-            isLoading: _emailVerifying,
-            onPressed: _emailVerifying ? null : _verifyEmailCode,
-          ),
-        ],
-        if (_emailError != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            _emailError!,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.error,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildPhoneVerification(NsColors tokens) {
-    if (_phoneVerified) {
-      return Row(
-        key: const Key('worker-phone-verified'),
-        children: [
-          Icon(Icons.verified_rounded, size: 17, color: tokens.accentText),
-          const SizedBox(width: 6),
-          Text(
-            'Phone verified',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: tokens.heading,
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _phoneCodeSent
-                    ? 'Enter the 6-digit SMS code sent to ${_phone.text.trim()}.'
-                    : 'Optional: verify the worker phone with an SMS code.',
-                style: TextStyle(fontSize: 12, color: tokens.muted),
-              ),
-            ),
-            TextButton(
-              key: const Key('worker-phone-send-code'),
-              onPressed: _phoneSending
-                  ? null
-                  : () => _sendPhoneCode(resending: _phoneCodeSent),
-              child: Text(
-                _phoneSending
-                    ? 'Sending…'
-                    : _phoneCodeSent
-                    ? 'Resend code'
-                    : 'Send code',
-              ),
-            ),
-          ],
-        ),
-        if (_phoneCodeSent) ...[
-          NsOtpInput(
-            key: const Key('worker-phone-otp'),
-            controller: _phoneCode,
-            enabled: !_phoneVerifying,
-            hasError: _phoneError != null,
-            autofocus: false,
-            onChanged: (_) => setState(() => _phoneError = null),
-            onCompleted: (_) => _verifyPhoneCode(),
-          ),
-          const SizedBox(height: 8),
-          NsPrimaryButton(
-            key: const Key('worker-phone-verify'),
-            label: 'Verify phone',
-            height: 44,
-            isLoading: _phoneVerifying,
-            onPressed: _phoneVerifying ? null : () => _verifyPhoneCode(),
-          ),
-        ],
-        if (_phoneError != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            _phoneError!,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.error,
-            ),
-          ),
-        ],
-      ],
-    );
   }
 
   @override
@@ -799,8 +469,9 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'The worker signs in through the staff portal with this email '
-                'and a temporary password.',
+                'The worker gets an invite link by email to set a password, '
+                'then signs in through the staff portal. Any ward can assign '
+                'this worker.',
                 style: TextStyle(fontSize: 13, color: tokens.muted),
               ),
               const SizedBox(height: 16),
@@ -841,11 +512,8 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
-                onChanged: _onEmailChanged,
                 validator: (value) => Validators.email(value),
               ),
-              const SizedBox(height: 8),
-              _buildEmailVerification(tokens),
               const SizedBox(height: 12),
               NsTextField(
                 controller: _phone,
@@ -857,58 +525,9 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
                 ],
-                onChanged: _onPhoneChanged,
                 validator: (value) => (value == null || value.trim().isEmpty)
                     ? null
                     : Validators.nepaliPhone(value),
-              ),
-              const SizedBox(height: 8),
-              _buildPhoneVerification(tokens),
-              const SizedBox(height: 14),
-              Text(
-                'MUNICIPALITY',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  letterSpacing: 0.7,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.muted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final municipality in Municipality.values)
-                    ChoiceChip(
-                      label: Text(municipality.code),
-                      selected: _municipality == municipality,
-                      onSelected: (_) => setState(() {
-                        _municipality = municipality;
-                        if (!municipality.hasWard(_ward)) {
-                          _ward = municipality.wardCount;
-                        }
-                      }),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<int>(
-                key: const Key('worker-ward-field'),
-                initialValue: _ward,
-                decoration: const InputDecoration(
-                  labelText: 'Assigned ward',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (var ward = 1; ward <= _municipality.wardCount; ward++)
-                    DropdownMenuItem(
-                      value: ward,
-                      child: Text('Ward $ward'),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) setState(() => _ward = value);
-                },
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -921,24 +540,13 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                   ),
                 ),
               ],
-              if (!_emailVerified) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Verify the worker email to enable account creation.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
               const SizedBox(height: 18),
               NsPrimaryButton(
                 key: const Key('create-field-worker-btn'),
                 label: 'Create worker account',
                 icon: Icons.person_add_alt_1_rounded,
                 isLoading: _submitting,
-                onPressed: _canCreate ? _submit : null,
+                onPressed: _submitting ? null : _submit,
               ),
             ],
           ),

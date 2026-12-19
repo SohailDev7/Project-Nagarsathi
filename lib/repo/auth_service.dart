@@ -1168,6 +1168,7 @@ class AuthService {
 
     var claimedHandle = false;
     var saved = false;
+    var oldKeyToRelease = '';
     try {
       // The rules only accept a profile whose `usernameLower` already has a
       // reservation owned by this citizen, and a transaction cannot see the
@@ -1186,6 +1187,7 @@ class AuthService {
         final previousKey =
             (existing?['usernameLower'] as String?)?.trim().toLowerCase() ?? '';
         final renaming = previousKey.isNotEmpty && previousKey != usernameKey;
+        if (renaming) oldKeyToRelease = previousKey;
 
         // A rename is allowed once every seven days. Not having a username yet
         // (first-time setup) never starts a cooldown.
@@ -1199,16 +1201,6 @@ class AuthService {
           }
         }
 
-        if (renaming) {
-          // Release the old handle so another citizen can claim it. The delete
-          // rule reads the stored owner, so only an existing reservation may be
-          // removed.
-          final oldHandleRef = db.collection('usernames').doc(previousKey);
-          final oldHandle = await transaction.get(oldHandleRef);
-          if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
-            transaction.delete(oldHandleRef);
-          }
-        }
         transaction.set(userRef, {
           'uid': user.uid,
           'name': cleanName,
@@ -1242,6 +1234,21 @@ class AuthService {
         } catch (_) {
           // A leftover reservation is invisible until the citizen retries.
         }
+      }
+    }
+
+    // Release the old handle after the rename has committed, so another
+    // citizen can claim it. Kept outside the transaction so the delete rule
+    // always sees the stored owner.
+    if (oldKeyToRelease.isNotEmpty && oldKeyToRelease != usernameKey) {
+      try {
+        final oldHandleRef = db.collection('usernames').doc(oldKeyToRelease);
+        final oldHandle = await oldHandleRef.get();
+        if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
+          await oldHandleRef.delete();
+        }
+      } catch (_) {
+        // Best effort; the new handle is already saved.
       }
     }
 

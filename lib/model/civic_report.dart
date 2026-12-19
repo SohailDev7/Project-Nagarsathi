@@ -567,6 +567,9 @@ class SubmittedReport {
     this.resolvedPendingAt,
     this.resolvedAt,
     this.progressNotes = const [],
+    this.slaHours = 48,
+    this.slaExtendedUntil,
+    this.slaExtensionReason,
   });
 
   static const statusReported = 'reported';
@@ -752,6 +755,36 @@ class SubmittedReport {
   /// Public progress notes the ward posted, newest first.
   final List<ReportProgressNote> progressNotes;
 
+  /// Standard SLA response window in hours, defaulting to 48 hours.
+  final int slaHours;
+
+  /// Extended SLA deadline when a ward officer issued an extension notice.
+  final DateTime? slaExtendedUntil;
+
+  /// Formal SLA extension notice reason written by the ward officer.
+  final String? slaExtensionReason;
+
+  bool get isSlaExtended =>
+      slaExtendedUntil != null ||
+      (slaExtensionReason != null && slaExtensionReason!.trim().isNotEmpty);
+
+  DateTime get baseSlaDeadline =>
+      createdAt.add(Duration(hours: slaHours > 0 ? slaHours : 48));
+
+  DateTime get effectiveSlaDeadline => slaExtendedUntil ?? baseSlaDeadline;
+
+  bool get isSlaCompleted =>
+      status == statusResolved || isRejected || isCancelled;
+
+  bool get hasWardAcknowledgement =>
+      status == statusUnderReview ||
+      status == statusAccepted ||
+      status == statusAssigned ||
+      status == statusInProgress ||
+      status == statusResolvedPending ||
+      status == statusResolved ||
+      status == statusRejected;
+
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
@@ -905,6 +938,9 @@ class SubmittedReport {
     DateTime? resolvedPendingAt,
     DateTime? resolvedAt,
     List<ReportProgressNote>? progressNotes,
+    int? slaHours,
+    DateTime? slaExtendedUntil,
+    String? slaExtensionReason,
     bool clearRejection = false,
   }) {
     return SubmittedReport(
@@ -962,6 +998,9 @@ class SubmittedReport {
       resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
       resolvedAt: resolvedAt ?? this.resolvedAt,
       progressNotes: progressNotes ?? this.progressNotes,
+      slaHours: slaHours ?? this.slaHours,
+      slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
+      slaExtensionReason: slaExtensionReason ?? this.slaExtensionReason,
     );
   }
 
@@ -1021,6 +1060,10 @@ class SubmittedReport {
     if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
+    'slaHours': slaHours,
+    if (slaExtendedUntil != null)
+      'slaExtendedUntil': slaExtendedUntil!.toUtc().toIso8601String(),
+    if (slaExtensionReason != null) 'slaExtensionReason': slaExtensionReason,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -1170,6 +1213,15 @@ class SubmittedReport {
       resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
       resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
+      slaHours: raw['slaHours'] is num && (raw['slaHours'] as num).toInt() > 0
+          ? (raw['slaHours'] as num).toInt()
+          : 48,
+      slaExtendedUntil: DateTime.tryParse('${raw['slaExtendedUntil']}'),
+      slaExtensionReason:
+          raw['slaExtensionReason'] is String &&
+              (raw['slaExtensionReason'] as String).trim().isNotEmpty
+          ? (raw['slaExtensionReason'] as String).trim()
+          : null,
     );
   }
 

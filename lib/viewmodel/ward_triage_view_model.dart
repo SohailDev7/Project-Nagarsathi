@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
 import '../model/issue_category.dart';
-import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
 import '../repo/ward_triage_service.dart';
@@ -77,15 +76,12 @@ class WardTriageViewModel extends ChangeNotifier {
   final Set<String> _knownReportIds = {};
   final Set<String> _unreadIds = {};
   final Set<String> _updatingReportIds = {};
-  final Set<String> _commentingReportIds = {};
   String? _actionError;
-  String? _commentError;
 
   int? get wardNumber => _wardNumber;
   bool get isLoading => _loading;
   String? get error => _error;
   String? get actionError => _actionError;
-  String? get commentError => _commentError;
   WardTriageSort get sort => _sort;
   WardCategoryFilter get categoryFilter => _categoryFilter;
   ReportPriority? get priorityFilter => _priorityFilter;
@@ -95,7 +91,6 @@ class WardTriageViewModel extends ChangeNotifier {
 
   bool isUnread(String reportId) => _unreadIds.contains(reportId);
   bool isUpdating(String reportId) => _updatingReportIds.contains(reportId);
-  bool isCommenting(String reportId) => _commentingReportIds.contains(reportId);
 
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
@@ -266,42 +261,27 @@ class WardTriageViewModel extends ChangeNotifier {
     }
   }
 
-  /// Adds an official ward comment to a report (US-27 Phase 3).
-  Future<bool> addOfficialComment(String reportId, String text) async {
-    if (_commentingReportIds.contains(reportId)) return false;
-    _commentingReportIds.add(reportId);
-    _commentError = null;
-    notifyListeners();
-
-    try {
-      await _service.addOfficialComment(reportId: reportId, text: text);
-      return true;
-    } on WardTriageException catch (error) {
-      _commentError = error.message;
-      return false;
-    } on ArgumentError catch (error) {
-      final message = error.message;
-      _commentError = message is String && message.trim().isNotEmpty
-          ? message.trim()
-          : 'Write a valid comment.';
-      return false;
-    } on FirebaseException catch (error) {
-      _commentError = error.code == 'permission-denied'
-          ? 'Permission denied by Firestore rules. Ensure your staff record is active.'
-          : (error.message ?? 'Could not add the comment.');
-      return false;
-    } catch (_) {
-      _commentError = 'Could not add the comment.';
-      return false;
-    } finally {
-      _commentingReportIds.remove(reportId);
-      notifyListeners();
-    }
+  /// Issues a formal SLA extension notice and updates the local report state immediately.
+  Future<bool> extendSla({
+    required String reportId,
+    required DateTime extendedUntil,
+    required String reason,
+  }) {
+    final text = reason.trim();
+    return _runDecision(
+      reportId,
+      () => _service.extendSla(
+        reportId: reportId,
+        extendedUntil: extendedUntil,
+        reason: text,
+      ),
+      (report) => report.copyWith(
+        slaExtendedUntil: extendedUntil,
+        slaExtensionReason: text,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
-
-  /// Loads this report's stored official comments, oldest first.
-  Future<List<OfficialComment>> loadOfficialComments(String reportId) =>
-      _service.loadOfficialComments(reportId);
 
   /// The ward takes the report in.
   Future<bool> acceptReport(String reportId) {

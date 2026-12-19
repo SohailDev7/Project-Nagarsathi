@@ -35,7 +35,6 @@ import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../repo/developer_mode_service.dart';
-import '../widgets/ns_account_switcher_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
@@ -453,10 +452,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             ),
           );
           await _refreshDevMode();
-        },
-        onSwitchAccount: () {
-          Navigator.of(sheetContext).pop();
-          showAccountSwitcherSheet(context);
         },
       ),
     );
@@ -1317,7 +1312,6 @@ class _AccountSheet extends StatelessWidget {
     required this.checkingForUpdate,
     this.profile,
     this.version,
-    this.onSwitchAccount,
   });
 
   final String name;
@@ -1330,7 +1324,6 @@ class _AccountSheet extends StatelessWidget {
   final VoidCallback onCheckForUpdates;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
-  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1405,14 +1398,6 @@ class _AccountSheet extends StatelessWidget {
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
-                if (onSwitchAccount != null)
-                  NsIosRow(
-                    key: const Key('dev-switch-account'),
-                    icon: Icons.switch_account_rounded,
-                    title: 'Switch Account',
-                    chevron: true,
-                    onTap: onSwitchAccount,
-                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOut,

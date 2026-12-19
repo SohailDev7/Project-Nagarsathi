@@ -81,7 +81,7 @@ class ReportIssueScreen extends StatelessWidget {
 }
 
 /// One row of the iOS-style attachment sheet.
-enum _MediaAction { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
+enum _MediaAction { cameraPhoto, galleryPhotos }
 
 /// The desk a category routes to, in words a citizen understands.
 String _deskLine(String desk) => switch (desk) {
@@ -108,21 +108,13 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
   int _lastStep = 0;
   bool _forward = true;
 
-  /// Parent group open on the category step. One group opens at a time.
-  String? _openDesk;
-
-  /// True once the citizen opened or closed a group, so the picked
-  /// subcategory no longer decides which group starts open.
-  bool _accordionTouched = false;
-
   Future<void> _addMedia(
     BuildContext context,
     ReportIssueViewModel vm,
     AppStrings strings,
   ) async {
     final canAddPhoto = vm.canAddPhoto;
-    final canAddVideo = vm.canAddVideo;
-    if (!canAddPhoto && !canAddVideo) {
+    if (!canAddPhoto) {
       _showMessage(context, strings.reportPhotoLimit);
       return;
     }
@@ -146,18 +138,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               action: _MediaAction.galleryPhotos,
               icon: Icons.photo_library_outlined,
               label: strings.reportChoosePhotos,
-            ),
-          ],
-          if (canAddVideo) ...[
-            (
-              action: _MediaAction.cameraVideo,
-              icon: Icons.videocam_outlined,
-              label: strings.reportRecordVideo,
-            ),
-            (
-              action: _MediaAction.galleryVideo,
-              icon: Icons.video_library_outlined,
-              label: strings.reportChooseVideo,
             ),
           ],
         ];
@@ -252,14 +232,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
     if (action == null || !context.mounted) return;
 
-    final isVideo =
-        action == _MediaAction.cameraVideo ||
-        action == _MediaAction.galleryVideo;
     final status = await switch (action) {
       _MediaAction.cameraPhoto => vm.pickPhotos(ImageSource.camera),
       _MediaAction.galleryPhotos => vm.pickPhotos(ImageSource.gallery),
-      _MediaAction.cameraVideo => vm.pickVideo(ImageSource.camera),
-      _MediaAction.galleryVideo => vm.pickVideo(ImageSource.gallery),
     };
     if (!context.mounted) return;
 
@@ -270,13 +245,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         _showMessage(context, strings.reportPhotoLimit);
       case MediaPickStatus.photoTooLarge:
         _showMessage(context, strings.reportPhotoTooLarge);
-      case MediaPickStatus.videoTooLarge:
-        _showMessage(context, strings.reportVideoTooLarge);
       case MediaPickStatus.failed:
-        _showMessage(
-          context,
-          isVideo ? strings.reportMediaFailed : strings.reportPhotoFailed,
-        );
+        _showMessage(context, strings.reportPhotoFailed);
     }
   }
 
@@ -486,13 +456,17 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                         children: [
                           const NsLogo(size: 20, depth: 0),
                           const SizedBox(width: 7),
-                          Text(
-                            'NagarSathi',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                              color: p.muted,
+                          Flexible(
+                            child: Text(
+                              'NagarSathi',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                                color: p.muted,
+                              ),
                             ),
                           ),
                         ],
@@ -500,16 +474,20 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               ),
             ),
             if (!done && vm.loaded)
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: Text(
-                  navStepTitle,
-                  key: ValueKey(navStepTitle),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: p.heading,
+              Flexible(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: Text(
+                    navStepTitle,
+                    key: ValueKey(navStepTitle),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      color: p.heading,
+                    ),
                   ),
                 ),
               ),
@@ -631,9 +609,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
-            final service = CategoryService.instance;
-            final parents = service.activeParents;
-            if (parents.isEmpty) {
+            final categories = CategoryService.instance.active;
+            if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
@@ -646,43 +623,39 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 ),
               );
             }
-            final pickedDesk = vm.category?.desk;
-            // Before the citizen touches the list, the group of the already
-            // picked subcategory (a restored draft or an AI suggestion) is
-            // the one open. After that, the taps decide.
-            final openDesk = _accordionTouched
-                ? (_openDesk != null && parents.contains(_openDesk)
-                      ? _openDesk
-                      : null)
-                : (pickedDesk != null && parents.contains(pickedDesk)
-                      ? pickedDesk
-                      : null);
+            // One flat list: no parent groups.
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final desk in parents) ...[
-                  _AccordionGroup(
-                    desk: desk,
-                    label: strings.languageCode == 'ne'
-                        ? issueCategoryDeskLabelNepali(desk)
-                        : issueCategoryDeskLabel(desk),
-                    open: desk == openDesk,
-                    categories: service.activeForDesk(desk),
-                    selectedKey: vm.category?.key,
-                    onToggle: () {
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        _accordionTouched = true;
-                        _openDesk = desk == openDesk ? null : desk;
-                      });
-                    },
-                    onSelected: (category) {
-                      HapticFeedback.selectionClick();
-                      vm.selectCategory(category);
-                    },
+                WizardGroupedCard(
+                  radius: 16,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < categories.length; i++) ...[
+                        if (i > 0)
+                          Divider(
+                            height: 0.75,
+                            thickness: 0.75,
+                            indent: 14,
+                            endIndent: 14,
+                            color: p.hairline,
+                          ),
+                        _CategoryRow(
+                          key: Key('report-category-${categories[i].key}'),
+                          category: categories[i],
+                          label: categories[i].label(strings),
+                          deskLine: _deskLine(categories[i].desk),
+                          selected: vm.category?.key == categories[i].key,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            vm.selectCategory(categories[i]);
+                          },
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                ],
+                ),
                 if (vm.category != null) ...[
                   const SizedBox(height: 12),
                   _QuickTagsSection(vm: vm, strings: strings),
@@ -1353,142 +1326,6 @@ class _StepHeader extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// One parent group on the category step, opened and closed like an
-/// accordion. The header shows a plus when closed and a minus when open.
-class _AccordionGroup extends StatelessWidget {
-  const _AccordionGroup({
-    required this.desk,
-    required this.label,
-    required this.open,
-    required this.categories,
-    required this.selectedKey,
-    required this.onToggle,
-    required this.onSelected,
-  });
-
-  final String desk;
-  final String label;
-  final bool open;
-  final List<IssueCategory> categories;
-  final String? selectedKey;
-  final VoidCallback onToggle;
-  final ValueChanged<IssueCategory> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final p = ReportWizardPalette.of(context);
-    final tint = p.deskTint(desk);
-
-    IssueCategory? selected;
-    for (final category in categories) {
-      if (category.key == selectedKey) {
-        selected = category;
-        break;
-      }
-    }
-
-    final subtitle = !open && selected != null
-        ? selected.label(strings)
-        : '${categories.length} ${strings.categorySubcategories.toLowerCase()}';
-
-    return WizardGroupedCard(
-      radius: 16,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WizardPressable(
-            key: Key('report-parent-$desk'),
-            onTap: onToggle,
-            scale: 0.99,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tint.withValues(alpha: p.isDark ? 0.20 : 0.10),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(
-                      issueCategoryDeskIcon(desk),
-                      size: 19,
-                      color: tint,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.2,
-                            color: p.heading,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: !open && selected != null
-                                ? p.accent
-                                : p.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    open ? Icons.remove_rounded : Icons.add_rounded,
-                    size: 22,
-                    color: p.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (open) ...[
-            for (var i = 0; i < categories.length; i++) ...[
-              Padding(
-                padding: const EdgeInsets.only(left: 64),
-                child: Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: p.hairline,
-                ),
-              ),
-              _CategoryRow(
-                key: Key('report-category-${categories[i].key}'),
-                category: categories[i],
-                label: categories[i].label(strings),
-                deskLine: _deskLine(categories[i].desk),
-                selected: categories[i].key == selectedKey,
-                onTap: () => onSelected(categories[i]),
-              ),
-            ],
-            const SizedBox(height: 4),
-          ],
-        ],
-      ),
     );
   }
 }

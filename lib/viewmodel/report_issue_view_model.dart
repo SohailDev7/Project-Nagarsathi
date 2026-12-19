@@ -20,7 +20,7 @@ import '../repo/ward_zone_service.dart';
 import '../constants/image_compress.dart';
 
 /// Result of an attachment pick.
-enum MediaPickStatus { added, photoLimit, photoTooLarge, videoTooLarge, failed }
+enum MediaPickStatus { added, photoLimit, photoTooLarge, failed }
 
 /// Owns the guided report wizard: the draft, its autosave, validation, media
 /// picks, ward resolution for a pinned spot, and submission.
@@ -188,7 +188,6 @@ class ReportIssueViewModel extends ChangeNotifier {
   int get photoCount => ReportMediaPolicy.photoCount(_media);
   bool get hasPhoto => photoCount > 0;
   bool get canAddPhoto => ReportMediaPolicy.canAddPhoto(_media);
-  bool get canAddVideo => ReportMediaPolicy.canAddVideo(_media);
 
   ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
   bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
@@ -730,40 +729,6 @@ class ReportIssueViewModel extends ChangeNotifier {
 
       if (skipped) return MediaPickStatus.photoTooLarge;
       if (picked.length > remaining) return MediaPickStatus.photoLimit;
-      return MediaPickStatus.added;
-    } catch (_) {
-      return MediaPickStatus.failed;
-    }
-  }
-
-  Future<MediaPickStatus> pickVideo(ImageSource source) async {
-    if (!ReportMediaPolicy.canAddVideo(_media)) {
-      return MediaPickStatus.photoLimit;
-    }
-    try {
-      final picker = imagePicker ?? ImagePicker();
-      final picked = await picker.pickVideo(
-        source: source,
-        maxDuration: const Duration(seconds: ReportMediaPolicy.maxVideoSeconds),
-      );
-      if (picked == null || _disposed) return MediaPickStatus.failed;
-
-      final length = await picked.length();
-      if (!ReportMediaPolicy.videoFits(length)) {
-        return MediaPickStatus.videoTooLarge;
-      }
-      if (_disposed) return MediaPickStatus.failed;
-
-      _media = [
-        ..._media,
-        ReportMedia(
-          kind: ReportMediaKind.video,
-          name: picked.name.isEmpty ? picked.path : picked.name,
-          path: picked.path,
-        ),
-      ];
-      _showErrors = false;
-      notifyListeners();
       return MediaPickStatus.added;
     } catch (_) {
       return MediaPickStatus.failed;

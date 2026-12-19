@@ -24,38 +24,16 @@ class FieldWorkerService {
     if (!FirebaseBootstrap.isReady) {
       throw StateError('Firebase is not initialized.');
     }
-    // Ward staff may only read workers in their own ward (firestore.rules),
-    // so the query is limited to the signed-in staff member's ward when set.
-    final ward = await _currentStaffWard();
-    Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+    // Any ward can assign a worker, so the lookup is not limited by ward.
+    final snapshot = await FirebaseFirestore.instance
         .collection(collection)
-        .where('workerIdLower', isEqualTo: clean.toLowerCase());
-    if (ward != null) {
-      query = query.where('assignedWard', isEqualTo: ward);
-    }
-    final snapshot = await query.limit(1).get();
+        .where('workerIdLower', isEqualTo: clean.toLowerCase())
+        .limit(1)
+        .get();
     if (snapshot.docs.isEmpty) return null;
     final doc = snapshot.docs.first;
     final worker = FieldWorker.fromFirestore(doc.data(), id: doc.id);
     return worker.active ? worker : null;
-  }
-
-  /// Ward number on the signed-in staff/worker record, or null when unknown.
-  Future<int?> _currentStaffWard() async {
-    final user = fb.FirebaseAuth.instance.currentUser;
-    if (user == null) return null;
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('staff')
-          .doc(user.uid)
-          .get();
-      final raw = doc.data()?['assignedWard'];
-      if (raw is num) return raw.toInt();
-      if (raw is String) return int.tryParse(raw);
-    } catch (_) {
-      // Fall back to an unfiltered query; rules still decide access.
-    }
-    return null;
   }
 
   /// Loads the signed-in worker's own account, or null when unavailable.
@@ -104,7 +82,7 @@ class FieldWorkerService {
   }
 
   /// The assigned worker marks the job resolved with proof photos. The report
-  /// moves to `resolved_pending` and waits for the ward officer's approval.
+  /// closes right away; no ward approval step.
   Future<void> submitResolution({
     required String reportId,
     required String workerId,
@@ -140,11 +118,11 @@ class FieldWorkerService {
     }
     final text = (note ?? '').trim();
     await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
-      'status': SubmittedReport.statusResolvedPending,
+      'status': SubmittedReport.statusResolved,
       'resolutionPhotos': urls,
       if (text.isNotEmpty) 'resolutionNote': text,
       'resolvedByWorkerId': workerId,
-      'resolvedPendingAt': FieldValue.serverTimestamp(),
+      'resolvedAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }

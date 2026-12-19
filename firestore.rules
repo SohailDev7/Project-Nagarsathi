@@ -71,23 +71,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // One record per person: ward_officers for ward staff, field_workers for
+    // field workers. There is no separate staff copy.
     function isActiveStaffManager() {
       return isVerifiedSuperAdmin() ||
         (request.auth != null &&
-          exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'staff' &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
+          exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active' &&
           (
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.admin == true ||
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.accountType == 'ward_creator'
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.admin == true ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.accountType == 'ward_creator' ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.role == 'super_admin'
           ));
     }
 
     function isActiveStaff() {
       return request.auth != null &&
-        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['staff', 'admin'];
+        exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active';
     }
 
     // Each citizen may read and update only their own profile.
@@ -209,15 +210,12 @@ service cloud.firestore {
             'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
             'slaExtendedBy'
           ])
-          // The worker starts and finishes the field work. The ward officer
-          // may only close a report the worker already marked resolved
-          // (`resolved_pending`).
+          // The ward officer moves a report through triage. The worker
+          // closes finished work directly; no approval step.
           && request.resource.data.status in [
             'reported', 'accepted', 'under_review', 'assigned', 'resolved',
             'rejected'
           ]
-          && (request.resource.data.status != 'resolved'
-            || resource.data.status == 'resolved_pending')
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
             || (request.resource.data.progressNotes is list
               && request.resource.data.progressNotes.size() <= 200))
@@ -226,18 +224,17 @@ service cloud.firestore {
               && request.resource.data.ward >= 1
               && request.resource.data.ward <= 40)))
         // The assigned field worker starts the job (assigned -> in_progress),
-        // then marks it resolved with proof photos (in_progress ->
-        // resolved_pending). The ward officer approves after that.
+        // then closes it with proof photos (in_progress -> resolved).
         || (isAssignedWorker()
           && resource.data.status != 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'updatedAt', 'inProgressAt', 'resolvedPendingAt',
+            'status', 'updatedAt', 'inProgressAt', 'resolvedAt',
             'resolvedByWorkerId', 'resolutionPhotos', 'resolutionNote'
           ])
           && ((resource.data.status == 'assigned'
               && request.resource.data.status == 'in_progress')
             || (resource.data.status == 'in_progress'
-              && request.resource.data.status == 'resolved_pending'
+              && request.resource.data.status == 'resolved'
               && request.resource.data.resolutionPhotos is list
               && request.resource.data.resolutionPhotos.size() >= 1
               && request.resource.data.resolutionPhotos.size() <= 5)));
@@ -266,20 +263,6 @@ service cloud.firestore {
           && request.resource.data.body.size() >= 5
           && request.resource.data.body.size() <= 280;
         allow update, delete: if false;
-      }
-
-      // US-27 Phase 3: official staff comments. The trusted worker writes
-      // them and notifies the owner; no client may create, change or delete
-      // one. Active staff and the report owner may read them.
-      match /official_comments/{commentId} {
-        allow read: if request.auth != null && (
-          isActiveStaff() ||
-          isVerifiedSuperAdmin() ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
-        );
-        allow write: if false;
       }
 
       // Status milestones are as public as the report itself: the shared
@@ -324,41 +307,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /staff/{staffId} {
-      // Field worker accounts use role 'worker'; ward staff and admins use
-      // 'staff' / 'admin'. A worker signs in through the same staff portal.
-      allow get: if request.auth != null
-        && resource != null
-        && resource.data.role in ['staff', 'worker']
-        && resource.data.active == true
-        && (request.auth.uid == staffId
-          || ('phone_number' in request.auth.token
-            && resource.data.phone == request.auth.token.phone_number));
-      allow list: if request.auth != null
-        && 'phone_number' in request.auth.token
-        && resource.data.phone == request.auth.token.phone_number
-        && resource.data.role in ['staff', 'worker']
-        && resource.data.active == true;
-      // The console keeps this mirror in step with ward_officers and
-      // field_workers: creating an account, suspending/reactivating one, and
-      // deleting it are all committed together with the roster document.
-      allow create, update: if isActiveStaffManager()
-        && request.resource.data.role in ['staff', 'worker']
-        && request.resource.data.uid == staffId;
-      // An officer clears their own temporary-password flag once they set a
-      // permanent one. Nothing else on the document may change this way.
-      allow update: if request.auth != null
-        && request.auth.uid == staffId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'mustChangePassword'
-        ]);
-      allow delete: if isActiveStaffManager();
-    }
 
     match /ward_officers/{officerId} {
       // The officer roster is admin-only, except that a signed-in staff member
-      // may read the record that belongs to their own email. Sign-in uses this
-      // when the `staff/{uid}` mirror is missing.
+      // may read the record that belongs to their own email.
       function isOwnOfficerRecord() {
         return request.auth != null
           && 'email' in request.auth.token
@@ -377,8 +329,8 @@ service cloud.firestore {
 
     // Field worker accounts (US-32). Super admins create and manage them; a
     // worker may read their own record so the worker dashboard can load it.
-    // Active ward staff may read workers assigned to their own ward so the
-    // assign sheet can check a worker ID.
+    // Any active ward staff may read workers, because any ward can assign a
+    // worker to a report.
     match /field_workers/{workerUid} {
       function isOwnWorkerRecord() {
         return request.auth != null && (
@@ -388,13 +340,16 @@ service cloud.firestore {
             && resource.data.emailLower == request.auth.token.email.lower())
         );
       }
-      function isSameWardStaff() {
-        return isActiveStaff()
-          && resource.data.assignedWard == get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.assignedWard;
-      }
-      allow get, list: if isActiveStaffManager()
-        || isSameWardStaff()
+      allow get: if isActiveStaffManager()
+        || isActiveStaff()
         || (isOwnWorkerRecord() && resource.data.active == true);
+      allow list: if isActiveStaffManager()
+        || isActiveStaff()
+        || (request.auth != null
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && resource.data.emailLower == request.auth.token.email.lower()
+          && resource.data.active == true);
       allow create, delete: if isActiveStaffManager();
       allow update: if isActiveStaffManager()
         || (isOwnWorkerRecord()

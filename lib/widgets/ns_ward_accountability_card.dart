@@ -8,12 +8,12 @@ import '../constants/app_strings.dart';
 import '../constants/app_theme.dart';
 import '../model/report_timeline.dart';
 import '../model/ward_sla.dart';
-import 'ns_card.dart';
 import 'ns_chip.dart';
+import 'ns_ward_notice_card.dart';
 
 /// Displays the accountable ward office, department desk, contact number,
-/// standard SLA response window, dynamic countdown, and any formal SLA
-/// extension notice on the citizen report view (US-29).
+/// standard SLA response window, live countdown + progress bar, and any formal
+/// SLA extension notice on the citizen report view (US-29).
 class NsWardAccountabilityCard extends StatefulWidget {
   const NsWardAccountabilityCard({
     super.key,
@@ -90,16 +90,33 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
     final summary = WardSlaSummary.fromTimeline(widget.timeline, strings);
     final remaining = summary.remainingAt(_now);
     final isOverdue = summary.isOverdueAt(_now);
+    final submittedAt =
+        widget.timeline.submittedAt ??
+        widget.timeline.milestoneFor(ReportPhase.submitted)?.occurredAt;
+    final progress = (submittedAt != null && summary.effectiveDeadline != null)
+        ? computeSlaProgress(
+            start: submittedAt,
+            deadline: summary.effectiveDeadline!,
+            now: _now,
+            completed: summary.isCompleted,
+          )
+        : (summary.isCompleted ? 1.0 : 0.2);
 
-    final (badgeLabel, badgeTone, badgeIcon) = _badgeMeta(
+    final (badgeLabel, badgeTone, badgeIcon, barColor) = _badgeMeta(
+      context: context,
       summary: summary,
       isOverdue: isOverdue,
       strings: strings,
     );
 
-    return NsCard(
+    return Container(
       key: const Key('ward-accountability-card'),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline.withValues(alpha: 0.6)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -107,16 +124,17 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
             children: [
               Icon(
                 Icons.account_balance_rounded,
-                size: 17,
+                size: 18,
                 color: tokens.accentText,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   strings.wardAccountabilityTitle,
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                     color: tokens.heading,
                   ),
                 ),
@@ -131,31 +149,7 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          _InfoRow(
-            key: const Key('ward-office-name'),
-            icon: Icons.location_city_rounded,
-            label: strings.wardOfficeLabel,
-            value: summary.wardOfficeName,
-          ),
-          const SizedBox(height: 8),
-          _InfoRow(
-            key: const Key('ward-department-desk'),
-            icon: Icons.support_agent_rounded,
-            label: strings.departmentDeskLabel,
-            value: summary.departmentDesk,
-          ),
-          const SizedBox(height: 8),
-          _InfoRow(
-            key: const Key('ward-contact-number'),
-            icon: Icons.call_rounded,
-            label: strings.contactOfficeLabel,
-            value: summary.contactNumber,
-            onTap: () => _callOrCopyNumber(context, summary.contactNumber),
-          ),
-          const SizedBox(height: 10),
-          Divider(color: tokens.hairline, height: 1),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -172,49 +166,80 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
                     key: const Key('sla-countdown'),
                     label: summary.wardOfficeName.split(',').first,
                     value: WardSlaSummary.formatCountdown(remaining, strings),
-                    highlightColor: isOverdue
-                        ? Theme.of(context).colorScheme.error
-                        : (summary.isExtended
-                              ? const Color(0xFFB45309)
-                              : tokens.accentText),
+                    alignEnd: true,
+                    highlightColor: barColor,
                   ),
                 ),
               ],
             ],
           ),
+          const SizedBox(height: 10),
+          NsSlaProgressBar(
+            progress: progress,
+            color: barColor,
+            height: 6,
+            semanticLabel: strings.slaWindowLabel,
+          ),
+          const SizedBox(height: 14),
+          Divider(color: tokens.hairline.withValues(alpha: 0.5), height: 1),
+          const SizedBox(height: 12),
+          _InfoRow(
+            key: const Key('ward-office-name'),
+            icon: Icons.location_city_rounded,
+            label: strings.wardOfficeLabel,
+            value: summary.wardOfficeName,
+          ),
+          const SizedBox(height: 10),
+          _InfoRow(
+            key: const Key('ward-department-desk'),
+            icon: Icons.support_agent_rounded,
+            label: strings.departmentDeskLabel,
+            value: summary.departmentDesk,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 44,
+            child: Material(
+              key: const Key('ward-contact-number'),
+              color: tokens.mint,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                onTap: () => _callOrCopyNumber(context, summary.contactNumber),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.call_rounded,
+                        size: 17,
+                        color: tokens.accentText,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${strings.callOffice} · ${summary.contactNumber}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.accentText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
           if (summary.isExtended && summary.extensionReason != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              key: const Key('sla-extension-notice'),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: tokens.hairline, width: 1),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    strings.slaExtensionNoticeLabel,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      color: tokens.heading,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    summary.extensionReason!,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.35,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.ink,
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 12),
+            NsSlaExtensionNoticeCard(
+              reason: summary.extensionReason!,
+              extendedUntil: widget.timeline.slaExtendedUntil,
             ),
           ],
         ],
@@ -222,16 +247,19 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
     );
   }
 
-  static (String, NsChipTone, IconData) _badgeMeta({
+  static (String, NsChipTone, IconData, Color) _badgeMeta({
+    required BuildContext context,
     required WardSlaSummary summary,
     required bool isOverdue,
     required AppStrings strings,
   }) {
+    final tokens = NsColors.of(context);
     if (summary.isExtended) {
       return (
         strings.slaExtendedBadge,
         NsChipTone.sun,
         Icons.update_rounded,
+        tokens.amberText,
       );
     }
     if (summary.isCompleted) {
@@ -239,6 +267,7 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
         strings.slaCompletedBadge,
         NsChipTone.green,
         Icons.check_circle_outline_rounded,
+        tokens.accentText,
       );
     }
     if (isOverdue) {
@@ -246,12 +275,14 @@ class _NsWardAccountabilityCardState extends State<NsWardAccountabilityCard> {
         strings.slaOverdueBadge,
         NsChipTone.sun,
         Icons.warning_amber_rounded,
+        Theme.of(context).colorScheme.error,
       );
     }
     return (
       strings.slaOnTrackBadge,
       NsChipTone.sky,
       Icons.schedule_rounded,
+      tokens.skyText,
     );
   }
 }
@@ -262,25 +293,23 @@ class _InfoRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
-    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final String value;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final row = Row(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1.5),
-          child: Icon(icon, size: 15, color: tokens.muted),
+          child: Icon(icon, size: 16, color: tokens.muted),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 9),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -288,8 +317,8 @@ class _InfoRow extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
                   color: tokens.muted,
                 ),
               ),
@@ -297,29 +326,16 @@ class _InfoRow extends StatelessWidget {
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 13,
-                  height: 1.3,
-                  fontWeight: FontWeight.w800,
-                  color: onTap != null ? tokens.accentText : tokens.heading,
-                  decoration: onTap != null
-                      ? TextDecoration.underline
-                      : TextDecoration.none,
+                  fontSize: 13.5,
+                  height: 1.32,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.heading,
                 ),
               ),
             ],
           ),
         ),
       ],
-    );
-
-    if (onTap == null) return row;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: row,
-      ),
     );
   }
 }
@@ -330,34 +346,40 @@ class _SlaMetric extends StatelessWidget {
     required this.label,
     required this.value,
     this.highlightColor,
+    this.alignEnd = false,
   });
 
   final String label;
   final String value;
   final Color? highlightColor;
+  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
             color: tokens.muted,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w900,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
             color: highlightColor ?? tokens.heading,
           ),
         ),

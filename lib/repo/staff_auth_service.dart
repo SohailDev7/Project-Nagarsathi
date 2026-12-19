@@ -75,7 +75,8 @@ class StaffSession {
 class StaffAuthService {
   const StaffAuthService();
 
-  static const _staffCollection = 'staff';
+  static const _officersCollection = 'ward_officers';
+  static const _workersCollection = 'field_workers';
   static const _adminConfigCollection = 'config';
   static const _adminConfigDoc = 'admins';
 
@@ -165,27 +166,13 @@ class StaffAuthService {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const StaffProfile();
 
-    Map<String, dynamic>? staffData;
-    try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection(_staffCollection)
-          .doc(user.uid)
-          .get();
-      staffData = snapshot.data();
-    } on FirebaseException catch (error) {
-      if (!_isDeniedOrMissing(error)) rethrow;
-    }
-
     final email = user.email?.trim().toLowerCase();
-    final officerData = email == null
-        ? null
-        : await _findActiveOfficerByEmail(email);
-    final workerData = (officerData == null && staffData == null && email != null)
-        ? await _findWorkerByEmail(email)
-        : null;
-
-    // The roster copy carries the municipality; the staff mirror may not.
-    final details = officerData ?? staffData ?? workerData;
+    // One record per person: ward_officers for officers, field_workers for
+    // workers. There is no separate staff copy.
+    var details = await _findOfficerByUid(user.uid);
+    details ??= await _findWorkerByUid(user.uid);
+    details ??= email == null ? null : await _findActiveOfficerByEmail(email);
+    details ??= email == null ? null : await _findWorkerByEmail(email);
     final rawName = details?['fullName'] ?? details?['name'];
     final name = rawName is String && rawName.trim().isNotEmpty
         ? rawName.trim()
@@ -228,10 +215,52 @@ class StaffAuthService {
     return Municipality.fromValue(rawMunicipality).wardLabel(ward);
   }
 
-  /// Whether a stored staff/ward-officer record is explicitly an administrator.
+  /// Whether a stored ward-officer record is explicitly an administrator.
   static bool _isSuperAdminRecord(Map<String, dynamic>? data) =>
       data != null &&
       (data['isSuperAdmin'] == true || data['role'] == 'super_admin');
+
+  static Future<Map<String, dynamic>?> _findOfficerByUid(String uid) async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(_officersCollection)
+          .doc(uid)
+          .get();
+      final data = snapshot.data();
+      // Ward officer records carry `status: 'active'`, not `active: true`.
+      // Normalise to the staff shape the sign-in check expects.
+      if (data == null || data['status'] != 'active') return null;
+      return {
+        ...data,
+        'role': data['role'] == 'super_admin' ? 'super_admin' : 'staff',
+        'active': true,
+      };
+    } on FirebaseException catch (error) {
+      if (!_isDeniedOrMissing(error)) rethrow;
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _findWorkerByUid(String uid) async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(_workersCollection)
+          .doc(uid)
+          .get();
+      final data = snapshot.data();
+      if (data == null || !_isWorkerActive(data)) return null;
+      return {...data, 'role': 'worker', 'active': true};
+    } on FirebaseException catch (error) {
+      if (!_isDeniedOrMissing(error)) rethrow;
+      return null;
+    }
+  }
+
+  static bool _isWorkerActive(Map<String, dynamic> data) {
+    final active = data['active'];
+    if (active is bool) return active;
+    return data['status'] == 'active';
+  }
 
   /// Whether the signed-in Firebase account is marked as an administrator in
   /// Firestore. Used on cold start when the remembered role is missing or
@@ -242,7 +271,7 @@ class StaffAuthService {
     if (user == null) return false;
     try {
       final snapshot = await FirebaseFirestore.instance
-          .collection(_staffCollection)
+          .collection(_officersCollection)
           .doc(user.uid)
           .get()
           .timeout(const Duration(seconds: 6));
@@ -257,19 +286,11 @@ class StaffAuthService {
     if (!isConfigured) return false;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
-    try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection(_staffCollection)
-          .doc(user.uid)
-          .get()
-          .timeout(const Duration(seconds: 6));
-      final data = snapshot.data();
-      return data != null &&
-          data['role'] == 'worker' &&
-          data['active'] == true;
-    } catch (_) {
-      return false;
-    }
+    final record = await _findWorkerByUid(user.uid);
+    if (record != null) return true;
+    final email = user.email?.trim().toLowerCase();
+    if (email == null || email.isEmpty) return false;
+    return await _findWorkerByEmail(email) != null;
   }
 
   static Future<void> signOut() async {
@@ -446,16 +467,18 @@ class StaffAuthService {
       throw const AuthFailure('Failed to update password. Try again later.');
     }
 
-    // The password is already changed, so the records that only mirror that
-    // fact are best-effort: a denied write must not report a failed password
+    // The password is already changed, so clearing the flag on the single
+    // record is best-effort: a denied write must not report a failed password
     // change and leave the officer stuck on the temporary one.
     final firestore = FirebaseFirestore.instance;
-    try {
-      await firestore.collection(_staffCollection).doc(user.uid).set({
-        'mustChangePassword': false,
-      }, SetOptions(merge: true));
-    } catch (_) {
-      // Retried on the next password change; access is granted regardless.
+    for (final collection in const [_officersCollection, _workersCollection]) {
+      try {
+        await firestore.collection(collection).doc(user.uid).update({
+          'mustChangePassword': false,
+        });
+      } catch (_) {
+        // Retried by the email lookup below or the next password change.
+      }
     }
 
     final emailLower = user.email?.trim().toLowerCase();
@@ -512,24 +535,15 @@ class StaffAuthService {
     }
 
     try {
-      // The rules deny an unreadable or missing `staff` document instead of
-      // returning it empty, so a denial here must fall through to the email
-      // lookups rather than abort the whole sign-in.
-      Map<String, dynamic>? data;
-      try {
-        final snapshot = await FirebaseFirestore.instance
-            .collection(_staffCollection)
-            .doc(user.uid)
-            .get();
-        data = snapshot.data();
-      } on FirebaseException catch (error) {
-        if (!_isDeniedOrMissing(error)) rethrow;
-      }
-
-      // Fallback: check by email in staff collection or ward_officers collection
-      data ??= await _findStaffByEmail(email);
+      // One record per person: the officer record or the worker record.
+      var data = await _findOfficerByUid(user.uid);
+      if (data != null && data['status'] != 'active') data = null;
+      data ??= await _findWorkerByUid(user.uid);
       data ??= await _findActiveOfficerByEmail(email);
       data ??= await _findWorkerByEmail(email);
+      if (data != null && data['role'] == null) {
+        data = {...data, 'role': 'staff'};
+      }
 
       // A record explicitly marked as an administrator wins over the email
       // allowlist, so a renamed or mistyped login address still opens the
@@ -588,26 +602,12 @@ class StaffAuthService {
           .get();
       if (snapshot.docs.isEmpty) return null;
       final data = snapshot.docs.first.data();
-      if (data['active'] != true) return null;
+      if (!_isWorkerActive(data)) return null;
       return {
         ...data,
         'role': 'worker',
         'active': true,
       };
-    } on FirebaseException catch (error) {
-      if (!_isDeniedOrMissing(error)) rethrow;
-      return null;
-    }
-  }
-
-  static Future<Map<String, dynamic>?> _findStaffByEmail(String email) async {
-    try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection(_staffCollection)
-          .where('email', isEqualTo: email)
-          .limit(1)
-          .get();
-      return snapshot.docs.isEmpty ? null : snapshot.docs.first.data();
     } on FirebaseException catch (error) {
       if (!_isDeniedOrMissing(error)) rethrow;
       return null;
@@ -667,22 +667,42 @@ class StaffAuthService {
     }
 
     try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection(_staffCollection)
-          .where('phone', isEqualTo: phone)
-          .where('role', whereIn: const ['staff', 'admin', 'worker'])
-          .where('active', isEqualTo: true)
-          .limit(1)
-          .get();
+      Map<String, dynamic>? data;
+      try {
+        final officer = await FirebaseFirestore.instance
+            .collection(_officersCollection)
+            .where('phoneNumber', isEqualTo: phone)
+            .where('status', isEqualTo: 'active')
+            .limit(1)
+            .get();
+        if (officer.docs.isNotEmpty) {
+          data = {...officer.docs.first.data(), 'role': 'staff', 'active': true};
+        }
+      } catch (_) {
+        // Fall through to the worker lookup.
+      }
+      if (data == null) {
+        try {
+          final worker = await FirebaseFirestore.instance
+              .collection(_workersCollection)
+              .where('phoneNumber', isEqualTo: phone)
+              .where('active', isEqualTo: true)
+              .limit(1)
+              .get();
+          if (worker.docs.isNotEmpty) {
+            data = {...worker.docs.first.data(), 'role': 'worker', 'active': true};
+          }
+        } catch (_) {
+          // Not found below.
+        }
+      }
 
-      if (snapshot.docs.isEmpty) {
+      if (data == null) {
         await FirebaseAuth.instance.signOut();
         throw const AuthFailure(
           'This number is not registered for staff access.',
         );
       }
-
-      final data = snapshot.docs.first.data();
       if (_isSuperAdminRecord(data)) {
         return StaffSession(
           identifier: phone,

@@ -201,7 +201,7 @@ class AdminOfficerService {
     });
   }
 
-  /// Lists every field worker account, sorted by ward then worker ID.
+  /// Lists every field worker account, sorted by worker ID.
   Future<List<FieldWorker>> getFieldWorkers() {
     return _guard('Could not load field workers.', () async {
       final snapshot = await _firestore
@@ -211,11 +211,7 @@ class AdminOfficerService {
         for (final doc in snapshot.docs)
           FieldWorker.fromFirestore(doc.data(), id: doc.id),
       ];
-      workers.sort((a, b) {
-        final byWard = (a.assignedWard ?? 0).compareTo(b.assignedWard ?? 0);
-        if (byWard != 0) return byWard;
-        return a.workerId.compareTo(b.workerId);
-      });
+      workers.sort((a, b) => a.workerId.compareTo(b.workerId));
       return workers;
     });
   }
@@ -229,17 +225,8 @@ class AdminOfficerService {
     required String fullName,
     required String email,
     String phoneNumber = '',
-    required int assignedWard,
-    Municipality municipality = Municipality.kmc,
-    bool emailVerified = false,
-    bool phoneVerified = false,
   }) {
     return _guard('Could not create the field worker.', () async {
-      if (!emailVerified) {
-        throw const AdminOfficerException(
-          'Verify the worker email before creating the account.',
-        );
-      }
       final idError = FieldWorker.idError(workerId);
       if (idError != null) throw AdminOfficerException(idError);
       final cleanWorkerId = FieldWorker.normalizeId(workerId);
@@ -267,13 +254,6 @@ class AdminOfficerService {
           throw const AdminOfficerException('Enter a valid phone number.');
         }
       }
-      _validateWard(assignedWard);
-      if (!municipality.hasWard(assignedWard)) {
-        throw AdminOfficerException(
-          '${municipality.code} has wards 1 to ${municipality.wardCount}.',
-        );
-      }
-
       final workers = _firestore.collection(fieldWorkersCollection);
       final duplicateId = await workers
           .where('workerIdLower', isEqualTo: cleanWorkerId.toLowerCase())
@@ -294,9 +274,12 @@ class AdminOfficerService {
         );
       }
 
-      final tempPassword = PasswordUtils.generateTempPassword(
-        length: 8,
-        digitsOnly: true,
+      // The worker never sees a temporary password. The account starts with a
+      // random password, and the worker gets a set-password invite link by
+      // email.
+      final randomPassword = PasswordUtils.generateTempPassword(
+        length: 24,
+        digitsOnly: false,
       );
 
       String? createdUid;
@@ -304,7 +287,7 @@ class AdminOfficerService {
         try {
           createdUid = await _createAuthUser(
             email: emailValue,
-            password: tempPassword,
+            password: randomPassword,
           );
         } on FirebaseAuthException catch (error) {
           if (error.code == 'email-already-in-use') {
@@ -326,57 +309,23 @@ class AdminOfficerService {
         fullName: name,
         email: emailValue,
         phoneNumber: phone,
-        assignedWard: assignedWard,
-        municipality: municipality.code,
         active: true,
-        emailVerified: true,
-        phoneVerified: phone.isNotEmpty && phoneVerified,
-        mustChangePassword: true,
-        tempPassword: tempPassword,
+        mustChangePassword: false,
       );
 
-      final batch = _firestore.batch();
-      batch.set(
-        _firestore.collection(fieldWorkersCollection).doc(worker.uid),
-        worker.toFirestore(),
-      );
-      batch.set(_firestore.collection('staff').doc(worker.uid), {
-        'uid': worker.uid,
-        'email': worker.email,
-        'name': worker.fullName,
-        'phone': worker.phoneNumber,
-        'role': 'worker',
-        'accountType': 'worker',
-        'workerId': worker.workerId,
-        'active': true,
-        'emailVerified': worker.emailVerified,
-        'phoneVerified': worker.phoneVerified,
-        'mustChangePassword': worker.mustChangePassword,
-        'assignedWard': worker.assignedWard,
-        'municipality': worker.municipality,
-        'updatedAt': Timestamp.fromDate(now),
-      }, SetOptions(merge: true));
-      await batch.commit();
+      await _firestore
+          .collection(fieldWorkersCollection)
+          .doc(worker.uid)
+          .set(worker.toFirestore());
 
-      // Best-effort invite email with the temporary password.
-      try {
-        await _sendRealEmail(
-          OfficerNotification(
-            recipientEmail: worker.email,
-            subject: 'Your NagarSathi field worker account is ready',
-            body:
-                'Hello ${worker.fullName},\n\n'
-                'Your NagarSathi field worker account has been created.\n\n'
-                'Worker ID: ${worker.workerId}\n'
-                'Email: ${worker.email}\n'
-                'Temporary Password: $tempPassword\n\n'
-                'Sign in through the Staff portal and set a new password.',
-            status: OfficerNotificationStatus.sent,
-            dispatchedAt: now,
-          ),
-        );
-      } catch (_) {
-        // The admin still sees the temporary password in the app.
+      // Best-effort invite link: Firebase emails the worker a link to set
+      // their own password.
+      if (FirebaseBootstrap.isReady) {
+        try {
+          await FirebaseAuth.instance.sendPasswordResetEmail(email: emailValue);
+        } catch (_) {
+          // The worker record still exists; the admin can delete and re-add it.
+        }
       }
 
       return worker;
@@ -387,24 +336,37 @@ class AdminOfficerService {
   Future<void> setFieldWorkerActive(String workerUid, bool active) {
     return _guard('Could not update the field worker.', () async {
       final now = DateTime.now();
-      final batch = _firestore.batch();
-      batch.update(
-        _firestore.collection(fieldWorkersCollection).doc(workerUid),
-        {
-          'active': active,
-          'status': active ? 'active' : 'suspended',
-          'updatedAt': Timestamp.fromDate(now),
-        },
-      );
-      batch.set(
-        _firestore.collection('staff').doc(workerUid),
-        {
-          'active': active,
-          'updatedAt': Timestamp.fromDate(now),
-        },
-        SetOptions(merge: true),
-      );
-      await batch.commit();
+      await _firestore
+          .collection(fieldWorkersCollection)
+          .doc(workerUid)
+          .update({
+            'active': active,
+            'status': active ? 'active' : 'suspended',
+            'updatedAt': Timestamp.fromDate(now),
+          });
+    });
+  }
+
+  /// Permanently removes a field worker: the worker record, the staff mirror
+  /// and the sign-in account. Reports assigned to the worker stay in the feed.
+  Future<void> deleteFieldWorker(FieldWorker worker) {
+    return _guard('Could not delete the field worker.', () async {
+      await _firestore
+          .collection(fieldWorkersCollection)
+          .doc(worker.uid)
+          .delete();
+      // Best-effort: remove an old staff mirror copy if one still exists.
+      try {
+        await _firestore.collection('staff').doc(worker.uid).delete();
+      } catch (_) {}
+
+      // Best-effort: remove the Firebase Auth account so the email can be used
+      // again and the worker can no longer sign in.
+      try {
+        await _deleteStaffAuthAccount(uid: worker.uid, email: worker.email);
+      } catch (_) {
+        // The worker record is already gone, so the dashboard cannot load.
+      }
     });
   }
 
@@ -776,6 +738,24 @@ class AdminOfficerService {
     return reports is int ? reports : 0;
   }
 
+  /// Permanently removes one feed post (a report) with its comments and media.
+  ///
+  /// Pass the report's document id or the short tracking code shown in the app.
+  Future<void> deleteFeedPost({String? reportId, String? trackingCode}) async {
+    final cleanId = (reportId ?? '').trim();
+    final cleanCode = (trackingCode ?? '').trim().toUpperCase();
+    if (cleanId.isEmpty && cleanCode.isEmpty) {
+      throw const AdminOfficerException(
+        'Enter the post tracking code or report ID.',
+      );
+    }
+    await _postBackend('/admin/delete-feed-post', {
+      'confirm': true,
+      if (cleanId.isNotEmpty) 'reportId': cleanId,
+      if (cleanCode.isNotEmpty) 'trackingCode': cleanCode,
+    });
+  }
+
   /// Calls an authenticated endpoint on the staff backend worker.
   Future<Map<String, dynamic>> _postBackend(
     String path,
@@ -887,18 +867,6 @@ class AdminOfficerService {
     final batch = _firestore.batch();
     batch.set(_officers.doc(officer.id), officer.toFirestore());
     batch.set(_auditLogs.doc(auditLog.id), auditLog.toFirestore());
-    batch.set(_firestore.collection('staff').doc(officer.id), {
-      'uid': officer.id,
-      'email': officer.email,
-      'name': officer.fullName,
-      'phone': officer.phoneNumber,
-      'role': 'staff',
-      'active': officer.isActive,
-      'mustChangePassword': officer.mustChangePassword,
-      'assignedWard': officer.assignedWard,
-      'municipality': officer.municipality.code,
-      'updatedAt': Timestamp.fromDate(now),
-    }, SetOptions(merge: true));
     await batch.commit();
 
     try {

@@ -71,7 +71,6 @@ class _FakeWardTriageService extends WardTriageService {
       workerId: FieldWorker.normalizeId(workerId),
       fullName: 'Ram Bahadur',
       email: 'ram@nagarsathi.com',
-      assignedWard: 12,
     );
   }
 
@@ -164,22 +163,19 @@ void main() {
       expect(updated.progressNotes.single.body, contains('Roads crew'));
     });
 
-    test('field worker keeps email and phone verification flags', () {
+    test('field worker is not tied to a ward', () {
       const worker = FieldWorker(
         uid: 'worker-1',
         workerId: '102345',
         fullName: 'Ram Bahadur',
         email: 'ram@nagarsathi.com',
-        emailVerified: true,
-        phoneVerified: true,
       );
       final stored = worker.toFirestore();
-      expect(stored['emailVerified'], isTrue);
-      expect(stored['phoneVerified'], isTrue);
+      expect(stored.containsKey('assignedWard'), isFalse);
+      expect(stored.containsKey('emailVerified'), isFalse);
       final loaded = FieldWorker.fromFirestore(stored, id: 'worker-1');
-      expect(loaded.emailVerified, isTrue);
-      expect(loaded.phoneVerified, isTrue);
       expect(loaded.workerId, '102345');
+      expect(loaded.fullName, 'Ram Bahadur');
     });
 
     test('worker IDs are normalized and validated', () {
@@ -255,11 +251,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.tap(find.byKey(const Key('case-tab-team')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('case-assignment-card')), findsOneWidget);
       // The ward officer never starts the work or resolves it; the assigned
       // worker does that from the worker dashboard.
       expect(find.byKey(const Key('triage-start-btn')), findsNothing);
       expect(find.byKey(const Key('triage-resolve-btn')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('case-tab-notices')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('case-updates-card')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('case-note-field')));
@@ -305,6 +306,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.tap(find.byKey(const Key('case-tab-notices')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('case-updates-card')),
         findsOneWidget,
@@ -342,7 +345,6 @@ void main() {
                 workerId: '102345',
                 fullName: 'Ram Bahadur',
                 email: 'ram@nagarsathi.com',
-                assignedWard: 12,
               ),
             }),
           ),
@@ -447,9 +449,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.ensureVisible(find.byKey(const Key('triage-accept-btn')));
+      await tester.ensureVisible(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('triage-accept-btn')));
+      await tester.tap(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 

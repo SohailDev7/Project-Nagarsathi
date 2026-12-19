@@ -151,7 +151,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Drainage & Sewerage Desk'), findsOneWidget);
-      expect(find.text('01-4351616'), findsOneWidget);
+      expect(find.textContaining('01-4351616'), findsOneWidget);
       expect(find.text('Within 48 hours'), findsOneWidget);
       expect(find.text('1d 12h remaining'), findsOneWidget);
       expect(find.text('On track'), findsOneWidget);
