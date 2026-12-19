@@ -17,12 +17,14 @@ class FeedFilterBar extends StatelessWidget {
     required this.showMyWard,
     required this.wardNumber,
     required this.nearMe,
+    required this.savedOnly,
     required this.category,
     this.desk,
     required this.hasActiveFilters,
     required this.onSelect,
     required this.onToggleMyWard,
     required this.onToggleNearMe,
+    required this.onToggleSaved,
     required this.onOpenCategories,
     required this.onClear,
   });
@@ -32,6 +34,7 @@ class FeedFilterBar extends StatelessWidget {
   final bool showMyWard;
   final int? wardNumber;
   final bool nearMe;
+  final bool savedOnly;
   final IssueCategory? category;
 
   /// Parent group filter, used when no subcategory is picked.
@@ -40,6 +43,7 @@ class FeedFilterBar extends StatelessWidget {
   final ValueChanged<FeedFilter> onSelect;
   final VoidCallback onToggleMyWard;
   final VoidCallback onToggleNearMe;
+  final VoidCallback onToggleSaved;
   final VoidCallback onOpenCategories;
   final VoidCallback onClear;
 
@@ -107,6 +111,15 @@ class FeedFilterBar extends StatelessWidget {
                   active: category != null || desk != null,
                   trailing: Icons.expand_more_rounded,
                   onTap: onOpenCategories,
+                ),
+                const SizedBox(width: 8),
+                FeedFilterChip(
+                  icon: savedOnly
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  label: 'Saved',
+                  active: savedOnly,
+                  onTap: onToggleSaved,
                 ),
               ],
             ),
