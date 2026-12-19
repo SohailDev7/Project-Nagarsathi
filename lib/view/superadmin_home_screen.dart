@@ -18,11 +18,11 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
-import '../widgets/ns_account_switcher_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
+import 'feed_post_delete_screen.dart';
 import 'field_worker_management_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
@@ -225,6 +225,14 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     }
   }
 
+  /// Opens the list of feed posts so the admin can pick one to delete.
+  void _openFeedPosts() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const FeedPostDeleteScreen()),
+    );
+  }
+
   Future<void> _signOut(SuperAdminHomeViewModel vm) async {
     await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
@@ -343,15 +351,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                     },
                   ),
                   NsIosRow(
-                    icon: Icons.switch_account_rounded,
-                    title: 'Switch Account',
-                    chevron: true,
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      showAccountSwitcherSheet(context);
-                    },
-                  ),
-                  NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,
                     danger: true,
@@ -422,7 +421,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                           ],
                         ),
                         const SizedBox(height: 26),
-                        NsIosSectionTitle(strings.quickActions),
+                        NsIosSectionTitle('People'),
                         NsIosGroup(
                           children: [
                             NsIosRow(
@@ -448,6 +447,35 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               chevron: true,
                               onTap: () => _openOfficers(tab: 1),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle('Content'),
+                        NsIosGroup(
+                          children: [
+                            NsIosRow(
+                              key: const Key('delete-feed-post'),
+                              icon: Icons.delete_sweep_rounded,
+                              title: strings.deleteFeedPost,
+                              subtitle: strings.deleteFeedPostDesc,
+                              danger: true,
+                              chevron: true,
+                              onTap: _openFeedPosts,
+                            ),
+                            NsIosRow(
+                              icon: Icons.person_remove_alt_1_rounded,
+                              title: strings.deleteCitizenAccount,
+                              subtitle: strings.deleteCitizenAccountDesc,
+                              danger: true,
+                              chevron: true,
+                              onTap: () => _deleteCitizenAccount(vm),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle('System'),
+                        NsIosGroup(
+                          children: [
                             NsIosRow(
                               icon: Icons.map_outlined,
                               title: strings.wardZoneManagement,
@@ -463,12 +491,10 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               onTap: _openCategories,
                             ),
                             NsIosRow(
-                              icon: Icons.person_remove_alt_1_rounded,
-                              title: strings.deleteCitizenAccount,
-                              subtitle: strings.deleteCitizenAccountDesc,
-                              danger: true,
+                              icon: Icons.tune_rounded,
+                              title: strings.settings,
                               chevron: true,
-                              onTap: () => _deleteCitizenAccount(vm),
+                              onTap: _openSettings,
                             ),
                           ],
                         ),
@@ -499,17 +525,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                                   for (final entry in recentLogs)
                                     _AuditRow(entry: entry),
                                 ],
-                        ),
-                        const SizedBox(height: 26),
-                        NsIosGroup(
-                          children: [
-                            NsIosRow(
-                              icon: Icons.tune_rounded,
-                              title: strings.settings,
-                              chevron: true,
-                              onTap: _openSettings,
-                            ),
-                          ],
                         ),
                       ],
                     ),

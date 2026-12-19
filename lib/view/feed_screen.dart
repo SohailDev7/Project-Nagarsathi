@@ -17,7 +17,6 @@ import '../repo/comment_service.dart';
 import '../repo/location_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
-import '../repo/saved_reports_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/feed_detail_sheet.dart';
 import '../widgets/feed_filter_bar.dart';
@@ -27,11 +26,13 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
+import '../widgets/ns_ward_notice_card.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
+import 'report_timeline_screen.dart';
 
 /// The community feed: a large title, one row of filters, then a stack of
 /// full-bleed story cards. Each card is a photo with its report written over
@@ -313,13 +314,6 @@ class _FeedViewState extends State<_FeedView> {
     }
   }
 
-  /// Saves or unsaves a report to follow. A short tap feedback tells the
-  /// citizen it worked without a snackbar covering the card.
-  Future<void> _toggleSave(SubmittedReport report) async {
-    HapticFeedback.selectionClick();
-    await SavedReportsService.instance.toggle(report.id, status: report.status);
-  }
-
   void _openComments(
     FeedViewModel vm,
     SubmittedReport report,
@@ -339,6 +333,7 @@ class _FeedViewState extends State<_FeedView> {
         isMine: vm.isMine(report),
         liveProfile: vm.isMine(report) ? profile : null,
         commentService: vm.commentService,
+        reportStream: vm.reportService.watchReport(report.id),
         onCommentAdded: () => vm.refreshPreview(report.id),
       ),
     );
@@ -380,28 +375,36 @@ class _FeedViewState extends State<_FeedView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (sheetContext) => ListenableBuilder(
-        listenable: SavedReportsService.instance,
-        builder: (_, _) => FeedDetailSheet(
-          report: fresh,
-          isMine: mine,
-          liveProfile: mine ? liveProfile : null,
-          busy: vm.busyReportId == fresh.id,
-          saved: SavedReportsService.instance.isSaved(fresh.id),
-          onToggleSaved: () => _toggleSave(fresh),
-          onOpenPhoto: (index) {
-            Navigator.of(sheetContext).pop();
-            _openLightbox(fresh.photoUrls, index);
-          },
-          onEdit: () {
-            Navigator.of(sheetContext).pop();
-            _editReport(vm, fresh);
-          },
-          onWithdraw: () {
-            Navigator.of(sheetContext).pop();
-            _withdrawReport(vm, fresh);
-          },
-        ),
+      builder: (sheetContext) => FeedDetailSheet(
+        report: fresh,
+        isMine: mine,
+        liveProfile: mine ? liveProfile : null,
+        busy: vm.busyReportId == fresh.id,
+        onOpenPhoto: (index) {
+          Navigator.of(sheetContext).pop();
+          _openLightbox(fresh.photoUrls, index);
+        },
+        onEdit: () {
+          Navigator.of(sheetContext).pop();
+          _editReport(vm, fresh);
+        },
+        onWithdraw: () {
+          Navigator.of(sheetContext).pop();
+          _withdrawReport(vm, fresh);
+        },
+        onOpenTimeline: () {
+          Navigator.of(sheetContext).pop();
+          Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => ReportTimelineScreen(
+                reportId: fresh.id,
+                initialTitle: fresh.description,
+                initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
+                initialTrackingCode: fresh.trackingCode,
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -426,7 +429,6 @@ class _FeedViewState extends State<_FeedView> {
       if (vm.myWardOnly) strings.feedFilterMyWard,
       if (category != null) category.label(strings),
       if (vm.nearMe) strings.feedNearMe,
-      if (vm.savedOnly) 'Saved',
       if (vm.query.trim().isNotEmpty) '"${vm.query.trim()}"',
     ];
     return parts.join(' · ');
@@ -439,7 +441,6 @@ class _FeedViewState extends State<_FeedView> {
     if (vm.deskKey != null) count++;
     if (vm.categoryKey != null) count++;
     if (vm.nearMe) count++;
-    if (vm.savedOnly) count++;
     if (vm.query.trim().isNotEmpty) count++;
     return count;
   }
@@ -459,227 +460,205 @@ class _FeedViewState extends State<_FeedView> {
     final strings = context.l10n;
     final vm = context.watch<FeedViewModel>();
 
-    return ListenableBuilder(
-      listenable: SavedReportsService.instance,
-      builder: (context, _) => ValueListenableBuilder<UserProfile?>(
-        valueListenable: ProfileService.instance.notifier,
-        builder: (context, profile, _) {
-          final hasHomeWard = profile?.homeWard != null;
-          vm.reconcileFilter(profile);
-          final filtered = vm.filteredReports(profile);
-          final category = _selectedCategory(vm);
-          final hasFilters = vm.hasActiveFilters;
+    return ValueListenableBuilder<UserProfile?>(
+      valueListenable: ProfileService.instance.notifier,
+      builder: (context, profile, _) {
+        final hasHomeWard = profile?.homeWard != null;
+        vm.reconcileFilter(profile);
+        final filtered = vm.filteredReports(profile);
+        final category = _selectedCategory(vm);
+        final hasFilters = vm.hasActiveFilters;
 
-          return Scaffold(
-            bottomNavigationBar: widget.showBottomNav
-                ? NsBottomNav(activeIndex: 1, onSelect: _onNavSelected)
-                : null,
-            body: NsBackground(
-              child: SafeArea(
-                bottom: false,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      children: [
-                        _FeedHeader(
-                          resultCount: vm.loading ? null : filtered.length,
-                          searchOpen: _searching,
-                          filterOpen: !_collapsed,
-                          activeFilters: _activeFilterCount(vm),
-                          onToggleSearch: _toggleSearch,
-                          onToggleFilters: () => setState(() {
-                            _collapsed = !_collapsed;
-                          }),
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: _searching
-                              ? FeedSearchField(
-                                  controller: _searchController,
-                                  focusNode: _searchFocus,
-                                  onChanged: vm.setQuery,
-                                  onClear: () {
-                                    _searchController.clear();
-                                    vm.setQuery('');
-                                    _searchFocus.requestFocus();
-                                  },
-                                )
-                              : const SizedBox(width: double.infinity),
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: _collapsed
-                              ? FeedCollapsedFilterBar(
-                                  summary: _filterSummary(
-                                    strings,
-                                    vm,
-                                    category,
-                                  ),
-                                  activeCount: _activeFilterCount(vm),
-                                  hasFilters: hasFilters,
-                                  onExpand: () =>
-                                      setState(() => _collapsed = false),
-                                  onClear: () => _clearFilters(vm),
-                                )
-                              : FeedFilterBar(
-                                  selected: vm.filter,
-                                  myWardOnly: vm.myWardOnly,
-                                  showMyWard: hasHomeWard,
-                                  wardNumber: profile?.homeWard,
-                                  nearMe: vm.nearMe,
-                                  savedOnly: vm.savedOnly,
-                                  category: category,
-                                  desk: vm.deskKey,
-                                  hasActiveFilters: hasFilters,
-                                  onSelect: (next) {
-                                    HapticFeedback.selectionClick();
-                                    vm.setFilter(next, profile: profile);
-                                  },
-                                  onToggleMyWard: () {
-                                    HapticFeedback.selectionClick();
-                                    vm.setMyWard(!vm.myWardOnly, profile);
-                                  },
-                                  onToggleNearMe: () => _toggleNearMe(vm),
-                                  onToggleSaved: () {
-                                    HapticFeedback.selectionClick();
-                                    vm.setSavedOnly(!vm.savedOnly);
-                                  },
-                                  onOpenCategories: () => _openCategories(vm),
-                                  onClear: () => _clearFilters(vm),
-                                ),
-                        ),
-                        Expanded(
-                          child: RefreshIndicator(
-                            color: AppColors.primary,
-                            onRefresh: vm.load,
-                            child: ListView(
-                              controller: _scrollController,
-                              physics: const BouncingScrollPhysics(
-                                parent: AlwaysScrollableScrollPhysics(),
+        return Scaffold(
+          bottomNavigationBar: widget.showBottomNav
+              ? NsBottomNav(activeIndex: 1, onSelect: _onNavSelected)
+              : null,
+          body: NsBackground(
+            child: SafeArea(
+              bottom: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    children: [
+                      _FeedHeader(
+                        resultCount: vm.loading ? null : filtered.length,
+                        searchOpen: _searching,
+                        filterOpen: !_collapsed,
+                        activeFilters: _activeFilterCount(vm),
+                        onToggleSearch: _toggleSearch,
+                        onToggleFilters: () => setState(() {
+                          _collapsed = !_collapsed;
+                        }),
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: _searching
+                            ? FeedSearchField(
+                                controller: _searchController,
+                                focusNode: _searchFocus,
+                                onChanged: vm.setQuery,
+                                onClear: () {
+                                  _searchController.clear();
+                                  vm.setQuery('');
+                                  _searchFocus.requestFocus();
+                                },
+                              )
+                            : const SizedBox(width: double.infinity),
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: _collapsed
+                            ? FeedCollapsedFilterBar(
+                                summary: _filterSummary(strings, vm, category),
+                                activeCount: _activeFilterCount(vm),
+                                hasFilters: hasFilters,
+                                onExpand: () =>
+                                    setState(() => _collapsed = false),
+                                onClear: () => _clearFilters(vm),
+                              )
+                            : FeedFilterBar(
+                                selected: vm.filter,
+                                myWardOnly: vm.myWardOnly,
+                                showMyWard: hasHomeWard,
+                                wardNumber: profile?.homeWard,
+                                nearMe: vm.nearMe,
+                                category: category,
+                                desk: vm.deskKey,
+                                hasActiveFilters: hasFilters,
+                                onSelect: (next) {
+                                  HapticFeedback.selectionClick();
+                                  vm.setFilter(next, profile: profile);
+                                },
+                                onToggleMyWard: () {
+                                  HapticFeedback.selectionClick();
+                                  vm.setMyWard(!vm.myWardOnly, profile);
+                                },
+                                onToggleNearMe: () => _toggleNearMe(vm),
+                                onOpenCategories: () => _openCategories(vm),
+                                onClear: () => _clearFilters(vm),
                               ),
-                              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
-                              children: [
-                                if (vm.loading)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 56),
-                                    child: Center(
-                                      child: SizedBox(
-                                        width: 28,
-                                        height: 28,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.6,
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                else if (vm.failed && vm.reports.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      8,
-                                      16,
-                                      0,
-                                    ),
-                                    child: FeedMessageCard(
-                                      icon: Icons.cloud_off_rounded,
-                                      title: strings.feedLoadFailed,
-                                      actionLabel: strings.retry,
-                                      onAction: () =>
-                                          vm.load(showSpinner: true),
-                                    ),
-                                  )
-                                else if (filtered.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      8,
-                                      16,
-                                      0,
-                                    ),
-                                    child: FeedMessageCard(
-                                      icon: hasFilters
-                                          ? Icons.search_off_rounded
-                                          : Icons.dynamic_feed_rounded,
-                                      title: hasFilters
-                                          ? strings.feedNoMatchesTitle
-                                          : strings.feedEmptyTitle,
-                                      subtitle: hasFilters
-                                          ? strings.feedNoMatchesBody
-                                          : strings.feedEmptyBody,
-                                      actionLabel: hasFilters
-                                          ? strings.feedClearFilters
-                                          : null,
-                                      onAction: hasFilters
-                                          ? () => _clearFilters(vm)
-                                          : null,
-                                    ),
-                                  )
-                                else
-                                  for (final report in filtered)
-                                    FeedStoryCard(
-                                      report: report,
-                                      isMine: vm.isMine(report),
-                                      liveProfile: vm.isMine(report)
-                                          ? profile
-                                          : null,
-                                      onTap: () =>
-                                          _openDetail(vm, report, profile),
-                                      onMore: () =>
-                                          _openReportMenu(vm, report, profile),
-                                      distanceLabel: _distanceLabel(
-                                        vm,
-                                        report,
-                                        strings,
-                                      ),
-                                      liked: report.isLikedBy(vm.currentUserId),
-                                      likeCount: report.likeCount,
-                                      commentCount: vm
-                                          .previewFor(report.id)
-                                          .count,
-                                      saved: SavedReportsService.instance
-                                          .isSaved(report.id),
-                                      saveTooltip:
-                                          SavedReportsService.instance.isSaved(
-                                            report.id,
-                                          )
-                                          ? 'Remove from saved'
-                                          : 'Save to follow',
-                                      onSave: () => _toggleSave(report),
-                                      onLike: () => _toggleLike(vm, report),
-                                      onComment: () =>
-                                          _openComments(vm, report, profile),
-                                    ),
-                                if (vm.loadingMore)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 16),
-                                    child: Center(
-                                      child: SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.4,
-                                        ),
+                      ),
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: AppColors.primary,
+                          onRefresh: vm.load,
+                          child: ListView(
+                            controller: _scrollController,
+                            physics: const BouncingScrollPhysics(
+                              parent: AlwaysScrollableScrollPhysics(),
+                            ),
+                            padding: const EdgeInsets.only(top: 6, bottom: 28),
+                            children: [
+                              if (vm.loading)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 56),
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 28,
+                                      height: 28,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.6,
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
+                                )
+                              else if (vm.failed && vm.reports.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    16,
+                                    0,
+                                  ),
+                                  child: FeedMessageCard(
+                                    icon: Icons.cloud_off_rounded,
+                                    title: strings.feedLoadFailed,
+                                    actionLabel: strings.retry,
+                                    onAction: () => vm.load(showSpinner: true),
+                                  ),
+                                )
+                              else if (filtered.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    16,
+                                    0,
+                                  ),
+                                  child: FeedMessageCard(
+                                    icon: hasFilters
+                                        ? Icons.search_off_rounded
+                                        : Icons.dynamic_feed_rounded,
+                                    title: hasFilters
+                                        ? strings.feedNoMatchesTitle
+                                        : strings.feedEmptyTitle,
+                                    subtitle: hasFilters
+                                        ? strings.feedNoMatchesBody
+                                        : strings.feedEmptyBody,
+                                    actionLabel: hasFilters
+                                        ? strings.feedClearFilters
+                                        : null,
+                                    onAction: hasFilters
+                                        ? () => _clearFilters(vm)
+                                        : null,
+                                  ),
+                                )
+                              else
+                                for (final report in filtered)
+                                  FeedStoryCard(
+                                    report: report,
+                                    isMine: vm.isMine(report),
+                                    liveProfile: vm.isMine(report)
+                                        ? profile
+                                        : null,
+                                    onTap: () =>
+                                        _openDetail(vm, report, profile),
+                                    onMore: () =>
+                                        _openReportMenu(vm, report, profile),
+                                    distanceLabel: _distanceLabel(
+                                      vm,
+                                      report,
+                                      strings,
+                                    ),
+                                    liked: report.isLikedBy(vm.currentUserId),
+                                    likeCount: report.likeCount,
+                                    commentCount: vm
+                                        .previewFor(report.id)
+                                        .count,
+                                    onLike: () => _toggleLike(vm, report),
+                                    onComment: () =>
+                                        _openComments(vm, report, profile),
+                                  ),
+                              if (vm.loadingMore)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -709,7 +688,7 @@ class _FeedHeader extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 14, 12),
+      padding: const EdgeInsets.fromLTRB(20, 6, 12, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -724,9 +703,9 @@ class _FeedHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 34,
-                    height: 1.08,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.2,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -1.1,
                     color: tokens.heading,
                   ),
                 ),
@@ -738,16 +717,15 @@ class _FeedHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w500,
-                    letterSpacing: -0.1,
                     color: tokens.muted,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           _HeaderButton(
             icon: searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
             tooltip: searchOpen
@@ -756,7 +734,7 @@ class _FeedHeader extends StatelessWidget {
             active: searchOpen,
             onTap: onToggleSearch,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           _HeaderButton(
             icon: Icons.tune_rounded,
             tooltip: strings.feedFilters,
@@ -791,50 +769,38 @@ class _HeaderButton extends StatelessWidget {
 
     return Tooltip(
       message: tooltip,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: active ? 0.10 : 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Material(
-          color: active ? tokens.surfaceSoft : tokens.surface,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: 19,
-                    color: active ? tokens.accentText : tokens.heading,
-                  ),
-                  if (badge > 0)
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: tokens.primaryStrong,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: tokens.surface, width: 1.5),
-                        ),
+      child: Material(
+        color: active ? tokens.surfaceSoft : tokens.surface,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: active ? tokens.accentText : tokens.heading,
+                ),
+                if (badge > 0)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: tokens.primaryStrong,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: tokens.surface, width: 1.5),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -850,6 +816,7 @@ class _CommentsSheet extends StatefulWidget {
     required this.liveProfile,
     required this.commentService,
     required this.onCommentAdded,
+    this.reportStream,
   });
 
   final SubmittedReport report;
@@ -857,6 +824,7 @@ class _CommentsSheet extends StatefulWidget {
   final UserProfile? liveProfile;
   final CommentService commentService;
   final VoidCallback onCommentAdded;
+  final Stream<SubmittedReport?>? reportStream;
 
   @override
   State<_CommentsSheet> createState() => _CommentsSheetState();
@@ -946,112 +914,252 @@ class _CommentsSheetState extends State<_CommentsSheet> {
             ),
             Divider(height: 1, color: tokens.hairline),
             Expanded(
-              child: StreamBuilder<List<ReportComment>>(
-                stream: widget.commentService.watch(widget.report.id),
-                builder: (context, snapshot) {
-                  final comments = snapshot.data ?? const [];
-                  if (comments.isEmpty) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          strings.feedNoCommentsYet,
-                          style: TextStyle(
-                            color: tokens.muted,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                    itemCount: comments.length,
-                    itemBuilder: (_, index) {
-                      final c = comments[index];
-                      final isAuthor = c.isMine(uid);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _CommentAvatar(
-                              comment: c,
-                              size: 32,
-                              isMine: isAuthor,
+              child: StreamBuilder<SubmittedReport?>(
+                stream: widget.reportStream,
+                initialData: widget.report,
+                builder: (context, reportSnapshot) {
+                  final liveReport = reportSnapshot.data ?? widget.report;
+                  final hasWardBanner = liveReport.hasWardAcknowledgement;
+                  final hasSlaExtension =
+                      liveReport.isSlaExtended &&
+                      (liveReport.slaExtensionReason ?? '').trim().isNotEmpty;
+                  final notices = liveReport.progressNotes;
+                  final hasAnyOfficial =
+                      hasWardBanner || hasSlaExtension || notices.isNotEmpty;
+
+                  return StreamBuilder<List<ReportComment>>(
+                    stream: widget.commentService.watch(widget.report.id),
+                    builder: (context, snapshot) {
+                      final comments = snapshot.data ?? const [];
+                      if (!hasAnyOfficial && comments.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              strings.feedNoCommentsYet,
+                              style: TextStyle(
+                                color: tokens.muted,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          ),
+                        );
+                      }
+
+                      return ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                        children: [
+                          if (hasWardBanner) ...[
+                            NsWardAcknowledgementBanner(report: liveReport),
+                            const SizedBox(height: 10),
+                          ],
+                          if (hasSlaExtension) ...[
+                            NsSlaExtensionNoticeCard(
+                              reason: liveReport.slaExtensionReason!.trim(),
+                              extendedUntil: liveReport.slaExtendedUntil,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (notices.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 2,
+                                left: 2,
+                                bottom: 8,
+                              ),
+                              child: Row(
                                 children: [
-                                  Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text:
-                                              '${c.captionName(strings.feedCitizen)}  ',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: tokens.heading,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: c.body,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.35,
-                                            fontWeight: FontWeight.w500,
-                                            color: tokens.ink,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                  Icon(
+                                    Icons.campaign_rounded,
+                                    size: 15,
+                                    color: tokens.skyText,
                                   ),
-                                  const SizedBox(height: 2),
+                                  const SizedBox(width: 6),
                                   Text(
-                                    feedRelativeTime(c.createdAt, strings),
+                                    strings.officialNoticesTitle,
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: tokens.muted,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.skyText,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            if (isAuthor)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: strings.feedDeleteComment,
-                                onPressed: () async {
-                                  final messenger = ScaffoldMessenger.of(
-                                    context,
-                                  );
-                                  try {
-                                    await widget.commentService.delete(
-                                      widget.report.id,
-                                      c.id,
-                                    );
-                                    widget.onCommentAdded();
-                                  } on CommentException catch (e) {
-                                    messenger.showSnackBar(
-                                      SnackBar(content: Text(e.message)),
-                                    );
-                                  }
-                                },
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                  color: tokens.muted,
+                            for (final note in notices) ...[
+                              NsOfficialNoticeCard(
+                                key: Key('feed-official-notice-${note.id}'),
+                                note: note,
+                                timeLabel: feedRelativeTime(
+                                  note.createdAt,
+                                  strings,
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                            ],
                           ],
-                        ),
+                          if (hasAnyOfficial) ...[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Divider(
+                                      height: 1,
+                                      color: tokens.hairline.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    child: Text(
+                                      comments.isEmpty
+                                          ? strings.communityCommentsTitle
+                                          : '${strings.communityCommentsTitle} (${comments.length})',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.muted,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Divider(
+                                      height: 1,
+                                      color: tokens.hairline.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (comments.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 18,
+                                horizontal: 12,
+                              ),
+                              child: Text(
+                                strings.feedNoCommentsYet,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: tokens.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            )
+                          else
+                            for (final c in comments) ...[
+                              Builder(
+                                builder: (_) {
+                                  final isAuthor = c.isMine(uid);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _CommentAvatar(
+                                          comment: c,
+                                          size: 32,
+                                          isMine: isAuthor,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text.rich(
+                                                TextSpan(
+                                                  children: [
+                                                    TextSpan(
+                                                      text:
+                                                          '${c.captionName(strings.feedCitizen)}  ',
+                                                      style: TextStyle(
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: tokens.heading,
+                                                      ),
+                                                    ),
+                                                    TextSpan(
+                                                      text: c.body,
+                                                      style: TextStyle(
+                                                        fontSize: 13.5,
+                                                        height: 1.38,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: tokens.ink,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                feedRelativeTime(
+                                                  c.createdAt,
+                                                  strings,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: tokens.muted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isAuthor)
+                                          SizedBox(
+                                            width: 44,
+                                            height: 44,
+                                            child: IconButton(
+                                              tooltip:
+                                                  strings.feedDeleteComment,
+                                              onPressed: () async {
+                                                final messenger =
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    );
+                                                try {
+                                                  await widget.commentService
+                                                      .delete(
+                                                        widget.report.id,
+                                                        c.id,
+                                                      );
+                                                  widget.onCommentAdded();
+                                                } on CommentException catch (
+                                                  e
+                                                ) {
+                                                  messenger.showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(e.message),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              icon: Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 18,
+                                                color: tokens.muted,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                        ],
                       );
                     },
                   );

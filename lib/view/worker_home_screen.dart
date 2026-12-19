@@ -21,8 +21,8 @@ import 'staff_login_screen.dart';
 
 /// Home for a signed-in field worker: the reports assigned to this worker ID.
 ///
-/// The worker starts each assigned job, then marks it resolved with proof
-/// photos. The ward officer approves the finished work before it closes.
+/// The worker starts each assigned job, then closes it with proof photos.
+/// No ward approval step.
 class WorkerHomeScreen extends StatefulWidget {
   const WorkerHomeScreen({
     super.key,
@@ -150,7 +150,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
         photos: result.photos,
         note: result.note,
       );
-      _showMessage('Resolution sent. The ward officer will review it.');
+      _showMessage('Job marked resolved. The report is closed.');
     } catch (_) {
       _showMessage(
         'Could not send the resolution. Check your connection and try again.',
@@ -354,12 +354,6 @@ class _WorkerIdentityCard extends StatelessWidget {
                 tone: NsChipTone.sky,
                 compact: true,
               ),
-              if (worker.assignedWard != null)
-                NsChip(
-                  label: 'Ward ${worker.assignedWard}',
-                  tone: NsChipTone.green,
-                  compact: true,
-                ),
             ],
           ),
         ],
@@ -499,10 +493,10 @@ class _WorkerJobTile extends StatelessWidget {
                 label: const Text('Mark resolved with photos'),
               ),
             ),
-          ] else if (report.status == SubmittedReport.statusResolvedPending) ...[
+          ] else if (report.status == SubmittedReport.statusResolved) ...[
             const SizedBox(height: 8),
             Text(
-              'Waiting for the ward officer to approve your work.',
+              'This job is resolved and closed.',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -607,8 +601,8 @@ class _ResolveJobSheetState extends State<_ResolveJobSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Add at least one photo of the finished work. The ward officer '
-              'checks it before the report closes.',
+              'Add at least one photo of the finished work. '
+              'The report closes right away.',
               style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
             ),
             const SizedBox(height: 14),
@@ -704,7 +698,7 @@ class _ResolveJobSheetState extends State<_ResolveJobSheet> {
                       note: _note.text.trim(),
                     ))
                   : null,
-              child: const Text('Send for approval'),
+              child: const Text('Mark resolved'),
             ),
             const SizedBox(height: 4),
             TextButton(

@@ -194,46 +194,24 @@ class _EditReportView extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            for (final desk
-                                in CategoryService.instance.activeParents) ...[
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 6,
-                                  bottom: 6,
-                                ),
-                                child: Text(
-                                  strings.languageCode == 'ne'
-                                      ? issueCategoryDeskLabelNepali(desk)
-                                      : issueCategoryDeskLabel(desk),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: tokens.muted,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final category
+                                    in CategoryService.instance.active)
+                                  _CategoryChip(
+                                    key: Key('edit-category-${category.key}'),
+                                    category: category,
+                                    label: category.label(strings),
+                                    selected: vm.category.key == category.key,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      vm.selectCategory(category);
+                                    },
                                   ),
-                                ),
-                              ),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final category
-                                      in CategoryService.instance.activeForDesk(
-                                        desk,
-                                      ))
-                                    _CategoryChip(
-                                      key: Key('edit-category-${category.key}'),
-                                      category: category,
-                                      label: category.label(strings),
-                                      selected: vm.category.key == category.key,
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        vm.selectCategory(category);
-                                      },
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                            ],
+                              ],
+                            ),
                             const SizedBox(height: 20),
                             Text(
                               strings.reportPhotoLabel,

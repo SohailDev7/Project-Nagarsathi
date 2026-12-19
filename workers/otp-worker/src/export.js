@@ -276,10 +276,12 @@ function deduplicateById(items) {
  */
 export async function fetchUserExportData(projectId, accessToken, authUser) {
   const uid = authUser.uid;
-  const [citizenDoc, staffDoc] = await Promise.all([
+  const [citizenDoc, officerDoc, workerDoc] = await Promise.all([
     fetchFirestoreDoc(projectId, accessToken, `users/${uid}`),
-    fetchFirestoreDoc(projectId, accessToken, `staff/${uid}`),
+    fetchFirestoreDoc(projectId, accessToken, `ward_officers/${uid}`),
+    fetchFirestoreDoc(projectId, accessToken, `field_workers/${uid}`),
   ]);
+  const staffDoc = officerDoc || workerDoc;
 
   const [
     reportsByUserId,

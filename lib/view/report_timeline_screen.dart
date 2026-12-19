@@ -3,23 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../constants/app_strings.dart';
+import '../constants/app_theme.dart';
 import '../model/report_timeline.dart';
 import '../repo/auth_service.dart';
 import '../repo/report_timeline_service.dart';
-import '../constants/app_theme.dart';
 import '../widgets/ns_back_button.dart';
-import '../widgets/ns_background.dart';
-import '../widgets/ns_card.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_status_timeline.dart';
 import '../widgets/ns_ward_accountability_card.dart';
+import '../widgets/ns_ward_notice_card.dart';
 
-/// Full-screen status timeline of one citizen report.
+/// Full-screen status timeline of one citizen report (Apple HIG redesign).
 ///
-/// The screen loads the report and its milestones through [ReportTimelineService].
-/// While it loads, and when the report has no recorded timeline, the title and
-/// ward from the feed are shown so the screen never looks empty by mistake.
+/// Key improvements:
+/// - Share button moved to the trailing toolbar with a 44×44 pt hit region.
+/// - Compact headline + inline ward/tracking-code pill row.
+/// - Upgraded `NsWardAccountabilityCard` with live SLA progress bar & Call pill.
+/// - Dedicated **Official Ward Notices** section separated cleanly from the
+///   milestone stepper card.
 class ReportTimelineScreen extends StatefulWidget {
   const ReportTimelineScreen({
     super.key,
@@ -31,22 +33,14 @@ class ReportTimelineScreen extends StatefulWidget {
     this.focusCommentId,
   });
 
-  /// Firestore document id of the report.
   final String reportId;
-
-  /// Overridable for tests so the screen never contacts Firestore.
   final ReportTimelineService service;
-
-  /// Title already known by the feed, shown before the record loads.
   final String? initialTitle;
-
-  /// Ward already known by the feed, shown before the record loads.
   final String? initialWard;
-
-  /// Tracking code carried by a notification, shown as a chip when known.
   final String? initialTrackingCode;
 
-  /// Set when the screen was opened from an official-comment notification.
+  /// Legacy notification deep-link flag; highlights official ward notices
+  /// when present.
   final String? focusCommentId;
 
   @override
@@ -92,17 +86,12 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
     }
   }
 
-  /// Opens the native share sheet with the public timeline link.
-  ///
-  /// Anyone who has this link can read the approved public timeline, so it is
-  /// only offered once the report loaded.
   Future<void> _shareTimeline() async {
     final timeline = _timeline;
     if (timeline == null) return;
 
     HapticFeedback.selectionClick();
     final rawTitle = timeline.title.trim();
-    // A long description is cut so the shared text stays short.
     final title = rawTitle.isEmpty
         ? context.l10n.timelineUntitled
         : (rawTitle.length > 120
@@ -116,7 +105,6 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
         ShareParams(text: message, subject: context.l10n.shareTimeline),
       );
     } catch (_) {
-      // No share sheet (or a test harness): copying still works.
       await Clipboard.setData(ClipboardData(text: message));
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -137,131 +125,196 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
     final title = rawTitle.isEmpty ? strings.timelineUntitled : rawTitle;
     final ward = ((timeline?.ward ?? widget.initialWard) ?? '').trim();
     final trackingCode = (widget.initialTrackingCode ?? '').trim();
+    final highlightNotices = (widget.focusCommentId ?? '').trim().isNotEmpty;
 
     return Scaffold(
-      body: NsBackground(
-        ambientGlow: true,
-        child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: NsTokens.maxContentWidth,
+      backgroundColor: tokens.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              decoration: BoxDecoration(
+                color: tokens.background,
+                border: Border(
+                  bottom: BorderSide(
+                    color: tokens.hairline.withValues(alpha: 0.45),
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+              ),
+              child: Row(
+                children: [
+                  const NsBackButton(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.timelineTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.heading,
+                        letterSpacing: -0.35,
+                      ),
+                    ),
+                  ),
+                  if (timeline != null)
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: IconButton(
+                        key: const Key('share-timeline'),
+                        tooltip: strings.shareTimeline,
+                        onPressed: _shareTimeline,
+                        icon: Icon(
+                          Icons.ios_share_rounded,
+                          size: 20,
+                          color: tokens.accentText,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const NsBackButton(),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            strings.timelineTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              height: 1.05,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.heading,
-                              letterSpacing: -0.5,
+                        Text(
+                          title,
+                          key: const Key('timeline-title'),
+                          style: TextStyle(
+                            fontSize: 24,
+                            height: 1.18,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.heading,
+                            letterSpacing: -0.6,
+                          ),
+                        ),
+                        if (ward.isNotEmpty || trackingCode.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (ward.isNotEmpty)
+                                NsChip(
+                                  label: ward,
+                                  icon: Icons.location_on_rounded,
+                                  compact: true,
+                                ),
+                              if (trackingCode.isNotEmpty)
+                                NsChip(
+                                  key: const Key('timeline-tracking-code'),
+                                  label: trackingCode,
+                                  icon: Icons.confirmation_number_outlined,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+                        ],
+                        if (highlightNotices) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            key: const Key('timeline-comment-context'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.skySurface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: tokens.skyText.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.campaign_rounded,
+                                  size: 17,
+                                  color: tokens.skyText,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    strings.officialNoticesTitle,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.skyText,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                        ],
+                        const SizedBox(height: 16),
+                        if (timeline != null) ...[
+                          NsWardAccountabilityCard(timeline: timeline),
+                          const SizedBox(height: 16),
+                        ],
+                        if (timeline != null && timeline.hasProgressNotes) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(left: 2, bottom: 8),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.campaign_rounded,
+                                  size: 17,
+                                  color: tokens.skyText,
+                                ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  strings.officialNoticesTitle,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.heading,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          for (final note in timeline.progressNotes)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: NsOfficialNoticeCard(
+                                key: Key('timeline-note-${note.id}'),
+                                note: note,
+                                highlighted: highlightNotices,
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                        ],
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: tokens.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: tokens.hairline.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: _buildBody(context, timeline),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 22),
-                    Text(
-                      title,
-                      key: const Key('timeline-title'),
-                      style: TextStyle(
-                        fontSize: 25,
-                        height: 1.15,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.heading,
-                        letterSpacing: -0.8,
-                      ),
-                    ),
-                    if (ward.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: NsChip(
-                          label: ward,
-                          icon: Icons.location_on_rounded,
-                          compact: true,
-                        ),
-                      ),
-                    ],
-                    if (trackingCode.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: NsChip(
-                          key: const Key('timeline-tracking-code'),
-                          label: trackingCode,
-                          icon: Icons.confirmation_number_outlined,
-                          compact: true,
-                        ),
-                      ),
-                    ],
-                    if ((widget.focusCommentId ?? '').trim().isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      NsCard(
-                        key: const Key('timeline-comment-context'),
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.forum_rounded,
-                              size: 18,
-                              color: tokens.accentText,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                strings.timelineCommentContext,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.heading,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    if (timeline != null) ...[
-                      NsWardAccountabilityCard(timeline: timeline),
-                      const SizedBox(height: 16),
-                    ],
-                    NsCard(
-                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
-                      child: _buildBody(context, timeline),
-                    ),
-                    if (timeline != null) ...[
-                      const SizedBox(height: 20),
-                      NsOutlineButton(
-                        key: const Key('share-timeline'),
-                        label: strings.shareTimeline,
-                        icon: Icons.share_rounded,
-                        tone: NsOutlineTone.green,
-                        onPressed: _shareTimeline,
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -273,7 +326,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
 
     if (_loading) {
       return const SizedBox(
-        height: 180,
+        height: 160,
         child: Center(child: CircularProgressIndicator()),
       );
     }
@@ -289,9 +342,9 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
             key: const Key('timeline-error'),
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 14,
               height: 1.4,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: tokens.muted,
             ),
           ),
@@ -317,7 +370,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
             key: const Key('timeline-empty'),
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: 15.5,
               fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
@@ -327,9 +380,9 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
             strings.timelineEmptyBody,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13.5,
               height: 1.4,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: tokens.muted,
             ),
           ),
@@ -337,71 +390,6 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NsStatusTimeline(timeline: timeline),
-        if (timeline.hasProgressNotes) ...[
-          const SizedBox(height: 24),
-          Divider(color: tokens.hairline, height: 1),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Icon(
-                Icons.campaign_rounded,
-                size: 17,
-                color: tokens.accentText,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                'Updates from the ward',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.heading,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final note in timeline.progressNotes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Container(
-                key: Key('timeline-note-${note.id}'),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: tokens.hairline, width: 1),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      note.hasAuthor ? note.author : 'Ward office',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.heading,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      note.body,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ],
-    );
+    return NsStatusTimeline(timeline: timeline);
   }
 }

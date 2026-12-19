@@ -50,6 +50,15 @@ abstract class AppStrings {
   String get deleteCitizenDone;
   String get deleteCitizenFailed;
 
+  // ── Feed post deletion (super admin) ────────────────────────────────────
+  String get deleteFeedPost;
+  String get deleteFeedPostDesc;
+  String get deleteFeedPostWarning;
+  String get deleteFeedPostHint;
+  String get deleteFeedPostConfirm;
+  String get deleteFeedPostDone;
+  String get deleteFeedPostFailed;
+
   String get wardZonesTitle;
   String get wardZonesSubtitle;
   String get wardZoneUpload;
@@ -730,6 +739,28 @@ abstract class AppStrings {
   String get deskDrainage;
   String get deskParks;
   String get deskGeneral;
+
+  // ── Ward notices & civic docket ───────────────────────────────────────────
+  String get wardOfficeGeneric;
+  String get officialNoticeBadge;
+  String get officialNoticesTitle;
+  String get communityCommentsTitle;
+  String get viewFullTimeline;
+  String wardNoticeAcknowledgedBadge(String ward);
+  String wardNoticeAcceptedBody(String ward);
+  String wardNoticeUnderReviewBody(String ward);
+  String wardNoticeAssignedBadge(String ward);
+  String wardNoticeAssignedBody(String ward, String? team, String? staff);
+  String wardNoticeInProgressBadge(String ward);
+  String wardNoticeInProgressBody(String ward, String? team, String? staff);
+  String wardNoticeAwaitingBadge(String ward);
+  String wardNoticeAwaitingBody(String ward);
+  String wardNoticeResolvedBadge(String ward);
+  String wardNoticeResolvedBody(String ward);
+  String wardNoticeRejectedBadge(String ward);
+  String wardNoticeRejectedBody(String ward, String reason);
+  String get wardNoticeNoReason;
+  String get callOffice;
 
   // ── Location notices ──────────────────────────────────────────────────────
   String get locationTimeout;
@@ -2246,6 +2277,69 @@ class EnglishStrings extends AppStrings {
   @override
   String get deskGeneral => 'General Ward Desk';
   @override
+  String get wardOfficeGeneric => 'Ward office';
+  @override
+  String get officialNoticeBadge => 'Official Notice';
+  @override
+  String get officialNoticesTitle => 'Official ward notices';
+  @override
+  String get communityCommentsTitle => 'Community comments';
+  @override
+  String get viewFullTimeline => 'View timeline & notices';
+  @override
+  String wardNoticeAcknowledgedBadge(String ward) => '$ward acknowledged';
+  @override
+  String wardNoticeAcceptedBody(String ward) =>
+      '$ward has acknowledged and accepted this report.';
+  @override
+  String wardNoticeUnderReviewBody(String ward) =>
+      '$ward has acknowledged this report and placed it under review.';
+  @override
+  String wardNoticeAssignedBadge(String ward) => 'Assigned · $ward';
+  @override
+  String wardNoticeAssignedBody(String ward, String? team, String? staff) {
+    final owner = [
+      if (team != null && team.isNotEmpty) team,
+      if (staff != null && staff.isNotEmpty) staff,
+    ].join(' · ');
+    return owner.isEmpty
+        ? '$ward assigned a field team to handle this report.'
+        : '$ward assigned $owner to handle this report.';
+  }
+
+  @override
+  String wardNoticeInProgressBadge(String ward) => 'In progress · $ward';
+  @override
+  String wardNoticeInProgressBody(String ward, String? team, String? staff) {
+    final owner = [
+      if (team != null && team.isNotEmpty) team,
+      if (staff != null && staff.isNotEmpty) staff,
+    ].join(' · ');
+    return owner.isEmpty
+        ? '$ward has started work on this report.'
+        : 'Work is underway by $owner ($ward).';
+  }
+
+  @override
+  String wardNoticeAwaitingBadge(String ward) => 'Verification · $ward';
+  @override
+  String wardNoticeAwaitingBody(String ward) =>
+      'Field team finished work. Awaiting final approval from $ward.';
+  @override
+  String wardNoticeResolvedBadge(String ward) => 'Resolved · $ward';
+  @override
+  String wardNoticeResolvedBody(String ward) =>
+      '$ward has resolved and closed this report.';
+  @override
+  String wardNoticeRejectedBadge(String ward) => 'Rejected · $ward';
+  @override
+  String wardNoticeRejectedBody(String ward, String reason) =>
+      '$ward rejected this report: $reason';
+  @override
+  String get wardNoticeNoReason => 'No reason recorded';
+  @override
+  String get callOffice => 'Call office';
+  @override
   String get timelineEmptyTitle => 'No timeline recorded yet';
   @override
   String get timelineEmptyBody =>
@@ -2603,6 +2697,24 @@ class EnglishStrings extends AppStrings {
   @override
   String get deleteCitizenFailed =>
       'Could not delete that citizen account. Please try again.';
+  @override
+  String get deleteFeedPost => 'Delete feed post';
+  @override
+  String get deleteFeedPostDesc =>
+      'Remove one report from the feed with its comments and photos.';
+  @override
+  String get deleteFeedPostWarning =>
+      'This permanently deletes the feed post, its comments and its uploaded '
+      'photos. It cannot be undone.';
+  @override
+  String get deleteFeedPostHint => 'Tracking code or report ID';
+  @override
+  String get deleteFeedPostConfirm => 'Delete permanently';
+  @override
+  String get deleteFeedPostDone => 'Feed post deleted.';
+  @override
+  String get deleteFeedPostFailed =>
+      'Could not delete that feed post. Please try again.';
   @override
   String get wardZonesTitle => 'Ward zones';
   @override
@@ -4078,6 +4190,69 @@ class NepaliStrings extends AppStrings {
   @override
   String get deskGeneral => 'सामान्य वडा डेस्क';
   @override
+  String get wardOfficeGeneric => 'वडा कार्यालय';
+  @override
+  String get officialNoticeBadge => 'आधिकारिक सूचना';
+  @override
+  String get officialNoticesTitle => 'आधिकारिक वडा सूचनाहरू';
+  @override
+  String get communityCommentsTitle => 'समुदायका टिप्पणीहरू';
+  @override
+  String get viewFullTimeline => 'समयरेखा र सूचनाहरू हेर्नुहोस्';
+  @override
+  String wardNoticeAcknowledgedBadge(String ward) => '$ward ले स्वीकार गर्‍यो';
+  @override
+  String wardNoticeAcceptedBody(String ward) =>
+      '$ward ले यो प्रतिवेदन स्वीकार गरी कारबाही अगाडि बढाएको छ।';
+  @override
+  String wardNoticeUnderReviewBody(String ward) =>
+      '$ward ले यो प्रतिवेदन प्राप्त गरी समीक्षा गरिरहेको छ।';
+  @override
+  String wardNoticeAssignedBadge(String ward) => 'खटाइयो · $ward';
+  @override
+  String wardNoticeAssignedBody(String ward, String? team, String? staff) {
+    final owner = [
+      if (team != null && team.isNotEmpty) team,
+      if (staff != null && staff.isNotEmpty) staff,
+    ].join(' · ');
+    return owner.isEmpty
+        ? '$ward ले मर्मत टोली खटाएको छ।'
+        : '$ward ले $owner लाई खटाएको छ।';
+  }
+
+  @override
+  String wardNoticeInProgressBadge(String ward) => 'कार्य जारी · $ward';
+  @override
+  String wardNoticeInProgressBody(String ward, String? team, String? staff) {
+    final owner = [
+      if (team != null && team.isNotEmpty) team,
+      if (staff != null && staff.isNotEmpty) staff,
+    ].join(' · ');
+    return owner.isEmpty
+        ? '$ward ले मर्मत कार्य सुरु गरेको छ।'
+        : '$owner ($ward) द्वारा कार्य जारी छ।';
+  }
+
+  @override
+  String wardNoticeAwaitingBadge(String ward) => 'प्रमाणीकरण · $ward';
+  @override
+  String wardNoticeAwaitingBody(String ward) =>
+      'फिल्ड टोलीले कार्य सम्पन्न गर्‍यो। $ward को अन्तिम स्वीकृतिको प्रतीक्षामा।';
+  @override
+  String wardNoticeResolvedBadge(String ward) => 'समाधान भयो · $ward';
+  @override
+  String wardNoticeResolvedBody(String ward) =>
+      '$ward ले यो समस्या समाधान गरी प्रतिवेदन बन्द गरेको छ।';
+  @override
+  String wardNoticeRejectedBadge(String ward) => 'अस्वीकृत · $ward';
+  @override
+  String wardNoticeRejectedBody(String ward, String reason) =>
+      '$ward ले यो प्रतिवेदन अस्वीकार गर्‍यो: $reason';
+  @override
+  String get wardNoticeNoReason => 'कारण उल्लेख छैन';
+  @override
+  String get callOffice => 'कार्यालयमा कल गर्नुहोस्';
+  @override
   String get timelineEmptyTitle => 'अझै समयरेखा अभिलेख गरिएको छैन';
   @override
   String get timelineEmptyBody =>
@@ -4435,6 +4610,24 @@ class NepaliStrings extends AppStrings {
   @override
   String get deleteCitizenFailed =>
       'त्यो नागरिक खाता मेटाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get deleteFeedPost => 'फिड पोस्ट मेटाउनुहोस्';
+  @override
+  String get deleteFeedPostDesc =>
+      'टिप्पणी र फोटोसहित एउटा रिपोर्ट फिडबाट हटाउनुहोस्।';
+  @override
+  String get deleteFeedPostWarning =>
+      'यसले फिड पोस्ट, त्यसका टिप्पणी र अपलोड गरिएका फोटोहरू स्थायी रूपमा '
+      'मेटाउँछ। यो फिर्ता गर्न सकिँदैन।';
+  @override
+  String get deleteFeedPostHint => 'ट्र्याकिङ कोड वा रिपोर्ट ID';
+  @override
+  String get deleteFeedPostConfirm => 'स्थायी रूपमा मेटाउनुहोस्';
+  @override
+  String get deleteFeedPostDone => 'फिड पोस्ट मेटाइयो।';
+  @override
+  String get deleteFeedPostFailed =>
+      'त्यो फिड पोस्ट मेटाउन सकिएन। फेरि प्रयास गर्नुहोस्।';
   @override
   String get wardZonesTitle => 'वडा क्षेत्रहरू';
   @override

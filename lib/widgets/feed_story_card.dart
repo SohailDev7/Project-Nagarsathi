@@ -6,7 +6,6 @@ import '../model/civic_report.dart';
 import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
 import 'ns_user_avatar.dart';
-import 'ns_video_tile.dart';
 import 'feed_shared.dart';
 
 /// A full-bleed story card: the photo fills the card and the report is written
@@ -22,9 +21,6 @@ class FeedStoryCard extends StatefulWidget {
     required this.liked,
     required this.likeCount,
     required this.commentCount,
-    this.saved = false,
-    this.saveTooltip = 'Save to follow',
-    required this.onSave,
     required this.onLike,
     required this.onComment,
     this.distanceLabel,
@@ -38,9 +34,6 @@ class FeedStoryCard extends StatefulWidget {
   final bool liked;
   final int likeCount;
   final int commentCount;
-  final bool saved;
-  final String saveTooltip;
-  final VoidCallback onSave;
   final VoidCallback onLike;
   final VoidCallback onComment;
   final String? distanceLabel;
@@ -86,287 +79,233 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
     );
     final place = report.locationLabel ?? report.coordinates;
     final showMenu = widget.isMine && report.canEditOrWithdraw;
-    final rejection = feedRejectionInfo(report);
-    final rejected = rejection != null;
 
     return Padding(
       key: Key('feed-report-${report.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: AspectRatio(
         aspectRatio: 4 / 5,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: [
-              BoxShadow(
-                color: (rejected ? const Color(0xFF8C1D18) : Colors.black)
-                    .withValues(alpha: 0.16),
-                blurRadius: 22,
-                offset: const Offset(0, 10),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // The photo is the card. One tap opens the report.
+              GestureDetector(
+                key: Key('feed-media-${report.id}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTap,
+                // A double tap only means "like" over a photo. Without one the
+                // card keeps an instant single tap, so the report page opens
+                // without the double-tap delay.
+                onDoubleTap: report.photoUrls.isEmpty ? null : _handleDoubleTap,
+                child: report.photoUrls.isEmpty
+                    ? _CategoryBackdrop(report: report)
+                    : _StoryMedia(
+                        photoUrls: report.photoUrls,
+                        fallbackIcon: report.category.icon,
+                      ),
               ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // The photo is the card. One tap opens the report.
-                GestureDetector(
-                  key: Key('feed-media-${report.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onTap,
-                  // A double tap only means "like" over a photo. Without one the
-                  // card keeps an instant single tap, so the report page opens
-                  // without the double-tap delay.
-                  onDoubleTap: report.photoUrls.isEmpty && !report.hasVideo
-                      ? null
-                      : _handleDoubleTap,
-                  child: report.photoUrls.isEmpty && !report.hasVideo
-                      ? _CategoryBackdrop(report: report)
-                      : _StoryMedia(
-                          photoUrls: report.photoUrls,
-                          videoUrl: report.hasVideo ? report.videoUrl : null,
-                          fallbackIcon: report.category.icon,
-                        ),
-                ),
 
-                // Vignette so the words stay readable over any photo. A
-                // rejected report gets a red vignette instead of the black one.
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: rejected
-                              ? [
-                                  const Color(0xFFFF3B30)
-                                      .withValues(alpha: 0.46),
-                                  const Color(0xFFFF3B30)
-                                      .withValues(alpha: 0.08),
-                                  const Color(0xFF8C1D18)
-                                      .withValues(alpha: 0.74),
-                                  const Color(0xFF5C1010)
-                                      .withValues(alpha: 0.94),
-                                ]
-                              : [
-                                  Colors.black.withValues(alpha: 0.34),
-                                  Colors.black.withValues(alpha: 0.04),
-                                  Colors.black.withValues(alpha: 0.72),
-                                  Colors.black.withValues(alpha: 0.9),
-                                ],
-                          stops: const [0, 0.28, 0.62, 1],
-                        ),
+              // Dark scrim so the words stay readable over any photo.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.34),
+                          Colors.black.withValues(alpha: 0.04),
+                          Colors.black.withValues(alpha: 0.72),
+                          Colors.black.withValues(alpha: 0.9),
+                        ],
+                        stops: const [0, 0.28, 0.62, 1],
                       ),
                     ),
                   ),
                 ),
+              ),
 
-                // Status, top left.
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: IgnorePointer(
-                    child: _GlassPill(
-                      dotColor: statusColor,
-                      label: statusLabel,
-                      rejected: rejected,
-                    ),
-                  ),
+              // Status, top left.
+              Positioned(
+                top: 12,
+                left: 12,
+                child: IgnorePointer(
+                  child: _GlassPill(dotColor: statusColor, label: statusLabel),
                 ),
+              ),
 
-                // Like and comment, top right.
-                Positioned(
-                  top: 10,
-                  right: 10,
-                  child: _GlassActions(
-                    liked: widget.liked,
-                    likeCount: widget.likeCount,
-                    commentCount: widget.commentCount,
-                    saved: widget.saved,
-                    saveTooltip: widget.saveTooltip,
-                    likeTooltip: widget.liked
-                        ? strings.feedUnlike
-                        : strings.feedLike,
-                    commentTooltip: strings.feedComments,
-                    onSave: widget.onSave,
-                    onLike: widget.onLike,
-                    onComment: widget.onComment,
-                  ),
+              // Like and comment, top right.
+              Positioned(
+                top: 10,
+                right: 10,
+                child: _GlassActions(
+                  liked: widget.liked,
+                  likeCount: widget.likeCount,
+                  commentCount: widget.commentCount,
+                  likeTooltip: widget.liked
+                      ? strings.feedUnlike
+                      : strings.feedLike,
+                  commentTooltip: strings.feedComments,
+                  onLike: widget.onLike,
+                  onComment: widget.onComment,
                 ),
+              ),
 
-                // The report, written over the photo.
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        0,
-                        showMenu ? 62 : 18,
-                        18,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            report.category.label(strings).toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.1,
-                              color: Colors.white.withValues(alpha: 0.82),
-                            ),
+              // The report, written over the photo.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(18, 0, showMenu ? 62 : 18, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          report.category.label(strings).toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                            color: Colors.white.withValues(alpha: 0.82),
                           ),
-                          if (rejection != null) ...[
-                            const SizedBox(height: 8),
-                            _RejectionBadge(
-                              reportId: report.id,
-                              label: rejection.label,
-                              detail: rejection.detail,
-                            ),
-                          ],
-                          const SizedBox(height: 7),
-                          Text(
-                            report.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              height: 1.3,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.3,
-                              color: Colors.white,
-                            ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          report.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.3,
+                            color: Colors.white,
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              NsUserAvatar(
-                                profile: author.avatarProfile,
-                                size: 22,
-                                color: author.avatarProfile.hasCustomAvatar
-                                    ? null
-                                    : author.avatarColor,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            NsUserAvatar(
+                              profile: author.avatarProfile,
+                              size: 22,
+                              color: author.avatarProfile.hasCustomAvatar
+                                  ? null
+                                  : author.avatarColor,
+                            ),
+                            const SizedBox(width: 7),
+                            Flexible(
+                              child: Text(
+                                author.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
                               ),
-                              const SizedBox(width: 7),
+                            ),
+                            if (author.handle != null &&
+                                author.handle != author.displayName) ...[
+                              const SizedBox(width: 5),
                               Flexible(
                                 child: Text(
-                                  author.displayName,
+                                  author.handle!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.7),
                                   ),
                                 ),
                               ),
-                              if (author.handle != null &&
-                                  author.handle != author.displayName) ...[
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    author.handle!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.7,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              Text(
-                                '  ·  ',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white.withValues(alpha: 0.55),
-                                ),
+                            ],
+                            Text(
+                              '  ·  ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.55),
                               ),
-                              Text(
-                                feedRelativeTime(report.createdAt, strings),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.7),
+                            ),
+                            Text(
+                              feedRelativeTime(report.createdAt, strings),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.white.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (place.isNotEmpty ||
+                            widget.distanceLabel != null) ...[
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.place_rounded,
+                                size: 12,
+                                color: Colors.white.withValues(alpha: 0.7),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  [
+                                    if (place.isNotEmpty) place,
+                                    if (widget.distanceLabel != null)
+                                      widget.distanceLabel!,
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.7),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          if (place.isNotEmpty ||
-                              widget.distanceLabel != null) ...[
-                            const SizedBox(height: 5),
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.place_rounded,
-                                  size: 12,
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    [
-                                      if (place.isNotEmpty) place,
-                                      if (widget.distanceLabel != null)
-                                        widget.distanceLabel!,
-                                    ].join(' · '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.7,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
                         ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // The author's own report keeps its menu.
+              if (showMenu)
+                Positioned(
+                  right: 12,
+                  bottom: 14,
+                  child: _GlassCircleButton(
+                    icon: Icons.more_horiz_rounded,
+                    tooltip: strings.feedFilters,
+                    onTap: widget.onMore,
+                  ),
+                ),
+
+              if (_bursting)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _HeartBurst(
+                        key: ValueKey(_burstKey),
+                        onEnd: _handleBurstEnd,
                       ),
                     ),
                   ),
                 ),
-
-                // The author's own report keeps its menu.
-                if (showMenu)
-                  Positioned(
-                    right: 12,
-                    bottom: 14,
-                    child: _GlassCircleButton(
-                      icon: Icons.more_horiz_rounded,
-                      tooltip: strings.feedFilters,
-                      onTap: widget.onMore,
-                    ),
-                  ),
-
-                if (_bursting)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Center(
-                        child: _HeartBurst(
-                          key: ValueKey(_burstKey),
-                          onEnd: _handleBurstEnd,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -374,89 +313,11 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
   }
 }
 
-/// Red glass banner on a rejected card. It shows the official rejection
-/// reason and the ward's note, so the reason stays visible in the feed.
-class _RejectionBadge extends StatelessWidget {
-  const _RejectionBadge({
-    required this.reportId,
-    required this.label,
-    required this.detail,
-  });
-
-  final String reportId;
-  final String label;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: Key('feed-rejection-$reportId'),
-      padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFB3261E).withValues(alpha: 0.88),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 1),
-            child: Icon(Icons.block_rounded, size: 15, color: Colors.white),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Rejected · $label',
-                  key: Key('feed-rejection-reason-$reportId'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                if (detail.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.3,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Photos that fill the card, one page each, with a page counter on top.
 class _StoryMedia extends StatefulWidget {
-  const _StoryMedia({
-    required this.photoUrls,
-    this.videoUrl,
-    required this.fallbackIcon,
-  });
+  const _StoryMedia({required this.photoUrls, required this.fallbackIcon});
 
   final List<String> photoUrls;
-
-  /// The report's clip, shown as the last page when one was uploaded.
-  final String? videoUrl;
 
   final IconData fallbackIcon;
 
@@ -471,7 +332,7 @@ class _StoryMediaState extends State<_StoryMedia> {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
 
-    final total = widget.photoUrls.length + (widget.videoUrl == null ? 0 : 1);
+    final total = widget.photoUrls.length;
 
     return Stack(
       fit: StackFit.expand,
@@ -480,12 +341,6 @@ class _StoryMediaState extends State<_StoryMedia> {
           itemCount: total,
           onPageChanged: (index) => setState(() => _index = index),
           itemBuilder: (_, index) {
-            if (index >= widget.photoUrls.length) {
-              return NsVideoTile(
-                key: const ValueKey('feed-video-page'),
-                url: widget.videoUrl!,
-              );
-            }
             return Image.network(
               widget.photoUrls[index],
               fit: BoxFit.cover,
@@ -549,9 +404,7 @@ class _CategoryBackdrop extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: report.isRejected
-            ? const Color(0xFF5C1010)
-            : (isDark ? tokens.surfaceSoft : tokens.heading),
+        color: isDark ? tokens.surfaceSoft : tokens.heading,
       ),
       child: Center(
         child: Icon(
@@ -566,24 +419,17 @@ class _CategoryBackdrop extends StatelessWidget {
 
 /// Small dark capsule with a coloured dot and a white label.
 class _GlassPill extends StatelessWidget {
-  const _GlassPill({
-    required this.dotColor,
-    required this.label,
-    this.rejected = false,
-  });
+  const _GlassPill({required this.dotColor, required this.label});
 
   final Color dotColor;
   final String label;
-  final bool rejected;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(9, 5, 11, 5),
       decoration: BoxDecoration(
-        color: rejected
-            ? const Color(0xFFB3261E).withValues(alpha: 0.86)
-            : Colors.black.withValues(alpha: 0.42),
+        color: Colors.black.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
       ),
@@ -616,11 +462,8 @@ class _GlassActions extends StatelessWidget {
     required this.liked,
     required this.likeCount,
     required this.commentCount,
-    required this.saved,
-    required this.saveTooltip,
     required this.likeTooltip,
     required this.commentTooltip,
-    required this.onSave,
     required this.onLike,
     required this.onComment,
   });
@@ -628,11 +471,8 @@ class _GlassActions extends StatelessWidget {
   final bool liked;
   final int likeCount;
   final int commentCount;
-  final bool saved;
-  final String saveTooltip;
   final String likeTooltip;
   final String commentTooltip;
-  final VoidCallback onSave;
   final VoidCallback onLike;
   final VoidCallback onComment;
 
@@ -656,15 +496,6 @@ class _GlassActions extends StatelessWidget {
             count: likeCount,
             tooltip: likeTooltip,
             onTap: onLike,
-          ),
-          _GlassAction(
-            icon: saved
-                ? Icons.bookmark_rounded
-                : Icons.bookmark_border_rounded,
-            color: saved ? const Color(0xFFFFCC00) : Colors.white,
-            count: 0,
-            tooltip: saveTooltip,
-            onTap: onSave,
           ),
           _GlassAction(
             icon: Icons.chat_bubble_outline_rounded,

@@ -6,7 +6,7 @@ import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
 import 'ns_primary_button.dart';
 import 'ns_user_avatar.dart';
-import 'ns_video_tile.dart';
+import 'ns_ward_notice_card.dart';
 import 'feed_shared.dart';
 
 /// The report page: a sheet with the photo, the words, and the facts in
@@ -18,22 +18,20 @@ class FeedDetailSheet extends StatelessWidget {
     required this.isMine,
     required this.liveProfile,
     required this.busy,
-    required this.saved,
-    required this.onToggleSaved,
     required this.onOpenPhoto,
     required this.onEdit,
     required this.onWithdraw,
+    this.onOpenTimeline,
   });
 
   final SubmittedReport report;
   final bool isMine;
   final UserProfile? liveProfile;
   final bool busy;
-  final bool saved;
-  final VoidCallback onToggleSaved;
   final ValueChanged<int> onOpenPhoto;
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
+  final VoidCallback? onOpenTimeline;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +44,6 @@ class FeedDetailSheet extends StatelessWidget {
       tokens,
     );
     final place = report.locationLabel ?? report.coordinates;
-    final rejection = feedRejectionInfo(report);
 
     return SafeArea(
       top: false,
@@ -71,20 +68,7 @@ class FeedDetailSheet extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                IconButton(
-                  key: const Key('feed-detail-save'),
-                  tooltip: saved ? 'Remove from saved' : 'Save to follow',
-                  onPressed: onToggleSaved,
-                  icon: Icon(
-                    saved
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    size: 22,
-                    color: saved ? tokens.accentText : tokens.muted,
-                  ),
-                ),
-                const SizedBox(width: 2),
+                const SizedBox(width: 10),
                 _StatusPill(label: statusLabel, dotColor: statusColor),
               ],
             ),
@@ -130,23 +114,6 @@ class FeedDetailSheet extends StatelessWidget {
                 ),
               ),
             ],
-            if (report.hasVideo) ...[
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: NsVideoTile(url: report.videoUrl!),
-                ),
-              ),
-            ],
-            if (rejection != null) ...[
-              const SizedBox(height: 16),
-              _RejectionNotice(
-                label: rejection.label,
-                detail: rejection.detail,
-              ),
-            ],
             const SizedBox(height: 16),
             Text(
               report.description,
@@ -157,6 +124,27 @@ class FeedDetailSheet extends StatelessWidget {
                 color: tokens.ink,
               ),
             ),
+            if (report.hasWardAcknowledgement ||
+                report.isSlaExtended ||
+                report.progressNotes.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              if (report.hasWardAcknowledgement) ...[
+                NsWardAcknowledgementBanner(report: report, compact: true),
+                const SizedBox(height: 10),
+              ],
+              if (report.isSlaExtended &&
+                  (report.slaExtensionReason ?? '').trim().isNotEmpty) ...[
+                NsSlaExtensionNoticeCard(
+                  reason: report.slaExtensionReason!.trim(),
+                  extendedUntil: report.slaExtendedUntil,
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (report.progressNotes.isNotEmpty)
+                NsOfficialNoticeCard(
+                  note: report.progressNotes.first,
+                ),
+            ],
             const SizedBox(height: 16),
             Container(
               decoration: BoxDecoration(
@@ -178,6 +166,44 @@ class FeedDetailSheet extends StatelessWidget {
                     label: 'Reported',
                     value: feedRelativeTime(report.createdAt, strings),
                   ),
+                  if (onOpenTimeline != null) ...[
+                    Divider(height: 1, color: tokens.hairline),
+                    InkWell(
+                      key: const Key('feed-detail-open-timeline'),
+                      borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(16),
+                      ),
+                      onTap: onOpenTimeline,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.timeline_rounded,
+                              size: 16,
+                              color: tokens.accentText,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                strings.viewFullTimeline,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.accentText,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: tokens.muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -209,74 +235,6 @@ class FeedDetailSheet extends StatelessWidget {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Red notice that tells the citizen why the ward rejected the report.
-class _RejectionNotice extends StatelessWidget {
-  const _RejectionNotice({required this.label, required this.detail});
-
-  final String label;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('feed-detail-rejection'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFB3261E).withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFFB3261E).withValues(alpha: 0.25),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 1),
-            child: Icon(
-              Icons.block_rounded,
-              size: 18,
-              color: Color(0xFFB3261E),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Rejected · $label',
-                  key: const Key('feed-detail-rejection-reason'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF8C1D18),
-                  ),
-                ),
-                if (detail.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    detail,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white70
-                          : const Color(0xFF5F1A15),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

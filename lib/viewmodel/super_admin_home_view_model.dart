@@ -55,6 +55,10 @@ class SuperAdminHomeViewModel extends ChangeNotifier {
   Future<int> deleteCitizenAccount({String? uid, String? email}) =>
       _service.deleteCitizenAccount(uid: uid, email: email);
 
+  /// Deletes one feed post (report) with its comments and media.
+  Future<void> deleteFeedPost({String? reportId, String? trackingCode}) =>
+      _service.deleteFeedPost(reportId: reportId, trackingCode: trackingCode);
+
   Future<void> signOut() async {
     await AccountSwitcherService.instance.clearAll();
     await StaffAuthService.signOut();

@@ -323,11 +323,74 @@ export function createCitizenPurge({
   }
 
   /**
+   * Frees every username reservation owned by [uid], so the handles can be
+   * claimed again. Returns how many were removed.
+   */
+  async function releaseHandles(env, token, uid) {
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid) return 0;
+    let handles = 0;
+    const reserved = await listWhere(env, token, {
+      collectionId: "usernames",
+      fieldPath: "uid",
+      value: cleanUid,
+      allDescendants: false,
+    });
+    for (const document of reserved) {
+      await deleteDocument(env, token, documentPathFromName(document.name));
+      handles += 1;
+    }
+    return handles;
+  }
+
+  /**
    * Deletes everything [uid] owns. When `deleteAuth` is false the sign-in
    * account is left in place (the caller owns that step), and the run reports
    * `complete: false` — with `deleted: false` — when it ran out of time before
    * the content was gone, so the caller can retry instead of reporting success.
    */
+  async function readDocPath(env, token, path) {
+    const response = await fetchImpl(documentsUrl(env, path), {
+      headers: authHeader(token),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) return undefined;
+    return readJson(response);
+  }
+
+  /**
+   * Frees username reservations that are no longer in use: old handles left
+   * behind by a rename, or handles of deleted accounts. Runs once an hour.
+   */
+  async function releaseStaleHandles(env, { limit = 200 } = {}) {
+    if (new Date(now()).getUTCMinutes() >= 5) return 0;
+    const token = await accessToken(env);
+    if (!token || !projectId(env)) return 0;
+    const documents = await listCollection(env, token, "usernames", limit);
+    let released = 0;
+    for (const document of documents) {
+      const handle = String(document?.name || "").split("/").pop();
+      const uid = String(document?.fields?.uid?.stringValue || "").trim();
+      if (!handle || !uid) continue;
+      const created = document?.fields?.createdAt?.timestampValue;
+      const createdAtMs = created ? Date.parse(created) : NaN;
+      if (Number.isFinite(createdAtMs) && now() - createdAtMs < 10 * 60 * 1000) {
+        continue;
+      }
+      const profile = await readDocPath(env, token, `users/${uid}`);
+      if (profile === undefined) continue;
+      const current = String(
+        profile?.fields?.usernameLower?.stringValue || "",
+      )
+        .trim()
+        .toLowerCase();
+      if (profile && current === handle) continue;
+      await deleteDocument(env, token, `usernames/${handle}`).catch(() => {});
+      released += 1;
+    }
+    return released;
+  }
+
   async function purgeCitizenAccount(
     env,
     uid,
@@ -350,17 +413,7 @@ export function createCitizenPurge({
     }
 
     // Handle reservations this profile still holds.
-    let handles = 0;
-    const reserved = await listWhere(env, token, {
-      collectionId: "usernames",
-      fieldPath: "uid",
-      value: cleanUid,
-      allDescendants: false,
-    });
-    for (const document of reserved) {
-      await deleteDocument(env, token, documentPathFromName(document.name));
-      handles += 1;
-    }
+    const handles = await releaseHandles(env, token, cleanUid);
 
     await deleteDocumentTree(env, token, `users/${cleanUid}`);
     await deleteDocument(env, token, `public_profiles/${cleanUid}`);
@@ -432,5 +485,10 @@ export function createCitizenPurge({
     return { checked: uids.length, purged };
   }
 
-  return { purgeCitizenAccount, purgeOrphanedCitizens };
+  return {
+    purgeCitizenAccount,
+    purgeOrphanedCitizens,
+    releaseHandles,
+    releaseStaleHandles,
+  };
 }
