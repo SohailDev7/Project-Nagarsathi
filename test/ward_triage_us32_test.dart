@@ -300,16 +300,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.ensureVisible(find.byKey(const Key('triage-accept-btn')));
+      await tester.ensureVisible(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('triage-accept-btn')));
+      await tester.tap(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(fake.accepts, ['r-us32']);
+      expect(fake.updates, [
+        (reportId: 'r-us32', status: SubmittedReport.statusUnderReview),
+      ]);
       expect(find.text('Case detail'), findsOneWidget);
       expect(find.text('open case'), findsNothing);
-      expect(find.text('Accepted'), findsWidgets);
+      expect(find.text('Under review'), findsWidgets);
     });
   });
 

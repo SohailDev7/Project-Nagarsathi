@@ -217,7 +217,10 @@ void main() {
       expect(captured.method, 'POST');
       expect(captured.url.toString(), 'https://worker.test/reports/status');
       expect(captured.headers['Authorization'], 'Bearer id-token');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+      expect(
+        jsonDecode(captured.body),
+        {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned},
+      );
     });
 
     test('updateReportStatus allows reported to under_review through the worker',
@@ -257,7 +260,13 @@ void main() {
       );
 
       expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+      expect(jsonDecode(captured.body), {
+        'reportId': 'rep_1',
+        'status': SubmittedReport.statusAssigned,
+        'assignedTeam': 'roads',
+        'assignedStaff': 'Ram Bahadur',
+        'progressNote': 'Roads crew starts tomorrow.',
+      });
     });
 
     test('startWork posts an in progress status change', () async {
@@ -270,7 +279,11 @@ void main() {
       await service.startWork(reportId: 'rep_1', note: 'Crew reached the site.');
 
       expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusInProgress});
+      expect(jsonDecode(captured.body), {
+        'reportId': 'rep_1',
+        'status': SubmittedReport.statusInProgress,
+        'progressNote': 'Crew reached the site.',
+      });
     });
 
     test('unsupported status is rejected before any request', () async {
@@ -315,7 +328,10 @@ void main() {
       expect(captured.method, 'POST');
       expect(captured.url.toString(), 'https://worker.test/reports/status');
       expect(captured.headers['Authorization'], 'Bearer id-token');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+      expect(
+        jsonDecode(captured.body),
+        {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned},
+      );
     });
 
     test('updateReportStatus allows reported to under_review through the worker',
@@ -355,7 +371,13 @@ void main() {
       );
 
       expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusAssigned});
+      expect(jsonDecode(captured.body), {
+        'reportId': 'rep_1',
+        'status': SubmittedReport.statusAssigned,
+        'assignedTeam': 'roads',
+        'assignedStaff': 'Ram Bahadur',
+        'progressNote': 'Roads crew starts tomorrow.',
+      });
     });
 
     test('startWork posts an in progress status change', () async {
@@ -368,7 +390,11 @@ void main() {
       await service.startWork(reportId: 'rep_1', note: 'Crew reached the site.');
 
       expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(jsonDecode(captured.body), {'reportId': 'rep_1', 'status': SubmittedReport.statusInProgress});
+      expect(jsonDecode(captured.body), {
+        'reportId': 'rep_1',
+        'status': SubmittedReport.statusInProgress,
+        'progressNote': 'Crew reached the site.',
+      });
     });
 
     test('unsupported status is rejected before any request', () async {

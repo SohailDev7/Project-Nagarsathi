@@ -54,6 +54,7 @@ function fixture({
   staff = staffFields(),
   admins = [],
   devices = ["token-one", "token-two"],
+  legacyTokens = [],
   timeline = [],
   fcm = {},
   commitStatus = 200,
@@ -161,6 +162,16 @@ function fixture({
     }
     if (url.includes("/users/citizen-1/devices")) {
       return Response.json({ documents: devices.map(deviceDoc) });
+    }
+    if (url.endsWith("/documents/users/citizen-1")) {
+      return Response.json({
+        name: `projects/${PROJECT}/databases/(default)/documents/users/citizen-1`,
+        fields: {
+          uid: str("citizen-1"),
+          fcmTokens: { arrayValue: { values: legacyTokens.map(str) } },
+        },
+        updateTime: "2026-12-14T09:00:00.000Z",
+      });
     }
     return new Response("", { status: 404 });
   };
@@ -284,7 +295,10 @@ test("the milestone, submitted baseline and outbox job go in the same commit", a
   assert.equal(submitted.update.fields.officerDesignation.stringValue, "Citizen");
 
   const job = outboxWrite(first);
-  assert.match(job.update.name, /notification_outbox\/report_status_rep_1_assigned$/);
+  assert.match(
+    job.update.name,
+    /notification_outbox\/report_status_rep_1_under_review_mxn2ne80$/,
+  );
   assert.equal(job.update.fields.status.stringValue, "under_review");
   assert.equal(job.update.fields.state.stringValue, "pending");
   assert.equal(job.update.fields.reportId.stringValue, "rep_1");
@@ -461,6 +475,15 @@ test("a dead token is deleted and the other device still gets the push", async (
   const deletes = f.commits.at(-1).writes.filter((write) => write.delete);
   assert.equal(deletes.length, 1);
   assert.match(deletes[0].delete, /users\/citizen-1\/devices\/token-one$/);
+});
+
+test("legacy users.fcmTokens tokens receive a status push when device rows are absent", async () => {
+  const f = fixture({ devices: [], legacyTokens: ["legacy-token"] });
+  const response = await f.updateStatus(request(approve), {});
+  assert.equal(response.status, 200);
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sends[0].token, "legacy-token");
+  assert.equal(f.sends[0].data.status, "under_review");
 });
 
 test("a report with no registered devices still changes and finishes the job", async () => {

@@ -111,20 +111,21 @@ class WardTriageService {
     );
   }
 
-  /// The ward takes the report in.
+  /// The ward takes the report in through the OTP worker.
   Future<void> acceptReport({required String reportId}) async {
-    final ward = await _wardOf(reportId);
-    await _apply(reportId, {
-      'status': SubmittedReport.statusAccepted,
-      'acceptedAt': FieldValue.serverTimestamp(),
-    });
-    unawaited(
-      _notifyCitizen(
-        reportId,
-        event: 'report_accepted',
-        title: 'Ward accepted your report',
-        body: '${_wardLabel(ward)} is now working on your report.',
-      ),
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': SubmittedReport.statusAccepted},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
     );
   }
 
@@ -159,9 +160,8 @@ class WardTriageService {
   /// Hands the report to a maintenance team and, when named, one field worker
   /// (US-32). The field team starts from the `assigned` status.
   ///
-  /// The status change goes through the OTP worker, which notifies the citizen
-  /// and supporters. Assignment metadata and progress notes are still written
-  /// directly, because the worker only owns the status transition.
+  /// The status, assignment details and optional progress note are written in
+  /// one worker commit, so the app needs no direct Firestore write here.
   Future<void> assignToField({
     required String reportId,
     required MaintenanceTeam team,
@@ -174,11 +174,17 @@ class WardTriageService {
     }
     final staff = (staffName ?? '').trim();
     final text = (note ?? '').trim();
+    if (text.isNotEmpty) _checkNote(text);
 
-    // The worker owns the status transition and the notification.
     await _postJson(
       path: '/reports/status',
-      body: {'reportId': id, 'status': SubmittedReport.statusAssigned},
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusAssigned,
+        'assignedTeam': team.key,
+        if (staff.isNotEmpty) 'assignedStaff': staff,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
       signInMessage: 'Sign in again to change a report.',
       timeoutMessage:
           'The status change timed out. Check your connection and try again.',
@@ -186,23 +192,13 @@ class WardTriageService {
           'Could not reach NagarSathi. Check your connection and try again.',
       defaultFailure: 'Could not update report status.',
     );
-
-    if (FirebaseBootstrap.isReady) {
-      await _apply(id, {
-        'assignedTeam': team.key,
-        'assignedStaff': staff.isEmpty ? FieldValue.delete() : staff,
-        'assignedAt': FieldValue.serverTimestamp(),
-        if (text.isNotEmpty)
-          'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
-      });
-    }
   }
 
   /// The field team starts the work. The citizen and the supporters hear it at
   /// once, so the reporter sees progress without opening the app (US-32).
   ///
-  /// The status change goes through the OTP worker, which notifies the citizen
-  /// and supporters. The progress note is still written directly.
+  /// The status and the optional progress note go through the OTP worker in one
+  /// commit, so the app needs no direct Firestore write here.
   Future<void> startWork({required String reportId, String? note}) async {
     final id = reportId.trim();
     if (id.isEmpty) {
@@ -211,10 +207,13 @@ class WardTriageService {
     final text = (note ?? '').trim();
     if (text.isNotEmpty) _checkNote(text);
 
-    // The worker owns the status transition and the notification.
     await _postJson(
       path: '/reports/status',
-      body: {'reportId': id, 'status': SubmittedReport.statusInProgress},
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusInProgress,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
       signInMessage: 'Sign in again to change a report.',
       timeoutMessage:
           'The status change timed out. Check your connection and try again.',
@@ -222,14 +221,6 @@ class WardTriageService {
           'Could not reach NagarSathi. Check your connection and try again.',
       defaultFailure: 'Could not update report status.',
     );
-
-    if (FirebaseBootstrap.isReady) {
-      await _apply(id, {
-        'inProgressAt': FieldValue.serverTimestamp(),
-        if (text.isNotEmpty)
-          'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
-      });
-    }
   }
 
   /// Posts one public progress note. Every reader of the report sees it.

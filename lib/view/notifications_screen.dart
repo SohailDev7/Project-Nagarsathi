@@ -169,28 +169,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildLocalBell(
-    BuildContext context,
-    List<AppNotification> items,
-  ) {
-    return ListView.separated(
-      key: const Key('notifications-list'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return _LocalNotificationTile(
-          key: ValueKey('local-notification-${item.id}'),
-          notification: item,
-          onTap: () => _openLocalNotification(context, item),
-        );
-      },
-    );
-  }
 
   Future<void> _openLocalNotification(
     BuildContext context,
@@ -202,12 +180,63 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     widget.onOpenReports?.call();
   }
 
+  /// Local device notifications and the server history, newest first.
+  ///
+  /// Earlier builds showed the local bell alone as soon as it had one row,
+  /// which hid every later worker-written history row.
+  List<_BellEntry> _mergedEntries() {
+    final entries = <_BellEntry>[
+      for (final item in NotificationStore.instance.items)
+        _BellEntry.local(item),
+      for (final item in _viewModel.notifications) _BellEntry.server(item),
+    ];
+    final seen = <String>{};
+    entries.retainWhere((entry) => seen.add(entry.id));
+    entries.sort((left, right) {
+      final a = left.createdAt;
+      final b = right.createdAt;
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      return b.compareTo(a);
+    });
+    return entries;
+  }
+
   Widget _buildBody(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
-    final localItems = NotificationStore.instance.items;
-    if (localItems.isNotEmpty) return _buildLocalBell(context, localItems);
+    final entries = _mergedEntries();
+    if (entries.isNotEmpty) {
+      return ListView.separated(
+        key: const Key('notifications-list'),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          final local = entry.local;
+          if (local != null) {
+            return _LocalNotificationTile(
+              key: ValueKey('local-notification-${local.id}'),
+              notification: local,
+              onTap: () => _openLocalNotification(context, local),
+            );
+          }
+          final server = entry.server!;
+          return _NotificationTile(
+            key: ValueKey('notification-${server.id}'),
+            notification: server,
+            onTap: () => _openNotification(server),
+            onMarkRead: server.read ? null : () => _markOneRead(server),
+          );
+        },
+      );
+    }
     if (_viewModel.isUnauthenticated) return _EmptyBell(tokens: tokens);
 
     if (_viewModel.loading) {
@@ -367,6 +396,17 @@ class _MarkAllButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _BellEntry {
+  const _BellEntry.local(this.local) : server = null;
+  const _BellEntry.server(this.server) : local = null;
+
+  final AppNotification? local;
+  final ReportNotification? server;
+
+  String get id => local?.id ?? server!.id;
+  DateTime? get createdAt => local?.createdAt ?? server?.createdAt;
 }
 
 class _NotificationTile extends StatelessWidget {
