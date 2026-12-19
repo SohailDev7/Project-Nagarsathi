@@ -140,6 +140,10 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<String> get quickTags => List.unmodifiable(_quickTags);
   bool get canAddQuickTag => _quickTags.length < ReportDraft.maxQuickTags;
 
+  /// Contextual preset quick tags for the currently selected category (US-23).
+  List<ReportQuickTag> get availableQuickTags =>
+      ReportQuickTag.forCategory(_category);
+
   int get step => _step;
 
   /// The classifier's last answer, shown until the wizard closes.
@@ -402,6 +406,15 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   void selectCategory(IssueCategory category) {
     _category = category;
+    // Drop any selected quick tags that don't belong to the new problem type.
+    final allowed = ReportQuickTag.forCategory(category);
+    final allowedLabels = {for (final tag in allowed) tag.label};
+    final allowedKeys = {for (final tag in allowed) tag.key};
+    _quickTags = _quickTags.where((raw) {
+      if (allowedLabels.contains(raw)) return true;
+      final parsed = ReportQuickTag.fromValue(raw);
+      return parsed != null && allowedKeys.contains(parsed.key);
+    }).toList();
     // Changing the AI's answer is the citizen staying in control; the
     // suggestion is kept so the filed report records what was proposed.
     if (_suggestion != null && _suggestion!.categoryKey != category.key) {
@@ -419,6 +432,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   void clearCategory() {
     if (_category == null) return;
     _category = null;
+    _quickTags = const [];
     _suggestionApplied = false;
     notifyListeners();
   }

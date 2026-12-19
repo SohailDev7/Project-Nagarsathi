@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_theme.dart';
 import '../model/civic_report.dart';
+import '../model/field_worker.dart';
 import '../model/issue_category.dart';
 import '../model/report_progress.dart';
+import '../repo/field_worker_service.dart';
 import '../repo/ward_triage_service.dart';
 import '../viewmodel/ward_triage_view_model.dart';
 import 'ns_card.dart';
@@ -24,6 +26,7 @@ class WardFieldAssignmentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final team = MaintenanceTeam.tryFromKey(report.assignedTeam);
+    final workerId = report.assignedWorkerId?.trim() ?? '';
     final staff = report.assignedStaff?.trim() ?? '';
 
     return NsCard(
@@ -65,6 +68,14 @@ class WardFieldAssignmentCard extends StatelessWidget {
                 text: team.label,
                 key: const Key('case-assignment-team'),
               ),
+            if (workerId.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _AssignmentRow(
+                icon: Icons.badge_rounded,
+                text: 'Worker ID: $workerId',
+                key: const Key('case-assignment-worker-id'),
+              ),
+            ],
             if (staff.isNotEmpty) ...[
               const SizedBox(height: 6),
               _AssignmentRow(
@@ -82,7 +93,7 @@ class WardFieldAssignmentCard extends StatelessWidget {
             ],
           ] else
             Text(
-              'Pick a maintenance team or one field worker so the work has an '
+              'Pick a maintenance team and enter a worker ID so the work has an '
               'owner.',
               style: TextStyle(
                 fontSize: 12,
@@ -141,16 +152,19 @@ class _AssignmentRow extends StatelessWidget {
   }
 }
 
-/// Asks for the team, an optional field worker name and an optional first
-/// public note. Returns null when the officer cancels.
-Future<({MaintenanceTeam team, String staff, String note})?>
+/// Asks for the team, a mandatory worker ID and an optional first public note.
+/// Returns null when the officer cancels.
+Future<({MaintenanceTeam team, String workerId, String note})?>
 showWardAssignSheet(
   BuildContext context, {
   required IssueCategory category,
   MaintenanceTeam? currentTeam,
-  String currentStaff = '',
+  String currentWorkerId = '',
+  FieldWorkerService workerService = const FieldWorkerService(),
 }) {
-  return showModalBottomSheet<({MaintenanceTeam team, String staff, String note})>(
+  return showModalBottomSheet<
+    ({MaintenanceTeam team, String workerId, String note})
+  >(
     context: context,
     isScrollControlled: true,
     backgroundColor: NsColors.of(context).surface,
@@ -161,7 +175,8 @@ showWardAssignSheet(
     builder: (_) => _AssignFieldSheet(
       category: category,
       currentTeam: currentTeam,
-      currentStaff: currentStaff,
+      currentWorkerId: currentWorkerId,
+      workerService: workerService,
     ),
   );
 }
@@ -170,12 +185,14 @@ class _AssignFieldSheet extends StatefulWidget {
   const _AssignFieldSheet({
     required this.category,
     required this.currentTeam,
-    required this.currentStaff,
+    required this.currentWorkerId,
+    required this.workerService,
   });
 
   final IssueCategory category;
   final MaintenanceTeam? currentTeam;
-  final String currentStaff;
+  final String currentWorkerId;
+  final FieldWorkerService workerService;
 
   @override
   State<_AssignFieldSheet> createState() => _AssignFieldSheetState();
@@ -186,24 +203,65 @@ class _AssignFieldSheetState extends State<_AssignFieldSheet> {
     widget.category,
   );
   late MaintenanceTeam _team = widget.currentTeam ?? _teams.first;
-  late final _staff = TextEditingController(text: widget.currentStaff);
+  late final _worker = TextEditingController(text: widget.currentWorkerId);
   final _note = TextEditingController();
+  String? _lookupError;
+  bool _submitting = false;
 
   @override
   void dispose() {
-    _staff.dispose();
+    _worker.dispose();
     _note.dispose();
     super.dispose();
   }
 
-  String get _staffName => _staff.text.trim();
+  String get _workerId => FieldWorker.normalizeId(_worker.text);
 
-  bool get _staffTooShort =>
-      _staffName.isNotEmpty && _staffName.length < kMinFieldWorkerNameLength;
+  String? get _workerError =>
+      _lookupError ??
+      (_worker.text.trim().isEmpty ? null : FieldWorker.idError(_worker.text));
 
   bool get _noteTooLong => _note.text.trim().length > kMaxProgressNoteLength;
 
-  bool get _canSubmit => !_staffTooShort && !_noteTooLong;
+  bool get _canSubmit =>
+      !_submitting && _workerId.isNotEmpty && !_noteTooLong;
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+    final localError = FieldWorker.idError(_worker.text);
+    if (localError != null) {
+      setState(() => _lookupError = localError);
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _lookupError = null;
+    });
+    try {
+      final worker = await widget.workerService.findActiveByWorkerId(
+        _workerId,
+      );
+      if (!mounted) return;
+      if (worker == null) {
+        setState(() {
+          _submitting = false;
+          _lookupError = 'No active worker account found for this ID.';
+        });
+        return;
+      }
+      Navigator.of(context).pop((
+        team: _team,
+        workerId: worker.workerId,
+        note: _note.text.trim(),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _lookupError = 'Could not check the worker ID. Try again.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -262,16 +320,19 @@ class _AssignFieldSheetState extends State<_AssignFieldSheet> {
             const SizedBox(height: 14),
             TextField(
               key: const Key('assign-staff-field'),
-              controller: _staff,
-              maxLength: 60,
-              onChanged: (_) => setState(() {}),
-              textCapitalization: TextCapitalization.words,
+              controller: _worker,
+              maxLength: FieldWorker.idLength,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() => _lookupError = null),
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+              ],
               decoration: InputDecoration(
-                labelText: 'Field worker name (optional)',
-                helperText: 'Leave empty to assign the whole team.',
-                errorText: _staffTooShort
-                    ? 'Use at least $kMinFieldWorkerNameLength characters.'
-                    : null,
+                labelText: 'Worker ID (required)',
+                helperText:
+                    'Enter the 6-digit worker ID from the worker account. '
+                    'Example: 102345',
+                errorText: _workerError,
                 border: const OutlineInputBorder(),
               ),
             ),
@@ -296,14 +357,14 @@ class _AssignFieldSheetState extends State<_AssignFieldSheet> {
             const SizedBox(height: 8),
             FilledButton(
               key: const Key('assign-confirm-btn'),
-              onPressed: _canSubmit
-                  ? () => Navigator.of(context).pop((
-                      team: _team,
-                      staff: _staffName,
-                      note: _note.text.trim(),
-                    ))
-                  : null,
-              child: const Text('Assign report'),
+              onPressed: _canSubmit ? _submit : null,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Assign report'),
             ),
             const SizedBox(height: 4),
             TextButton(

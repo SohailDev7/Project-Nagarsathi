@@ -683,6 +683,10 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                   ),
                   const SizedBox(height: 10),
                 ],
+                if (vm.category != null) ...[
+                  const SizedBox(height: 12),
+                  _QuickTagsSection(vm: vm, strings: strings),
+                ],
               ],
             );
           },
@@ -813,8 +817,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             color: p.muted,
           ),
         ),
-        const SizedBox(height: 22),
-        _QuickTagsSection(vm: vm, strings: strings),
       ],
     );
   }
@@ -1048,34 +1050,15 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                   ),
                 ),
               ],
-              if (vm.quickTags.isNotEmpty) ...[
-                Divider(height: 0.75, thickness: 0.75, color: p.hairline),
-                _ReviewRow(
-                  leadingIcon: Icons.sell_outlined,
-                  leadingTint: p.accent,
-                  label: strings.reportQuickTagsTitle,
-                  editKey: const Key('report-edit-quick-tags'),
-                  editLabel: strings.reportEdit,
-                  onEdit: () => vm.startEdit(1),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final tag in vm.quickTags)
-                        _ReviewPill(
-                          label: tag,
-                          urgent:
-                              ReportQuickTag.fromValue(tag)
-                                  ?.flagsHighPriority ??
-                              false,
-                        ),
-                      if (vm.priority == ReportPriority.high)
-                        _ReviewPill(label: vm.priority.label, urgent: true),
-                    ],
-                  ),
-                ),
-              ],
             ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        WizardGroupedCard(
+          radius: 16,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: _QuickTagsSection(vm: vm, strings: strings),
           ),
         ),
         const SizedBox(height: 14),
@@ -1914,38 +1897,43 @@ class _QuickTagsSection extends StatelessWidget {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              for (var i = 0; i < ReportQuickTag.values.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Builder(
-                  builder: (context) {
-                    final tag = ReportQuickTag.values[i];
-                    final isSelected = selected.contains(tag.label);
-                    return _AppleSelectablePill(
-                      key: Key('report-quick-tag-${tag.key}'),
-                      label: tag.label,
-                      selected: isSelected,
-                      urgent: tag.flagsHighPriority,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        final ok = vm.toggleQuickTag(tag.label);
-                        if (!ok) {
-                          ScaffoldMessenger.of(context)
-                            ..hideCurrentSnackBar()
-                            ..showSnackBar(
-                              SnackBar(
-                                content: Text(strings.reportQuickTagsLimit),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                        }
+          child: Builder(
+            builder: (context) {
+              final available = vm.availableQuickTags;
+              return Row(
+                children: [
+                  for (var i = 0; i < available.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Builder(
+                      builder: (context) {
+                        final tag = available[i];
+                        final isSelected = selected.contains(tag.label);
+                        return _AppleSelectablePill(
+                          key: Key('report-quick-tag-${tag.key}'),
+                          label: tag.label,
+                          selected: isSelected,
+                          urgent: tag.flagsHighPriority,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            final ok = vm.toggleQuickTag(tag.label);
+                            if (!ok) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(strings.reportQuickTagsLimit),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                            }
+                          },
+                        );
                       },
-                    );
-                  },
-                ),
-              ],
-            ],
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
         if (vm.priority == ReportPriority.high) ...[
@@ -2988,32 +2976,6 @@ class _ReviewRow extends StatelessWidget {
           const SizedBox(height: 8),
           child,
         ],
-      ),
-    );
-  }
-}
-
-class _ReviewPill extends StatelessWidget {
-  const _ReviewPill({required this.label, this.urgent = false});
-
-  final String label;
-  final bool urgent;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = ReportWizardPalette.of(context);
-    final fg = urgent ? p.warning : p.ink;
-    final bg = urgent ? p.warning.withValues(alpha: 0.14) : p.surfaceSecondary;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }

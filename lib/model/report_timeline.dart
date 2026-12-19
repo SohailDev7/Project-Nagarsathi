@@ -72,6 +72,14 @@ class ReportTimeline {
     this.reassignedFromWard,
     this.transferNote,
     this.progressNotes = const [],
+    this.wardNumber,
+    this.municipality,
+    this.categoryKey,
+    this.desk,
+    this.submittedAt,
+    this.slaHours = 48,
+    this.slaExtendedUntil,
+    this.slaExtensionReason,
   });
 
   final String reportId;
@@ -102,6 +110,30 @@ class ReportTimeline {
 
   /// Public progress notes the ward posted, newest first (US-32).
   final List<ReportProgressNote> progressNotes;
+
+  /// Numeric ward identifier when present on the report document (US-29).
+  final int? wardNumber;
+
+  /// Municipality name when present on the report document (US-29).
+  final String? municipality;
+
+  /// Issue category key used to resolve the handling department desk (US-29).
+  final String? categoryKey;
+
+  /// Explicit department desk key when stored on the report document (US-29).
+  final String? desk;
+
+  /// When the report was created, used as the SLA clock start (US-29).
+  final DateTime? submittedAt;
+
+  /// Standard SLA response window in hours, defaulting to 48 hours (US-29).
+  final int slaHours;
+
+  /// Extended SLA deadline when an officer issued a formal extension (US-29).
+  final DateTime? slaExtendedUntil;
+
+  /// Formal extension notice provided by the ward officer (US-29).
+  final String? slaExtensionReason;
 
   /// The ward posted at least one public update.
   bool get hasProgressNotes => progressNotes.isNotEmpty;

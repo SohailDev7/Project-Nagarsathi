@@ -81,14 +81,79 @@ enum ReportPriority {
 
 /// Preset quick tags citizens can attach to a report (US-23).
 ///
-/// Selecting [urgentHazard] automatically flags the report's priority as
+/// Tags are tailored to the selected problem category/desk via [forCategory]
+/// so each "What's the problem?" answer shows relevant quick tags. Tags with
+/// [flagsHighPriority] automatically promote the report to
 /// [ReportPriority.high].
 enum ReportQuickTag {
+  // Shared / core tags (kept for backward compatibility)
   urgentHazard('urgent_hazard', 'Urgent Hazard', flagsHighPriority: true),
   blockingTraffic('blocking_traffic', 'Blocking Traffic'),
   healthRisk('health_risk', 'Health Risk'),
   nearSchool('near_school', 'Near School'),
-  recurringIssue('recurring_issue', 'Recurring Issue');
+  recurringIssue('recurring_issue', 'Recurring Issue'),
+
+  // Roads
+  vehicleFallRisk('vehicle_fall_risk', 'Vehicle / Fall Risk'),
+  noWarningSign('no_warning_sign', 'No Warning Sign'),
+
+  // Sanitation
+  foulOdor('foul_odor', 'Foul Odor'),
+  attractingPests('attracting_pests', 'Attracting Pests / Dogs'),
+  spillingOntoRoad('spilling_onto_road', 'Spilling onto Road'),
+
+  // Electricity & Streetlights
+  liveWireSparking(
+    'live_wire_sparking',
+    'Live Wire / Sparking',
+    flagsHighPriority: true,
+  ),
+  pitchDarkSafetyRisk('pitch_dark_safety_risk', 'Pitch Dark / Safety Risk'),
+  entireStreetOut('entire_street_out', 'Entire Street Out'),
+
+  // Water supply
+  contaminatedMuddy('contaminated_muddy', 'Contaminated / Muddy'),
+  noWaterOver24h('no_water_over_24h', 'No Water > 24h'),
+  majorPipeBurst(
+    'major_pipe_burst',
+    'Major Pipe Burst',
+    flagsHighPriority: true,
+  ),
+  wastingWater('wasting_water', 'Wasting Water'),
+
+  // Drainage & Sewer
+  openUncoveredManhole(
+    'open_uncovered_manhole',
+    'Open / Uncovered Manhole',
+    flagsHighPriority: true,
+  ),
+  floodingRoadHomes('flooding_road_homes', 'Flooding Road / Homes'),
+
+  // Parks & Trees
+  blockingPath('blocking_path', 'Blocking Road / Path'),
+  touchingPowerLines(
+    'touching_power_lines',
+    'Touching Power Lines',
+    flagsHighPriority: true,
+  ),
+  unsafeForChildren('unsafe_for_children', 'Unsafe for Children'),
+
+  // General / Other subcategories
+  aggressiveBiteRisk(
+    'aggressive_bite_risk',
+    'Aggressive / Bite Risk',
+    flagsHighPriority: true,
+  ),
+  injuredAnimal('injured_animal', 'Injured Animal'),
+  packMultiple('pack_multiple', 'Pack / Multiple'),
+  lateNightNoise('late_night_noise', 'Late Night'),
+  constructionNoise('construction_noise', 'Construction'),
+  loudspeaker('loudspeaker', 'Loudspeaker'),
+  toxicSmoke('toxic_smoke', 'Toxic Smoke', flagsHighPriority: true),
+  fireRisk('fire_risk', 'Fire Risk', flagsHighPriority: true),
+  publicSafetyRisk('public_safety_risk', 'Public Safety Risk'),
+  noPermit('no_permit', 'No Permit'),
+  noiseDust('noise_dust', 'Noise / Dust');
 
   const ReportQuickTag(this.key, this.label, {this.flagsHighPriority = false});
 
@@ -106,6 +171,115 @@ enum ReportQuickTag {
     }
     return null;
   }
+
+  /// Returns the contextual quick tags relevant to [category].
+  ///
+  /// When [category] is null, returns the general fallback tag set.
+  static List<ReportQuickTag> forCategory(IssueCategory? category) {
+    if (category == null) return _generalDefault;
+    return forContext(categoryKey: category.key, desk: category.desk);
+  }
+
+  /// Returns the contextual quick tags for a [categoryKey] and/or [desk].
+  static List<ReportQuickTag> forContext({String? categoryKey, String? desk}) {
+    final key = categoryKey?.trim().toLowerCase();
+    if (key != null) {
+      switch (key) {
+        case 'stray_animals':
+          return const [
+            urgentHazard,
+            aggressiveBiteRisk,
+            injuredAnimal,
+            packMultiple,
+            nearSchool,
+          ];
+        case 'noise':
+          return const [
+            lateNightNoise,
+            constructionNoise,
+            loudspeaker,
+            nearSchool,
+            recurringIssue,
+          ];
+        case 'burning_waste':
+          return const [
+            urgentHazard,
+            toxicSmoke,
+            healthRisk,
+            fireRisk,
+            nearSchool,
+          ];
+        case 'illegal_construction':
+          return const [
+            blockingPath,
+            publicSafetyRisk,
+            noPermit,
+            noiseDust,
+            recurringIssue,
+          ];
+      }
+    }
+
+    return switch (desk?.trim().toLowerCase()) {
+      'roads' => const [
+        urgentHazard,
+        blockingTraffic,
+        vehicleFallRisk,
+        nearSchool,
+        noWarningSign,
+        recurringIssue,
+      ],
+      'sanitation' => const [
+        urgentHazard,
+        healthRisk,
+        foulOdor,
+        attractingPests,
+        spillingOntoRoad,
+        nearSchool,
+      ],
+      'electricity' => const [
+        urgentHazard,
+        liveWireSparking,
+        pitchDarkSafetyRisk,
+        entireStreetOut,
+        nearSchool,
+        recurringIssue,
+      ],
+      'water' => const [
+        urgentHazard,
+        healthRisk,
+        contaminatedMuddy,
+        noWaterOver24h,
+        majorPipeBurst,
+        wastingWater,
+      ],
+      'drainage' => const [
+        urgentHazard,
+        openUncoveredManhole,
+        floodingRoadHomes,
+        healthRisk,
+        foulOdor,
+        blockingTraffic,
+      ],
+      'parks' => const [
+        urgentHazard,
+        blockingPath,
+        touchingPowerLines,
+        unsafeForChildren,
+        nearSchool,
+        recurringIssue,
+      ],
+      _ => _generalDefault,
+    };
+  }
+
+  static const List<ReportQuickTag> _generalDefault = [
+    urgentHazard,
+    publicSafetyRisk,
+    healthRisk,
+    nearSchool,
+    recurringIssue,
+  ];
 }
 
 /// How a report's location was established.
@@ -386,7 +560,12 @@ class SubmittedReport {
     this.transferNote,
     this.assignedTeam,
     this.assignedStaff,
+    this.assignedWorkerId,
     this.assignedAt,
+    this.resolutionPhotos = const [],
+    this.resolutionNote,
+    this.resolvedPendingAt,
+    this.resolvedAt,
     this.progressNotes = const [],
   });
 
@@ -408,7 +587,10 @@ class SubmittedReport {
   /// The field team started the work (US-32).
   static const statusInProgress = 'in_progress';
 
-  /// The ward finished the work.
+  /// The worker finished the work and uploaded proof; the ward must approve.
+  static const statusResolvedPending = 'resolved_pending';
+
+  /// The ward approved the work and closed the report.
   static const statusResolved = 'resolved';
 
   /// The author withdrew the report before a ward accepted it.
@@ -424,6 +606,7 @@ class SubmittedReport {
     statusRejected,
     statusAssigned,
     statusInProgress,
+    statusResolvedPending,
     statusResolved,
     statusCancelled,
   };
@@ -548,8 +731,23 @@ class SubmittedReport {
   /// Name of the field worker the report was handed to, when one was named.
   final String? assignedStaff;
 
+  /// Worker ID of the field worker account the report was assigned to (US-32).
+  final String? assignedWorkerId;
+
   /// When the ward handed the report to the field team, when stored.
   final DateTime? assignedAt;
+
+  /// Photo URLs the worker uploaded as proof of the finished work.
+  final List<String> resolutionPhotos;
+
+  /// Optional note the worker wrote when marking the work resolved.
+  final String? resolutionNote;
+
+  /// When the worker marked the work resolved, waiting for ward approval.
+  final DateTime? resolvedPendingAt;
+
+  /// When the ward approved the work and closed the report.
+  final DateTime? resolvedAt;
 
   /// Public progress notes the ward posted, newest first.
   final List<ReportProgressNote> progressNotes;
@@ -589,18 +787,33 @@ class SubmittedReport {
   /// The field team started the work.
   bool get isInProgress => status == statusInProgress;
 
+  /// The worker marked the work done; the ward must approve it.
+  bool get isResolvedPending => status == statusResolvedPending;
+
+  /// True once the ward approved the work and closed the report.
+  bool get isResolved => status == statusResolved;
+
+  /// True when the worker uploaded at least one photo of the finished work.
+  bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
+
   /// The ward named a maintenance team or a field worker for this report.
   bool get hasFieldAssignment =>
       (assignedTeam?.trim().isNotEmpty ?? false) ||
-      (assignedStaff?.trim().isNotEmpty ?? false);
+      (assignedStaff?.trim().isNotEmpty ?? false) ||
+      (assignedWorkerId?.trim().isNotEmpty ?? false);
 
-  /// "Roads maintenance team · Ram Bahadur", or null when not assigned yet.
+  /// "Roads maintenance team · Ram Bahadur (102345)", or null when not
+  /// assigned yet.
   String? get fieldAssignmentLabel {
     final team = MaintenanceTeam.tryFromKey(assignedTeam)?.label;
     final staff = assignedStaff?.trim() ?? '';
+    final workerId = assignedWorkerId?.trim() ?? '';
     final parts = [
       ?team,
-      if (staff.isNotEmpty) staff,
+      if (staff.isNotEmpty)
+        workerId.isEmpty ? staff : '$staff ($workerId)'
+      else if (workerId.isNotEmpty)
+        workerId,
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }
@@ -685,7 +898,12 @@ class SubmittedReport {
     String? transferNote,
     String? assignedTeam,
     String? assignedStaff,
+    String? assignedWorkerId,
     DateTime? assignedAt,
+    List<String>? resolutionPhotos,
+    String? resolutionNote,
+    DateTime? resolvedPendingAt,
+    DateTime? resolvedAt,
     List<ReportProgressNote>? progressNotes,
     bool clearRejection = false,
   }) {
@@ -737,7 +955,12 @@ class SubmittedReport {
       transferNote: transferNote ?? this.transferNote,
       assignedTeam: assignedTeam ?? this.assignedTeam,
       assignedStaff: assignedStaff ?? this.assignedStaff,
+      assignedWorkerId: assignedWorkerId ?? this.assignedWorkerId,
       assignedAt: assignedAt ?? this.assignedAt,
+      resolutionPhotos: resolutionPhotos ?? this.resolutionPhotos,
+      resolutionNote: resolutionNote ?? this.resolutionNote,
+      resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
       progressNotes: progressNotes ?? this.progressNotes,
     );
   }
@@ -789,7 +1012,13 @@ class SubmittedReport {
     if (transferNote != null) 'transferNote': transferNote,
     if (assignedTeam != null) 'assignedTeam': assignedTeam,
     if (assignedStaff != null) 'assignedStaff': assignedStaff,
+    if (assignedWorkerId != null) 'assignedWorkerId': assignedWorkerId,
     if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
+    if (resolutionPhotos.isNotEmpty) 'resolutionPhotos': resolutionPhotos,
+    if (resolutionNote != null) 'resolutionNote': resolutionNote,
+    if (resolvedPendingAt != null)
+      'resolvedPendingAt': resolvedPendingAt!.toUtc().toIso8601String(),
+    if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
   };
@@ -926,7 +1155,20 @@ class SubmittedReport {
               (raw['assignedStaff'] as String).trim().isNotEmpty
           ? (raw['assignedStaff'] as String).trim()
           : null,
+      assignedWorkerId:
+          raw['assignedWorkerId'] is String &&
+              (raw['assignedWorkerId'] as String).trim().isNotEmpty
+          ? (raw['assignedWorkerId'] as String).trim()
+          : null,
       assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
+      resolutionPhotos: _stringList(raw['resolutionPhotos']),
+      resolutionNote:
+          raw['resolutionNote'] is String &&
+              (raw['resolutionNote'] as String).trim().isNotEmpty
+          ? (raw['resolutionNote'] as String).trim()
+          : null,
+      resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
+      resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
     );
   }

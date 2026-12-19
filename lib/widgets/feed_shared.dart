@@ -116,6 +116,10 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
       strings.reportStatusAccepted,
       tokens.accentText,
     ),
+    SubmittedReport.statusResolvedPending => (
+      'Awaiting approval',
+      AppColors.sky,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       tokens.accentText,

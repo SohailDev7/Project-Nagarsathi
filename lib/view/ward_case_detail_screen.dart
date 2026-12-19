@@ -12,6 +12,7 @@ import '../model/report_progress.dart';
 import '../repo/ward_triage_service.dart';
 import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
+import '../repo/field_worker_service.dart';
 import '../repo/location_service.dart';
 import '../repo/ward_zone_service.dart';
 import '../constants/app_theme.dart';
@@ -41,6 +42,7 @@ class WardCaseDetailScreen extends StatefulWidget {
     this.locationService = const LocationService(),
     this.wardZoneService,
     this.triageService = const WardTriageService(),
+    this.workerService = const FieldWorkerService(),
   });
 
   final SubmittedReport report;
@@ -52,6 +54,9 @@ class WardCaseDetailScreen extends StatefulWidget {
 
   /// Reads and writes the field assignment and the internal notes (US-32).
   final WardTriageService triageService;
+
+  /// Looks up the worker account for the worker ID typed in the assign sheet.
+  final FieldWorkerService workerService;
 
   @override
   State<WardCaseDetailScreen> createState() => _WardCaseDetailScreenState();
@@ -346,6 +351,13 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 report: report,
                                 onAssign: () => _openAssign(report),
                               ),
+                              if (report.hasResolutionPhotos ||
+                                  (report.resolutionNote ?? '')
+                                      .trim()
+                                      .isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                _ResolutionProofCard(report: report),
+                              ],
                               const SizedBox(height: 20),
                               _SectionTitle(
                                 label: 'Updates',
@@ -360,6 +372,15 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                 viewModel: widget.viewModel,
                                 service: widget.triageService,
                               ),
+                              if (canTriage) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  key: const Key('case-extend-sla-btn'),
+                                  onPressed: () => _openExtendSla(report),
+                                  icon: const Icon(Icons.update_rounded, size: 18),
+                                  label: const Text('Issue SLA extension notice'),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -476,27 +497,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                                   ),
                                   label: const Text('Assign to field worker'),
                                 )
-                              else if (report.status ==
-                                  SubmittedReport.statusAssigned)
-                                FilledButton.icon(
-                                  key: const Key('triage-start-btn'),
-                                  onPressed: updating
-                                      ? null
-                                      : () => _startWork(report),
-                                  icon: updating
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.play_circle_fill_rounded,
-                                          size: 18,
-                                        ),
-                                  label: const Text('Start work (In Progress)'),
-                                )
                               else if (action != null)
                                 FilledButton.icon(
                                   key: action.buttonKey,
@@ -561,6 +561,38 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         );
       },
     );
+  }
+
+  Future<void> _openExtendSla(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result = await showModalBottomSheet<({int hours, String reason})>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _ExtendSlaSheet(),
+    );
+
+    if (result == null || !mounted) return;
+
+    final base = report.createdAt.add(const Duration(hours: 48));
+    final extendedUntil = (base.isAfter(DateTime.now()) ? base : DateTime.now())
+        .add(Duration(hours: result.hours));
+
+    try {
+      await widget.triageService.extendSla(
+        reportId: report.id,
+        extendedUntil: extendedUntil,
+        reason: result.reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SLA extension notice published.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not extend SLA: $error')),
+      );
+    }
   }
 
   /// Official comment list and composer. Staff comments go through the worker,
@@ -784,33 +816,26 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     if (ok && close) Navigator.of(context).maybePop();
   }
 
-  /// Opens the sheet that names the team or the field worker (US-32).
+  /// Opens the sheet that picks the team and the worker ID (US-32).
   Future<void> _openAssign(SubmittedReport report) async {
     HapticFeedback.selectionClick();
     final result = await showWardAssignSheet(
       context,
       category: report.category,
       currentTeam: MaintenanceTeam.tryFromKey(report.assignedTeam),
-      currentStaff: report.assignedStaff ?? '',
+      currentWorkerId: report.assignedWorkerId ?? '',
+      workerService: widget.workerService,
     );
     if (result == null || !mounted) return;
     final ok = await widget.viewModel.assignToField(
       reportId: report.id,
       team: result.team,
-      staffName: result.staff,
+      workerId: result.workerId,
       note: result.note,
     );
     await _finish(ok, 'Report assigned. The citizen was told.');
   }
 
-  /// Starts the field work and tells the reporter and the supporters.
-  Future<void> _startWork(SubmittedReport report) async {
-    final ok = await widget.viewModel.startWork(report.id);
-    await _finish(
-      ok,
-      'Report is In Progress. The citizen and supporters were told.',
-    );
-  }
 
   Future<void> _openReject(SubmittedReport report) async {
     HapticFeedback.selectionClick();
@@ -900,6 +925,10 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
     label: 'In progress',
     tone: NsChipTone.sun,
   ),
+  SubmittedReport.statusResolvedPending => (
+    label: 'Awaiting approval',
+    tone: NsChipTone.sky,
+  ),
   SubmittedReport.statusRejected => (label: 'Rejected', tone: NsChipTone.sun),
   SubmittedReport.statusResolved => (label: 'Resolved', tone: NsChipTone.green),
   _ => (label: 'Reported', tone: NsChipTone.muted),
@@ -928,19 +957,14 @@ caseNextAction(String status) => switch (status) {
     icon: Icons.engineering_rounded,
     successMessage: 'Report assigned to field team.',
   ),
-  SubmittedReport.statusAssigned => (
-    buttonKey: const Key('triage-start-btn'),
-    nextStatus: SubmittedReport.statusInProgress,
-    label: 'Start work (In Progress)',
-    icon: Icons.play_circle_fill_rounded,
-    successMessage: 'Report is In Progress.',
-  ),
-  SubmittedReport.statusInProgress => (
-    buttonKey: const Key('triage-resolve-btn'),
+  // Assigned and in-progress work is started and finished by the worker,
+  // never by the ward officer. The officer only approves the finished work.
+  SubmittedReport.statusResolvedPending => (
+    buttonKey: const Key('triage-approve-resolution-btn'),
     nextStatus: SubmittedReport.statusResolved,
-    label: 'Mark resolved',
+    label: 'Approve resolution',
     icon: Icons.task_alt_rounded,
-    successMessage: 'Report marked as resolved.',
+    successMessage: 'Resolution approved. The report is resolved.',
   ),
   _ => null,
 };
@@ -1502,6 +1526,9 @@ class _StatusTracker extends StatelessWidget {
   ];
 
   int get _current {
+    if (status == SubmittedReport.statusResolvedPending) {
+      return _steps.length - 2;
+    }
     for (var index = 0; index < _steps.length; index++) {
       if (_steps[index].status == status) return index;
     }
@@ -2831,6 +2858,173 @@ class _CaseVideoPlayerState extends State<_CaseVideoPlayer> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// Proof photos and note the assigned worker uploaded when marking the job
+/// resolved. The officer checks them before approving.
+class _ResolutionProofCard extends StatelessWidget {
+  const _ResolutionProofCard({required this.report});
+
+  final SubmittedReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final photos = report.resolutionPhotos;
+    final note = (report.resolutionNote ?? '').trim();
+
+    return NsCard(
+      key: const Key('case-resolution-proof'),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      radius: 18,
+      depth: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.photo_camera_back_rounded,
+                size: 18,
+                color: tokens.accentText,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Worker resolution proof',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (photos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 120,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: photos.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    photos[index],
+                    key: Key('case-resolution-photo-$index'),
+                    width: 140,
+                    height: 120,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 140,
+                      height: 120,
+                      color: tokens.surfaceSoft,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_rounded,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              note,
+              key: const Key('case-resolution-note'),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ExtendSlaSheet extends StatefulWidget {
+  const _ExtendSlaSheet();
+
+  @override
+  State<_ExtendSlaSheet> createState() => _ExtendSlaSheetState();
+}
+
+class _ExtendSlaSheetState extends State<_ExtendSlaSheet> {
+  int _selectedHours = 24;
+  final _reasonController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _reasonController.text.trim();
+    if (reason.length < 5) {
+      setState(() => _errorText = 'Enter at least 5 characters.');
+      return;
+    }
+    Navigator.of(context).pop((hours: _selectedHours, reason: reason));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Issue SLA extension notice',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final hours in const [24, 48, 72])
+                ChoiceChip(
+                  label: Text('+$hours hours'),
+                  selected: _selectedHours == hours,
+                  onSelected: (_) => setState(() => _selectedHours = hours),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reasonController,
+            maxLines: 3,
+            maxLength: 280,
+            decoration: InputDecoration(
+              labelText: 'Formal extension reason',
+              hintText: 'e.g. Awaiting equipment dispatch from central depot.',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _submit,
+            child: const Text('Confirm SLA Extension'),
+          ),
+        ],
       ),
     );
   }

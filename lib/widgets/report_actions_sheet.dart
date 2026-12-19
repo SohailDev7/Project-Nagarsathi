@@ -388,6 +388,10 @@ class _ReportActionsSheet extends StatelessWidget {
         strings.reportStatusAccepted,
         NsChipTone.green,
       ),
+      SubmittedReport.statusResolvedPending => (
+        'Awaiting approval',
+        NsChipTone.sky,
+      ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,

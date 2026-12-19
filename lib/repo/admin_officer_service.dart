@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../model/field_worker.dart';
 import '../model/municipality.dart';
 import '../model/ward_officer.dart';
 import '../constants/password_utils.dart';
@@ -106,6 +107,7 @@ class AdminOfficerService {
   );
 
   static const String officersCollection = 'ward_officers';
+  static const String fieldWorkersCollection = 'field_workers';
   static const String auditLogsCollection = 'officer_audit_logs';
   static const String notificationsCollection = 'notifications';
 
@@ -196,6 +198,213 @@ class AdminOfficerService {
         return b.id.compareTo(a.id);
       });
       return logs;
+    });
+  }
+
+  /// Lists every field worker account, sorted by ward then worker ID.
+  Future<List<FieldWorker>> getFieldWorkers() {
+    return _guard('Could not load field workers.', () async {
+      final snapshot = await _firestore
+          .collection(fieldWorkersCollection)
+          .get();
+      final workers = [
+        for (final doc in snapshot.docs)
+          FieldWorker.fromFirestore(doc.data(), id: doc.id),
+      ];
+      workers.sort((a, b) {
+        final byWard = (a.assignedWard ?? 0).compareTo(b.assignedWard ?? 0);
+        if (byWard != 0) return byWard;
+        return a.workerId.compareTo(b.workerId);
+      });
+      return workers;
+    });
+  }
+
+  /// Creates a field worker sign-in account and its worker record.
+  ///
+  /// The account has `role: worker` in the `staff` mirror, so it signs in
+  /// through the staff portal and lands on the worker dashboard.
+  Future<FieldWorker> createFieldWorker({
+    required String workerId,
+    required String fullName,
+    required String email,
+    String phoneNumber = '',
+    required int assignedWard,
+    Municipality municipality = Municipality.kmc,
+    bool emailVerified = false,
+    bool phoneVerified = false,
+  }) {
+    return _guard('Could not create the field worker.', () async {
+      if (!emailVerified) {
+        throw const AdminOfficerException(
+          'Verify the worker email before creating the account.',
+        );
+      }
+      final idError = FieldWorker.idError(workerId);
+      if (idError != null) throw AdminOfficerException(idError);
+      final cleanWorkerId = FieldWorker.normalizeId(workerId);
+      final name = fullName.trim();
+      final emailValue = email.trim();
+      final phone = phoneNumber.trim();
+
+      if (name.isEmpty) {
+        throw const AdminOfficerException("Enter the worker's full name.");
+      }
+      if (!_emailPattern.hasMatch(emailValue)) {
+        throw const AdminOfficerException('Enter a valid email address.');
+      }
+      await StaffAuthService.loadSuperAdminEmails();
+      if (StaffAuthService.isSuperAdminEmail(emailValue)) {
+        throw const AdminOfficerException(
+          'That email belongs to a super admin account. '
+          'Use the worker\'s own email address.',
+        );
+      }
+      // Phone is optional for now; validate it only when the admin enters one.
+      if (phone.isNotEmpty) {
+        final phoneDigits = phone.replaceAll(RegExp(r'[^\d]'), '');
+        if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+          throw const AdminOfficerException('Enter a valid phone number.');
+        }
+      }
+      _validateWard(assignedWard);
+      if (!municipality.hasWard(assignedWard)) {
+        throw AdminOfficerException(
+          '${municipality.code} has wards 1 to ${municipality.wardCount}.',
+        );
+      }
+
+      final workers = _firestore.collection(fieldWorkersCollection);
+      final duplicateId = await workers
+          .where('workerIdLower', isEqualTo: cleanWorkerId.toLowerCase())
+          .limit(1)
+          .get();
+      if (duplicateId.docs.isNotEmpty) {
+        throw const AdminOfficerException(
+          'A field worker with this worker ID already exists.',
+        );
+      }
+      final duplicateEmail = await workers
+          .where('emailLower', isEqualTo: emailValue.toLowerCase())
+          .limit(1)
+          .get();
+      if (duplicateEmail.docs.isNotEmpty) {
+        throw const AdminOfficerException(
+          'A field worker with this email already exists.',
+        );
+      }
+
+      final tempPassword = PasswordUtils.generateTempPassword(
+        length: 8,
+        digitsOnly: true,
+      );
+
+      String? createdUid;
+      if (FirebaseBootstrap.isReady) {
+        try {
+          createdUid = await _createAuthUser(
+            email: emailValue,
+            password: tempPassword,
+          );
+        } on FirebaseAuthException catch (error) {
+          if (error.code == 'email-already-in-use') {
+            throw const AdminOfficerException(
+              'An account with this email already exists.',
+            );
+          }
+          throw AdminOfficerException(
+            'Could not create the worker sign-in account. '
+            '${error.message ?? 'Please try again.'}',
+          );
+        }
+      }
+
+      final now = DateTime.now();
+      final worker = FieldWorker(
+        uid: createdUid ?? _newId('worker', now),
+        workerId: cleanWorkerId,
+        fullName: name,
+        email: emailValue,
+        phoneNumber: phone,
+        assignedWard: assignedWard,
+        municipality: municipality.code,
+        active: true,
+        emailVerified: true,
+        phoneVerified: phone.isNotEmpty && phoneVerified,
+        mustChangePassword: true,
+        tempPassword: tempPassword,
+      );
+
+      final batch = _firestore.batch();
+      batch.set(
+        _firestore.collection(fieldWorkersCollection).doc(worker.uid),
+        worker.toFirestore(),
+      );
+      batch.set(_firestore.collection('staff').doc(worker.uid), {
+        'uid': worker.uid,
+        'email': worker.email,
+        'name': worker.fullName,
+        'phone': worker.phoneNumber,
+        'role': 'worker',
+        'accountType': 'worker',
+        'workerId': worker.workerId,
+        'active': true,
+        'emailVerified': worker.emailVerified,
+        'phoneVerified': worker.phoneVerified,
+        'mustChangePassword': worker.mustChangePassword,
+        'assignedWard': worker.assignedWard,
+        'municipality': worker.municipality,
+        'updatedAt': Timestamp.fromDate(now),
+      }, SetOptions(merge: true));
+      await batch.commit();
+
+      // Best-effort invite email with the temporary password.
+      try {
+        await _sendRealEmail(
+          OfficerNotification(
+            recipientEmail: worker.email,
+            subject: 'Your NagarSathi field worker account is ready',
+            body:
+                'Hello ${worker.fullName},\n\n'
+                'Your NagarSathi field worker account has been created.\n\n'
+                'Worker ID: ${worker.workerId}\n'
+                'Email: ${worker.email}\n'
+                'Temporary Password: $tempPassword\n\n'
+                'Sign in through the Staff portal and set a new password.',
+            status: OfficerNotificationStatus.sent,
+            dispatchedAt: now,
+          ),
+        );
+      } catch (_) {
+        // The admin still sees the temporary password in the app.
+      }
+
+      return worker;
+    });
+  }
+
+  /// Suspends or reactivates a field worker account.
+  Future<void> setFieldWorkerActive(String workerUid, bool active) {
+    return _guard('Could not update the field worker.', () async {
+      final now = DateTime.now();
+      final batch = _firestore.batch();
+      batch.update(
+        _firestore.collection(fieldWorkersCollection).doc(workerUid),
+        {
+          'active': active,
+          'status': active ? 'active' : 'suspended',
+          'updatedAt': Timestamp.fromDate(now),
+        },
+      );
+      batch.set(
+        _firestore.collection('staff').doc(workerUid),
+        {
+          'active': active,
+          'updatedAt': Timestamp.fromDate(now),
+        },
+        SetOptions(merge: true),
+      );
+      await batch.commit();
     });
   }
 
