@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
@@ -25,7 +27,30 @@ class WardTriageException implements Exception {
 /// Reads live report snapshots for a ward and writes the ward office's triage
 /// decisions; presentation state belongs to the staff feature's ViewModel.
 class WardTriageService {
-  const WardTriageService();
+  const WardTriageService({
+    this.client,
+    this.idToken,
+    this.baseUrl,
+    this.workerService,
+  });
+
+  /// Injectable for tests; production uses the default client.
+  final http.Client? client;
+
+  /// Injectable for tests; production reads the signed-in staff ID token.
+  final Future<String?> Function()? idToken;
+
+  /// Injectable for tests; production uses [backendUrl].
+  final String? baseUrl;
+
+  /// Injectable for tests; production reads the live worker roster.
+  final FieldWorkerService? workerService;
+
+  /// Trusted backend for report status changes.
+  static const backendUrl = String.fromEnvironment(
+    'OTP_WORKER_URL',
+    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+  );
 
   static const reportsCollection = 'reports';
 
@@ -63,13 +88,19 @@ class WardTriageService {
         });
   }
 
-  /// Advances a citizen report's triage status in Firestore (US-21).
+  /// Advances a citizen report's triage status through the OTP worker (US-27).
+  ///
+  /// The worker re-checks the officer's ward and the report's current status,
+  /// writes the timeline and the notification outbox, and notifies the citizen
+  /// and supporters. There is no direct-write fallback, because a direct write
+  /// sends no notification.
   Future<void> updateReportStatus({
     required String reportId,
     required String status,
   }) async {
-    if (!FirebaseBootstrap.isReady) {
-      throw StateError('Firebase is not initialized.');
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
     }
     const allowed = <String>{
       SubmittedReport.statusUnderReview,
@@ -80,29 +111,34 @@ class WardTriageService {
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
-      'status': status,
-      if (status == SubmittedReport.statusResolved)
-        'resolvedAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    unawaited(_notifyCitizen(reportId, status: status));
+
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': status},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
+    );
   }
 
-  /// The ward takes the report in.
+  /// The ward takes the report in through the OTP worker.
   Future<void> acceptReport({required String reportId}) async {
-    final ward = await _wardOf(reportId);
-    await _apply(reportId, {
-      'status': SubmittedReport.statusAccepted,
-      'acceptedAt': FieldValue.serverTimestamp(),
-    });
-    unawaited(
-      _notifyCitizen(
-        reportId,
-        event: 'report_accepted',
-        title: 'Ward accepted your report',
-        body: '${_wardLabel(ward)} is now working on your report.',
-      ),
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': SubmittedReport.statusAccepted},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
     );
   }
 
@@ -143,9 +179,12 @@ class WardTriageService {
     required String workerId,
     String? note,
   }) async {
-    final worker = await const FieldWorkerService().findActiveByWorkerId(
-      workerId,
-    );
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    final worker = await (workerService ?? const FieldWorkerService())
+        .findActiveByWorkerId(workerId);
     if (worker == null) {
       throw ArgumentError.value(
         workerId,
@@ -153,26 +192,24 @@ class WardTriageService {
         'No active field worker account matches this worker ID.',
       );
     }
-    final ward = await _wardOf(reportId);
     final text = (note ?? '').trim();
-    final assignment =
-        '${team.label} · ${worker.fullName} (${worker.workerId})';
-    await _apply(reportId, {
-      'status': SubmittedReport.statusAssigned,
-      'assignedTeam': team.key,
-      'assignedWorkerId': worker.workerId,
-      'assignedStaff': worker.fullName,
-      'assignedAt': FieldValue.serverTimestamp(),
-      if (text.isNotEmpty)
-        'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
-    });
-    unawaited(
-      _notifyCitizen(
-        reportId,
-        event: 'report_update',
-        title: 'Field team assigned to your report',
-        body: '${_wardLabel(ward)} assigned $assignment to your report.',
-      ),
+    if (text.isNotEmpty) _checkNote(text);
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusAssigned,
+        'assignedTeam': team.key,
+        'assignedWorkerId': worker.workerId,
+        'assignedStaff': worker.fullName,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
     );
     return worker;
   }
@@ -180,25 +217,25 @@ class WardTriageService {
   /// The field team starts the work. The citizen and the supporters hear it at
   /// once, so the reporter sees progress without opening the app (US-32).
   Future<void> startWork({required String reportId, String? note}) async {
-    final ward = await _wardOf(reportId);
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
     final text = (note ?? '').trim();
     if (text.isNotEmpty) _checkNote(text);
-    await _apply(reportId, {
-      'status': SubmittedReport.statusInProgress,
-      'inProgressAt': FieldValue.serverTimestamp(),
-      if (text.isNotEmpty)
-        'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
-    });
-    unawaited(
-      _notifyCitizen(
-        reportId,
-        event: 'report_update',
-        title: 'Work started on your report',
-        body:
-            '${_wardLabel(ward)} marked your report In Progress'
-            '${text.isEmpty ? '.' : '. $text'}',
-        alsoSupporters: true,
-      ),
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusInProgress,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
     );
   }
 
@@ -287,6 +324,85 @@ class WardTriageService {
     } on FirebaseException catch (error) {
       if (error.code == 'permission-denied') return const [];
       rethrow;
+    }
+  }
+
+  /// Posts a JSON body to the worker with the staff bearer token, and returns
+  /// the decoded 200 payload or throws a [WardTriageException].
+  Future<Map<String, dynamic>> _postJson({
+    required String path,
+    required Map<String, Object?> body,
+    required String signInMessage,
+    required String timeoutMessage,
+    required String networkMessage,
+    required String defaultFailure,
+  }) async {
+    final injected = client;
+    if (injected == null && !FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+
+    String? token;
+    try {
+      token = idToken != null
+          ? await idToken!()
+          : await fb.FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.trim().isEmpty) {
+      throw WardTriageException(signInMessage);
+    }
+
+    final uri = Uri.parse('${baseUrl ?? backendUrl}$path');
+    final httpClient = injected ?? http.Client();
+    final http.Response response;
+    try {
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Authorization'] = 'Bearer $token'
+        ..body = jsonEncode(body);
+      final streamed = await httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw WardTriageException(timeoutMessage);
+    } catch (_) {
+      throw WardTriageException(networkMessage);
+    } finally {
+      if (injected == null) httpClient.close();
+    }
+
+    var payload = const <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // The status code still tells us what happened.
+      }
+    }
+
+    if (response.statusCode == 200) return payload;
+
+    final message = payload['error'];
+    final readable = message is String && message.trim().isNotEmpty
+        ? message.trim()
+        : defaultFailure;
+
+    switch (response.statusCode) {
+      case 401:
+        throw WardTriageException(signInMessage);
+      case 403:
+        throw WardTriageException(readable);
+      case 409:
+        throw WardTriageException(
+          readable,
+          code: payload['code'] is String ? payload['code'] as String : null,
+        );
+      default:
+        throw WardTriageException(readable);
     }
   }
 

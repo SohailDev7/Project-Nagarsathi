@@ -272,7 +272,7 @@ void main() {
       expect(find.byKey(const Key('triage-unread-badge')), findsNothing);
     });
 
-    testWidgets('accepting a submitted report moves status to accepted', (
+    testWidgets('approving a submitted report moves status to under review', (
       tester,
     ) async {
       final fakeService = _FakeWardTriageService();
@@ -307,16 +307,16 @@ void main() {
       await tester.tap(find.byKey(const Key('triage-report-r-naksal')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('triage-accept-btn')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('triage-accept-btn')));
+      expect(find.byKey(const Key('triage-approve-btn')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('triage-approve-btn')));
       await tester.pumpAndSettle();
 
       expect(fakeService.updates, [
-        (reportId: 'r-naksal', status: SubmittedReport.statusAccepted),
+        (reportId: 'r-naksal', status: SubmittedReport.statusUnderReview),
       ]);
       expect(
         viewModel.filteredReports.first.status,
-        SubmittedReport.statusAccepted,
+        SubmittedReport.statusUnderReview,
       );
     });
   });
