@@ -234,6 +234,7 @@ class ReportService {
           const NotificationSender().send(
             event: 'report_submitted',
             reportId: id,
+            dedupeKey: 'report_submitted_$id',
           ),
         );
         await clearDraft();

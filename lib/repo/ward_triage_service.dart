@@ -609,6 +609,15 @@ class WardTriageService {
             SubmittedReport.statusResolved => 'report_resolved',
             _ => 'report_update',
           };
+      // One stable key per report state, so a repeated request cannot send a
+      // second email for the same update.
+      final updatedAt = data?['updatedAt'];
+      final stamp = updatedAt is Timestamp
+          ? updatedAt.toDate().toUtc().millisecondsSinceEpoch.toString()
+          : updatedAt?.toString() ?? '';
+      final dedupeKey = stamp.isNotEmpty
+          ? '${resolvedEvent}_${reportId}_$stamp'
+          : '${resolvedEvent}_$reportId';
       final sender = const NotificationSender();
       await sender.send(
         event: resolvedEvent,
@@ -616,6 +625,7 @@ class WardTriageService {
         reportId: reportId,
         title: title,
         body: body,
+        dedupeKey: dedupeKey,
       );
       if (!alsoSupporters) return;
 
@@ -634,6 +644,7 @@ class WardTriageService {
           reportId: reportId,
           title: title,
           body: body,
+          dedupeKey: dedupeKey,
         );
       }
     } catch (_) {
