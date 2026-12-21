@@ -342,6 +342,8 @@ async function sendMail(env, { to, subject, text, html }) {
       ok: false,
       error: "The email could not be sent.",
       detail,
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
 
@@ -350,9 +352,11 @@ async function sendMail(env, { to, subject, text, html }) {
     return {
       ok: false,
       error: mailPayload?.error || "The email could not be sent.",
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
-  return { ok: true };
+  return { ok: true, httpStatus: mailResponse.status, sent: true };
 }
 
 async function verifyFirebaseIdToken(env, idToken) {
@@ -2295,6 +2299,7 @@ const reportStatus = createReportStatusHandlers({
     getMessagingAccessToken(env, forceRefresh),
   superAdminEmails: SUPER_ADMIN_EMAILS,
   logger: console,
+  sendMail: (env, message) => sendMail(env, message),
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2767,6 +2772,12 @@ export default {
       if (url.pathname === "/data-export/download") {
         return downloadDataExport(request, env);
       }
+      if (
+        url.pathname === "/email-preferences" ||
+        url.pathname === "/unsubscribe-email"
+      ) {
+        return reportStatus.emailPreferences(request, env);
+      }
       return json({ error: "Not found." }, 404);
     }
 
@@ -2834,6 +2845,12 @@ export default {
     }
     if (url.pathname === "/reports/comments") {
       return reportStatus.addComment(request, env);
+    }
+    if (
+      url.pathname === "/email-preferences" ||
+      url.pathname === "/unsubscribe-email"
+    ) {
+      return reportStatus.emailPreferences(request, env);
     }
     return json({ error: "Not found." }, 404);
   },
