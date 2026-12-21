@@ -62,10 +62,13 @@ function firestoreRequest({ staffExists = false, profileRole } = {}) {
     if (url.includes("accounts:update") || url.includes("accounts:delete")) {
       return Promise.resolve(Response.json({}));
     }
-    if (url.includes("/documents/staff/citizen-1")) {
+    if (
+      url.includes("/documents/ward_officers/citizen-1") ||
+      url.includes("/documents/field_workers/citizen-1")
+    ) {
       return Promise.resolve(
-        staffExists
-          ? Response.json({ name: "staff/citizen-1" })
+        staffExists && url.includes("/ward_officers/")
+          ? Response.json({ name: "ward_officers/citizen-1" })
           : new Response("", { status: 404 }),
       );
     }

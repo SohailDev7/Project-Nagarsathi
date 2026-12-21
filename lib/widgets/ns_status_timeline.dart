@@ -1,15 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
+import '../constants/app_theme.dart';
 import '../model/report_timeline.dart';
 import '../model/ward_triage_decision.dart';
-import '../constants/app_theme.dart';
 
-/// Vertical stepper that shows every phase of a report in lifecycle order.
-///
-/// A phase that the report has reached gets a solid dot in its status colour.
-/// A phase it has not reached stays faint. A phase without a recorded
-/// milestone shows a short "not reached yet" line instead of a blank gap.
+/// Refined Apple-style vertical stepper showing every phase of a report in
+/// lifecycle order.
 class NsStatusTimeline extends StatelessWidget {
   const NsStatusTimeline({super.key, required this.timeline});
 
@@ -24,11 +21,10 @@ class NsStatusTimeline extends StatelessWidget {
       children: [
         if (timeline.hasRejection || timeline.wasReassigned) ...[
           _DecisionNote(timeline: timeline),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
         ],
         for (final phase in ReportPhase.values)
           _TimelineStep(
-            phase: phase,
             label: _phaseLabel(strings, phase),
             milestone: timeline.milestoneFor(phase),
             reached: timeline.isReached(phase),
@@ -49,16 +45,15 @@ class NsStatusTimeline extends StatelessWidget {
     };
   }
 
-  /// Status colour of [phase], kept readable in both themes.
   static Color _phaseColor(BuildContext context, ReportPhase phase) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return switch (phase) {
       ReportPhase.submitted => tokens.muted,
-      ReportPhase.assigned => isDark ? const Color(0xFF6FD0FA) : AppColors.sky,
-      ReportPhase.inProgress => tokens.progressOrange,
-      ReportPhase.resolved => isDark ? tokens.accentBright : AppColors.primary,
+      ReportPhase.assigned => tokens.skyText,
+      ReportPhase.inProgress => tokens.amberText,
+      ReportPhase.resolved => isDark ? tokens.accentText : AppColors.primary,
     };
   }
 }
@@ -75,7 +70,12 @@ class _DecisionNote extends StatelessWidget {
     final tokens = NsColors.of(context);
     final reason = TriageRejectionReason.tryFromWire(timeline.rejectionReason);
     final isRejection = timeline.hasRejection;
-    final accent = isRejection ? AppColors.error : AppColors.sky;
+    final accent = isRejection
+        ? Theme.of(context).colorScheme.error
+        : tokens.skyText;
+    final surface = isRejection
+        ? Theme.of(context).colorScheme.error.withValues(alpha: 0.08)
+        : tokens.skySurface;
     final title = isRejection
         ? 'Report rejected by the ward office'
         : 'Moved from Ward ${timeline.reassignedFromWard}';
@@ -84,73 +84,88 @@ class _DecisionNote extends StatelessWidget {
         : timeline.transferMessage;
 
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                isRejection ? Icons.cancel_outlined : Icons.swap_horiz_rounded,
-                size: 18,
-                color: accent,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.heading,
-                    letterSpacing: -0.2,
-                  ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: accent),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          isRejection
+                              ? Icons.cancel_outlined
+                              : Icons.swap_horiz_rounded,
+                          size: 17,
+                          color: accent,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.25,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.heading,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (isRejection && reason != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Reason: ${reason.label}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        reason.citizenMessage,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                    if (note != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        note,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.38,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.ink,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
-          ),
-          if (isRejection && reason != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Reason: ${reason.label}',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                fontWeight: FontWeight.w800,
-                color: tokens.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              reason.citizenMessage,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
             ),
           ],
-          if (note != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              note,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: tokens.ink,
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -158,7 +173,6 @@ class _DecisionNote extends StatelessWidget {
 
 class _TimelineStep extends StatelessWidget {
   const _TimelineStep({
-    required this.phase,
     required this.label,
     required this.milestone,
     required this.reached,
@@ -167,7 +181,6 @@ class _TimelineStep extends StatelessWidget {
     required this.color,
   });
 
-  final ReportPhase phase;
   final String label;
   final ReportMilestone? milestone;
   final bool reached;
@@ -180,7 +193,7 @@ class _TimelineStep extends StatelessWidget {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
     final entry = milestone;
-    final faint = tokens.muted.withValues(alpha: 0.62);
+    final faint = tokens.muted.withValues(alpha: 0.7);
 
     final detail = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,24 +203,22 @@ class _TimelineStep extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 14.5,
+            fontSize: 15,
             height: 1.2,
-            fontWeight: reached ? FontWeight.w900 : FontWeight.w800,
+            fontWeight: reached ? FontWeight.w700 : FontWeight.w600,
             color: reached ? tokens.heading : faint,
             letterSpacing: -0.2,
           ),
         ),
         const SizedBox(height: 4),
-        // A reached phase without a recorded step has no detail to show; the
-        // steps may be unavailable to this reader even so.
         if (entry == null) ...[
           if (!reached)
             Text(
               strings.timelineWaiting,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 height: 1.3,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: faint,
               ),
             ),
@@ -218,8 +229,8 @@ class _TimelineStep extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.3,
-              fontWeight: FontWeight.w700,
-              color: reached ? tokens.ink : faint,
+              fontWeight: FontWeight.w600,
+              color: reached ? tokens.muted : faint,
             ),
           ),
           if (entry.hasOfficer) ...[
@@ -229,17 +240,17 @@ class _TimelineStep extends StatelessWidget {
               children: [
                 Icon(
                   Icons.badge_outlined,
-                  size: 13,
-                  color: reached ? tokens.accentText : faint,
+                  size: 14,
+                  color: reached ? color : faint,
                 ),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     strings.timelineHandledBy(entry.officerDesignation),
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       height: 1.3,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: reached ? tokens.muted : faint,
                     ),
                   ),
@@ -252,9 +263,9 @@ class _TimelineStep extends StatelessWidget {
             Text(
               entry.note!.trim(),
               style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
+                fontSize: 13.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
                 color: reached ? tokens.ink : faint,
               ),
             ),
@@ -271,27 +282,33 @@ class _TimelineStep extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: 24,
+              width: 28,
               child: Column(
                 children: [
                   Container(
-                    width: 22,
-                    height: 22,
+                    width: 24,
+                    height: 24,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: reached ? color : tokens.surface,
                       border: Border.all(
-                        color: reached
-                            ? color
-                            : tokens.border.withValues(alpha: 0.7),
-                        width: 2,
+                        color: reached ? color : tokens.hairline,
+                        width: isCurrent ? 2.5 : 1.8,
                       ),
+                      boxShadow: isCurrent
+                          ? [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.25),
+                                spreadRadius: 3,
+                              ),
+                            ]
+                          : null,
                     ),
                     child: entry == null
                         ? null
                         : Icon(
                             Icons.check_rounded,
-                            size: 13,
+                            size: 14,
                             color:
                                 ThemeData.estimateBrightnessForColor(color) ==
                                     Brightness.dark
@@ -302,12 +319,12 @@ class _TimelineStep extends StatelessWidget {
                   if (!isLast)
                     Expanded(
                       child: Container(
-                        width: 3,
-                        margin: const EdgeInsets.symmetric(vertical: 3),
+                        width: 2.5,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
                         decoration: BoxDecoration(
-                          color: tokens.border.withValues(
-                            alpha: reached ? 0.95 : 0.5,
-                          ),
+                          color: reached
+                              ? color.withValues(alpha: 0.45)
+                              : tokens.hairline.withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),

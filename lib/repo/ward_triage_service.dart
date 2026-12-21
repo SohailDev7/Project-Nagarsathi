@@ -4,15 +4,30 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 
 import '../model/civic_report.dart';
+import '../model/field_worker.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
+import 'field_worker_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_sender.dart';
+
+/// A status change that the trusted backend refused or could not complete.
+class WardTriageException implements Exception {
+  const WardTriageException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
 
 /// Reads live report snapshots for a ward and writes the ward office's triage
 /// decisions; presentation state belongs to the staff feature's ViewModel.
 class WardTriageService {
   const WardTriageService();
+
+  static const reportsCollection = 'reports';
 
   Stream<List<SubmittedReport>>? watchWardReports(int? wardNumber) {
     if (!FirebaseBootstrap.isReady || wardNumber == null) return null;
@@ -25,7 +40,15 @@ class WardTriageService {
           final reports = <SubmittedReport>[];
           for (final doc in snapshot.docs) {
             final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
-            for (final field in ['createdAt', 'updatedAt']) {
+            for (final field in [
+              'createdAt',
+              'updatedAt',
+              'slaExtendedUntil',
+              'rejectedAt',
+              'assignedAt',
+              'resolvedPendingAt',
+              'resolvedAt',
+            ]) {
               if (raw[field] is Timestamp) {
                 raw[field] = (raw[field] as Timestamp)
                     .toDate()
@@ -57,9 +80,12 @@ class WardTriageService {
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update(
-      {'status': status, 'updatedAt': FieldValue.serverTimestamp()},
-    );
+    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
+      'status': status,
+      if (status == SubmittedReport.statusResolved)
+        'resolvedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
     unawaited(_notifyCitizen(reportId, status: status));
   }
 
@@ -108,22 +134,34 @@ class WardTriageService {
     );
   }
 
-  /// Hands the report to a maintenance team and, when named, one field worker
-  /// (US-32). The field team starts from the `assigned` status.
-  Future<void> assignToField({
+  /// Hands the report to a maintenance team and one active field worker
+  /// account, located by worker ID (US-32). The report starts from the
+  /// `assigned` status.
+  Future<FieldWorker> assignToField({
     required String reportId,
     required MaintenanceTeam team,
-    String? staffName,
+    required String workerId,
     String? note,
   }) async {
+    final worker = await const FieldWorkerService().findActiveByWorkerId(
+      workerId,
+    );
+    if (worker == null) {
+      throw ArgumentError.value(
+        workerId,
+        'workerId',
+        'No active field worker account matches this worker ID.',
+      );
+    }
     final ward = await _wardOf(reportId);
-    final staff = (staffName ?? '').trim();
     final text = (note ?? '').trim();
-    final assignment = [if (staff.isNotEmpty) staff else team.label].join(' · ');
+    final assignment =
+        '${team.label} · ${worker.fullName} (${worker.workerId})';
     await _apply(reportId, {
       'status': SubmittedReport.statusAssigned,
       'assignedTeam': team.key,
-      'assignedStaff': staff.isEmpty ? FieldValue.delete() : staff,
+      'assignedWorkerId': worker.workerId,
+      'assignedStaff': worker.fullName,
       'assignedAt': FieldValue.serverTimestamp(),
       if (text.isNotEmpty)
         'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
@@ -136,6 +174,7 @@ class WardTriageService {
         body: '${_wardLabel(ward)} assigned $assignment to your report.',
       ),
     );
+    return worker;
   }
 
   /// The field team starts the work. The citizen and the supporters hear it at
@@ -179,6 +218,31 @@ class WardTriageService {
         event: 'report_update',
         title: 'New update on your report',
         body: text,
+      ),
+    );
+  }
+
+  /// Issues a formal SLA extension notice for a report (US-29).
+  Future<void> extendSla({
+    required String reportId,
+    required DateTime extendedUntil,
+    required String reason,
+  }) async {
+    final text = reason.trim();
+    _checkNote(text);
+    final ward = await _wardOf(reportId);
+    await _apply(reportId, {
+      'slaExtendedUntil': Timestamp.fromDate(extendedUntil.toUtc()),
+      'slaExtensionReason': text,
+      'slaExtendedAt': FieldValue.serverTimestamp(),
+      'slaExtendedBy': _staffAuthor(),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'SLA Extended',
+        body: '${_wardLabel(ward)} extended the response window: $text',
       ),
     );
   }

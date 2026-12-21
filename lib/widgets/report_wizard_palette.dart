@@ -87,8 +87,10 @@ class ReportWizardPalette {
   Color deskTint(String desk) {
     return switch (desk) {
       'roads' => isDark ? const Color(0xFFFF9F0A) : const Color(0xFFB4690E),
-      'sanitation' => isDark ? const Color(0xFF30D158) : const Color(0xFF1E7A3E),
-      'electricity' => isDark ? const Color(0xFFFFD60A) : const Color(0xFFA07800),
+      'sanitation' =>
+        isDark ? const Color(0xFF30D158) : const Color(0xFF1E7A3E),
+      'electricity' =>
+        isDark ? const Color(0xFFFFD60A) : const Color(0xFFA07800),
       'water' => isDark ? const Color(0xFF0A84FF) : const Color(0xFF0066CC),
       'drainage' => isDark ? const Color(0xFF64D2FF) : const Color(0xFF0E7C86),
       'parks' => isDark ? const Color(0xFF32D74B) : const Color(0xFF247A38),
@@ -121,10 +123,7 @@ class WizardGroupedCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? p.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: borderColor ?? p.hairline,
-          width: 0.75,
-        ),
+        border: Border.all(color: borderColor ?? p.hairline, width: 0.75),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),

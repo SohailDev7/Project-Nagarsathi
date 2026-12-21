@@ -90,11 +90,10 @@ void main() {
     expect(find.byKey(const Key('case-category')), findsOneWidget);
     expect(find.text('High'), findsOneWidget);
 
-    // All photos, the clip and the voice note sit on the one screen.
+    // Photos and voice note sit on the default Overview view.
     expect(find.byKey(const Key('case-photo-gallery')), findsOneWidget);
     expect(find.byKey(const Key('case-photo-0')), findsOneWidget);
     expect(find.byKey(const Key('case-photo-1')), findsOneWidget);
-    expect(find.byKey(const Key('case-video-player')), findsOneWidget);
     expect(find.byKey(const Key('case-voice-note')), findsOneWidget);
 
     // Pinpoint map, coordinates and the nearest landmark.
@@ -110,8 +109,22 @@ void main() {
     expect(find.byKey(const Key('case-citizen-anonymous')), findsNothing);
     expect(find.text('+9779800000000'), findsOneWidget);
 
-    // The triage action stays reachable without scrolling to it.
+    // Official comments feature is removed.
+    expect(find.byKey(const Key('case-comment-field')), findsNothing);
+    expect(find.text('Official comments'), findsNothing);
+
+    // SLA extension & triage action stay reachable immediately without scrolling.
+    expect(find.byKey(const Key('case-extend-sla-btn')), findsOneWidget);
     expect(find.byKey(const Key('triage-approve-btn')), findsOneWidget);
+
+    // Segmented controls switch to Notices and Team cleanly.
+    await tester.tap(find.byKey(const Key('case-tab-notices')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('case-updates-card')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('case-tab-team')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('case-assignment-card')), findsOneWidget);
   });
 
   testWidgets('shows anonymous status instead of contact details', (

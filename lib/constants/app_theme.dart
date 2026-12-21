@@ -24,16 +24,16 @@ abstract final class AppColors {
   static const forest = Color(0xFF163B2B);
   static const forestSoft = Color(0xFF24523C);
 
-  // Cream paper: warm oat backdrop with near-white cards so long sessions do
-  // not glare. Dark mode keeps its own tokens in [NsColors.dark].
-  static const background = Color(0xFFF3E6D0);
-  static const surface = Color(0xFFFFF9EE);
-  static const surfaceSoft = Color(0xFFE3D6C3);
+  // iOS grouped style: light grey backdrop with white cards. Dark mode keeps
+  // its own tokens in [NsColors.dark].
+  static const background = Color(0xFFF2F2F7);
+  static const surface = Color(0xFFFFFFFF);
+  static const surfaceSoft = Color(0xFFE5E5EA);
 
-  static const border = Color(0xFFDAC7A8);
-  static const borderStrong = Color(0xFFCBB590);
-  static const ink = Color(0xFF1E1A17);
-  static const muted = Color(0xFF675D50);
+  static const border = Color(0xFFD1D1D6);
+  static const borderStrong = Color(0xFFC7C7CC);
+  static const ink = Color(0xFF1C1C1E);
+  static const muted = Color(0xFF6C6C70);
 
   static const error = Color(0xFFE04B43);
   static const errorDark = Color(0xFF8C1D18);
@@ -47,8 +47,8 @@ abstract final class AppColors {
 
 /// Chunky radii and hard bottom shadows used across the app.
 abstract final class NsTokens {
-  static const radius = 12.0;
-  static const cardRadius = 22.0;
+  static const radius = 10.0;
+  static const cardRadius = 16.0;
   static const buttonDepth = 0.0;
   static const cardDepth = 0.0;
   static const borderWidth = 1.0;
@@ -81,6 +81,10 @@ class NsColors extends ThemeExtension<NsColors> {
     required this.errorBorder,
     required this.mint,
     required this.progressOrange,
+    required this.amberText,
+    required this.amberSurface,
+    required this.skyText,
+    required this.skySurface,
   });
 
   final Color background;
@@ -128,25 +132,41 @@ class NsColors extends ThemeExtension<NsColors> {
   /// Status colour for a report that is in progress.
   final Color progressOrange;
 
+  /// Semantic warning/SLA extension foreground ink (WCAG >= 4.5:1 on [amberSurface]).
+  final Color amberText;
+
+  /// Semantic warning/SLA extension tinted container fill.
+  final Color amberSurface;
+
+  /// Semantic official notice foreground ink (WCAG >= 4.5:1 on [skySurface]).
+  final Color skyText;
+
+  /// Semantic official notice tinted container fill.
+  final Color skySurface;
+
   static const light = NsColors(
-    background: Color(0xFFF3E6D0),
-    staffBackground: Color(0xFFF1E3CC),
-    surface: Color(0xFFFFF9EE),
-    surfaceSoft: Color(0xFFE3D6C3),
-    border: Color(0xFFDAC7A8),
-    hairline: Color(0xFFE4D4B8),
-    inputBorder: Color(0xFFC2AC8B),
-    controlBorder: Color(0xFFCEB999),
-    ink: Color(0xFF1E1A17),
-    heading: Color(0xFF2B241C),
-    muted: Color(0xFF675D50),
+    background: Color(0xFFF2F2F7),
+    staffBackground: Color(0xFFF2F2F7),
+    surface: Color(0xFFFFFFFF),
+    surfaceSoft: Color(0xFFE5E5EA),
+    border: Color(0xFFE5E5EA),
+    hairline: Color(0xFFC6C6C8),
+    inputBorder: Color(0xFFC7C7CC),
+    controlBorder: Color(0xFFC7C7CC),
+    ink: Color(0xFF1C1C1E),
+    heading: Color(0xFF000000),
+    muted: Color(0xFF636366),
     shadow: Color(0xFF000000),
     accentText: Color(0xFF2B6900),
     accentBright: Color(0xFF89E219),
     primaryStrong: Color(0xFF2A7200),
     errorBorder: Color(0xFFC0392B),
-    mint: Color(0xFFD9E8AE),
+    mint: Color(0xFFE6F4D8),
     progressOrange: Color(0xFFE8730C),
+    amberText: Color(0xFF8A4B00),
+    amberSurface: Color(0xFFFFF4E0),
+    skyText: Color(0xFF0B5D8C),
+    skySurface: Color(0xFFE5F4FC),
   );
 
   static const dark = NsColors(
@@ -162,12 +182,16 @@ class NsColors extends ThemeExtension<NsColors> {
     heading: Color(0xFFFFFFFF),
     muted: Color(0xFFA1A1A6),
     shadow: Color(0xFF000000),
-    accentText: Color(0xFFA6E34A),
+    accentText: Color(0xFF30D158),
     accentBright: Color(0xFFC2F08A),
     primaryStrong: Color(0xFF4E9B2E),
     errorBorder: Color(0xFFE6A9A3),
     mint: Color(0xFF1E2B25),
     progressOrange: Color(0xFFFFA94D),
+    amberText: Color(0xFFFFB340),
+    amberSurface: Color(0xFF2E2414),
+    skyText: Color(0xFF64D2FF),
+    skySurface: Color(0xFF152733),
   );
 
   /// The tokens for the nearest enclosing theme, falling back to light.
@@ -195,6 +219,10 @@ class NsColors extends ThemeExtension<NsColors> {
     Color? errorBorder,
     Color? mint,
     Color? progressOrange,
+    Color? amberText,
+    Color? amberSurface,
+    Color? skyText,
+    Color? skySurface,
   }) {
     return NsColors(
       background: background ?? this.background,
@@ -215,6 +243,10 @@ class NsColors extends ThemeExtension<NsColors> {
       errorBorder: errorBorder ?? this.errorBorder,
       mint: mint ?? this.mint,
       progressOrange: progressOrange ?? this.progressOrange,
+      amberText: amberText ?? this.amberText,
+      amberSurface: amberSurface ?? this.amberSurface,
+      skyText: skyText ?? this.skyText,
+      skySurface: skySurface ?? this.skySurface,
     );
   }
 
@@ -239,11 +271,11 @@ class NsColors extends ThemeExtension<NsColors> {
       primaryStrong: Color.lerp(primaryStrong, other.primaryStrong, t)!,
       errorBorder: Color.lerp(errorBorder, other.errorBorder, t)!,
       mint: Color.lerp(mint, other.mint, t)!,
-      progressOrange: Color.lerp(
-        progressOrange,
-        other.progressOrange,
-        t,
-      )!,
+      progressOrange: Color.lerp(progressOrange, other.progressOrange, t)!,
+      amberText: Color.lerp(amberText, other.amberText, t)!,
+      amberSurface: Color.lerp(amberSurface, other.amberSurface, t)!,
+      skyText: Color.lerp(skyText, other.skyText, t)!,
+      skySurface: Color.lerp(skySurface, other.skySurface, t)!,
     );
   }
 }
@@ -312,7 +344,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   const fieldRadius = BorderRadius.all(Radius.circular(NsTokens.radius));
   final fieldBorder = OutlineInputBorder(
     borderRadius: fieldRadius,
-    borderSide: BorderSide(color: tokens.inputBorder, width: 2),
+    borderSide: BorderSide(color: tokens.inputBorder, width: 1),
   );
 
   return ThemeData(
@@ -348,28 +380,28 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       displayLarge: TextStyle(
         fontSize: 44,
         height: 1.02,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: -1.6,
         color: heading,
       ),
       displayMedium: TextStyle(
         fontSize: 38,
         height: 1.05,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: -1.3,
         color: heading,
       ),
       headlineLarge: TextStyle(
         fontSize: 32,
         height: 1.1,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: -1,
         color: heading,
       ),
       headlineMedium: TextStyle(
         fontSize: 26,
         height: 1.15,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.7,
         color: heading,
       ),
@@ -432,17 +464,17 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       border: fieldBorder,
       enabledBorder: fieldBorder,
       disabledBorder: fieldBorder,
-              focusedBorder: OutlineInputBorder(
+      focusedBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide: BorderSide(color: scheme.primary, width: 2.4),
+        borderSide: BorderSide(color: scheme.primary, width: 1.6),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide: BorderSide(color: errorBorder, width: 2),
+        borderSide: BorderSide(color: errorBorder, width: 1.2),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide: BorderSide(color: errorBorder, width: 2.4),
+        borderSide: BorderSide(color: errorBorder, width: 1.6),
       ),
       errorStyle: TextStyle(
         fontSize: 13,
@@ -456,15 +488,15 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         foregroundColor: tokens.accentText,
         textStyle: const TextStyle(
           fontFamily: 'Nunito',
-          fontSize: 14.5,
-          fontWeight: FontWeight.w800,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
         ),
         splashFactory: NoSplash.splashFactory,
       ),
     ),
     checkboxTheme: CheckboxThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-      side: BorderSide(color: tokens.border, width: 2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      side: BorderSide(color: tokens.inputBorder, width: 1.5),
       fillColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? scheme.primary
@@ -513,17 +545,31 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
+    cardTheme: CardThemeData(
+      color: tokens.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(NsTokens.cardRadius),
+      ),
+    ),
+    dividerTheme: DividerThemeData(
+      color: tokens.hairline,
+      thickness: 0.6,
+      space: 1,
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: tokens.surface,
       modalBackgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
     ),
   );

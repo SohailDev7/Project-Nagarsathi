@@ -9,7 +9,7 @@ import '../constants/theme_controller.dart';
 import 'ns_auth_heading.dart';
 import '../viewmodel/auth_controls_view_model.dart';
 
-/// Minimal ghost pill pair (`EN`/`ने` | Light/Dark icon) blended into headers.
+/// Compact iOS-style pill pair (`EN`/`ने` | Light/Dark icon).
 class NsAuthPreferencePills extends StatelessWidget {
   const NsAuthPreferencePills({
     super.key,
@@ -23,7 +23,7 @@ class NsAuthPreferencePills extends StatelessWidget {
   final LanguageController? languageController;
   final String? heroTag;
 
-  /// True when placed over a dark command header (e.g. Staff Login).
+  /// True when placed over a dark header (kept for compatibility).
   final bool onDarkHeader;
 
   @override
@@ -38,27 +38,23 @@ class NsAuthPreferencePills extends StatelessWidget {
     final darkChrome = onDarkHeader || isDark;
 
     final bgColor = onDarkHeader
-        ? (isDark
-              ? tokens.background.withValues(alpha: 0.78)
-              : const Color(0xFF0C4225).withValues(alpha: 0.78))
-        : (isDark
-              ? Colors.white.withValues(alpha: 0.11)
-              : tokens.surfaceSoft.withValues(alpha: 0.9));
-    final borderColor = darkChrome
-        ? Colors.white.withValues(alpha: 0.22)
+        ? Colors.white.withValues(alpha: 0.16)
+        : tokens.surface;
+    final borderColor = onDarkHeader
+        ? Colors.white.withValues(alpha: 0.24)
         : tokens.border;
-    final dividerColor = darkChrome
-        ? Colors.white.withValues(alpha: 0.22)
+    final dividerColor = onDarkHeader
+        ? Colors.white.withValues(alpha: 0.24)
         : tokens.hairline;
-    final labelColor = darkChrome ? Colors.white : tokens.heading;
-    final iconColor = darkChrome ? tokens.accentBright : tokens.accentText;
+    final labelColor = darkChrome ? Colors.white : tokens.ink;
+    final iconColor = darkChrome ? Colors.white : tokens.accentText;
 
     final content = Container(
-      padding: const EdgeInsets.all(2.5),
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: borderColor, width: 1.1),
+        border: Border.all(color: borderColor, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -93,11 +89,11 @@ class NsAuthPreferencePills extends StatelessWidget {
                       Text(
                         isNepali ? 'ने' : 'EN',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           height: 1.1,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: labelColor,
-                          letterSpacing: 0.2,
+                          letterSpacing: 0.1,
                         ),
                       ),
                     ],
@@ -108,7 +104,7 @@ class NsAuthPreferencePills extends StatelessWidget {
           ),
           Container(
             width: 1,
-            height: 15,
+            height: 14,
             margin: const EdgeInsets.symmetric(horizontal: 2),
             color: dividerColor,
           ),
@@ -130,9 +126,7 @@ class NsAuthPreferencePills extends StatelessWidget {
                     isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                     key: ValueKey(isDark),
                     size: 15.5,
-                    color: isDark
-                        ? Theme.of(context).colorScheme.secondary
-                        : (onDarkHeader ? Colors.white : tokens.heading),
+                    color: darkChrome ? Colors.white : tokens.accentText,
                   ),
                 ),
               );
@@ -186,7 +180,7 @@ class _PillToggleChip extends StatelessWidget {
   }
 }
 
-/// Sleek soft-tinted Google | Facebook social sign-in pills.
+/// iOS-style social sign-in buttons: white cards with hairline borders.
 class NsSocialAuthRow extends StatelessWidget {
   const NsSocialAuthRow({
     super.key,
@@ -204,21 +198,15 @@ class NsSocialAuthRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final busy = googleLoading || facebookLoading;
-
-    final fbTint = isDark ? const Color(0xFF1C2836) : const Color(0xFF9BC3FF);
-    final fbBorder = isDark ? const Color(0xFF33465C) : const Color(0xFF5D96ED);
-    final fbInk = isDark ? const Color(0xFF9CC0E8) : const Color(0xFF0A357A);
+    const fbBlue = Color(0xFF1877F2);
 
     return Row(
       children: [
         Expanded(
-          child: _SoftSocialPill(
+          child: _SocialButton(
             key: const Key('social-google-pill'),
             semanticLabel: context.l10n.continueWithGoogle,
-            fillColor: isDark ? tokens.surface : tokens.surfaceSoft,
-            borderColor: tokens.border,
             isLoading: googleLoading,
             loaderColor: tokens.accentText,
             onTap: busy ? null : onGooglePressed,
@@ -235,9 +223,10 @@ class NsSocialAuthRow extends StatelessWidget {
                 Text(
                   'Google',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.ink,
+                    letterSpacing: -0.2,
                   ),
                 ),
               ],
@@ -247,25 +236,24 @@ class NsSocialAuthRow extends StatelessWidget {
         if (onFacebookPressed != null) ...[
           const SizedBox(width: 10),
           Expanded(
-            child: _SoftSocialPill(
+            child: _SocialButton(
               key: const Key('social-facebook-pill'),
               semanticLabel: context.l10n.continueWithFacebook,
-              fillColor: fbTint,
-              borderColor: fbBorder,
               isLoading: facebookLoading,
-              loaderColor: fbInk,
+              loaderColor: fbBlue,
               onTap: busy ? null : onFacebookPressed,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.facebook_rounded, size: 20, color: fbInk),
+                  const Icon(Icons.facebook_rounded, size: 20, color: fbBlue),
                   const SizedBox(width: 8),
                   Text(
                     'Facebook',
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: fbInk,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                      letterSpacing: -0.2,
                     ),
                   ),
                 ],
@@ -278,12 +266,10 @@ class NsSocialAuthRow extends StatelessWidget {
   }
 }
 
-class _SoftSocialPill extends StatefulWidget {
-  const _SoftSocialPill({
+class _SocialButton extends StatefulWidget {
+  const _SocialButton({
     super.key,
     required this.semanticLabel,
-    required this.fillColor,
-    required this.borderColor,
     required this.isLoading,
     required this.loaderColor,
     required this.onTap,
@@ -291,22 +277,21 @@ class _SoftSocialPill extends StatefulWidget {
   });
 
   final String semanticLabel;
-  final Color fillColor;
-  final Color borderColor;
   final bool isLoading;
   final Color loaderColor;
   final VoidCallback? onTap;
   final Widget child;
 
   @override
-  State<_SoftSocialPill> createState() => _SoftSocialPillState();
+  State<_SocialButton> createState() => _SocialButtonState();
 }
 
-class _SoftSocialPillState extends State<_SoftSocialPill> {
+class _SocialButtonState extends State<_SocialButton> {
   bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
     final enabled = widget.onTap != null && !widget.isLoading;
     return Semantics(
       button: true,
@@ -327,17 +312,16 @@ class _SoftSocialPillState extends State<_SoftSocialPill> {
           if (_pressed) setState(() => _pressed = false);
         },
         onTap: enabled ? widget.onTap : null,
-        child: AnimatedScale(
-          scale: _pressed && enabled ? 0.98 : 1.0,
+        child: AnimatedOpacity(
+          opacity: _pressed && enabled ? 0.6 : 1,
           duration: const Duration(milliseconds: 90),
-          curve: Curves.easeOut,
           child: Container(
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: widget.fillColor,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: widget.borderColor, width: 1.2),
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.border, width: 1),
             ),
             child: Center(
               child: AnimatedSwitcher(

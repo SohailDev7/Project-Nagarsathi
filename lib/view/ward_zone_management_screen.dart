@@ -148,9 +148,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
               ),
               const SizedBox(height: 16),
               NsSegmentedControl(
-                segments: [
-                  for (final item in Municipality.values) item.code,
-                ],
+                segments: [for (final item in Municipality.values) item.code],
                 selectedIndex: Municipality.values.indexOf(vm.municipality),
                 onChanged: vm.switchMunicipality,
               ),
@@ -167,7 +165,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                             vm.municipality.name,
                             style: TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -223,9 +221,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                         label: strings.wardZoneClear,
                         icon: Icons.layers_clear_rounded,
                         tone: NsOutlineTone.danger,
-                        onPressed: vm.busy
-                            ? null
-                            : () => _clear(context, vm),
+                        onPressed: vm.busy ? null : () => _clear(context, vm),
                       ),
                     ],
                   ],
@@ -299,7 +295,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                               strings.wardZoneMapTitle,
                               style: TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: tokens.heading,
                               ),
                             ),
@@ -353,11 +349,8 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                       _WardChipBar(
                         zones: zones,
                         selectedWard: vm.selectedWard,
-                        onSelectWard: (ward) => _selectWard(
-                          vm,
-                          ward,
-                          toggle: ward != null,
-                        ),
+                        onSelectWard: (ward) =>
+                            _selectWard(vm, ward, toggle: ward != null),
                       ),
                       const SizedBox(height: 10),
                       Container(
@@ -390,7 +383,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                   '${strings.wardZoneListTitle} (${zones.length})',
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -427,6 +420,7 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
     );
   }
 }
+
 class _WardChipBar extends StatelessWidget {
   const _WardChipBar({
     required this.zones,
@@ -586,7 +580,9 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
     final idx = widget.zones.indexWhere((z) => z.ward == current.ward);
     if (idx < 0) return;
     final nextIdx = (idx + delta) % widget.zones.length;
-    widget.onSelectWard(widget.zones[nextIdx < 0 ? widget.zones.length - 1 : nextIdx].ward);
+    widget.onSelectWard(
+      widget.zones[nextIdx < 0 ? widget.zones.length - 1 : nextIdx].ward,
+    );
   }
 
   @override
@@ -601,10 +597,7 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
   Geographic _zoneLabelPoint(WardZone zone) {
     final box = zone.bbox;
     if (zone.polygons.isEmpty || zone.polygons.first.isEmpty) {
-      return Geographic(
-        lon: (box[1] + box[3]) / 2,
-        lat: (box[0] + box[2]) / 2,
-      );
+      return Geographic(lon: (box[1] + box[3]) / 2, lat: (box[0] + box[2]) / 2);
     }
     // Use the largest polygon's outer ring centroid when it lies inside.
     var best = zone.polygons.first;
@@ -707,9 +700,7 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
         color: Theme.of(context).colorScheme.surface,
         child: Center(
           child: Text(
-            selected == null
-                ? '${widget.zones.length} wards'
-                : selected.label,
+            selected == null ? '${widget.zones.length} wards' : selected.label,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -750,7 +741,10 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
           },
           options: MapOptions(
             style: MapStyle.url(isDark ? _darkStyleUrl : _lightStyleUrl),
-            initCamera: CameraUpdate.position(center: initialCenter, zoom: 11.4),
+            initCamera: CameraUpdate.position(
+              center: initialCenter,
+              zoom: 11.4,
+            ),
             minZoom: 8,
             maxZoom: 18,
             movements: const MapMovements(rotate: false, pitch: false),
@@ -819,11 +813,13 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
                           '${zone.ward}',
                           style: TextStyle(
                             fontSize: zone.ward == selected?.ward ? 11 : 9.5,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             height: 1.05,
                             color: zone.ward == selected?.ward
                                 ? Colors.white
-                                : (isDark ? Colors.white : AppColors.primaryDark),
+                                : (isDark
+                                      ? Colors.white
+                                      : AppColors.primaryDark),
                           ),
                         ),
                       ),
@@ -873,10 +869,7 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
                 ),
                 const SizedBox(height: 6),
               ],
-              _MapIconButton(
-                icon: Icons.add_rounded,
-                onTap: () => _zoomBy(1),
-              ),
+              _MapIconButton(icon: Icons.add_rounded, onTap: () => _zoomBy(1)),
               const SizedBox(height: 6),
               _MapIconButton(
                 icon: Icons.remove_rounded,
@@ -928,7 +921,7 @@ class _WardBoundaryMapState extends State<_WardBoundaryMap> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -1015,11 +1008,7 @@ class _MapPillButton extends StatelessWidget {
 }
 
 class _MapIconButton extends StatelessWidget {
-  const _MapIconButton({
-    required this.icon,
-    required this.onTap,
-    this.tooltip,
-  });
+  const _MapIconButton({required this.icon, required this.onTap, this.tooltip});
 
   final IconData icon;
   final VoidCallback onTap;
@@ -1098,7 +1087,7 @@ class _FullscreenZoneMapScreenState extends State<_FullscreenZoneMapScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                         ),
                       ),
@@ -1173,7 +1162,7 @@ class _ValidationCard extends StatelessWidget {
                   ready ? strings.wardZoneReady : strings.wardZoneIssues,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -1291,7 +1280,7 @@ class _ZoneRow extends StatelessWidget {
                 '${zone.ward}',
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: selected ? Colors.white : tokens.accentText,
                 ),
               ),

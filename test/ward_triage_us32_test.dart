@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/model/civic_report.dart';
+import 'package:projectnagarsathi/model/field_worker.dart';
 import 'package:projectnagarsathi/model/issue_category.dart';
 import 'package:projectnagarsathi/model/report_progress.dart';
+import 'package:projectnagarsathi/repo/field_worker_service.dart';
 import 'package:projectnagarsathi/repo/location_service.dart';
 import 'package:projectnagarsathi/repo/report_timeline_service.dart';
 import 'package:projectnagarsathi/repo/ward_triage_service.dart';
@@ -20,9 +22,19 @@ class _FakeLocationService extends LocationService {
   }) async => const [];
 }
 
+class _FakeWorkerService extends FieldWorkerService {
+  const _FakeWorkerService(this.workers);
+
+  final Map<String, FieldWorker> workers;
+
+  @override
+  Future<FieldWorker?> findActiveByWorkerId(String workerId) async =>
+      workers[FieldWorker.normalizeId(workerId)];
+}
+
 class _FakeWardTriageService extends WardTriageService {
   final List<({String reportId, String status})> updates = [];
-  final List<({String reportId, String team, String staff, String note})>
+  final List<({String reportId, String team, String workerId, String note})>
   assignments = [];
   final List<({String reportId, String body, bool internal})> notes = [];
   List<ReportProgressNote> internalNotes = const [];
@@ -42,18 +54,24 @@ class _FakeWardTriageService extends WardTriageService {
   }
 
   @override
-  Future<void> assignToField({
+  Future<FieldWorker> assignToField({
     required String reportId,
     required MaintenanceTeam team,
-    String? staffName,
+    required String workerId,
     String? note,
   }) async {
     assignments.add((
       reportId: reportId,
       team: team.key,
-      staff: staffName ?? '',
+      workerId: workerId,
       note: note ?? '',
     ));
+    return FieldWorker(
+      uid: 'worker-1',
+      workerId: FieldWorker.normalizeId(workerId),
+      fullName: 'Ram Bahadur',
+      email: 'ram@nagarsathi.com',
+    );
   }
 
   @override
@@ -114,7 +132,7 @@ WardTriageViewModel _viewModel(
 
 void main() {
   group('US-32 field assignment', () {
-    test('assigning a team and worker moves the report to assigned', () async {
+    test('assigning a team and worker ID moves the report to assigned', () async {
       final fake = _FakeWardTriageService();
       final viewModel = _viewModel(_report(), service: fake);
       addTearDown(viewModel.dispose);
@@ -122,7 +140,7 @@ void main() {
       final ok = await viewModel.assignToField(
         reportId: 'r-us32',
         team: MaintenanceTeam.roads,
-        staffName: 'Ram Bahadur',
+        workerId: '102345',
         note: 'Roads crew starts tomorrow morning.',
       );
 
@@ -131,16 +149,43 @@ void main() {
         (
           reportId: 'r-us32',
           team: 'roads',
-          staff: 'Ram Bahadur',
+          workerId: '102345',
           note: 'Roads crew starts tomorrow morning.',
         ),
       ]);
       final updated = viewModel.filteredReports.single;
       expect(updated.status, SubmittedReport.statusAssigned);
       expect(updated.assignedTeam, 'roads');
+      expect(updated.assignedWorkerId, '102345');
       expect(updated.assignedStaff, 'Ram Bahadur');
       expect(updated.fieldAssignmentLabel, contains('Ram Bahadur'));
+      expect(updated.fieldAssignmentLabel, contains('102345'));
       expect(updated.progressNotes.single.body, contains('Roads crew'));
+    });
+
+    test('field worker is not tied to a ward', () {
+      const worker = FieldWorker(
+        uid: 'worker-1',
+        workerId: '102345',
+        fullName: 'Ram Bahadur',
+        email: 'ram@nagarsathi.com',
+      );
+      final stored = worker.toFirestore();
+      expect(stored.containsKey('assignedWard'), isFalse);
+      expect(stored.containsKey('emailVerified'), isFalse);
+      final loaded = FieldWorker.fromFirestore(stored, id: 'worker-1');
+      expect(loaded.workerId, '102345');
+      expect(loaded.fullName, 'Ram Bahadur');
+    });
+
+    test('worker IDs are normalized and validated', () {
+      expect(FieldWorker.normalizeId(' 102345 '), '102345');
+      expect(FieldWorker.idError('102345'), isNull);
+      expect(FieldWorker.idError(''), isNotNull);
+      expect(FieldWorker.idError('12345'), isNotNull);
+      expect(FieldWorker.idError('1234567'), isNotNull);
+      expect(FieldWorker.idError('10234a'), isNotNull);
+      expect(FieldWorker.idError('KMC-W01'), isNotNull);
     });
 
     test('starting the work moves the report to in progress', () async {
@@ -206,8 +251,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.tap(find.byKey(const Key('case-tab-team')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('case-assignment-card')), findsOneWidget);
-      expect(find.byKey(const Key('triage-start-btn')), findsOneWidget);
+      // The ward officer never starts the work or resolves it; the assigned
+      // worker does that from the worker dashboard.
+      expect(find.byKey(const Key('triage-start-btn')), findsNothing);
+      expect(find.byKey(const Key('triage-resolve-btn')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('case-tab-notices')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('case-updates-card')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('case-note-field')));
@@ -253,6 +306,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      await tester.tap(find.byKey(const Key('case-tab-notices')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('case-updates-card')),
         findsOneWidget,
@@ -267,6 +322,100 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Crew has one spare barrel.'), findsOneWidget);
+    });
+
+    testWidgets('assign sheet requires a worker ID that matches a worker', (
+      tester,
+    ) async {
+      final fake = _FakeWardTriageService();
+      final report = _report(status: SubmittedReport.statusAccepted);
+      final viewModel = _viewModel(report, service: fake);
+      addTearDown(viewModel.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WardCaseDetailScreen(
+            report: report,
+            viewModel: viewModel,
+            locationService: const _FakeLocationService(),
+            triageService: fake,
+            workerService: const _FakeWorkerService({
+              '102345': FieldWorker(
+                uid: 'worker-1',
+                workerId: '102345',
+                fullName: 'Ram Bahadur',
+                email: 'ram@nagarsathi.com',
+              ),
+            }),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.ensureVisible(find.byKey(const Key('triage-assign-btn')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('triage-assign-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Assign field worker'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('assign-confirm-btn')))
+            .onPressed,
+        isNull,
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const Key('assign-staff-field')),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('assign-staff-field')),
+        '999999',
+      );
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('assign-confirm-btn')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('assign-confirm-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.text('No active worker account found for this ID.'),
+        findsOneWidget,
+      );
+      expect(fake.assignments, isEmpty);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('assign-staff-field')),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('assign-staff-field')),
+        '102345',
+      );
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('assign-confirm-btn')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('assign-confirm-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(fake.assignments, [
+        (
+          reportId: 'r-us32',
+          team: fake.assignments.single.team,
+          workerId: '102345',
+          note: '',
+        ),
+      ]);
+      expect(fake.assignments.single.team, isNotEmpty);
+      expect(find.text('Case detail'), findsOneWidget);
     });
 
     testWidgets('the case stays open after an officer action', (tester) async {
@@ -300,9 +449,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      await tester.ensureVisible(find.byKey(const Key('triage-accept-btn')));
+      await tester.ensureVisible(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('triage-accept-btn')));
+      await tester.tap(find.byKey(const Key('triage-approve-btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
