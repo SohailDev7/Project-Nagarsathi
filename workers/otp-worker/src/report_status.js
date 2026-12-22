@@ -14,6 +14,11 @@
 //
 // Nothing here logs a service-account key, an OAuth token or a device token.
 
+import {
+  decryptAnonymousIdentity,
+  identitySecret,
+} from "./anonymous_identity.js";
+
 const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
 const AUTH_BASE = "https://identitytoolkit.googleapis.com/v1";
 const FCM_BASE = "https://fcm.googleapis.com/v1";
@@ -443,10 +448,22 @@ export function createReportStatusHandlers({
     return null;
   }
 
-  async function ownerOf(report) {
+  async function ownerOf(report, reportId, env) {
     for (const field of ["reporterId", "userId", "authorId"]) {
       const value = String(report[field] || "").trim();
       if (value) return value;
+    }
+    // US-35: an anonymous report stores only the encrypted identity, so the
+    // backend decrypts it to reach the owner for notifications.
+    const cipher = String(report.identityCipher || "").trim();
+    if (cipher) {
+      const identity = await decryptAnonymousIdentity(
+        identitySecret(env),
+        cipher,
+        `report:${reportId}`,
+      );
+      const uid = String(identity?.uid || "").trim();
+      if (uid) return uid;
     }
     return "";
   }
@@ -870,7 +887,7 @@ export function createReportStatusHandlers({
     }
 
     const phase = STATUS_PHASE.get(target);
-    const ownerUid = await ownerOf(report);
+    const ownerUid = await ownerOf(report, reportId, env);
     const supporters = supporterUids(report, ownerUid);
     const tokens = await deviceTokensFor(ctx, ownerUid);
 

@@ -309,6 +309,7 @@ class ReportDraft {
     this.locationSource,
     ReportPriority? priority,
     this.aiSuggestion,
+    this.isAnonymous = false,
     this.step = 0,
   }) : selectedPriority = priority;
 
@@ -346,6 +347,9 @@ class ReportDraft {
 
   /// The classifier's answer, so the filed report records what was suggested.
   final AiSuggestion? aiSuggestion;
+
+  /// True when the citizen chose to post this report anonymously (US-35).
+  final bool isAnonymous;
 
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
@@ -409,6 +413,7 @@ class ReportDraft {
     String? locationSource,
     ReportPriority? priority,
     AiSuggestion? aiSuggestion,
+    bool? isAnonymous,
     int? step,
   }) {
     return ReportDraft(
@@ -424,6 +429,7 @@ class ReportDraft {
       locationSource: locationSource ?? this.locationSource,
       priority: priority ?? selectedPriority,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
+      isAnonymous: isAnonymous ?? this.isAnonymous,
       step: step ?? this.step,
     );
   }
@@ -441,6 +447,7 @@ class ReportDraft {
     'locationSource': locationSource,
     'priority': selectedPriority?.key,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
+    'isAnonymous': isAnonymous,
     'step': step,
   };
 
@@ -504,6 +511,7 @@ class ReportDraft {
           ? ReportPriority.fromValue(raw['priority'])
           : null,
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
+      isAnonymous: raw['isAnonymous'] == true,
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -548,6 +556,7 @@ class SubmittedReport {
     this.contactPhone,
     this.contactEmail,
     this.isAnonymous = false,
+    this.identityTag,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
@@ -689,6 +698,11 @@ class SubmittedReport {
 
   /// True when the citizen filed the report without showing their identity.
   final bool isAnonymous;
+
+  /// Keyed pseudonym stored on an anonymous report instead of the author UID
+  /// (US-35). The backend uses it to find the owner without exposing who the
+  /// author is; the app uses it to recognise its own anonymous reports.
+  final String? identityTag;
 
   /// UIDs of the citizens who liked this report.
   ///
@@ -918,6 +932,7 @@ class SubmittedReport {
     String? contactPhone,
     String? contactEmail,
     bool? isAnonymous,
+    String? identityTag,
     List<String>? likedBy,
     ReportPriority? priority,
     List<String>? quickTags,
@@ -975,6 +990,7 @@ class SubmittedReport {
       contactPhone: contactPhone ?? this.contactPhone,
       contactEmail: contactEmail ?? this.contactEmail,
       isAnonymous: isAnonymous ?? this.isAnonymous,
+      identityTag: identityTag ?? this.identityTag,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
@@ -1039,6 +1055,7 @@ class SubmittedReport {
     'contactPhone': contactPhone,
     'contactEmail': contactEmail,
     'isAnonymous': isAnonymous,
+    if (identityTag != null) 'identityTag': identityTag,
     'likedBy': likedBy,
     'priority': priority.key,
     'quickTags': quickTags,
@@ -1160,6 +1177,9 @@ class SubmittedReport {
         _ => null,
       },
       isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
+      identityTag: raw['identityTag'] is String
+          ? raw['identityTag'] as String
+          : null,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),

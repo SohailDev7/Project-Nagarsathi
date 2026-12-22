@@ -22,6 +22,7 @@ import {
 } from "./export.js";
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
+import { createAnonymousIdentityHandlers } from "./anonymous_identity.js";
 import { createReportStatusHandlers } from "./report_status.js";
 import { createMediaCleanupHandlers } from "./media_cleanup.js";
 import { createFeedAdminHandlers } from "./feed_admin.js";
@@ -714,6 +715,7 @@ async function handleDataExportRequest(request, env) {
     verified.projectId,
     verified.accessToken,
     verified.user,
+    getExportSecret(env),
   );
   const recipientEmail = String(
     exportData.profile.email || verified.user.email || "",
@@ -2346,6 +2348,15 @@ const reportEdits = createReportEditHandlers({
 
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
+// US-35: encrypts the identity behind an anonymous report or comment, and
+// lets a super admin reveal it for an abuse audit.
+const anonymousIdentity = createAnonymousIdentityHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  superAdminEmails: SUPER_ADMIN_EMAILS,
+  logger: console,
+});
+
 const reportStatus = createReportStatusHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
@@ -2592,6 +2603,15 @@ export default {
     }
     if (url.pathname === "/reports/delete-media") {
       return mediaCleanup.deleteReportMedia(request, env);
+    }
+    if (url.pathname === "/anonymous/identity") {
+      return anonymousIdentity.issueIdentity(request, env);
+    }
+    if (url.pathname === "/anonymous/reveal") {
+      return anonymousIdentity.revealIdentity(request, env);
+    }
+    if (url.pathname === "/comments/delete") {
+      return anonymousIdentity.deleteComment(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);

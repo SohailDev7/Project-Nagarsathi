@@ -34,6 +34,20 @@ FeedAuthor resolveFeedAuthor(
   UserProfile? liveProfile,
   AppStrings strings,
 ) {
+  // US-35: an anonymous report shows only the generic label, never the
+  // citizen's name, handle, photo or avatar colour.
+  if (report.isAnonymous) {
+    final label = strings.feedAnonymousCitizen;
+    return FeedAuthor(
+      displayName: label,
+      handle: null,
+      avatarColor: feedDeterministicColor(report.id),
+      avatarProfile: UserProfile(
+        uid: report.id,
+        displayName: label,
+      ),
+    );
+  }
   final name =
       (isMine &&
               liveProfile != null &&
