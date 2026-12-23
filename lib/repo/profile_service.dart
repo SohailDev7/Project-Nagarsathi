@@ -77,7 +77,13 @@ class ProfileService {
 
     String? cachedPhotoUrl;
     if (prefs != null) {
-      final cachedName = prefs.getString('cached_display_name')?.trim();
+      var cachedName = prefs.getString('cached_display_name')?.trim();
+      // Only trust the cached name when it belongs to this account, so a
+      // switched account never shows the previous account's name.
+      final cachedProfileUid = prefs.getString('cached_profile_uid');
+      if (cachedProfileUid != null && cachedProfileUid != uid) {
+        cachedName = null;
+      }
       final cachedUsername = prefs
           .getString(_uidKey('cached_username', uid))
           ?.trim();
@@ -246,6 +252,7 @@ class ProfileService {
 
     final prefs = await _safePrefs();
     await prefs?.setString('cached_display_name', cleanName);
+    await prefs?.setString('cached_profile_uid', _currentUid());
 
     if (AuthService.isConfigured) {
       final user = FirebaseAuth.instance.currentUser;

@@ -46,6 +46,7 @@ class LoginScreen extends StatelessWidget {
     this.languageController,
     this.authService = const AuthService(),
     this.viewModel,
+    this.initialEmail,
   });
 
   /// Injectable for tests; defaults to the app-wide controller.
@@ -58,10 +59,19 @@ class LoginScreen extends StatelessWidget {
   /// Injectable for tests; replaces the default ViewModel.
   final LoginViewModel? viewModel;
 
+  /// Prefills the email field when switching back to a saved account that
+  /// needs a fresh sign-in.
+  final String? initialEmail;
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<LoginViewModel>(
-      create: (_) => viewModel ?? LoginViewModel(authService: authService),
+      create: (_) =>
+          viewModel ??
+          LoginViewModel(
+            authService: authService,
+            initialEmail: initialEmail,
+          ),
       child: _LoginView(
         themeController: themeController,
         languageController: languageController,
@@ -330,10 +340,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
         return Container(
           decoration: BoxDecoration(
             color: tokens.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border.all(color: tokens.border, width: 1.5),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           ),
-          padding: const EdgeInsets.fromLTRB(22, 14, 22, 28),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: SafeArea(
             top: false,
             child: Column(
@@ -342,11 +351,11 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
               children: [
                 Center(
                   child: Container(
-                    width: 38,
-                    height: 4,
+                    width: 36,
+                    height: 5,
                     decoration: BoxDecoration(
-                      color: tokens.border,
-                      borderRadius: BorderRadius.circular(2),
+                      color: tokens.hairline,
+                      borderRadius: BorderRadius.circular(3),
                     ),
                   ),
                 ),
@@ -375,7 +384,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
                             strings.continueAs(name),
                             style: TextStyle(
                               fontSize: 17,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -431,10 +440,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
         return Container(
           decoration: BoxDecoration(
             color: tokens.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border.all(color: tokens.border, width: 1.5),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           ),
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: SafeArea(
             top: false,
             child: Column(
@@ -443,11 +451,11 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
               children: [
                 Center(
                   child: Container(
-                    width: 38,
-                    height: 4,
+                    width: 36,
+                    height: 5,
                     decoration: BoxDecoration(
-                      color: tokens.border,
-                      borderRadius: BorderRadius.circular(2),
+                      color: tokens.hairline,
+                      borderRadius: BorderRadius.circular(3),
                     ),
                   ),
                 ),
@@ -456,7 +464,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
                   strings.tryAnotherWay,
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.ink,
                   ),
                 ),
@@ -573,29 +581,29 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
   }
 
   Widget _buildTopBar(LoginViewModel vm) {
+    final tokens = NsColors.of(context);
     return Row(
       children: [
-        const NsLogo(size: 30, depth: 0),
-        const SizedBox(width: 9),
-        const Expanded(
+        const NsLogo(size: 28, depth: 0),
+        const SizedBox(width: 8),
+        Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               'NagarSathi',
               style: TextStyle(
-                fontSize: 16.5,
-                height: 1.05,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: -0.5,
+                fontSize: 18,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+                color: tokens.heading,
+                letterSpacing: -0.3,
               ),
             ),
           ),
         ),
         const SizedBox(width: 8),
         NsAuthPreferencePills(
-          onDarkHeader: true,
           themeController: _themeController,
           languageController: _languageController,
         ),
@@ -679,15 +687,15 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
           child: Text(
             strings.welcomeBack,
             style: TextStyle(
-              fontSize: 26,
-              height: 1.1,
-              fontWeight: FontWeight.w900,
+              fontSize: 30,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
-              letterSpacing: -0.8,
+              letterSpacing: -0.4,
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         NsEntrance(
           delay: const Duration(milliseconds: 150),
           offset: const Offset(0, 14),
@@ -700,154 +708,162 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   alignment: Alignment.topCenter,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (vm.showError && vm.errorMessage != null) ...[
-                        if (vm.isNotFoundErrorFor(strings))
-                          _buildNotFoundBanner(vm)
-                        else if (vm.showCredentialHelpFor(strings))
-                          _buildCredentialHelp(vm)
-                        else
-                          _buildInlineErrorBanner(vm),
-                        const SizedBox(height: 14),
-                      ],
-                      NsTextField(
-                        controller: vm.identifierController,
-                        label: strings.emailOrPhone,
-                        hint: strings.emailOrPhoneHint,
-                        icon: vm.kind == IdentifierKind.phone
-                            ? Icons.phone_iphone_rounded
-                            : Icons.alternate_email_rounded,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: vm.isEmailLinkMode
-                            ? TextInputAction.done
-                            : TextInputAction.next,
-                        validator: Validators.identifier,
-                        autocorrect: false,
-                        autofillHints: const [AutofillHints.username],
-                        onChanged: vm.onIdentifierChanged,
-                        onFieldSubmitted: (_) {
-                          if (vm.isEmailLinkMode) {
-                            _submitPrimary();
-                          } else {
-                            vm.passwordFocusNode.requestFocus();
-                          }
-                        },
-                        onFocusChange: vm.setIdentifierFocused,
-                        labelTrailing: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 160),
-                          child: vm.kind == IdentifierKind.email
-                              ? NsChip(
-                                  key: const ValueKey('email'),
-                                  label: strings.email,
-                                  icon: Icons.mail_rounded,
-                                  compact: true,
-                                )
-                              : vm.kind == IdentifierKind.phone
-                              ? NsChip(
-                                  key: const ValueKey('phone'),
-                                  label: strings.phone,
-                                  icon: Icons.smartphone_rounded,
-                                  tone: NsChipTone.sky,
-                                  compact: true,
-                                )
-                              : const SizedBox.shrink(key: ValueKey('empty')),
-                        ),
-                      ),
-                      if (!vm.isEmailLinkMode) ...[
-                        const SizedBox(height: 14),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: tokens.border, width: 1),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (vm.showError && vm.errorMessage != null) ...[
+                          if (vm.isNotFoundErrorFor(strings))
+                            _buildNotFoundBanner(vm)
+                          else if (vm.showCredentialHelpFor(strings))
+                            _buildCredentialHelp(vm)
+                          else
+                            _buildInlineErrorBanner(vm),
+                          const SizedBox(height: 14),
+                        ],
                         NsTextField(
-                          controller: vm.passwordController,
-                          focusNode: vm.passwordFocusNode,
-                          label: strings.password,
-                          hint: strings.passwordHint,
-                          icon: Icons.lock_rounded,
-                          obscureText: true,
-                          textInputAction: TextInputAction.done,
-                          validator: Validators.loginPassword,
-                          autofillHints: const [AutofillHints.password],
-                          onFieldSubmitted: (_) => _submitPrimary(),
-                          onChanged: (_) => vm.clearError(),
-                          onFocusChange: vm.setPasswordFocused,
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          children: [
-                            _AuthLink(
-                              label: strings.emailLinkAction,
-                              onPressed: _openTryAnotherWaySheet,
-                            ),
-                            _AuthLink(
-                              label: strings.forgotPassword,
-                              onPressed: _openForgotPassword,
-                            ),
-                          ],
-                        ),
-                      ] else ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: tokens.border),
+                          controller: vm.identifierController,
+                          label: strings.emailOrPhone,
+                          hint: strings.emailOrPhoneHint,
+                          icon: vm.kind == IdentifierKind.phone
+                              ? Icons.phone_iphone_rounded
+                              : Icons.alternate_email_rounded,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: vm.isEmailLinkMode
+                              ? TextInputAction.done
+                              : TextInputAction.next,
+                          validator: Validators.identifier,
+                          autocorrect: false,
+                          autofillHints: const [AutofillHints.username],
+                          onChanged: vm.onIdentifierChanged,
+                          onFieldSubmitted: (_) {
+                            if (vm.isEmailLinkMode) {
+                              _submitPrimary();
+                            } else {
+                              vm.passwordFocusNode.requestFocus();
+                            }
+                          },
+                          onFocusChange: vm.setIdentifierFocused,
+                          labelTrailing: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 160),
+                            child: vm.kind == IdentifierKind.email
+                                ? NsChip(
+                                    key: const ValueKey('email'),
+                                    label: strings.email,
+                                    icon: Icons.mail_rounded,
+                                    compact: true,
+                                  )
+                                : vm.kind == IdentifierKind.phone
+                                ? NsChip(
+                                    key: const ValueKey('phone'),
+                                    label: strings.phone,
+                                    icon: Icons.smartphone_rounded,
+                                    tone: NsChipTone.sky,
+                                    compact: true,
+                                  )
+                                : const SizedBox.shrink(key: ValueKey('empty')),
                           ),
-                          child: Row(
+                        ),
+                        if (!vm.isEmailLinkMode) ...[
+                          const SizedBox(height: 14),
+                          NsTextField(
+                            controller: vm.passwordController,
+                            focusNode: vm.passwordFocusNode,
+                            label: strings.password,
+                            hint: strings.passwordHint,
+                            icon: Icons.lock_rounded,
+                            obscureText: true,
+                            textInputAction: TextInputAction.done,
+                            validator: Validators.loginPassword,
+                            autofillHints: const [AutofillHints.password],
+                            onFieldSubmitted: (_) => _submitPrimary(),
+                            onChanged: (_) => vm.clearError(),
+                            onFocusChange: vm.setPasswordFocused,
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
                             children: [
-                              Icon(
-                                Icons.mark_email_read_rounded,
-                                size: 18,
-                                color: tokens.accentText,
+                              _AuthLink(
+                                label: strings.emailLinkAction,
+                                onPressed: _openTryAnotherWaySheet,
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  vm.pendingEmailLink != null
-                                      ? strings.emailSignInLinkEnterEmail
-                                      : strings.emailSignInLinkSubtitle,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    height: 1.35,
-                                    fontWeight: FontWeight.w700,
-                                    color: tokens.ink,
-                                  ),
-                                ),
+                              _AuthLink(
+                                label: strings.forgotPassword,
+                                onPressed: _openForgotPassword,
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: _AuthLink(
-                            label: strings.usePassword,
-                            onPressed: vm.usePasswordMode,
+                        ] else ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: tokens.background,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: tokens.border),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.mark_email_read_rounded,
+                                  size: 18,
+                                  color: tokens.accentText,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    vm.pendingEmailLink != null
+                                        ? strings.emailSignInLinkEnterEmail
+                                        : strings.emailSignInLinkSubtitle,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.35,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: _AuthLink(
+                              label: strings.usePassword,
+                              onPressed: vm.usePasswordMode,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        NsPrimaryButton(
+                          label: vm.isEmailLinkMode
+                              ? strings.emailSignInLink
+                              : strings.signIn,
+                          isLoading: vm.isLoading,
+                          onPressed: _submitPrimary,
+                          icon: vm.isEmailLinkMode
+                              ? Icons.mark_email_read_rounded
+                              : Icons.arrow_forward_rounded,
                         ),
                       ],
-                      const SizedBox(height: 16),
-                      NsPrimaryButton(
-                        label: vm.isEmailLinkMode
-                            ? strings.emailSignInLink
-                            : strings.signIn,
-                        isLoading: vm.isLoading,
-                        onPressed: _submitPrimary,
-                        icon: vm.isEmailLinkMode
-                            ? Icons.mark_email_read_rounded
-                            : Icons.arrow_forward_rounded,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 22),
         NsAuthDivider(label: strings.orContinueWith),
         const SizedBox(height: 12),
         NsEntrance(
@@ -875,9 +891,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens.errorBorder.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.35)),
+        color: tokens.errorBorder.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -891,9 +907,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
             child: Text(
               vm.errorMessage ?? '',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.35,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: tokens.ink,
               ),
             ),
@@ -909,9 +925,9 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: tokens.errorBorder.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.35)),
+        color: tokens.errorBorder.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -938,7 +954,7 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
               strings.signUp,
               style: TextStyle(
                 fontSize: 12.5,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.accentText,
               ),
             ),
@@ -954,8 +970,8 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(14),
+        color: tokens.background,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: tokens.border),
       ),
       child: Column(
@@ -1017,68 +1033,63 @@ class _LoginViewState extends State<_LoginView> with WidgetsBindingObserver {
             Text(
               strings.newToNagarSathi,
               style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
                 color: tokens.muted,
               ),
             ),
             TextButton(
               onPressed: _openSignUp,
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
                 strings.signUp,
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                   color: tokens.accentText,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Center(
           child: InkWell(
             key: const Key('staff-portal-pill'),
             onTap: _openStaffSignIn,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: tokens.border, width: 1.2),
-              ),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               child: Wrap(
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 4,
                 runSpacing: 2,
                 children: [
-                  Icon(Icons.badge_outlined, size: 14.5, color: tokens.muted),
+                  Icon(Icons.badge_outlined, size: 15, color: tokens.muted),
                   Text(
                     strings.areYouStaff,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
                       color: tokens.muted,
                     ),
                   ),
                   Text(
                     strings.staffPortal,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                       color: tokens.accentText,
                     ),
                   ),
                   Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 13.5,
+                    Icons.chevron_right_rounded,
+                    size: 16,
                     color: tokens.accentText,
                   ),
                 ],
@@ -1110,10 +1121,11 @@ class _AuthLink extends StatelessWidget {
         foregroundColor: tokens.accentText,
         disabledForegroundColor: tokens.muted,
         textStyle: const TextStyle(
-          fontSize: 12.5,
+          fontFamily: 'Nunito',
+          fontSize: 13.5,
           height: 1.2,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.1,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.1,
         ),
       ),
       child: Text(label),
@@ -1141,31 +1153,28 @@ class _OptionTile extends StatelessWidget {
     final tokens = NsColors.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
-          color: selected ? tokens.mint : tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(16),
+          color: tokens.background,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected ? AppColors.primary : tokens.border,
-            width: selected ? 1.8 : 1.2,
+            color: selected ? tokens.accentText : tokens.border,
+            width: 1,
           ),
         ),
         child: Row(
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: selected ? AppColors.primary : tokens.border,
+                color: selected ? tokens.mint : tokens.surface,
                 shape: BoxShape.circle,
+                border: Border.all(color: tokens.border, width: 1),
               ),
-              child: Icon(
-                icon,
-                size: 20,
-                color: selected ? Colors.white : tokens.ink,
-              ),
+              child: Icon(icon, size: 19, color: tokens.accentText),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1175,17 +1184,18 @@ class _OptionTile extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                       color: tokens.ink,
+                      letterSpacing: -0.2,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
                       color: tokens.muted,
                     ),
                   ),
@@ -1193,10 +1203,10 @@ class _OptionTile extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(
+              Icon(
                 Icons.check_circle_rounded,
-                color: AppColors.primary,
-                size: 20,
+                color: tokens.accentText,
+                size: 22,
               ),
           ],
         ),
