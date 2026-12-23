@@ -71,23 +71,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // One record per person: ward_officers for ward staff, field_workers for
+    // field workers. There is no separate staff copy.
     function isActiveStaffManager() {
       return isVerifiedSuperAdmin() ||
         (request.auth != null &&
-          exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'staff' &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
+          exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active' &&
           (
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.admin == true ||
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.accountType == 'ward_creator'
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.admin == true ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.accountType == 'ward_creator' ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.role == 'super_admin'
           ));
     }
 
     function isActiveStaff() {
       return request.auth != null &&
-        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['staff', 'admin'];
+        exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active';
     }
 
     // Each citizen may read and update only their own profile.
@@ -167,6 +168,14 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
+      // The assigned field worker: an active `field_workers` account whose
+      // worker ID matches the report's `assignedWorkerId`.
+      function isAssignedWorker() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/field_workers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.workerId == resource.data.assignedWorkerId;
+      }
       // A community feed shows every report, so any signed-in citizen or
       // ward officer may read one. Writes stay locked down below.
       allow read: if request.auth != null;
@@ -193,12 +202,19 @@ service cloud.firestore {
             'rejectionReason', 'rejectionNote', 'reopenedAt',
             'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
             // US-32: the field assignment and the public progress notes.
-            'assignedTeam', 'assignedStaff', 'assignedAt', 'inProgressAt',
-            'progressNotes'
+            'assignedTeam', 'assignedStaff', 'assignedWorkerId',
+            'assignedAt', 'inProgressAt', 'progressNotes',
+            // The ward officer's approval of the worker's finished work.
+            'resolvedAt',
+            // US-29: formal SLA extension notice by ward staff.
+            'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
+            'slaExtendedBy'
           ])
+          // The ward officer moves a report through triage. The worker
+          // closes finished work directly; no approval step.
           && request.resource.data.status in [
-            'reported', 'accepted', 'under_review', 'assigned', 'in_progress',
-            'resolved', 'rejected'
+            'reported', 'accepted', 'under_review', 'assigned', 'resolved',
+            'rejected'
           ]
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
             || (request.resource.data.progressNotes is list
@@ -206,7 +222,22 @@ service cloud.firestore {
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
             || (request.resource.data.ward is int
               && request.resource.data.ward >= 1
-              && request.resource.data.ward <= 40)));
+              && request.resource.data.ward <= 40)))
+        // The assigned field worker starts the job (assigned -> in_progress),
+        // then closes it with proof photos (in_progress -> resolved).
+        || (isAssignedWorker()
+          && resource.data.status != 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'inProgressAt', 'resolvedAt',
+            'resolvedByWorkerId', 'resolutionPhotos', 'resolutionNote'
+          ])
+          && ((resource.data.status == 'assigned'
+              && request.resource.data.status == 'in_progress')
+            || (resource.data.status == 'in_progress'
+              && request.resource.data.status == 'resolved'
+              && request.resource.data.resolutionPhotos is list
+              && request.resource.data.resolutionPhotos.size() >= 1
+              && request.resource.data.resolutionPhotos.size() <= 5)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
@@ -232,20 +263,6 @@ service cloud.firestore {
           && request.resource.data.body.size() >= 5
           && request.resource.data.body.size() <= 280;
         allow update, delete: if false;
-      }
-
-      // US-27 Phase 3: official staff comments. The trusted worker writes
-      // them and notifies the owner; no client may create, change or delete
-      // one. Active staff and the report owner may read them.
-      match /official_comments/{commentId} {
-        allow read: if request.auth != null && (
-          isActiveStaff() ||
-          isVerifiedSuperAdmin() ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
-        );
-        allow write: if false;
       }
 
       // Status milestones are as public as the report itself: the shared
@@ -290,39 +307,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /staff/{staffId} {
-      allow get: if request.auth != null
-        && resource != null
-        && resource.data.role == 'staff'
-        && resource.data.active == true
-        && (request.auth.uid == staffId
-          || ('phone_number' in request.auth.token
-            && resource.data.phone == request.auth.token.phone_number));
-      allow list: if request.auth != null
-        && 'phone_number' in request.auth.token
-        && resource.data.phone == request.auth.token.phone_number
-        && resource.data.role == 'staff'
-        && resource.data.active == true;
-      // The console keeps this mirror in step with ward_officers: creating an
-      // officer, suspending/reactivating one, and deleting the account are all
-      // committed together with the officer document.
-      allow create, update: if isActiveStaffManager()
-        && request.resource.data.role == 'staff'
-        && request.resource.data.uid == staffId;
-      // An officer clears their own temporary-password flag once they set a
-      // permanent one. Nothing else on the document may change this way.
-      allow update: if request.auth != null
-        && request.auth.uid == staffId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'mustChangePassword'
-        ]);
-      allow delete: if isActiveStaffManager();
-    }
 
     match /ward_officers/{officerId} {
       // The officer roster is admin-only, except that a signed-in staff member
-      // may read the record that belongs to their own email. Sign-in uses this
-      // when the `staff/{uid}` mirror is missing.
+      // may read the record that belongs to their own email.
       function isOwnOfficerRecord() {
         return request.auth != null
           && 'email' in request.auth.token
@@ -333,6 +321,38 @@ service cloud.firestore {
       allow create, delete: if isActiveStaffManager();
       allow update: if isActiveStaffManager()
         || (isOwnOfficerRecord()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'mustChangePassword',
+            'tempPassword'
+          ]));
+    }
+
+    // Field worker accounts (US-32). Super admins create and manage them; a
+    // worker may read their own record so the worker dashboard can load it.
+    // Any active ward staff may read workers, because any ward can assign a
+    // worker to a report.
+    match /field_workers/{workerUid} {
+      function isOwnWorkerRecord() {
+        return request.auth != null && (
+          request.auth.uid == workerUid
+          || ('email' in request.auth.token
+            && request.auth.token.email is string
+            && resource.data.emailLower == request.auth.token.email.lower())
+        );
+      }
+      allow get: if isActiveStaffManager()
+        || isActiveStaff()
+        || (isOwnWorkerRecord() && resource.data.active == true);
+      allow list: if isActiveStaffManager()
+        || isActiveStaff()
+        || (request.auth != null
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && resource.data.emailLower == request.auth.token.email.lower()
+          && resource.data.active == true);
+      allow create, delete: if isActiveStaffManager();
+      allow update: if isActiveStaffManager()
+        || (isOwnWorkerRecord()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'mustChangePassword',
             'tempPassword'

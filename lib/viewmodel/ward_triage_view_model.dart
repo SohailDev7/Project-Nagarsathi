@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../model/civic_report.dart';
+import '../model/field_worker.dart';
 import '../model/issue_category.dart';
-import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
 import '../repo/ward_triage_service.dart';
@@ -76,15 +76,12 @@ class WardTriageViewModel extends ChangeNotifier {
   final Set<String> _knownReportIds = {};
   final Set<String> _unreadIds = {};
   final Set<String> _updatingReportIds = {};
-  final Set<String> _commentingReportIds = {};
   String? _actionError;
-  String? _commentError;
 
   int? get wardNumber => _wardNumber;
   bool get isLoading => _loading;
   String? get error => _error;
   String? get actionError => _actionError;
-  String? get commentError => _commentError;
   WardTriageSort get sort => _sort;
   WardCategoryFilter get categoryFilter => _categoryFilter;
   ReportPriority? get priorityFilter => _priorityFilter;
@@ -94,7 +91,6 @@ class WardTriageViewModel extends ChangeNotifier {
 
   bool isUnread(String reportId) => _unreadIds.contains(reportId);
   bool isUpdating(String reportId) => _updatingReportIds.contains(reportId);
-  bool isCommenting(String reportId) => _commentingReportIds.contains(reportId);
 
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
@@ -240,6 +236,9 @@ class WardTriageViewModel extends ChangeNotifier {
       if (index != -1) {
         _allWardReports[index] = _allWardReports[index].copyWith(
           status: nextStatus,
+          resolvedAt: nextStatus == SubmittedReport.statusResolved
+              ? DateTime.now().toUtc()
+              : null,
           updatedAt: DateTime.now().toUtc(),
         );
       }
@@ -262,42 +261,27 @@ class WardTriageViewModel extends ChangeNotifier {
     }
   }
 
-  /// Adds an official ward comment to a report (US-27 Phase 3).
-  Future<bool> addOfficialComment(String reportId, String text) async {
-    if (_commentingReportIds.contains(reportId)) return false;
-    _commentingReportIds.add(reportId);
-    _commentError = null;
-    notifyListeners();
-
-    try {
-      await _service.addOfficialComment(reportId: reportId, text: text);
-      return true;
-    } on WardTriageException catch (error) {
-      _commentError = error.message;
-      return false;
-    } on ArgumentError catch (error) {
-      final message = error.message;
-      _commentError = message is String && message.trim().isNotEmpty
-          ? message.trim()
-          : 'Write a valid comment.';
-      return false;
-    } on FirebaseException catch (error) {
-      _commentError = error.code == 'permission-denied'
-          ? 'Permission denied by Firestore rules. Ensure your staff record is active.'
-          : (error.message ?? 'Could not add the comment.');
-      return false;
-    } catch (_) {
-      _commentError = 'Could not add the comment.';
-      return false;
-    } finally {
-      _commentingReportIds.remove(reportId);
-      notifyListeners();
-    }
+  /// Issues a formal SLA extension notice and updates the local report state immediately.
+  Future<bool> extendSla({
+    required String reportId,
+    required DateTime extendedUntil,
+    required String reason,
+  }) {
+    final text = reason.trim();
+    return _runDecision(
+      reportId,
+      () => _service.extendSla(
+        reportId: reportId,
+        extendedUntil: extendedUntil,
+        reason: text,
+      ),
+      (report) => report.copyWith(
+        slaExtendedUntil: extendedUntil,
+        slaExtensionReason: text,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
-
-  /// Loads this report's stored official comments, oldest first.
-  Future<List<OfficialComment>> loadOfficialComments(String reportId) =>
-      _service.loadOfficialComments(reportId);
 
   /// The ward takes the report in.
   Future<bool> acceptReport(String reportId) {
@@ -332,41 +316,69 @@ class WardTriageViewModel extends ChangeNotifier {
     );
   }
 
-  /// Hands the report to a maintenance team or a named field worker (US-32).
+  /// Hands the report to a maintenance team and an active field worker
+  /// account, located by worker ID (US-32).
   Future<bool> assignToField({
     required String reportId,
     required MaintenanceTeam team,
-    String? staffName,
+    required String workerId,
     String? note,
-  }) {
-    final staff = (staffName ?? '').trim();
+  }) async {
+    final id = FieldWorker.normalizeId(workerId);
     final text = (note ?? '').trim();
-    return _runDecision(
-      reportId,
-      () => _service.assignToField(
+    if (_updatingReportIds.contains(reportId)) return false;
+    _updatingReportIds.add(reportId);
+    _actionError = null;
+    notifyListeners();
+
+    try {
+      final worker = await _service.assignToField(
         reportId: reportId,
         team: team,
-        staffName: staff,
+        workerId: id,
         note: text,
-      ),
-      (report) => report.copyWith(
-        status: SubmittedReport.statusAssigned,
-        assignedTeam: team.key,
-        assignedStaff: staff,
-        assignedAt: DateTime.now().toUtc(),
-        progressNotes: text.isEmpty
-            ? report.progressNotes
-            : [
-                ReportProgressNote(
-                  id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
-                  body: text,
-                  createdAt: DateTime.now().toUtc(),
-                ),
-                ...report.progressNotes,
-              ],
-        updatedAt: DateTime.now().toUtc(),
-      ),
-    );
+      );
+      final index = _allWardReports.indexWhere((r) => r.id == reportId);
+      if (index != -1) {
+        _allWardReports[index] = _allWardReports[index].copyWith(
+          status: SubmittedReport.statusAssigned,
+          assignedTeam: team.key,
+          assignedWorkerId: worker.workerId,
+          assignedStaff: worker.fullName,
+          assignedAt: DateTime.now().toUtc(),
+          progressNotes: text.isEmpty
+              ? null
+              : [
+                  ReportProgressNote(
+                    id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+                    body: text,
+                    createdAt: DateTime.now().toUtc(),
+                  ),
+                  ..._allWardReports[index].progressNotes,
+                ],
+          updatedAt: DateTime.now().toUtc(),
+        );
+      }
+      _unreadIds.remove(reportId);
+      return true;
+    } on WardTriageException catch (error) {
+      _actionError = error.message;
+      return false;
+    } on FirebaseException catch (error) {
+      _actionError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
+          : (error.message ?? 'Could not assign the report.');
+      return false;
+    } on ArgumentError catch (error) {
+      _actionError = '${error.message}';
+      return false;
+    } catch (_) {
+      _actionError = 'Could not assign the report.';
+      return false;
+    } finally {
+      _updatingReportIds.remove(reportId);
+      notifyListeners();
+    }
   }
 
   /// The field team starts the work, so the status becomes In Progress.
