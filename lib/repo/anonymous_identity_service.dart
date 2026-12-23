@@ -35,8 +35,8 @@ class AnonymousIdentityService {
   static final AnonymousIdentityService instance = AnonymousIdentityService();
 
   static const String defaultEndpoint = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   final String? endpoint;

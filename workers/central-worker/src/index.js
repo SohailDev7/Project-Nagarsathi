@@ -35,6 +35,7 @@ import {
 } from "./export.js";
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
+import { createAnonymousIdentityHandlers } from "./anonymous_identity.js";
 import { createReportStatusHandlers } from "./report_status.js";
 import { createMediaCleanupHandlers } from "./media_cleanup.js";
 import { createFeedAdminHandlers } from "./feed_admin.js";
@@ -359,6 +360,8 @@ async function sendMail(env, { to, subject, text, html }) {
       ok: false,
       error: "The email could not be sent.",
       detail,
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
 
@@ -367,9 +370,11 @@ async function sendMail(env, { to, subject, text, html }) {
     return {
       ok: false,
       error: mailPayload?.error || "The email could not be sent.",
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
-  return { ok: true };
+  return { ok: true, httpStatus: mailResponse.status, sent: true };
 }
 
 async function verifyFirebaseIdToken(env, idToken) {
@@ -728,6 +733,7 @@ async function handleDataExportRequest(request, env) {
     verified.projectId,
     verified.accessToken,
     verified.user,
+    getExportSecret(env),
   );
   const recipientEmail = String(
     exportData.profile.email || verified.user.email || "",
@@ -2365,6 +2371,15 @@ const reportEdits = createReportEditHandlers({
 
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
+// US-35: encrypts the identity behind an anonymous report or comment, and
+// lets a super admin reveal it for an abuse audit.
+const anonymousIdentity = createAnonymousIdentityHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  superAdminEmails: SUPER_ADMIN_EMAILS,
+  logger: console,
+});
+
 const reportStatus = createReportStatusHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
@@ -2372,6 +2387,7 @@ const reportStatus = createReportStatusHandlers({
     getMessagingAccessToken(env, forceRefresh),
   superAdminEmails: SUPER_ADMIN_EMAILS,
   logger: console,
+  sendMail: (env, message) => sendMail(env, message),
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2857,6 +2873,12 @@ export default {
       if (url.pathname === "/data-export/download") {
         return downloadDataExport(request, env);
       }
+      if (
+        url.pathname === "/email-preferences" ||
+        url.pathname === "/unsubscribe-email"
+      ) {
+        return reportStatus.emailPreferences(request, env);
+      }
       return json({ error: "Not found." }, 404);
     }
 
@@ -2888,6 +2910,15 @@ export default {
     }
     if (url.pathname === "/reports/delete-media") {
       return mediaCleanup.deleteReportMedia(request, env);
+    }
+    if (url.pathname === "/anonymous/identity") {
+      return anonymousIdentity.issueIdentity(request, env);
+    }
+    if (url.pathname === "/anonymous/reveal") {
+      return anonymousIdentity.revealIdentity(request, env);
+    }
+    if (url.pathname === "/comments/delete") {
+      return anonymousIdentity.deleteComment(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);
@@ -2954,6 +2985,15 @@ export default {
     }
     if (url.pathname === "/moderation/duplicate-pair/resolve") {
       return moderation.resolveDuplicatePair(request, env);
+    }
+    if (url.pathname === "/reports/comments") {
+      return reportStatus.addComment(request, env);
+    }
+    if (
+      url.pathname === "/email-preferences" ||
+      url.pathname === "/unsubscribe-email"
+    ) {
+      return reportStatus.emailPreferences(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

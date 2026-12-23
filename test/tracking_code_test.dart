@@ -4,7 +4,7 @@ import 'package:projectnagarsathi/constants/tracking_code.dart';
 void main() {
   group('ReportTrackingCode', () {
     test('matches the fixed values the worker also asserts', () {
-      // plain (workers/otp-worker/src/report_status.js) must derive the same
+      // plain (workers/central-worker/src/report_status.js) must derive the same
       // codes, or the push shows a code the app does not know.
       expect(ReportTrackingCode.fromId('rep_1'), 'NS-MGK31S');
       expect(ReportTrackingCode.fromId('report-42'), 'NS-0T3BK9');

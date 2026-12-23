@@ -114,8 +114,8 @@ class AdminOfficerService {
   /// Backend worker that owns the Firebase service account and the Gmail mail
   /// endpoint. It is also used by the citizen OTP flow.
   static const String _backendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   static final RegExp _emailPattern = RegExp(

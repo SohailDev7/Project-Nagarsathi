@@ -44,8 +44,8 @@ class AccountSwitcherService {
 
   static const _storageKey = 'ns_saved_accounts_v1';
   static const _workerUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   static const int citizenLimit = 2;

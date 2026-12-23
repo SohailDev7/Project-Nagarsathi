@@ -72,7 +72,8 @@ Citizen sign-up, sign-in and password resets are wired to Firebase:
   link**) uses Firebase Authentication email links. The app stores the requested
   email locally and completes the link when it opens on Android.
 - Sign-up email verification still uses the Cloudflare Worker in
-  `workers/otp-worker/`. See [`workers/otp-worker/README.md`](workers/otp-worker/README.md)
+  `workers/central-worker/` (deployed as `nagarsathi-central`). See
+  [`workers/central-worker/README.md`](workers/central-worker/README.md)
   for deployment details.
 
 Configure a project once:
@@ -142,7 +143,7 @@ is available. Interrupted cleanup and email delivery are retried hourly.
 
 The Firestore rules/indexes and the OTP worker's retention schedule must be
 deployed before this workflow is available in a live build. See the
-[OTP worker README](workers/otp-worker/README.md) for the deployment steps.
+[central worker README](workers/central-worker/README.md) for the deployment steps.
 
 ### Google sign-in
 
@@ -254,7 +255,7 @@ independently. `CloudinaryService.uploadReportPhoto` returns a
 
 Store the URLs on the report (`photos: [url, …]`) instead of uploading the bytes
 to Firestore, and keep `publicId` alongside them when the report form is built.
-Unsigned presets can only create assets; deletes belong in `workers/otp-worker` with
+Unsigned presets can only create assets; deletes belong in `workers/central-worker` with
 the API key/secret, never in the app.
 
 The avatar colour (`avatarColor`, one of `forest`, `lime`, `teal`, `sky`, `sun`,
@@ -266,7 +267,7 @@ header, profile header and account sheet.
 link:
 
 ```text
-https://nagarsathi-otp.sohailk2064.workers.dev/u/{username}
+https://nagarsathi-central.sohailk2064.workers.dev/u/{username}
 ```
 
 The OTP worker serves that page from `users/{usernameLower}` and shows only the

@@ -54,12 +54,14 @@ function fixture({
   staff = staffFields(),
   admins = [],
   devices = ["token-one", "token-two"],
+  legacyTokens = [],
   timeline = [],
   fcm = {},
   commitStatus = 200,
   callerEmail = OFFICER.email,
   outboxTime = null,
   accessTokenThrows = false,
+  commentDoc = null,
 } = {}) {
   const commits = [];
   const sends = [];
@@ -139,6 +141,15 @@ function fixture({
     if (url.includes("/documents/reports/rep_1/timeline")) {
       return Response.json({ documents: timeline });
     }
+    if (url.includes("/documents/reports/rep_1/official_comments/")) {
+      if (!commentDoc) return new Response("", { status: 404 });
+      const id = url.split("/official_comments/")[1];
+      return Response.json({
+        name: `projects/${PROJECT}/databases/(default)/documents/reports/rep_1/official_comments/${id}`,
+        fields: commentDoc,
+        updateTime: "2026-12-14T09:45:00.000Z",
+      });
+    }
     if (url.includes("/documents/reports/missing")) {
       return new Response("", { status: 404 });
     }
@@ -151,6 +162,16 @@ function fixture({
     }
     if (url.includes("/users/citizen-1/devices")) {
       return Response.json({ documents: devices.map(deviceDoc) });
+    }
+    if (url.endsWith("/documents/users/citizen-1")) {
+      return Response.json({
+        name: `projects/${PROJECT}/databases/(default)/documents/users/citizen-1`,
+        fields: {
+          uid: str("citizen-1"),
+          fcmTokens: { arrayValue: { values: legacyTokens.map(str) } },
+        },
+        updateTime: "2026-12-14T09:00:00.000Z",
+      });
     }
     return new Response("", { status: 404 });
   };
@@ -193,6 +214,29 @@ function request(body, { authorized = true } = {}) {
 }
 
 const approve = { reportId: "rep_1", status: "under_review" };
+
+const COMMENT_ID = "comment_abc123";
+const commentBody = {
+  reportId: "rep_1",
+  commentId: COMMENT_ID,
+  text: "  Our team checked the bin and scheduled a pickup tomorrow morning.  ",
+};
+
+function commentRequest(body, { authorized = true, path = "/reports/comments" } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (authorized) headers.Authorization = "Bearer id-token";
+  return new Request(`https://worker.test${path}`, {
+    method: "POST",
+    headers,
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function commentWrite(commit, reportId = "rep_1") {
+  return commit.writes.find((write) =>
+    String(write.update?.name || "").includes(`/reports/${reportId}/official_comments/`),
+  );
+}
 
 function atomicWrite(commit) {
   return commit.writes[0];
@@ -251,7 +295,10 @@ test("the milestone, submitted baseline and outbox job go in the same commit", a
   assert.equal(submitted.update.fields.officerDesignation.stringValue, "Citizen");
 
   const job = outboxWrite(first);
-  assert.match(job.update.name, /notification_outbox\/report_status_rep_1_assigned$/);
+  assert.match(
+    job.update.name,
+    /notification_outbox\/report_status_rep_1_under_review_mxn2ne80$/,
+  );
   assert.equal(job.update.fields.status.stringValue, "under_review");
   assert.equal(job.update.fields.state.stringValue, "pending");
   assert.equal(job.update.fields.reportId.stringValue, "rep_1");
@@ -428,6 +475,15 @@ test("a dead token is deleted and the other device still gets the push", async (
   const deletes = f.commits.at(-1).writes.filter((write) => write.delete);
   assert.equal(deletes.length, 1);
   assert.match(deletes[0].delete, /users\/citizen-1\/devices\/token-one$/);
+});
+
+test("legacy users.fcmTokens tokens receive a status push when device rows are absent", async () => {
+  const f = fixture({ devices: [], legacyTokens: ["legacy-token"] });
+  const response = await f.updateStatus(request(approve), {});
+  assert.equal(response.status, 200);
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sends[0].token, "legacy-token");
+  assert.equal(f.sends[0].data.status, "under_review");
 });
 
 test("a report with no registered devices still changes and finishes the job", async () => {
@@ -607,4 +663,322 @@ test("resolving writes the resolved milestone", async () => {
     timelineWrite(f.commits[0], "resolved").update.fields.phase.stringValue,
     "resolved",
   );
+});
+
+// ── US-27 Phase 3: official staff comments ────────────────────────────────
+
+test("an active ward officer adds an official comment and one job is queued", async () => {
+  const f = fixture();
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.comment.id, COMMENT_ID);
+  assert.equal(payload.comment.reportId, "rep_1");
+  assert.equal(payload.notification.state, "done");
+  assert.equal(payload.notification.notified, 2);
+
+  const first = f.commits[0];
+  // comment, owner job, owner history
+  assert.equal(first.writes.length, 3);
+  const stored = commentWrite(first);
+  assert.match(
+    stored.update.name,
+    /reports\/rep_1\/official_comments\/comment_abc123$/,
+  );
+  assert.equal(stored.update.fields.reportId.stringValue, "rep_1");
+  assert.equal(stored.update.fields.authorUid.stringValue, "officer-1");
+  assert.equal(stored.update.fields.authorName.stringValue, "Ward Officer");
+  assert.equal(
+    stored.update.fields.text.stringValue,
+    "Our team checked the bin and scheduled a pickup tomorrow morning.",
+  );
+  assert.equal(
+    stored.update.fields.createdAt.timestampValue,
+    new Date(NOW).toISOString(),
+  );
+  assert.deepEqual(stored.currentDocument, { exists: false });
+
+  const job = outboxWrite(first);
+  assert.match(
+    job.update.name,
+    /notification_outbox\/report_comment_rep_1_comment_abc123$/,
+  );
+  assert.equal(job.update.fields.type.stringValue, "report_comment");
+  assert.equal(job.update.fields.reportId.stringValue, "rep_1");
+  assert.equal(job.update.fields.commentId.stringValue, COMMENT_ID);
+  assert.equal(job.update.fields.ownerUid.stringValue, "citizen-1");
+  assert.equal(job.update.fields.state.stringValue, "pending");
+  assert.equal(
+    job.update.fields.excerpt.stringValue,
+    "Our team checked the bin and scheduled a pickup tomorrow morning.",
+  );
+  assert.deepEqual(job.currentDocument, { exists: false });
+});
+
+test("the comment push carries the tracking code and a short safe excerpt", async () => {
+  const f = fixture();
+  const longText = `Line one\n\n${"and more detail ".repeat(20)}`;
+  const response = await f.addComment(
+    commentRequest({ ...commentBody, text: longText }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const message = f.sends[0];
+  assert.equal(message.data.type, "report_comment");
+  assert.equal(message.data.reportId, "rep_1");
+  assert.equal(message.data.commentId, COMMENT_ID);
+  assert.equal(message.data.trackingCode, "NS-MGK31S");
+  assert.equal("status" in message.data, false);
+  assert.equal("phase" in message.data, false);
+  assert.match(message.notification.title, /New official comment on report NS-MGK31S/);
+  assert.match(message.notification.body, /^Official comment: Line one and more detail/);
+  assert.equal(message.notification.body.includes("\n"), false);
+  assert.equal(message.notification.body.length <= "Official comment: ".length + 120, true);
+  assert.equal(message.notification.body.endsWith("…"), true);
+  assert.equal(message.android.notification.channel_id, "app_updates");
+
+  // The stored comment keeps the full text; only the push is shortened.
+  const stored = commentWrite(f.commits[0]);
+  assert.equal(stored.update.fields.text.stringValue.length, longText.trim().length);
+});
+
+test("the comment response never leaks the device token or access token", async () => {
+  const f = fixture();
+  const response = await f.addComment(commentRequest(commentBody), {});
+  const body = JSON.stringify(await response.json());
+  assert.equal(body.includes("token-one"), false);
+  assert.equal(body.includes("fcm-access-token"), false);
+  assert.equal(body.includes("access-token\""), false);
+});
+
+test("a missing Firebase session is refused before any read", async () => {
+  const f = fixture();
+  const response = await f.addComment(
+    commentRequest(commentBody, { authorized: false }),
+    {},
+  );
+  assert.equal(response.status, 401);
+  assert.equal(f.calls.some((call) => call.includes("accounts:lookup")), false);
+  assert.equal(f.commits.length, 0);
+});
+
+test("a body-supplied uid, role and ward are ignored", async () => {
+  const f = fixture({ staff: staffFields({ assignedWard: int(4) }) });
+  const response = await f.addComment(
+    commentRequest({
+      ...commentBody,
+      uid: "officer-1",
+      role: "staff",
+      active: true,
+      ward: 10,
+      authorUid: "someone-else",
+      staff: { role: "staff", active: true, assignedWard: 10 },
+    }),
+    {},
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "This report belongs to another ward.");
+  assert.equal(f.commits.length, 0);
+});
+
+test("staff from another ward, inactive staff and citizens are refused", async () => {
+  const cases = [
+    staffFields({ assignedWard: int(4) }),
+    staffFields({ active: { booleanValue: false } }),
+    staffFields({ municipality: str("LMC") }),
+    staffFields({ role: str("admin") }),
+    null,
+  ];
+  for (const staff of cases) {
+    const f = fixture({ staff });
+    const response = await f.addComment(commentRequest(commentBody), {});
+    assert.equal(response.status, 403);
+    assert.equal(f.commits.length, 0);
+    assert.equal(f.sends.length, 0);
+  }
+});
+
+test("a super admin listed in config/admins may comment on another ward", async () => {
+  const f = fixture({
+    staff: null,
+    admins: ["admin@nagarsathi.app"],
+    callerEmail: "admin@nagarsathi.app",
+  });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 200);
+  const stored = commentWrite(f.commits[0]);
+  assert.equal(stored.update.fields.authorUid.stringValue, "officer-1");
+  assert.equal(stored.update.fields.authorName.stringValue, "admin@nagarsathi.app");
+});
+
+test("an email outside config/admins is not a super admin", async () => {
+  const f = fixture({
+    staff: staffFields({ assignedWard: int(2) }),
+    admins: ["someone-else@nagarsathi.app"],
+  });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 403);
+  assert.equal(f.commits.length, 0);
+});
+
+test("invalid comment input is refused with no write and no push", async () => {
+  const bad = [
+    { reportId: "", commentId: COMMENT_ID, text: "Hi" },
+    { reportId: "x", commentId: COMMENT_ID, text: "Hi" },
+    { reportId: "rep_1", commentId: "short", text: "Hi" },
+    { reportId: "rep_1", commentId: "bad id with spaces", text: "Hi" },
+    { reportId: "rep_1", commentId: COMMENT_ID, text: "" },
+    { reportId: "rep_1", commentId: COMMENT_ID, text: "   \n  " },
+    { reportId: "rep_1", commentId: COMMENT_ID, text: 42 },
+    { reportId: "rep_1", commentId: COMMENT_ID },
+    { reportId: "rep_1", commentId: COMMENT_ID, text: "x".repeat(1001) },
+  ];
+  for (const body of bad) {
+    const f = fixture();
+    const response = await f.addComment(commentRequest(body), {});
+    assert.equal(response.status, 400);
+    assert.equal(f.commits.length, 0);
+    assert.equal(f.sends.length, 0);
+  }
+});
+
+test("a comment of exactly 1000 characters is accepted", async () => {
+  const f = fixture();
+  const response = await f.addComment(
+    commentRequest({ ...commentBody, text: "a".repeat(1000) }),
+    {},
+  );
+  assert.equal(response.status, 200);
+});
+
+test("a malformed or non-object body answers JSON 400", async () => {
+  for (const body of ["{not json", "[]", "\"text\"", "null", "5"]) {
+    const f = fixture();
+    const response = await f.addComment(commentRequest(body), {});
+    assert.equal(response.status, 400);
+    assert.match(response.headers.get("Content-Type") || "", /application\/json/);
+    assert.equal(f.commits.length, 0);
+  }
+});
+
+test("a missing report answers not found and a withdrawn report is refused", async () => {
+  const missing = fixture();
+  const notFound = await missing.addComment(
+    commentRequest({ ...commentBody, reportId: "missing" }),
+    {},
+  );
+  assert.equal(notFound.status, 404);
+  assert.equal(missing.commits.length, 0);
+
+  const cancelled = fixture({
+    report: reportFields({ status: str("cancelled") }),
+  });
+  const refused = await cancelled.addComment(commentRequest(commentBody), {});
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, "cancelled");
+  assert.equal(cancelled.commits.length, 0);
+});
+
+test("the same comment request twice returns the first comment and sends nothing new", async () => {
+  const f = fixture({
+    commentDoc: {
+      reportId: str("rep_1"),
+      authorUid: str("officer-1"),
+      authorName: str("Ward Officer"),
+      text: str(
+        "Our team checked the bin and scheduled a pickup tomorrow morning.",
+      ),
+      createdAt: ts(NOW - 60 * 1000),
+    },
+  });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.comment.id, COMMENT_ID);
+  assert.equal(payload.notification.state, "unchanged");
+  assert.equal(f.commits.length, 0);
+  assert.equal(f.sends.length, 0);
+});
+
+test("a reused comment id with different text or author is a conflict", async () => {
+  const storedText =
+    "Our team checked the bin and scheduled a pickup tomorrow morning.";
+  const differentText = fixture({
+    commentDoc: {
+      reportId: str("rep_1"),
+      authorUid: str("officer-1"),
+      text: str("An older, different comment."),
+      createdAt: ts(NOW - 60 * 1000),
+    },
+  });
+  const textConflict = await differentText.addComment(commentRequest(commentBody), {});
+  assert.equal(textConflict.status, 409);
+  assert.equal(differentText.commits.length, 0);
+
+  const otherAuthor = fixture({
+    commentDoc: {
+      reportId: str("rep_1"),
+      authorUid: str("officer-2"),
+      text: str(storedText),
+      createdAt: ts(NOW - 60 * 1000),
+    },
+  });
+  const authorConflict = await otherAuthor.addComment(commentRequest(commentBody), {});
+  assert.equal(authorConflict.status, 409);
+  assert.equal(otherAuthor.commits.length, 0);
+});
+
+test("a concurrent commit conflict answers 409 and sends nothing", async () => {
+  const f = fixture({ commitStatus: 409 });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "conflict");
+  assert.equal(f.sends.length, 0);
+});
+
+test("a failed comment push keeps the job pending for the cron", async () => {
+  const f = fixture({
+    fcm: {
+      "token-one": { status: 500 },
+      "token-two": { status: 503 },
+    },
+  });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.notification.state, "pending");
+  assert.equal(payload.notification.notified, 0);
+  assert.equal(payload.notification.failed, 2);
+
+  const finalWrite = f.commits.at(-1).writes[0];
+  assert.equal(finalWrite.update.fields.state.stringValue, "pending");
+  assert.equal(finalWrite.update.fields.attempts.integerValue, "1");
+  assert.equal("nextAttemptAt" in finalWrite.update.fields, true);
+  assert.equal("leaseUntil" in finalWrite.update.fields, false);
+});
+
+test("a comment to a report with no devices is saved and closes the job", async () => {
+  const f = fixture({ devices: [] });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.notification.state, "done");
+  assert.equal(payload.notification.notified, 0);
+  const fields = outboxWrite(f.commits[0]).update.fields;
+  assert.equal(fields.state.stringValue, "done");
+  assert.equal("nextAttemptAt" in fields, false);
+  assert.equal("leaseUntil" in fields, false);
+});
+
+test("an unexpected failure in the comment handler answers JSON 500", async () => {
+  const f = fixture({ accessTokenThrows: true });
+  const response = await f.addComment(commentRequest(commentBody), {});
+  assert.equal(response.status, 500);
+  assert.match(response.headers.get("Content-Type") || "", /application\/json/);
+  assert.deepEqual(await response.json(), {
+    error: "Something went wrong. Try again.",
+    code: "server_error",
+  });
 });

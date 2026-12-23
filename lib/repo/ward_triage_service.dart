@@ -50,8 +50,8 @@ class WardTriageService {
 
   /// Trusted backend for report status changes.
   static const backendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   static const reportsCollection = 'reports';

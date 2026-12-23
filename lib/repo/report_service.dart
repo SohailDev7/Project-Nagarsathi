@@ -97,8 +97,8 @@ class ReportService {
   static final ValueNotifier<int> reportsChanged = ValueNotifier<int>(0);
 
   static const backendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   final CloudinaryService _cloudinary;

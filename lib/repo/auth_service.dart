@@ -108,8 +108,8 @@ class AuthService {
 
   static const _users = 'users';
   static const _otpWorkerUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
   static const _pendingEmailLinkKey = 'pending_email_sign_in_link_email';
   static const _emailLinkContinueUrl =

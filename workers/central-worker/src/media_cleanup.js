@@ -3,6 +3,8 @@
 // media on their own report through /reports/delete-media. The super admin
 // endpoints use destroyCloudinaryUrls directly after a verified delete.
 
+import { identitySecret, identityTagForUid } from "./anonymous_identity.js";
+
 export function createMediaCleanupHandlers({
   json,
   readBearerToken,
@@ -113,21 +115,29 @@ async function deleteReportMedia(request, env) {
     }
 
     if (!ownership.has(target.reportId)) {
-      let owner = null;
+      let mine = false;
       try {
         const document = await firestoreGetDocument(
           env,
           accessToken,
           `reports/${target.reportId}`,
         );
-        owner = document?.fields?.reporterId?.stringValue || null;
+        const owner = document?.fields?.reporterId?.stringValue || null;
+        const tag = document?.fields?.identityTag?.stringValue || null;
+        mine = owner === uid;
+        // US-35: an anonymous report has no plain owner UID, so the keyed
+        // identity tag decides whether this citizen filed it.
+        if (!mine && tag) {
+          const expected = await identityTagForUid(identitySecret(env), uid);
+          mine = Boolean(expected) && tag === expected;
+        }
       } catch {
-        owner = null;
+        mine = false;
       }
-      ownership.set(target.reportId, owner);
+      ownership.set(target.reportId, mine);
     }
 
-    if (ownership.get(target.reportId) !== uid) {
+    if (!ownership.get(target.reportId)) {
       failed.push({ url, reason: "not-owner" });
       continue;
     }

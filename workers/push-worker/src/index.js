@@ -15,7 +15,7 @@ const FIREBASE_PROJECT_ID = "nagar-sathi-23080";
 const JWK_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const FIRESTORE_ROOT = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
-const REPORT_TRACKING_BASE = "https://nagarsathi-otp.sohailk2064.workers.dev";
+const REPORT_TRACKING_BASE = "https://nagarsathi-central.sohailk2064.workers.dev";
 
 const EVENTS = new Set([
   "report_submitted",

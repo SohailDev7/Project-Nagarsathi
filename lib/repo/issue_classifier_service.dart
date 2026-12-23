@@ -31,8 +31,8 @@ class IssueClassifierService {
 
   /// Same worker the rest of the app already calls.
   static const defaultBackendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   /// Photograph reading runs on its own worker (`workers/ai-worker`), so the

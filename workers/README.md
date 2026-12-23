@@ -5,20 +5,21 @@ independent Worker with its own `wrangler.toml`, so deploy them one at a time.
 
 | Folder | Worker name | Purpose | App setting |
 | --- | --- | --- | --- |
-| [`otp-worker/`](otp-worker/README.md) | `nagarsathi-otp` | Email OTP sign-in, staff invites/deletion, citizen profile deletion, data export, public profile links, report edit/withdraw, AI photo category suggestions | `OTP_WORKER_URL` |
+| [`central-worker/`](central-worker/README.md) | `nagarsathi-central` | **Central backend:** Firebase/Firestore, Gmail, push helpers, OTP sign-in, staff and citizen admin, data export, public pages, report lifecycle, moderation | `CENTRAL_WORKER_URL` |
 | [`admin-mail-worker/`](admin-mail-worker/) | `nagarsathi-admin-mail` | Sends officer emails and deletes Firebase Auth accounts for the ward-officer screen | `ADMIN_MAIL_WORKER_URL` |
 | [`release-proxy-worker/`](release-proxy-worker/README.md) | `nagarsathi-releases` | Caches the GitHub release feed so the updater never hits GitHub's rate limit | `UPDATE_PROXY_URL` |
 
 ## Deploying
 
 ```sh
-cd workers/otp-worker            # or admin-mail-worker / release-proxy-worker
-npx wrangler login               # once
+cd workers/central-worker      # or another worker folder
+npx wrangler login             # once
 npx wrangler deploy
 ```
 
-`otp-worker` also needs its D1 schema and secrets; see its README for the full
-first-time setup (`npm run d1:init`, `wrangler secret put ...`).
+`central-worker` also needs its D1 schema and secrets; see its README for the full
+first-time setup (`npm run d1:init`, `wrangler secret put ...`). The D1
+database still has the old name `nagarsathi-otp`.
 
 ## Layout rules
 

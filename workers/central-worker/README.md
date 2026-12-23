@@ -39,6 +39,9 @@ endpoint paths.
 | `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
 | `POST /ai/classify-issue` | `Authorization: Bearer <firebaseIdToken>`, `{ "image": "<base64 JPEG>", "mimeType": "image/jpeg", "language": "en\|ne", "categories": [{ "key", "label" }] }` | `{ category, confidence, severity, provider, latencyMs }`, or `{ unclear: true, reason }` when the photo cannot be classified — the app then keeps manual selection. Needs `GEMINI_API_KEY` and/or `GROQ_API_KEY`; without a key it answers `503` and the app continues. |
 | `POST /reports/delete-media` | `Authorization: Bearer <firebaseIdToken>`, `{ "urls": ["https://res.cloudinary.com/..."] }` | `{ deleted, failed }` — destroys report photos/clips that no report references any more (a replaced picture, or uploads from a filing that never saved). Only the citizen who filed the report may remove its media. Needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`; without them it answers 503 and the app carries on. |
+| `POST /anonymous/identity` | `Authorization: Bearer <firebaseIdToken>`, `{ "kind": "report\|comment\|owner", "id", "reportId"? }` | `{ identityCipher, identityTag }` for an anonymous report or comment, or `{ identityTag }` for `owner`. `identityCipher` is AES-256-GCM ciphertext bound to the document path; `identityTag` is a keyed HMAC of the UID. |
+| `POST /anonymous/reveal` | Super-admin `Authorization: Bearer <firebaseIdToken>`, `{ "kind": "report\|comment", "id", "reportId"? }` | `{ identity }` — decrypts the anonymous identity for an abuse audit. The reveal is logged with the admin UID. |
+| `POST /comments/delete` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "commentId" }` | `{ deleted: true }` — removes the caller's own comment. Anonymous comments are checked by `identityTag`; plain comments by `authorId`. |
 | `GET /u/{username}` | none — public page | Shareable citizen profile: avatar photo (or initials), display name, handle, ward, verified badge and reports filed, plus Open Graph tags so the photo and name show in link previews. Deactivated or deleted accounts answer as not found. |
 | `POST /moderation/duplicate-scan/start` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>` | Clears the old scan and starts a new batch duplicate scan of every report. Returns `{ scan }`. |
 | `POST /moderation/duplicate-scan/step` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>` | Runs one small batch: pages Firestore, pre-filters same category + ward text in D1, sends only likely pairs to the moderation worker, stores confident pairs in D1, and returns `{ scan, openCount }`. Repeat until `scan.status` is `done`. |
@@ -53,6 +56,13 @@ endpoint paths.
 The two `/admin/*` endpoints require an `Authorization: Bearer <Firebase ID token>`
 header from a verified super-admin (or an active staff manager) and are used by
 the Ward Officer Management screen.
+
+`/anonymous/identity` implements US-35. An anonymous report or comment stores
+no name, phone, email or UID. It keeps `identityCipher` (AES-256-GCM over the
+identity, keyed by `ANONYMOUS_IDENTITY_KEY`, falling back to
+`EXPORT_ENCRYPTION_KEY` or `OTP_PEPPER`) and `identityTag` (HMAC-SHA256 of the
+UID). Backend ownership checks, account deletion and data export use the tag;
+abuse auditing uses `/anonymous/reveal`, which only a super admin may call.
 
 `/reports/edit` and `/reports/withdraw` implement US-19. Firestore rules refuse
 every client update of `reports`, so these endpoints are the only way an author

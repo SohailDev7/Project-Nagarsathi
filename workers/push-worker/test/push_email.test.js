@@ -238,7 +238,7 @@ test("push email: enabled email sends through the Gmail Apps Script", async () =
     assert.match(mail.text, /NS-MGK31S/);
     assert.match(
       mail.text,
-      /https:\/\/nagarsathi-otp\.sohailk2064\.workers\.dev\/r\/rep_1/,
+      /https:\/\/nagarsathi-central\.sohailk2064\.workers\.dev\/r\/rep_1/,
     );
     assert.match(mail.text, /unsubscribe/i);
     assert.match(mail.html, /unsubscribe/i);
