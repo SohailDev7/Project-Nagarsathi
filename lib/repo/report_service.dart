@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../model/civic_report.dart';
+import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_progress.dart';
@@ -370,6 +371,27 @@ class ReportService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Existing open reports near a pin with the same category (US-33).
+  ///
+  /// Reads the same community reports the feed shows and checks the distance
+  /// and category on the device, so no extra index is needed. Returns the
+  /// closest matches first; an empty list when offline.
+  Future<List<NearbyReportMatch>> nearbyReports({
+    required double latitude,
+    required double longitude,
+    required IssueCategory category,
+    double radiusMeters = DuplicateReport.radiusMeters,
+  }) async {
+    final reports = await allReports(limit: 100);
+    return findNearbyDuplicateReports(
+      reports: reports,
+      latitude: latitude,
+      longitude: longitude,
+      category: category,
+      radiusMeters: radiusMeters,
+    );
   }
 
   /// Every report for the admin moderation tool, including hidden, flagged and
