@@ -147,6 +147,18 @@ const Set<String> _reportNotificationTypes = {
   reportCommentSupporterNotificationType,
 };
 
+// Older push-worker events carry a status slug as the type. They still open a
+// report timeline and use the same report notification pipeline.
+const Map<String, String> _reportTypeAliases = {
+  'report_update': reportStatusNotificationType,
+  'report_resolved': reportStatusNotificationType,
+  'report_accepted': reportStatusNotificationType,
+  'report_rejected': reportStatusNotificationType,
+  'report_submitted': reportStatusNotificationType,
+};
+
+String _canonicalReportType(String raw) => _reportTypeAliases[raw] ?? raw;
+
 /// Same shape the Worker enforces for a report id.
 final RegExp _reportIdPattern = RegExp(r'^[A-Za-z0-9_-]{3,128}$');
 
@@ -176,6 +188,9 @@ class ReportNotificationPayload {
     this.commentId,
     this.title,
     this.body,
+    this.notificationId,
+    this.status,
+    this.phase,
   });
 
   final String type;
@@ -184,6 +199,12 @@ class ReportNotificationPayload {
   final String? commentId;
   final String? title;
   final String? body;
+
+  /// Server history row id for this event, when the push carries one. The
+  /// phone's local bell uses it so the row merges with server history.
+  final String? notificationId;
+  final String? status;
+  final String? phase;
 
   bool get isComment =>
       type == reportCommentNotificationType ||
@@ -200,7 +221,7 @@ class ReportNotificationPayload {
   }) {
     final rawType = _clean(data['type']);
     if (rawType == null) return null;
-    final type = rawType.toLowerCase();
+    final type = _canonicalReportType(rawType.toLowerCase());
     if (!_reportNotificationTypes.contains(type)) return null;
 
     final reportId = _clean(data['reportId']) ?? '';
@@ -213,6 +234,9 @@ class ReportNotificationPayload {
       commentId: _clean(data['commentId']),
       title: _clean(title),
       body: _clean(body),
+      notificationId: _clean(data['notificationId']),
+      status: _clean(data['status']),
+      phase: _clean(data['phase']),
     );
   }
 
@@ -220,14 +244,7 @@ class ReportNotificationPayload {
   static const String localPrefix = 'report_update:';
 
   String toLocalPayload() =>
-      '$localPrefix${jsonEncode({
-        'type': type,
-        'reportId': reportId,
-        if (trackingCode != null) 'trackingCode': trackingCode,
-        if (commentId != null) 'commentId': commentId,
-        if (title != null) 'title': title,
-        if (body != null) 'body': body,
-      })}';
+      '$localPrefix${jsonEncode({'type': type, 'reportId': reportId, if (trackingCode != null) 'trackingCode': trackingCode, if (commentId != null) 'commentId': commentId, if (title != null) 'title': title, if (body != null) 'body': body, if (notificationId != null) 'notificationId': notificationId, if (status != null) 'status': status, if (phase != null) 'phase': phase})}';
 
   static ReportNotificationPayload? tryParseLocalPayload(String? payload) {
     final text = payload?.trim() ?? '';
@@ -261,6 +278,7 @@ class ReportNotification {
     required this.read,
     required this.createdAt,
     this.commentId,
+    this.status,
   });
 
   final String id;
@@ -272,6 +290,7 @@ class ReportNotification {
   final bool read;
   final DateTime? createdAt;
   final String? commentId;
+  final String? status;
 
   bool get isUnread => !read;
 
@@ -304,6 +323,7 @@ class ReportNotification {
     read: read ?? this.read,
     createdAt: createdAt,
     commentId: commentId,
+    status: status,
   );
 
   /// Reads a stored history row. Rows with no title and no body are dropped.
@@ -327,6 +347,7 @@ class ReportNotification {
       read: data['read'] == true,
       createdAt: createdAt,
       commentId: _clean(data['commentId']),
+      status: _clean(data['status']),
     );
   }
 

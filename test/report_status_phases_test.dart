@@ -12,7 +12,7 @@ void main() {
     expect(SubmittedReport.statusResolved, 'resolved');
   });
 
-  test('the case next action walks the five phases in order', () {
+  test('the ward triage actions follow the five phases', () {
     final reported = caseNextAction(SubmittedReport.statusReported);
     expect(reported?.buttonKey, const Key('triage-approve-btn'));
     expect(reported?.nextStatus, SubmittedReport.statusUnderReview);
@@ -21,14 +21,13 @@ void main() {
     expect(review?.buttonKey, const Key('triage-assign-btn'));
     expect(review?.nextStatus, SubmittedReport.statusAssigned);
 
-    final assigned = caseNextAction(SubmittedReport.statusAssigned);
-    expect(assigned?.buttonKey, const Key('triage-start-btn'));
-    expect(assigned?.nextStatus, SubmittedReport.statusInProgress);
+    final accepted = caseNextAction(SubmittedReport.statusAccepted);
+    expect(accepted?.buttonKey, const Key('triage-assign-btn'));
+    expect(accepted?.nextStatus, SubmittedReport.statusAssigned);
 
-    final inProgress = caseNextAction(SubmittedReport.statusInProgress);
-    expect(inProgress?.buttonKey, const Key('triage-resolve-btn'));
-    expect(inProgress?.nextStatus, SubmittedReport.statusResolved);
-
+    // The assigned field worker starts and resolves the job in the worker app.
+    expect(caseNextAction(SubmittedReport.statusAssigned), isNull);
+    expect(caseNextAction(SubmittedReport.statusInProgress), isNull);
     expect(caseNextAction(SubmittedReport.statusResolved), isNull);
   });
 

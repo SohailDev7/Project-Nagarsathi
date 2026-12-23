@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../constants/wards_catalog.dart';
 import '../viewmodel/home_view_model.dart';
 import '../constants/app_strings.dart';
+import '../model/app_notification.dart';
 import '../model/citizen_avatar.dart';
 import '../model/citizen_location.dart';
 import '../model/civic_report.dart';
@@ -15,6 +16,7 @@ import '../model/issue_category.dart';
 import '../model/user_profile.dart';
 import '../repo/auth_service.dart';
 import '../repo/location_service.dart';
+import '../repo/notification_history_service.dart';
 import '../repo/notification_store.dart';
 import '../repo/profile_service.dart';
 import '../repo/push_service.dart';
@@ -35,7 +37,7 @@ import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../repo/developer_mode_service.dart';
-import '../widgets/ns_dev_switch_sheet.dart';
+import '../repo/account_switcher_service.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
 import 'feed_screen.dart';
@@ -424,7 +426,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => _AccountSheet(
         name: displayName,
@@ -453,12 +455,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           );
           await _refreshDevMode();
         },
-        onSwitchAccount: _devMode
-            ? () {
-                Navigator.of(sheetContext).pop();
-                showDevSwitchSheet(context);
-              }
-            : null,
       ),
     );
   }
@@ -471,7 +467,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   }
 
   Future<void> _signOut() async {
-    await context.read<HomeViewModel>().signOut();
+    final vm = context.read<HomeViewModel>();
+    await AccountSwitcherService.instance.clearAll();
+    await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
@@ -972,78 +970,126 @@ class _GlanceCard extends StatelessWidget {
   }
 }
 
-class _BellButton extends StatelessWidget {
+class _BellButton extends StatefulWidget {
   const _BellButton({required this.onTap});
 
   final VoidCallback onTap;
 
   @override
+  State<_BellButton> createState() => _BellButtonState();
+}
+
+class _BellButtonState extends State<_BellButton> {
+  StreamSubscription<List<ReportNotification>>? _serverSub;
+  Set<String> _serverUnreadIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationStore.instance.addListener(_onStoreChanged);
+    _watchServerHistory();
+  }
+
+  void _watchServerHistory() {
+    final uid = NotificationHistoryService.currentUid();
+    if (uid == null || uid.isEmpty) return;
+    try {
+      _serverSub = const NotificationHistoryService().watch(uid).listen((
+        items,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _serverUnreadIds = {
+            for (final item in items)
+              if (item.isUnread) item.id,
+          };
+        });
+      }, onError: (Object _) {});
+    } catch (_) {
+      // The local bell still works without server history.
+    }
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
+  }
+
+  int get _unreadCount {
+    final localUnreadIds = {
+      for (final item in NotificationStore.instance.items)
+        if (!item.read) item.id,
+    };
+    return localUnreadIds.union(_serverUnreadIds).length;
+  }
+
+  @override
+  void dispose() {
+    NotificationStore.instance.removeListener(_onStoreChanged);
+    _serverSub?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final unread = _unreadCount;
 
-    return ListenableBuilder(
-      listenable: NotificationStore.instance,
-      builder: (context, _) {
-        final unread = NotificationStore.instance.unreadCount;
-
-        return Semantics(
-          button: true,
-          label: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onTap,
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: tokens.hairline, width: 0.8),
+    return Semantics(
+      button: true,
+      label: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onTap,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: tokens.hairline, width: 0.8),
+            ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  Icons.notifications_none_rounded,
+                  size: 19,
+                  color: tokens.heading,
                 ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(
-                      Icons.notifications_none_rounded,
-                      size: 19,
-                      color: tokens.heading,
-                    ),
-                    if (unread > 0)
-                      Positioned(
-                        right: -8,
-                        top: -6,
-                        child: Container(
-                          constraints: const BoxConstraints(minWidth: 15),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.error,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Text(
-                            unread > 9 ? '9+' : '$unread',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 9.5,
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
+                if (unread > 0)
+                  Positioned(
+                    right: -8,
+                    top: -6,
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 15),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.error,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Text(
+                        unread > 9 ? '9+' : '$unread',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
                         ),
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -1316,7 +1362,6 @@ class _AccountSheet extends StatelessWidget {
     required this.checkingForUpdate,
     this.profile,
     this.version,
-    this.onSwitchAccount,
   });
 
   final String name;
@@ -1329,7 +1374,6 @@ class _AccountSheet extends StatelessWidget {
   final VoidCallback onCheckForUpdates;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
-  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1363,7 +1407,7 @@ class _AccountSheet extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                           letterSpacing: -0.4,
                         ),
@@ -1404,14 +1448,6 @@ class _AccountSheet extends StatelessWidget {
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
-                if (onSwitchAccount != null)
-                  NsIosRow(
-                    key: const Key('dev-switch-account'),
-                    icon: Icons.switch_account_rounded,
-                    title: 'Switch Account',
-                    chevron: true,
-                    onTap: onSwitchAccount,
-                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOut,
@@ -1457,7 +1493,7 @@ class _ConfirmWardDialog extends StatelessWidget {
       backgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 24, 22, 14),
         child: Column(
@@ -1500,7 +1536,7 @@ class _ConfirmWardDialog extends StatelessWidget {
               style: TextStyle(
                 fontSize: 24,
                 height: 1.1,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.heading,
                 letterSpacing: -0.7,
               ),

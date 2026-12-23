@@ -10,6 +10,10 @@ import '../model/app_update.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_store.dart';
 
+/// Small notification icon that exists in `res/drawable`. The plugin resolves
+/// notification icons as drawable resources, not as launcher mipmap aliases.
+const String notificationIconName = 'ic_stat_notification';
+
 /// Handles push and local notifications when a new GitHub release is published.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -26,6 +30,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     title: copy.title,
     body: copy.body,
     version: copy.version,
+    background: true,
   );
 }
 
@@ -54,8 +59,37 @@ class ReleaseNotificationService {
       'Notifies you when a new NagarSathi release is published on GitHub.';
   static const String payloadPrefix = 'github_release';
 
+  static const AndroidNotificationChannel updatesChannel =
+      AndroidNotificationChannel(
+        channelId,
+        channelName,
+        description: channelDescription,
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      );
+
+  static const AndroidNotificationDetails _androidDetails =
+      AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: channelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+        icon: notificationIconName,
+      );
+
   static const int _notificationId = 4107;
   static const String _lastNotifiedTagKey = 'github_update_last_notified_tag';
+  // Matches pushEnabledKey in push_service.dart without a circular import.
+  static const String _pushEnabledPrefsKey = 'notif_push_enabled';
+
+  /// Test hook that replaces the Android local banner call.
+  @visibleForTesting
+  Future<void> Function(ReportNotificationPayload payload, {bool background})?
+  debugReportBannerShower;
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -69,7 +103,6 @@ class ReleaseNotificationService {
   VoidCallback? _onUpdateNotificationTap;
   void Function(ReportNotificationPayload payload)? _onReportNotificationTap;
   Future<void> Function()? _onForegroundReleasePush;
-  int _reportNotificationId = 4120;
 
   /// Extracts a US-27 report payload from an FCM message, or null when the
   /// message is not one of the report notification types.
@@ -119,21 +152,22 @@ class ReleaseNotificationService {
 
   /// Extracts notification copy from an incoming FCM [RemoteMessage].
   static ReleaseNotificationCopy copyFromRemoteMessage(RemoteMessage message) {
-    final rawVersion =
-        (message.data['version'] ?? message.data['tag'] ?? '').toString().trim();
+    final rawVersion = (message.data['version'] ?? message.data['tag'] ?? '')
+        .toString()
+        .trim();
     final version = rawVersion.startsWith(RegExp(r'[vV]'))
         ? rawVersion.substring(1)
         : rawVersion;
     final title = (message.notification?.title ?? '').trim().isNotEmpty
         ? message.notification!.title!.trim()
         : (version.isNotEmpty
-            ? 'NagarSathi v$version is available'
-            : 'NagarSathi update available');
+              ? 'NagarSathi v$version is available'
+              : 'NagarSathi update available');
     final body = (message.notification?.body ?? '').trim().isNotEmpty
         ? message.notification!.body!.trim()
         : ((message.data['notes'] ?? '').toString().trim().isNotEmpty
-            ? message.data['notes'].toString().trim()
-            : 'Tap to review what\'s new and install the latest release.');
+              ? message.data['notes'].toString().trim()
+              : 'Tap to review what\'s new and install the latest release.');
 
     return ReleaseNotificationCopy(title: title, body: body, version: version);
   }
@@ -143,8 +177,7 @@ class ReleaseNotificationService {
   Future<void> initialize({
     required VoidCallback onUpdateNotificationTap,
     Future<void> Function()? onForegroundReleasePush,
-    void Function(ReportNotificationPayload payload)?
-    onReportNotificationTap,
+    void Function(ReportNotificationPayload payload)? onReportNotificationTap,
   }) async {
     _onUpdateNotificationTap = onUpdateNotificationTap;
     _onForegroundReleasePush = onForegroundReleasePush;
@@ -164,34 +197,45 @@ class ReleaseNotificationService {
     }
   }
 
-  Future<void> _initLocalNotifications() async {
+  Future<void> _initLocalNotifications({bool background = false}) async {
+    if (_localReady) return;
     try {
-      const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+      const androidSettings = AndroidInitializationSettings(
+        notificationIconName,
+      );
       const initSettings = InitializationSettings(android: androidSettings);
       await _localNotifications.initialize(
         settings: initSettings,
-        onDidReceiveNotificationResponse: _handleNotificationResponse,
+        onDidReceiveNotificationResponse: background
+            ? null
+            : _handleNotificationResponse,
       );
-
-      final androidPlugin =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      if (androidPlugin != null) {
-        await androidPlugin.createNotificationChannel(
-          const AndroidNotificationChannel(
-            channelId,
-            channelName,
-            description: channelDescription,
-            importance: Importance.high,
-          ),
-        );
-        await androidPlugin.requestNotificationsPermission();
-      }
       _localReady = true;
+    } catch (error) {
+      debugPrint('Local release notifications unavailable: $error');
+      return;
+    }
 
-      final launchDetails =
-          await _localNotifications.getNotificationAppLaunchDetails();
+    try {
+      final androidPlugin = _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      if (androidPlugin != null) {
+        await androidPlugin.createNotificationChannel(updatesChannel);
+        if (!background) {
+          await androidPlugin.requestNotificationsPermission();
+        }
+      }
+    } catch (error) {
+      debugPrint('Local notification channel unavailable: $error');
+    }
+
+    if (background) return;
+
+    try {
+      final launchDetails = await _localNotifications
+          .getNotificationAppLaunchDetails();
       final response = launchDetails?.notificationResponse;
       if ((launchDetails?.didNotificationLaunchApp ?? false) &&
           response != null) {
@@ -201,44 +245,28 @@ class ReleaseNotificationService {
         }
       }
     } catch (error) {
-      debugPrint('Local release notifications unavailable: $error');
+      debugPrint('Local notification launch details unavailable: $error');
     }
   }
 
   Future<void> _initFirebaseMessaging() async {
     try {
-      // The background entry point is registered once, in PushService, so both
+      // The background entry point is registered once in main.dart, so both
       // report and release messages reach the same handler.
       final messaging = FirebaseMessaging.instance;
-      await messaging.subscribeToTopic(updatesTopic);
-      _topicSubscribed = true;
+      // A topic subscription failure must never stop the foreground listener.
+      try {
+        await messaging.subscribeToTopic(updatesTopic);
+        _topicSubscribed = true;
+      } catch (error) {
+        debugPrint('Release topic subscription failed: $error');
+      }
 
       await _foregroundSub?.cancel();
       _foregroundSub = FirebaseMessaging.onMessage.listen((message) async {
-        // US-27 report notifications show a local banner in the foreground;
-        // the banner carries the report payload so its tap opens the report.
-        final report = reportPayloadFromMessage(message);
-        if (report != null) {
-          await showLocalReportNotification(report);
-          return;
-        }
-        if (!isReleaseMessage(message.data) && message.notification == null) {
-          return;
-        }
-        final copy = copyFromRemoteMessage(message);
-        if (copy.version.isNotEmpty) {
-          await markVersionNotified(copy.version);
-        }
-        await addToBell(copy);
-        await showLocalReleaseNotification(
-          title: copy.title,
-          body: copy.body,
-          version: copy.version,
-        );
-        final callback = _onForegroundReleasePush;
-        if (callback != null) {
-          await callback();
-        }
+        // US-27 report notifications are stored in the bell and shown as a
+        // local banner in the foreground.
+        await handleForegroundMessage(message);
       });
 
       await _openedAppSub?.cancel();
@@ -285,35 +313,128 @@ class ReleaseNotificationService {
   static bool _isUpdatePayload(String? payload) =>
       payload != null && payload.startsWith(payloadPrefix);
 
-  /// Shows a local banner for a report notification received in the foreground.
-  /// Its payload opens the report through [_handleNotificationResponse].
+  /// A stable ID for one report payload, so a repeated delivery replaces the
+  /// same notification instead of creating a second popup. The server
+  /// notification id wins when present, so every phase gets its own popup and
+  /// the same event never creates two.
+  static int notificationIdForLocalPayload(String payload) {
+    final parsed = ReportNotificationPayload.tryParseLocalPayload(payload);
+    final key = parsed?.notificationId?.trim().isNotEmpty == true
+        ? parsed!.notificationId!.trim()
+        : payload;
+    var hash = 2166136261;
+    for (final unit in key.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 16777619) & 0x7fffffff;
+    }
+    return 4120 + (hash % 100000);
+  }
+
+  /// Adds one report notification to the local bell. The id matches the
+  /// server history row when the push carries `notificationId`, so the bell
+  /// merges both copies instead of showing two rows.
+  Future<bool> addReportToBell(
+    ReportNotificationPayload payload, {
+    String? messageId,
+  }) async {
+    final explicitId = payload.notificationId?.trim() ?? '';
+    final fallbackMessageId = messageId?.trim() ?? '';
+    final id = explicitId.isNotEmpty
+        ? explicitId
+        : (fallbackMessageId.isNotEmpty
+              ? fallbackMessageId
+              : '${payload.type}_${payload.reportId}_'
+                    '${payload.status ?? ''}_'
+                    '${DateTime.now().millisecondsSinceEpoch}');
+    final type = switch (payload.status) {
+      'accepted' => AppNotificationType.accepted,
+      'rejected' => AppNotificationType.rejected,
+      'resolved' => AppNotificationType.resolved,
+      _ when payload.isComment => AppNotificationType.comment,
+      _ => AppNotificationType.general,
+    };
+    return NotificationStore.instance.add(
+      AppNotification(
+        id: id,
+        type: type,
+        title: payload.title?.trim().isNotEmpty == true
+            ? payload.title!.trim()
+            : 'Report update',
+        body: payload.body?.trim() ?? '',
+        createdAt: DateTime.now(),
+        reportId: payload.reportId,
+      ),
+    );
+  }
+
+  /// Handles one foreground FCM message: stores it in the local bell and shows
+  /// an immediate local banner. Returns true when the message was handled here.
+  Future<bool> handleForegroundMessage(RemoteMessage message) async {
+    final report = reportPayloadFromMessage(message);
+    if (report != null) {
+      final added = await addReportToBell(report, messageId: message.messageId);
+      if (added && await _pushEnabled()) {
+        await showLocalReportNotification(report);
+      }
+      return true;
+    }
+    if (!isReleaseMessage(message.data) && message.notification == null) {
+      return false;
+    }
+    final copy = copyFromRemoteMessage(message);
+    if (copy.version.isNotEmpty) {
+      await markVersionNotified(copy.version);
+    }
+    await addToBell(copy);
+    await showLocalReleaseNotification(
+      title: copy.title,
+      body: copy.body,
+      version: copy.version,
+    );
+    final callback = _onForegroundReleasePush;
+    if (callback != null) {
+      await callback();
+    }
+    return true;
+  }
+
+  Future<bool> _pushEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_pushEnabledPrefsKey) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Shows a local banner for a report notification received in the foreground
+  /// or from a data-only background push. Its payload opens the report through
+  /// [_handleNotificationResponse] or the launch details on a cold start.
   Future<void> showLocalReportNotification(
-    ReportNotificationPayload payload,
-  ) async {
+    ReportNotificationPayload payload, {
+    bool background = false,
+  }) async {
+    final shower = debugReportBannerShower;
+    if (shower != null) {
+      await shower(payload, background: background);
+      return;
+    }
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     if (!_localReady) {
-      await _initLocalNotifications();
+      await _initLocalNotifications(background: background);
     }
     if (!_localReady) return;
 
     try {
-      final id = _reportNotificationId;
-      _reportNotificationId = 4120 + ((_reportNotificationId - 4120 + 1) % 20);
+      final localPayload = payload.toLocalPayload();
       await _localNotifications.show(
-        id: id,
+        id: notificationIdForLocalPayload(localPayload),
         title: payload.title ?? 'Report update',
         body: payload.body ?? '',
         notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            channelId,
-            channelName,
-            channelDescription: channelDescription,
-            importance: Importance.high,
-            priority: Priority.high,
-            icon: '@mipmap/ic_launcher',
-          ),
+          android: _androidDetails,
         ),
-        payload: payload.toLocalPayload(),
+        payload: localPayload,
       );
     } catch (error) {
       debugPrint('Could not show report notification: $error');
@@ -379,28 +500,24 @@ class ReleaseNotificationService {
     required String title,
     required String body,
     String version = '',
+    bool background = false,
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     if (!_localReady) {
-      await _initLocalNotifications();
+      await _initLocalNotifications(background: background);
     }
     if (!_localReady) return;
 
     try {
-      final payload = version.isEmpty ? payloadPrefix : '$payloadPrefix:$version';
+      final payload = version.isEmpty
+          ? payloadPrefix
+          : '$payloadPrefix:$version';
       await _localNotifications.show(
         id: _notificationId,
         title: title,
         body: body,
         notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            channelId,
-            channelName,
-            channelDescription: channelDescription,
-            importance: Importance.high,
-            priority: Priority.high,
-            icon: '@mipmap/ic_launcher',
-          ),
+          android: _androidDetails,
         ),
         payload: payload,
       );
