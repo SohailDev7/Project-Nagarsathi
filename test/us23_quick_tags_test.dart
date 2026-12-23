@@ -117,5 +117,45 @@ void main() {
         expect(find.text('High'), findsAtLeastNWidgets(1));
       },
     );
+
+    test('ReportQuickTag.forCategory returns distinct tags per problem type', () {
+      final roadTags = ReportQuickTag.forCategory(IssueCategory.pothole);
+      final waterTags = ReportQuickTag.forCategory(IssueCategory.dirtyWater);
+      final lightTags = ReportQuickTag.forCategory(IssueCategory.streetlight);
+      final strayTags = ReportQuickTag.forCategory(IssueCategory.strayAnimals);
+
+      expect(roadTags, contains(ReportQuickTag.blockingTraffic));
+      expect(roadTags, isNot(contains(ReportQuickTag.contaminatedMuddy)));
+
+      expect(waterTags, contains(ReportQuickTag.contaminatedMuddy));
+      expect(waterTags, isNot(contains(ReportQuickTag.blockingTraffic)));
+
+      expect(lightTags, contains(ReportQuickTag.liveWireSparking));
+      expect(strayTags, contains(ReportQuickTag.aggressiveBiteRisk));
+    });
+
+    test('selectCategory prunes incompatible tags and keeps shared ones', () {
+      final vm = ReportIssueViewModel();
+      addTearDown(vm.dispose);
+
+      vm.selectCategory(IssueCategory.pothole);
+      expect(vm.availableQuickTags, contains(ReportQuickTag.blockingTraffic));
+      expect(vm.toggleQuickTag(ReportQuickTag.urgentHazard.label), isTrue);
+      expect(vm.toggleQuickTag(ReportQuickTag.blockingTraffic.label), isTrue);
+      expect(vm.priority, ReportPriority.high);
+
+      // Switching to water supply drops 'Blocking Traffic' but keeps 'Urgent Hazard'.
+      vm.selectCategory(IssueCategory.dirtyWater);
+      expect(vm.availableQuickTags, contains(ReportQuickTag.contaminatedMuddy));
+      expect(vm.quickTags, [ReportQuickTag.urgentHazard.label]);
+      expect(vm.priority, ReportPriority.high);
+
+      // Category-specific urgent tag also auto-promotes priority.
+      expect(vm.toggleQuickTag(ReportQuickTag.urgentHazard.label), isTrue); // off
+      expect(vm.priority, ReportPriority.medium);
+      vm.selectCategory(IssueCategory.streetlight);
+      expect(vm.toggleQuickTag(ReportQuickTag.liveWireSparking.label), isTrue);
+      expect(vm.priority, ReportPriority.high);
+    });
   });
 }
