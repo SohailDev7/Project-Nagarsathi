@@ -101,7 +101,8 @@ function createFixture({
   user = userFields(),
   report = reportFields(),
   mailReply = { status: 200, body: { sent: true } },
-  staff = null,
+  officer = null,
+  worker = null,
 } = {}) {
   const state = {
     docs: new Map(),
@@ -112,7 +113,8 @@ function createFixture({
   };
   if (user) state.docs.set("users/citizen-1", user);
   if (report) state.docs.set("reports/rep_1", report);
-  if (staff) state.docs.set("staff/officer-1", staff);
+  if (officer) state.docs.set("ward_officers/officer-1", officer);
+  if (worker) state.docs.set("field_workers/worker-1", worker);
 
   const fetchImpl = async (url, init = {}) => {
     const method = init.method || "GET";
@@ -466,7 +468,7 @@ test("push email: an invalid unsubscribe token is refused", async () => {
   }
 });
 
-test("push email: authentication and staff authorization are preserved", async () => {
+test("push email: authentication and ward officer/worker authorization are preserved", async () => {
   const f = createFixture({
     user: userFields(),
   });
@@ -493,5 +495,44 @@ test("push email: authentication and staff authorization are preserved", async (
     assert.equal(f.state.fcmMessages.length, 0);
   } finally {
     f.restore();
+  }
+});
+
+test("push email: active ward officers and field workers can notify citizens", async () => {
+  const officerFixture = createFixture({
+    user: userFields(),
+    officer: {
+      role: str("staff"),
+      status: str("active"),
+      assignedWard: { integerValue: "10" },
+    },
+  });
+  try {
+    const { response } = await notify(
+      officerFixture,
+      { event: "report_update", toUid: "citizen-1", reportId: "rep_1" },
+      { token: idToken("officer-1") },
+    );
+    assert.equal(response.status, 200);
+  } finally {
+    officerFixture.restore();
+  }
+
+  const workerFixture = createFixture({
+    user: userFields(),
+    worker: {
+      workerId: str("123456"),
+      active: { booleanValue: true },
+    },
+  });
+  try {
+    const { response } = await notify(
+      workerFixture,
+      { event: "report_update", toUid: "citizen-1", reportId: "rep_1" },
+      { token: idToken("worker-1") },
+    );
+    assert.equal(response.status, 200);
+  } finally {
+    workerFixture.restore();
   }
 });

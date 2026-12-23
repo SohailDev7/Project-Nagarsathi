@@ -673,11 +673,8 @@ async function handleNotify(request, env) {
   const accessToken = await getAccessToken(env);
 
   if (toUid !== callerUid) {
-    const staffDoc = await getDocument("staff", callerUid, accessToken);
-    const fields = staffDoc?.fields;
-    const active = fields?.active?.booleanValue === true;
-    const role = stringField(fields, "role");
-    if (!active || (role !== "staff" && role !== "admin")) {
+    const allowed = await canNotifyOtherCitizens(callerUid, accessToken);
+    if (!allowed) {
       return json({ error: "Not allowed to notify another citizen." }, 403);
     }
   }
@@ -797,6 +794,42 @@ async function handleNotify(request, env) {
     email: emailResult,
     pushEnabled: channels.includes("push"),
   });
+}
+
+// Development moved staff records from `staff` to `ward_officers` and added
+// `field_workers`. Either active account may notify a citizen about a report.
+async function canNotifyOtherCitizens(uid, accessToken) {
+  try {
+    const officerDoc = await getDocument("ward_officers", uid, accessToken);
+    const fields = officerDoc?.fields;
+    if (fields) {
+      const active =
+        fields.status?.stringValue === "active" ||
+        fields.active?.booleanValue === true;
+      const role = stringField(fields, "role");
+      if (
+        active &&
+        (!role || role === "staff" || role === "admin" || role === "super_admin")
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // Try the field worker record below.
+  }
+  try {
+    const workerDoc = await getDocument("field_workers", uid, accessToken);
+    const fields = workerDoc?.fields;
+    if (fields) {
+      const active =
+        fields.active?.booleanValue === true ||
+        fields.status?.stringValue === "active";
+      if (active) return true;
+    }
+  } catch {
+    // Not an active worker.
+  }
+  return false;
 }
 
 function htmlResponse(html, status = 200) {

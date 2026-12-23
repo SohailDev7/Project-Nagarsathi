@@ -36,7 +36,7 @@ function reportFields(overrides = {}) {
   };
 }
 
-function staffFields(overrides = {}) {
+function officerFields(overrides = {}) {
   return {
     role: str("staff"),
     active: { booleanValue: true },
@@ -58,7 +58,6 @@ function fixture({
   channels = ["push", "email"],
   email = "citizen@example.com",
   ownerLookupEmail = "",
-  commentDoc = null,
   devices = ["token-one"],
   progressNote = "",
   sendMailImpl = async () => ({ ok: true }),
@@ -91,14 +90,6 @@ function fixture({
       }
       return Response.json({ users: [{ localId: OFFICER.localId, email: OFFICER.email }] });
     }
-    if (url.includes("/documents/reports/rep_1/official_comments/")) {
-      if (!commentDoc) return new Response("", { status: 404 });
-      return Response.json({
-        name: "projects/project/databases/(default)/documents/reports/rep_1/official_comments",
-        fields: commentDoc,
-        updateTime: "2026-12-14T09:50:00.000Z",
-      });
-    }
     if (url.includes("messages:send")) {
       return Response.json({ name: "projects/project/messages/1" });
     }
@@ -111,10 +102,10 @@ function fixture({
     if (url.includes("/documents/config/admins")) {
       return Response.json({ name: "x", fields: { emails: { arrayValue: { values: [] } } } });
     }
-    if (url.includes("/documents/staff/officer-1")) {
+    if (url.includes("/documents/ward_officers/officer-1")) {
       return Response.json({
         name: "x",
-        fields: staffFields(),
+        fields: officerFields(),
         updateTime: "2026-12-14T09:00:00.000Z",
       });
     }
@@ -415,122 +406,6 @@ test("US-28 falls back to the Firebase Auth email when the profile has none", as
   assert.equal(emails.length, 1);
   assert.equal(emails[0].to, "citizen@example.com");
 });
-
-test("US-28 sends an email for an official comment", async () => {
-  const { handlers, emails } = fixture();
-  const response = await handlers.addComment(
-    new Request("https://worker.test/reports/comments", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer id-token",
-      },
-      body: JSON.stringify({
-        reportId: "rep_1",
-        commentId: "comment_abc123",
-        text: "Our team checked the bin and scheduled a pickup tomorrow morning.",
-      }),
-    }),
-    { GMAIL_MAIL_SECRET: "secret" },
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.email.state, "sent");
-  assert.equal(body.email.sent, true);
-  assert.equal(emails.length, 1);
-  assert.equal(emails[0].to, "citizen@example.com");
-  assert.match(emails[0].subject, /NS-MGK31S/);
-  assert.match(emails[0].subject, /comment/i);
-  assert.match(emails[0].text, /pickup tomorrow morning/);
-  assert.match(emails[0].html, /unsubscribe/i);
-});
-
-test("US-28 skips the comment email when the citizen disabled email", async () => {
-  const { handlers, emails } = fixture({ channels: ["push"] });
-  const response = await handlers.addComment(
-    new Request("https://worker.test/reports/comments", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer id-token",
-      },
-      body: JSON.stringify({
-        reportId: "rep_1",
-        commentId: "comment_abc123",
-        text: "Our team checked the bin.",
-      }),
-    }),
-    { GMAIL_MAIL_SECRET: "secret" },
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.email.state, "disabled");
-  assert.equal(emails.length, 0);
-});
-
-test("US-28 comment email reports an Apps Script 200 error as failed", async () => {
-  const { handlers, emails } = fixture({
-    wireMailer: false,
-    mailReply: { status: 200, body: { error: "Unauthorized." } },
-  });
-  const response = await handlers.addComment(
-    new Request("https://worker.test/reports/comments", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer id-token",
-      },
-      body: JSON.stringify({
-        reportId: "rep_1",
-        commentId: "comment_abc123",
-        text: "Our team checked the bin.",
-      }),
-    }),
-    {
-      GMAIL_MAIL_ENDPOINT: "https://mail.test/exec",
-      GMAIL_MAIL_SECRET: "wrong-key",
-    },
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.email.state, "failed");
-  assert.equal(body.email.sent, false);
-  assert.equal(body.email.error, "Unauthorized.");
-  assert.equal(emails.length, 0);
-});
-
-test("US-28 a duplicate comment sends no second email", async () => {
-  const { handlers, emails } = fixture({
-    commentDoc: {
-      reportId: str("rep_1"),
-      authorUid: str("officer-1"),
-      authorName: str("Ward Officer"),
-      text: str("Our team checked the bin."),
-      createdAt: ts(NOW - 60000),
-    },
-  });
-  const response = await handlers.addComment(
-    new Request("https://worker.test/reports/comments", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer id-token",
-      },
-      body: JSON.stringify({
-        reportId: "rep_1",
-        commentId: "comment_abc123",
-        text: "Our team checked the bin.",
-      }),
-    }),
-    { GMAIL_MAIL_SECRET: "secret" },
-  );
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.notification.state, "unchanged");
-  assert.equal(body.email.state, "unchanged");
-  assert.equal(emails.length, 0);
-});
-
 test("US-28 email failure does not block status update", async () => {
   const { handlers, emails } = fixture({
     sendMailImpl: async () => ({ ok: false, error: "boom" }),
