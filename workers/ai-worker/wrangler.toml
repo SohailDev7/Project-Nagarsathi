@@ -1,6 +1,7 @@
 # US-24 Smart Capture runs on its own Worker so deploying it never replaces the
-# OTP worker. Local development keys live in .dev.vars (git-ignored); the
-# deployed Worker gets GEMINI_API_KEY / GROQ_API_KEY with `wrangler secret put`.
+# central worker (`nagarsathi-central`). Local development keys live in .dev.vars
+# (git-ignored); the deployed Worker gets GEMINI_API_KEY / GROQ_API_KEY with
+# `wrangler secret put`.
 name = "nagarsathi-ai"
 main = "src/index.js"
 compatibility_date = "2026-11-18"
@@ -10,8 +11,9 @@ compatibility_date = "2026-11-18"
 # needs no service account secret here.
 FIREBASE_PROJECT_ID = "nagar-sathi-23080"
 
-# Shared with the OTP worker only for the per-citizen scan counter
+# Shared with the central worker only for the per-citizen scan counter
 # (table ai_classify_calls). Metering fails open when it is unavailable.
+# The database keeps its old name from when the central worker was OTP-only.
 [[d1_databases]]
 binding = "DB"
 database_name = "nagarsathi-otp"

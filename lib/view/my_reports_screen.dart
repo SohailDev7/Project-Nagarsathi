@@ -573,7 +573,21 @@ class _ReportCard extends StatelessWidget {
         : description;
     final place = report.ward == null ? null : 'Ward ${report.ward}';
     final meta = [report.category.label(strings), ?place].join(' · ');
-    final (statusLabel, statusTone) = _statusStyle(report.status, strings);
+    final (statusLabel, statusTone) = report.isMerged
+        ? (
+            report.mergedIntoCode == null
+                ? 'Merged'
+                : 'Merged · ${report.mergedIntoCode}',
+            NsChipTone.muted,
+          )
+        : report.isFlaggedSpam
+        ? (
+            report.isDisputePending
+                ? 'Hidden · dispute pending'
+                : 'Hidden · flagged',
+            NsChipTone.sun,
+          )
+        : _statusStyle(report.status, strings);
 
     return Material(
       key: Key('my-report-${report.id}'),

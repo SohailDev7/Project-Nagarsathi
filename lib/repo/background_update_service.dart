@@ -72,8 +72,6 @@ abstract final class BackgroundUpdateService {
     'Accept': 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'NagarSathi',
-    if (UpdateConfig.proxyUrl.isEmpty && UpdateConfig.githubToken.isNotEmpty)
-      'Authorization': 'Bearer ${UpdateConfig.githubToken}',
   };
 
   /// Registers the periodic background check. Safe to call on every launch;
@@ -230,10 +228,6 @@ abstract final class BackgroundUpdateService {
 
       final request = http.Request('GET', Uri.parse(update.apkUrl));
       request.headers['User-Agent'] = 'NagarSathi';
-      if (UpdateConfig.githubToken.isNotEmpty &&
-          update.apkUrl.contains('github')) {
-        request.headers['Authorization'] = 'Bearer ${UpdateConfig.githubToken}';
-      }
 
       final response = await client
           .send(request)

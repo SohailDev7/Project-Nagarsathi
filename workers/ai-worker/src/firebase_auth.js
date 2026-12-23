@@ -1,6 +1,6 @@
 /// Verifies a Firebase ID token with Google's public signing keys.
 ///
-/// This worker is deployed on its own so the OTP worker is never replaced, so it
+/// This worker is deployed on its own so the central worker is never replaced, so it
 /// cannot reuse that worker's service-account lookup. Firebase signs ID tokens
 /// with the public `securetoken` key set, so checking a caller needs no secret:
 /// the only secrets this worker holds are the AI provider keys.

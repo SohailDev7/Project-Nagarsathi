@@ -47,17 +47,15 @@ curl -s https://nagarsathi-releases.<your-subdomain>.workers.dev/releases | head
 You should get a JSON array (an empty `[]` is normal until the first release is
 published).
 
-## Point the app at it
+## App URL
 
-Rebuild with the Worker URL:
+`lib/constants/update_config.dart` already points at
+`https://nagarsathi-releases.sohailk2064.workers.dev/releases`, so a normal
+`flutter build apk --release` needs no `--dart-define` flags. If your Worker
+lives at a different address, edit `UpdateConfig.proxyUrl` in that file.
 
-```sh
-flutter build apk --release \
-  --dart-define=UPDATE_PROXY_URL=https://nagarsathi-releases.<your-subdomain>.workers.dev/releases
-```
-
-Without `UPDATE_PROXY_URL` the app keeps calling GitHub directly, which still
-works but is subject to the 60/hour IP limit.
+If the proxy is unreachable, the app still tries the public GitHub releases
+API, which works but is subject to the 60/hour IP limit.
 
 ## Local development
 

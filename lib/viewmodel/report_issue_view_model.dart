@@ -113,6 +113,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _restored = false;
   bool _showErrors = false;
   bool _submitting = false;
+  bool _anonymous = false;
   ReportOutcome? _outcome;
   bool _disposed = false;
 
@@ -182,6 +183,10 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool get restored => _restored;
   bool get showErrors => _showErrors;
   bool get submitting => _submitting;
+
+  /// True when the citizen chose to post this report anonymously (US-35).
+  bool get postAnonymously => _anonymous;
+
   ReportOutcome? get outcome => _outcome;
   bool get returnToReview => _returnToReview;
 
@@ -258,6 +263,7 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   /// Whether anything worth confirming before discarding has been entered.
   bool get hasContent =>
+      _anonymous ||
       _category != null ||
       description.text.trim().isNotEmpty ||
       _media.isNotEmpty ||
@@ -287,6 +293,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _returnToReview = false;
     _showErrors = false;
     _restored = false;
+    _anonymous = false;
     _outcome = null;
     _recordTimer?.cancel();
     _recordTimer = null;
@@ -315,6 +322,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       _quickTags = List<String>.of(draft.quickTags);
       _priority = draft.selectedPriority;
       _suggestion = draft.aiSuggestion;
+      _anonymous = draft.isAnonymous;
       _suggestionApplied =
           draft.aiSuggestion != null &&
           draft.category?.key == draft.aiSuggestion!.categoryKey;
@@ -372,8 +380,16 @@ class ReportIssueViewModel extends ChangeNotifier {
     locationSource: _locationSource,
     priority: _priority,
     aiSuggestion: _suggestion,
+    isAnonymous: _anonymous,
     step: step ?? _step,
   );
+
+  /// Turns the "Post anonymously" toggle on or off (US-35).
+  void setPostAnonymously(bool value) {
+    if (_anonymous == value) return;
+    _anonymous = value;
+    notifyListeners();
+  }
 
   void _onDescriptionChanged() {
     if (_disposed) return;

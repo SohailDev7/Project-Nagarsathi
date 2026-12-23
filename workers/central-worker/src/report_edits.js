@@ -7,6 +7,8 @@
 // the document's updateTime as a precondition, so a ward transition that lands
 // between the read and the write is never overwritten.
 
+import { identitySecret, identityTagForUid } from "./anonymous_identity.js";
+
 const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
 const AUTH_BASE = "https://identitytoolkit.googleapis.com/v1";
 
@@ -231,12 +233,28 @@ export function createReportEditHandlers({
     };
   }
 
+  // US-35: an anonymous report has no plain UID. Its owner is proven by the
+  // keyed identity tag minted with the encrypted identity, so only the same
+  // citizen passes.
+  async function isAuthor(data, uid, env) {
+    if (
+      data.reporterId === uid ||
+      data.userId === uid ||
+      data.authorId === uid
+    ) {
+      return true;
+    }
+    if (data.isAnonymous !== true || typeof data.identityTag !== "string") {
+      return false;
+    }
+    const tag = await identityTagForUid(identitySecret(env), uid);
+    return Boolean(tag) && data.identityTag === tag;
+  }
+
   // Ownership and the ward's acceptance are decided on the stored document,
   // never on anything the app claims.
-  function authorCheck(data, uid) {
-    const mine =
-      data.reporterId === uid || data.userId === uid || data.authorId === uid;
-    if (!mine) {
+  async function authorCheck(data, uid, env) {
+    if (!(await isAuthor(data, uid, env))) {
       return json({ error: "This report is not yours." }, 403);
     }
     if (data.status !== STATUS_REPORTED) {
@@ -357,7 +375,7 @@ export function createReportEditHandlers({
       return json({ error: "Could not load this report. Try again." }, 502);
     }
 
-    const refused = authorCheck(loaded.data, caller.uid);
+    const refused = await authorCheck(loaded.data, caller.uid, env);
     if (refused) return refused;
 
     const urls = photos.map((photo) => photo.url);
@@ -444,7 +462,7 @@ export function createReportEditHandlers({
       return json({ error: "Could not load this report. Try again." }, 502);
     }
 
-    const refused = authorCheck(loaded.data, caller.uid);
+    const refused = await authorCheck(loaded.data, caller.uid, env);
     if (refused) return refused;
 
     const revision = Number(loaded.data.revision || 0) + 1;
@@ -521,11 +539,7 @@ export function createReportEditHandlers({
       return json({ error: "Could not load this report. Try again." }, 502);
     }
 
-    const mine =
-      loaded.data.reporterId === caller.uid ||
-      loaded.data.userId === caller.uid ||
-      loaded.data.authorId === caller.uid;
-    if (!mine) {
+    if (!(await isAuthor(loaded.data, caller.uid, env))) {
       return json({ error: "This report is not yours." }, 403);
     }
     if (loaded.data.status !== STATUS_CANCELLED) {
@@ -620,11 +634,7 @@ export function createReportEditHandlers({
       return json({ error: "Could not load this report. Try again." }, 502);
     }
 
-    const mine =
-      loaded.data.reporterId === caller.uid ||
-      loaded.data.userId === caller.uid ||
-      loaded.data.authorId === caller.uid;
-    if (!mine) {
+    if (!(await isAuthor(loaded.data, caller.uid, env))) {
       return json({ error: "This report is not yours." }, 403);
     }
 

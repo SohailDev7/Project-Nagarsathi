@@ -13,6 +13,7 @@ import { createReportStatusHandlers } from "../src/report_status.js";
 const NOW = Date.UTC(2026, 11, 15, 10, 0, 0);
 const PROJECT = "project";
 const OFFICER = { localId: "officer-1", email: "officer@nagarsathi.com" };
+const COMMENT_ID = "comment_abc123";
 const OUTBOX_PREFIX = `projects/${PROJECT}/databases/(default)/documents/notification_outbox/`;
 
 function str(value) {
@@ -242,6 +243,16 @@ function fixture({
       if (rest === "reports/rep_1/timeline") {
         return Response.json({ documents: [] });
       }
+      if (rest.startsWith("reports/rep_1/official_comments/")) {
+        const name = `projects/${PROJECT}/databases/(default)/documents/${rest}`;
+        const doc = docs.get(name);
+        if (!doc) return new Response("", { status: 404 });
+        return Response.json({
+          name: doc.name,
+          fields: doc.fields,
+          updateTime: doc.updateTime,
+        });
+      }
       if (rest === "reports/missing") {
         return new Response("", { status: 404 });
       }
@@ -379,6 +390,11 @@ function postRequest(path, body) {
 }
 
 const approve = { reportId: "rep_1", status: "under_review" };
+const commentBody = {
+  reportId: "rep_1",
+  commentId: COMMENT_ID,
+  text: "Our team checked the bin and scheduled a pickup tomorrow morning.",
+};
 
 function sendsFor(f, token) {
   return f.sends.filter((message) => message.token === token);
@@ -399,25 +415,25 @@ test("a status change notifies every supporter once and the owner only once", as
   assert.equal(response.status, 200);
 
   // Owner job, fan-out job with a fixed id, and one pending child per supporter.
-  assert.equal(f.jobFields("report_status_rep_1_assigned")?.state.stringValue, "done");
-  const fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80")?.state.stringValue, "done");
+  const fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.type.stringValue, "report_fanout");
   assert.equal(fanout.eventType.stringValue, "report_status_supporter");
   assert.equal(fanout.totalSupporters.integerValue, "2");
   assert.equal(fanout.cursor.integerValue, "2");
   assert.equal(fanout.state.stringValue, "done");
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_0",
-    "report_status_rep_1_assigned_fanout_s_1",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_0",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_1",
   ]);
   assert.equal(
-    f.jobFields("report_status_rep_1_assigned_fanout_s_0").ownerUid.stringValue,
+    f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0").ownerUid.stringValue,
     "sup_a",
   );
   assert.equal(
-    f.jobFields("report_status_rep_1_assigned_fanout_s_0").type.stringValue,
+    f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0").type.stringValue,
     "report_status_supporter",
   );
   // Immediately after the request only the owner push went out.
@@ -464,8 +480,8 @@ test("a status change notifies every supporter once and the owner only once", as
   }
 
   // All child jobs are done and another sweep sends nothing.
-  assert.equal(f.jobFields("report_status_rep_1_assigned_fanout_s_0").state.stringValue, "done");
-  assert.equal(f.jobFields("report_status_rep_1_assigned_fanout_s_1").state.stringValue, "done");
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0").state.stringValue, "done");
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_1").state.stringValue, "done");
   const sentBefore = f.sends.length;
   await f.sweep();
   assert.equal(f.sends.length, sentBefore);
@@ -478,13 +494,13 @@ test("the report owner who also upvoted gets no supporter copy", async () => {
   });
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  const fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  const fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   // Duplicate entry collapsed and the owner is left out.
   assert.equal(fanout.totalSupporters.integerValue, "1");
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_0",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_0",
   ]);
 
   await f.sweep();
@@ -498,7 +514,7 @@ test("a report with only the owner in likedBy creates no fan-out job", async () 
     report: reportFields({ likedBy: likedBy(["citizen-1"]) }),
   });
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  assert.deepEqual(f.outboxIds(), ["report_status_rep_1_assigned"]);
+  assert.deepEqual(f.outboxIds(), ["report_status_rep_1_under_review_mxn2ne80"]);
   assert.equal(f.commits.some((commit) =>
     commit.writes.some((write) => String(write.update?.name || "").includes("_fanout")),
   ), false);
@@ -507,7 +523,7 @@ test("a report with only the owner in likedBy creates no fan-out job", async () 
 test("a report with no supporters creates no fan-out job", async () => {
   const f = fixture();
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  assert.deepEqual(f.outboxIds(), ["report_status_rep_1_assigned"]);
+  assert.deepEqual(f.outboxIds(), ["report_status_rep_1_under_review_mxn2ne80"]);
 });
 
 test("a supporter with push disabled receives nothing; the default is push on", async () => {
@@ -525,10 +541,10 @@ test("a supporter with push disabled receives nothing; the default is push on", 
   await f.updateStatus(postRequest("/reports/status", approve), {});
   // sup_off is index 0 and skipped; the other two keep their own index ids.
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_1",
-    "report_status_rep_1_assigned_fanout_s_2",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_1",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_2",
   ]);
 
   await f.sweep();
@@ -561,9 +577,9 @@ test("supporters with no devices or no profile are skipped without blocking othe
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_2",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_2",
   ]);
 
   await f.sweep();
@@ -589,7 +605,7 @@ test("a dead token for one supporter is removed and other supporters still get t
   await f.sweep();
 
   assert.equal(sendsFor(f, "tok-b").length, 1);
-  const deadJob = f.jobFields("report_status_rep_1_assigned_fanout_s_0");
+  const deadJob = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0");
   assert.equal(deadJob.state.stringValue, "done");
   const deleted = f.commits
     .flatMap((commit) => commit.writes)
@@ -620,6 +636,30 @@ test("repeating the same status request queues no second fan-out and sends nothi
   assert.equal(f.sends.length, 0);
 });
 
+test("a comment is not duplicated and its second request queues no second fan-out", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+
+  const first = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal(first.status, 200);
+  assert.equal(
+    f.jobFields(`report_comment_rep_1_${COMMENT_ID}_fanout`).type.stringValue,
+    "report_fanout",
+  );
+  const fanoutIdsAfterFirst = f.outboxIds();
+  const sendsAfterFirst = f.sends.length;
+
+  // A retried request for the same comment is answered by the saved comment.
+  const second = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).notification.state, "unchanged");
+  assert.deepEqual(f.outboxIds(), fanoutIdsAfterFirst);
+  assert.equal(f.sends.length, sendsAfterFirst);
+  assert.equal(f.sends.filter((message) => message.token === "token-one").length, 1);
+});
+
 test("a retried batch neither duplicates a child job nor loses a supporter", async () => {
   // The first attempt to write the child jobs hits a conflict, like a retry
   // after a lost response. The worker checks what exists and commits the rest.
@@ -634,14 +674,14 @@ test("a retried batch neither duplicates a child job nor loses a supporter", asy
 
   const response = await f.updateStatus(postRequest("/reports/status", approve), {});
   assert.equal(response.status, 200);
-  const fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  const fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.state.stringValue, "done");
   assert.equal(fanout.cursor.integerValue, "2");
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_0",
-    "report_status_rep_1_assigned_fanout_s_1",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_0",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_1",
   ]);
   // Exactly one child per supporter index, even after the conflicting commit.
   const childNames = new Set(
@@ -663,13 +703,13 @@ test("a fan-out whose snapshot read fails stays pending and finishes on a later 
   });
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  let fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  let fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.cursor.integerValue, "6");
   assert.equal(fanout.state.stringValue, "pending");
 
   f.state.failSnapshotReads = true;
   await f.sweep();
-  fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.state.stringValue, "pending");
   assert.equal(fanout.cursor.integerValue, "6");
   // The first batch was attempt 1; the failed read is attempt 2, so the retry
@@ -683,7 +723,7 @@ test("a fan-out whose snapshot read fails stays pending and finishes on a later 
   f.state.failSnapshotReads = false;
   f.setNow(NOW + 901 * 1000);
   await f.sweep();
-  fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.state.stringValue, "done");
   assert.equal(fanout.cursor.integerValue, "8");
 });
@@ -703,24 +743,24 @@ test("large supporter lists page in bounded batches under the subrequest limit",
   assert.equal(f.calls.length - callsBefore <= 50, true);
 
   // First batch only: 6 of 14 supporters, cursor advanced, job still pending.
-  let fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  let fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.cursor.integerValue, "6");
   assert.equal(fanout.totalSupporters.integerValue, "14");
   assert.equal(fanout.state.stringValue, "pending");
-  assert.equal(f.jobFields("report_status_rep_1_assigned_fanout_s_5") !== undefined, true);
-  assert.equal(f.jobFields("report_status_rep_1_assigned_fanout_s_6") === undefined, true);
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_5") !== undefined, true);
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_6") === undefined, true);
 
   const cursors = ["6"];
   for (let round = 0; round < 12; round += 1) {
     const used = await f.sweep();
     assert.equal(used <= 50, true, `sweep ${round} used ${used} subrequests`);
-    fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+    fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
     const cursor = fanout.cursor.integerValue;
     if (cursor !== cursors.at(-1)) cursors.push(cursor);
     if (fanout.state.stringValue === "done" && cursor === "14") {
       const allDone = supporters.every(
         (_, index) =>
-          f.jobFields(`report_status_rep_1_assigned_fanout_s_${index}`)?.state
+          f.jobFields(`report_status_rep_1_under_review_mxn2ne80_fanout_s_${index}`)?.state
             .stringValue === "done",
       );
       if (allDone) break;
@@ -728,9 +768,9 @@ test("large supporter lists page in bounded batches under the subrequest limit",
   }
 
   assert.deepEqual(cursors, ["6", "12", "14"]);
-  assert.equal(f.jobFields("report_status_rep_1_assigned_fanout").state.stringValue, "done");
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout").state.stringValue, "done");
   for (const [index, uid] of supporters.entries()) {
-    const child = f.jobFields(`report_status_rep_1_assigned_fanout_s_${index}`);
+    const child = f.jobFields(`report_status_rep_1_under_review_mxn2ne80_fanout_s_${index}`);
     assert.equal(child.ownerUid.stringValue, uid);
     assert.equal(child.state.stringValue, "done");
     assert.equal(sendsFor(f, `tok-${uid}`).length, 1);
@@ -740,6 +780,55 @@ test("large supporter lists page in bounded batches under the subrequest limit",
   assert.equal(childIds.length, 14);
   assert.equal(sendsFor(f, "token-one").length, 1);
   assert.equal(f.sends.length, 15);
+});
+
+test("an official comment notifies supporters with the tracking code and a short excerpt", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a", "sup_b"]) }),
+    users: {
+      sup_a: { devices: ["tok-a"] },
+      sup_b: { devices: ["tok-b"] },
+    },
+  });
+
+  const text = `Line one\n\n${"and more detail ".repeat(20)}`;
+  const response = await f.addComment(
+    postRequest("/reports/comments", { ...commentBody, text }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const fanout = f.jobFields(`report_comment_rep_1_${COMMENT_ID}_fanout`);
+  assert.equal(fanout.type.stringValue, "report_fanout");
+  assert.equal(fanout.eventType.stringValue, "report_comment_supporter");
+  assert.equal(fanout.commentId.stringValue, COMMENT_ID);
+  assert.equal(fanout.excerpt.stringValue.endsWith("…"), true);
+  assert.equal(fanout.excerpt.stringValue.includes("\n"), false);
+  assert.equal(fanout.excerpt.stringValue.length <= 120, true);
+
+  // Owner copy went out immediately; supporters wait for the sweep.
+  assert.equal(sendsFor(f, "token-one").length, 1);
+  assert.equal(f.sends[0].data.type, "report_comment");
+
+  await f.sweep();
+
+  for (const token of ["tok-a", "tok-b"]) {
+    const message = sendsFor(f, token)[0];
+    assert.equal(message.data.type, "report_comment_supporter");
+    assert.equal(message.data.reportId, "rep_1");
+    assert.equal(message.data.commentId, COMMENT_ID);
+    assert.equal(message.data.trackingCode, "NS-MGK31S");
+    assert.equal(message.notification.title, "New official comment on report NS-MGK31S");
+    assert.match(
+      message.notification.body,
+      /^A report you supported got an official comment: Line one and more detail /,
+    );
+    assert.equal(message.notification.body.endsWith("…"), true);
+    assert.equal(JSON.stringify(message).includes("sup_a"), false);
+  }
+  // Owner gets only the owner comment copy, never a supporter copy.
+  assert.equal(sendsFor(f, "token-one").length, 1);
+  assert.equal(f.sends.length, 3);
 });
 
 test("a failed supporter push stays pending and is delivered on the next retry", async () => {
@@ -754,7 +843,7 @@ test("a failed supporter push stays pending and is delivered on the next retry",
   await f.updateStatus(postRequest("/reports/status", approve), {});
   await f.sweep();
 
-  let child = f.jobFields("report_status_rep_1_assigned_fanout_s_0");
+  let child = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0");
   assert.equal(child.state.stringValue, "pending");
   assert.equal(child.attempts.integerValue, "1");
   assert.equal(
@@ -769,7 +858,7 @@ test("a failed supporter push stays pending and is delivered on the next retry",
 
   f.setNow(NOW + 301 * 1000);
   await f.sweep();
-  child = f.jobFields("report_status_rep_1_assigned_fanout_s_0");
+  child = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_0");
   assert.equal(child.state.stringValue, "done");
   assert.equal(sendsFor(f, "tok-a").length, 2);
 });
@@ -798,10 +887,10 @@ test("a status change writes one history row for the owner only", async () => {
   const f = fixture();
   await f.updateStatus(postRequest("/reports/status", approve), {});
 
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
   assert.deepEqual(f.historyIds("sup_a"), []);
   const fields = f.docFields(
-    "users/citizen-1/notifications/report_status_rep_1_assigned",
+    "users/citizen-1/notifications/report_status_rep_1_under_review_mxn2ne80",
   );
   assert.equal(fields.title.stringValue, "Report NS-MGK31S update");
   assert.equal(fields.body.stringValue, "Your report is now under review.");
@@ -826,10 +915,37 @@ test("a status change writes one history row for the owner only", async () => {
   // The commit could not overwrite an existing row.
   const write = f.commits[0].writes.find((entry) =>
     String(entry.update?.name || "").endsWith(
-      "/users/citizen-1/notifications/report_status_rep_1_assigned",
+      "/users/citizen-1/notifications/report_status_rep_1_under_review_mxn2ne80",
     ),
   );
   assert.deepEqual(write.currentDocument, { exists: false });
+});
+
+test("a comment writes owner history with the tracking code and excerpt", async () => {
+  const f = fixture();
+  await f.addComment(postRequest("/reports/comments", commentBody), {});
+
+  assert.deepEqual(f.historyIds("citizen-1"), [
+    `report_comment_rep_1_${COMMENT_ID}`,
+  ]);
+  const fields = f.docFields(
+    `users/citizen-1/notifications/report_comment_rep_1_${COMMENT_ID}`,
+  );
+  assert.equal(fields.type.stringValue, "report_comment");
+  assert.equal(fields.commentId.stringValue, COMMENT_ID);
+  assert.equal(
+    fields.title.stringValue,
+    "New official comment on report NS-MGK31S",
+  );
+  assert.equal(
+    fields.body.stringValue,
+    "Official comment: Our team checked the bin and scheduled a pickup tomorrow morning.",
+  );
+  assert.equal(fields.read.booleanValue, false);
+  assert.equal(fields.reportId.stringValue, "rep_1");
+  assert.equal(fields.trackingCode.stringValue, "NS-MGK31S");
+  assert.equal("uid" in fields, false);
+  assert.equal("token" in fields, false);
 });
 
 test("every supporter gets history even without push or a device; only allowed devices get pushes", async () => {
@@ -848,17 +964,17 @@ test("every supporter gets history even without push or a device; only allowed d
   await f.updateStatus(postRequest("/reports/status", approve), {});
 
   // History rows exist for every supporter in likedBy, in snapshot order.
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
-  assert.deepEqual(f.historyIds("sup_a"), ["report_status_rep_1_assigned_s_0"]);
-  assert.deepEqual(f.historyIds("sup_off"), ["report_status_rep_1_assigned_s_1"]);
-  assert.deepEqual(f.historyIds("sup_empty"), ["report_status_rep_1_assigned_s_2"]);
-  assert.deepEqual(f.historyIds("sup_missing"), ["report_status_rep_1_assigned_s_3"]);
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
+  assert.deepEqual(f.historyIds("sup_a"), ["report_status_rep_1_under_review_mxn2ne80_s_0"]);
+  assert.deepEqual(f.historyIds("sup_off"), ["report_status_rep_1_under_review_mxn2ne80_s_1"]);
+  assert.deepEqual(f.historyIds("sup_empty"), ["report_status_rep_1_under_review_mxn2ne80_s_2"]);
+  assert.deepEqual(f.historyIds("sup_missing"), ["report_status_rep_1_under_review_mxn2ne80_s_3"]);
 
   // Push jobs exist only for the supporter who allows push and has a device.
   assert.deepEqual(f.outboxIds(), [
-    "report_status_rep_1_assigned",
-    "report_status_rep_1_assigned_fanout",
-    "report_status_rep_1_assigned_fanout_s_0",
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_0",
   ]);
   await f.sweep();
   assert.equal(sendsFor(f, "tok-a").length, 1);
@@ -867,7 +983,7 @@ test("every supporter gets history even without push or a device; only allowed d
   assert.equal(f.sends.length, 2);
 
   const fields = f.docFields(
-    "users/sup_a/notifications/report_status_rep_1_assigned_s_0",
+    "users/sup_a/notifications/report_status_rep_1_under_review_mxn2ne80_s_0",
   );
   assert.equal(fields.type.stringValue, "report_status_supporter");
   assert.equal(fields.reportId.stringValue, "rep_1");
@@ -889,8 +1005,8 @@ test("every supporter gets history even without push or a device; only allowed d
 test("the owner gets history even with no push or devices", async () => {
   const f = fixture({ ownerDevices: [] });
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
-  assert.equal(f.jobFields("report_status_rep_1_assigned").state.stringValue, "done");
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
+  assert.equal(f.jobFields("report_status_rep_1_under_review_mxn2ne80").state.stringValue, "done");
   await f.sweep();
   assert.equal(f.sends.length, 0);
 });
@@ -904,7 +1020,7 @@ test("supporter snapshot is stable when likedBy changes between batches", async 
   const f = fixture({ report, users });
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  let fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  let fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.cursor.integerValue, "6");
   assert.equal(fanout.snapshotChunks.integerValue, "1");
   assert.equal(fanout.state.stringValue, "pending");
@@ -913,16 +1029,16 @@ test("supporter snapshot is stable when likedBy changes between batches", async 
   report.likedBy = likedBy(["citizen-1", "sup_7", "sup_new", "sup_0"]);
   await f.sweep();
 
-  fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.cursor.integerValue, "8");
   assert.equal(fanout.state.stringValue, "done");
 
   // The last two snapshot supporters (indexes 6 and 7) get their own ids,
   // and the late supporter is not part of this event at all.
-  assert.equal(f.docFields("users/sup_6/notifications/report_status_rep_1_assigned_s_6") !== undefined, true);
-  assert.equal(f.docFields("users/sup_7/notifications/report_status_rep_1_assigned_s_7") !== undefined, true);
+  assert.equal(f.docFields("users/sup_6/notifications/report_status_rep_1_under_review_mxn2ne80_s_6") !== undefined, true);
+  assert.equal(f.docFields("users/sup_7/notifications/report_status_rep_1_under_review_mxn2ne80_s_7") !== undefined, true);
   assert.deepEqual(f.historyIds("sup_new"), []);
-  assert.equal(f.jobFields("notification_outbox/report_status_rep_1_assigned_fanout_s_7") === undefined, true);
+  assert.equal(f.jobFields("notification_outbox/report_status_rep_1_under_review_mxn2ne80_fanout_s_7") === undefined, true);
   for (let round = 0; round < 8; round += 1) await f.sweep();
   assert.equal(sendsFor(f, "tok-new").length, 0);
   assert.equal(sendsFor(f, "tok-sup_6").length, 1);
@@ -939,12 +1055,12 @@ test("large snapshots split into bounded chunks and still notify every supporter
   });
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  const fanout = f.jobFields("report_status_rep_1_assigned_fanout");
+  const fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
   assert.equal(fanout.snapshotChunks.integerValue, "2");
   assert.equal(fanout.totalSupporters.integerValue, "505");
   assert.equal(fanout.cursor.integerValue, "6");
-  const chunk0 = f.docFields("notification_snapshots/report_status_rep_1_assigned_c_0");
-  const chunk1 = f.docFields("notification_snapshots/report_status_rep_1_assigned_c_1");
+  const chunk0 = f.docFields("notification_snapshots/report_status_rep_1_under_review_mxn2ne80_c_0");
+  const chunk1 = f.docFields("notification_snapshots/report_status_rep_1_under_review_mxn2ne80_c_1");
   assert.equal(chunk0.uids.arrayValue.values.length, 500);
   assert.equal(chunk1.uids.arrayValue.values.length, 5);
 
@@ -953,7 +1069,7 @@ test("large snapshots split into bounded chunks and still notify every supporter
   let rounds = 0;
   while (fanoutNow.state.stringValue !== "done" && rounds < 500) {
     await f.sweep();
-    fanoutNow = f.jobFields("report_status_rep_1_assigned_fanout");
+    fanoutNow = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
     rounds += 1;
   }
   assert.equal(fanoutNow.state.stringValue, "done");
@@ -962,14 +1078,44 @@ test("large snapshots split into bounded chunks and still notify every supporter
   assert.equal(f.historyIds("sup_0").length, 1);
   assert.equal(f.historyIds("sup_499").length, 1);
   assert.equal(f.historyIds("sup_504").length, 1);
-  assert.equal(f.historyIds("sup_504")[0], "report_status_rep_1_assigned_s_504");
-  assert.equal(f.historyIds("sup_500")[0], "report_status_rep_1_assigned_s_500");
+  assert.equal(f.historyIds("sup_504")[0], "report_status_rep_1_under_review_mxn2ne80_s_504");
+  assert.equal(f.historyIds("sup_500")[0], "report_status_rep_1_under_review_mxn2ne80_s_500");
   assert.equal(
-    f.jobFields("report_status_rep_1_assigned_fanout_s_500")?.ownerUid
+    f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout_s_500")?.ownerUid
       .stringValue,
     "sup_500",
   );
-  assert.equal(f.docFields("notification_snapshots/report_status_rep_1_assigned_c_1") !== undefined, true);
+  assert.equal(f.docFields("notification_snapshots/report_status_rep_1_under_review_mxn2ne80_c_1") !== undefined, true);
+});
+
+test("comment supporter history has the comment context and a short excerpt", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+  const text = `Line one\n\n${"and more detail ".repeat(20)}`;
+  await f.addComment(
+    postRequest("/reports/comments", { ...commentBody, text }),
+    {},
+  );
+
+  const historyId = `report_comment_rep_1_${COMMENT_ID}_s_0`;
+  assert.deepEqual(f.historyIds("sup_a"), [historyId]);
+  const fields = f.docFields(`users/sup_a/notifications/${historyId}`);
+  assert.equal(fields.type.stringValue, "report_comment_supporter");
+  assert.equal(fields.commentId.stringValue, COMMENT_ID);
+  assert.equal(fields.reportId.stringValue, "rep_1");
+  assert.equal(fields.trackingCode.stringValue, "NS-MGK31S");
+  assert.equal(
+    fields.title.stringValue,
+    "New official comment on report NS-MGK31S",
+  );
+  assert.match(
+    fields.body.stringValue,
+    /^A report you supported got an official comment: Line one and more detail /,
+  );
+  assert.equal(fields.body.stringValue.endsWith("…"), true);
+  assert.equal(fields.body.stringValue.length <= "A report you supported got an official comment: ".length + 120, true);
 });
 
 test("the owner who also supports keeps a single history row", async () => {
@@ -979,7 +1125,7 @@ test("the owner who also supports keeps a single history row", async () => {
   });
   await f.updateStatus(postRequest("/reports/status", approve), {});
   await f.sweep();
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
   // No owner copy under a supporter id.
   assert.equal(
     f.historyIds("citizen-1").some((id) => id.includes("_s_")),
@@ -1001,9 +1147,9 @@ test("repeating events and retried batches never duplicate history", async () =>
   });
 
   await f.updateStatus(postRequest("/reports/status", approve), {});
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
-  assert.deepEqual(f.historyIds("sup_a"), ["report_status_rep_1_assigned_s_0"]);
-  assert.deepEqual(f.historyIds("sup_b"), ["report_status_rep_1_assigned_s_1"]);
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
+  assert.deepEqual(f.historyIds("sup_a"), ["report_status_rep_1_under_review_mxn2ne80_s_0"]);
+  assert.deepEqual(f.historyIds("sup_b"), ["report_status_rep_1_under_review_mxn2ne80_s_1"]);
 
   // The stored report now has the new status; the same request is unchanged.
   report.status = str("under_review");
@@ -1014,9 +1160,24 @@ test("repeating events and retried batches never duplicate history", async () =>
   // Sweeps deliver the jobs and never add history.
   await f.sweep();
   await f.sweep();
-  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_assigned"]);
+  assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
   assert.equal(f.historyIds("sup_a").length, 1);
   assert.equal(f.historyIds("sup_b").length, 1);
+});
+
+test("a duplicate comment request writes no second history row", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+  await f.addComment(postRequest("/reports/comments", commentBody), {});
+  const before = f.historyIds("citizen-1");
+  const supporterBefore = f.historyIds("sup_a");
+
+  const second = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal((await second.json()).notification.state, "unchanged");
+  assert.deepEqual(f.historyIds("citizen-1"), before);
+  assert.deepEqual(f.historyIds("sup_a"), supporterBefore);
 });
 
 // ── US-27 Phase 5: notification history security rules ───────────────────

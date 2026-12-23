@@ -17,7 +17,7 @@ import '../viewmodel/email_verification_gate_view_model.dart';
 ///
 /// Google and Facebook sign-ins already carry a proven email, and accounts
 /// without an email (phone-only) are not gated. The verification itself runs
-/// through the same OTP worker as sign-up, then asks the worker to stamp
+/// through the same central worker as sign-up, then asks the worker to stamp
 /// `emailVerified` on the Firebase account.
 class NsEmailVerificationGate extends StatelessWidget {
   const NsEmailVerificationGate({

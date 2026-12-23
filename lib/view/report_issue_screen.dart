@@ -1086,6 +1086,37 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           ),
         ),
         const SizedBox(height: 14),
+        WizardGroupedCard(
+          radius: 16,
+          child: SwitchListTile.adaptive(
+            key: const Key('report-anonymous-toggle'),
+            value: vm.postAnonymously,
+            onChanged: vm.submitting ? null : vm.setPostAnonymously,
+            secondary: Icon(
+              Icons.visibility_off_rounded,
+              size: 22,
+              color: p.accent,
+            ),
+            title: Text(
+              strings.postAnonymously,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: p.heading,
+              ),
+            ),
+            subtitle: Text(
+              strings.postAnonymouslyHint,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w500,
+                color: p.muted,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         _PrivacyNote(
           key: const Key('report-review-privacy'),
           title: strings.reportReviewPrivacyTitle,

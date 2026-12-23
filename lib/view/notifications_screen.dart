@@ -80,6 +80,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  Future<void> _dispute(ReportNotification notification) async {
+    final ok = await _viewModel.disputeFlag(notification.reportId);
+    if (!mounted) return;
+    _showMessage(
+      ok
+          ? 'Dispute sent. An admin will review your report.'
+          : 'Could not send the dispute. Try again.',
+    );
+  }
+
   Future<void> _openNotification(ReportNotification notification) async {
     // Marking read is best effort; a tap still opens the report if the write
     // fails, so the user can always reach their report.
@@ -169,28 +179,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildLocalBell(
-    BuildContext context,
-    List<AppNotification> items,
-  ) {
-    return ListView.separated(
-      key: const Key('notifications-list'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return _LocalNotificationTile(
-          key: ValueKey('local-notification-${item.id}'),
-          notification: item,
-          onTap: () => _openLocalNotification(context, item),
-        );
-      },
-    );
-  }
 
   Future<void> _openLocalNotification(
     BuildContext context,
@@ -202,12 +190,64 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     widget.onOpenReports?.call();
   }
 
+  /// Local device notifications and the server history, newest first.
+  ///
+  /// Earlier builds showed the local bell alone as soon as it had one row,
+  /// which hid every later worker-written history row.
+  List<_BellEntry> _mergedEntries() {
+    final entries = <_BellEntry>[
+      for (final item in NotificationStore.instance.items)
+        _BellEntry.local(item),
+      for (final item in _viewModel.notifications) _BellEntry.server(item),
+    ];
+    final seen = <String>{};
+    entries.retainWhere((entry) => seen.add(entry.id));
+    entries.sort((left, right) {
+      final a = left.createdAt;
+      final b = right.createdAt;
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      return b.compareTo(a);
+    });
+    return entries;
+  }
+
   Widget _buildBody(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
-    final localItems = NotificationStore.instance.items;
-    if (localItems.isNotEmpty) return _buildLocalBell(context, localItems);
+    final entries = _mergedEntries();
+    if (entries.isNotEmpty) {
+      return ListView.separated(
+        key: const Key('notifications-list'),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          final local = entry.local;
+          if (local != null) {
+            return _LocalNotificationTile(
+              key: ValueKey('local-notification-${local.id}'),
+              notification: local,
+              onTap: () => _openLocalNotification(context, local),
+            );
+          }
+          final server = entry.server!;
+          return _NotificationTile(
+            key: ValueKey('notification-${server.id}'),
+            notification: server,
+            onTap: () => _openNotification(server),
+            onMarkRead: server.read ? null : () => _markOneRead(server),
+            onDispute: server.canDisputeNow ? () => _dispute(server) : null,
+          );
+        },
+      );
+    }
     if (_viewModel.isUnauthenticated) return _EmptyBell(tokens: tokens);
 
     if (_viewModel.loading) {
@@ -311,6 +351,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           notification: item,
           onTap: () => _openNotification(item),
           onMarkRead: item.read ? null : () => _markOneRead(item),
+          onDispute: item.canDisputeNow ? () => _dispute(item) : null,
         );
       },
     );
@@ -369,17 +410,30 @@ class _MarkAllButton extends StatelessWidget {
   }
 }
 
+class _BellEntry {
+  const _BellEntry.local(this.local) : server = null;
+  const _BellEntry.server(this.server) : local = null;
+
+  final AppNotification? local;
+  final ReportNotification? server;
+
+  String get id => local?.id ?? server!.id;
+  DateTime? get createdAt => local?.createdAt ?? server?.createdAt;
+}
+
 class _NotificationTile extends StatelessWidget {
   const _NotificationTile({
     super.key,
     required this.notification,
     required this.onTap,
     required this.onMarkRead,
+    this.onDispute,
   });
 
   final ReportNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onMarkRead;
+  final VoidCallback? onDispute;
 
   IconData get _icon {
     if (notification.type == reportCommentNotificationType ||
@@ -475,6 +529,59 @@ class _NotificationTile extends StatelessWidget {
                           color: tokens.ink,
                         ),
                       ),
+                    ],
+                    if (notification.isModerationWarning) ...[
+                      const SizedBox(height: 8),
+                      if (notification.canDisputeNow && onDispute != null)
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'notification-dispute-${notification.id}',
+                          ),
+                          onPressed: onDispute,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tokens.accentText,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.gavel_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Dispute'),
+                        )
+                      else if (notification.hasPendingDispute)
+                        Text(
+                          'Dispute pending review',
+                          key: ValueKey(
+                            'notification-dispute-pending-${notification.id}',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeAccepted)
+                        Text(
+                          'Dispute accepted · report restored',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeUpheld)
+                        Text(
+                          'Dispute reviewed · flag upheld',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.muted,
+                          ),
+                        ),
                     ],
                     const SizedBox(height: 8),
                     Row(

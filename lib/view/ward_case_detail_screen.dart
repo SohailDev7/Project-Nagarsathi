@@ -413,7 +413,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                 onExtendSla: () => _openExtendSla(report),
                 onPostNotice: () => _jumpToNotices(focusComposer: true),
                 onAssign: () => _openAssign(report),
-                onAccept: () => _accept(report),
+                onApprove: () => _approve(report),
               ),
               const SizedBox(height: 16),
               _SectionSegmentedControl(
@@ -461,7 +461,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                   onExtendSla: () => _openExtendSla(report),
                   onPostNotice: () => _jumpToNotices(focusComposer: true),
                   onAssign: () => _openAssign(report),
-                  onAccept: () => _accept(report),
+                  onApprove: () => _approve(report),
                 ),
               ],
             ),
@@ -704,18 +704,26 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
               SizedBox(
                 height: 48,
                 child: FilledButton.icon(
-                  key: const Key('triage-accept-btn'),
-                  onPressed: updating ? null : () => _accept(report),
+                  key: const Key('triage-approve-btn'),
+                  onPressed: updating || action == null
+                      ? null
+                      : () => _advance(report, action),
                   icon: updating
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.verified_rounded, size: 18),
-                  label: const Text(
-                    'Accept Report',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      : Icon(
+                          action?.icon ?? Icons.verified_rounded,
+                          size: 18,
+                        ),
+                  label: Text(
+                    action?.label ?? 'Approve (Under review)',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               )
@@ -814,9 +822,10 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     await _finish(ok, action.successMessage);
   }
 
-  Future<void> _accept(SubmittedReport report) async {
-    final ok = await widget.viewModel.acceptReport(report.id);
-    await _finish(ok, 'Report accepted. The citizen was told.');
+  Future<void> _approve(SubmittedReport report) async {
+    final action = caseNextAction(report.status);
+    if (action == null) return;
+    await _advance(report, action);
   }
 
   Future<void> _reopen(SubmittedReport report) async {
@@ -1120,7 +1129,7 @@ class _SlaDocketStrip extends StatelessWidget {
     required this.onExtendSla,
     required this.onPostNotice,
     required this.onAssign,
-    required this.onAccept,
+    required this.onApprove,
   });
 
   final SubmittedReport report;
@@ -1129,7 +1138,7 @@ class _SlaDocketStrip extends StatelessWidget {
   final VoidCallback onExtendSla;
   final VoidCallback onPostNotice;
   final VoidCallback onAssign;
-  final VoidCallback onAccept;
+  final VoidCallback onApprove;
 
   @override
   Widget build(BuildContext context) {
@@ -1282,12 +1291,12 @@ class _SlaDocketStrip extends StatelessWidget {
                 Expanded(
                   child: report.status == SubmittedReport.statusReported
                       ? _QuickActionPill(
-                          key: const Key('triage-approve-btn'),
+                          key: const Key('case-quick-approve-btn'),
                           icon: Icons.verified_rounded,
-                          label: 'Accept',
+                          label: 'Approve',
                           tint: tokens.accentText,
                           background: tokens.mint,
-                          onTap: onAccept,
+                          onTap: onApprove,
                         )
                       : _QuickActionPill(
                           icon: Icons.engineering_rounded,

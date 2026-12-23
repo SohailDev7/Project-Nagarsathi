@@ -14,6 +14,7 @@ import '../model/issue_suggestion.dart';
 import '../model/report_progress.dart';
 import 'notification_sender.dart';
 import '../model/report_media.dart';
+import 'anonymous_identity_service.dart';
 import 'cloudinary_service.dart';
 import 'profile_service.dart';
 
@@ -72,8 +73,11 @@ class QueuedReport {
 /// a submission that cannot reach Cloudinary or Firestore is moved to a local
 /// queue that [flushPending] sends once a connection and an account exist.
 class ReportService {
-  ReportService({CloudinaryService? cloudinary})
-    : _cloudinary = cloudinary ?? CloudinaryService.instance;
+  ReportService({
+    CloudinaryService? cloudinary,
+    AnonymousIdentityService? identity,
+  }) : _cloudinary = cloudinary ?? CloudinaryService.instance,
+       _identity = identity ?? AnonymousIdentityService.instance;
 
   static final ReportService instance = ReportService();
 
@@ -93,11 +97,12 @@ class ReportService {
   static final ValueNotifier<int> reportsChanged = ValueNotifier<int>(0);
 
   static const backendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   final CloudinaryService _cloudinary;
+  final AnonymousIdentityService _identity;
 
   Future<ReportDraft?> loadDraft() async {
     try {
@@ -161,6 +166,7 @@ class ReportService {
       priority: draft.priority,
       quickTags: draft.quickTags,
       aiSuggestion: draft.aiSuggestion,
+      isAnonymous: draft.isAnonymous,
     );
 
     final uid = _currentUid();
@@ -226,15 +232,25 @@ class ReportService {
           voiceNoteUrl: voiceNoteUrl,
           voiceNoteDurationMs: voiceNoteDurationMs,
         );
+        final anonymousIdentity = draft.isAnonymous
+            ? await _identity.issue(kind: 'report', id: id)
+            : null;
         await _firestore()
             .collection('reports')
             .doc(id)
-            .set(_reportDocument(report, uid));
+            .set(
+              _reportDocument(
+                report,
+                uid,
+                anonymousIdentity: anonymousIdentity,
+              ),
+            );
         // Confirmation for the bell; the report is already saved.
         unawaited(
           const NotificationSender().send(
             event: 'report_submitted',
             reportId: id,
+            dedupeKey: 'report_submitted_$id',
           ),
         );
         await clearDraft();
@@ -283,25 +299,38 @@ class ReportService {
     final uid = _currentUid();
     if (uid == null) return const [];
 
-    try {
-      final snapshot = await _firestore()
-          .collection('reports')
-          .where('reporterId', isEqualTo: uid)
-          .limit(limit)
-          .get();
-      final reports = <SubmittedReport>[];
-      for (final doc in snapshot.docs) {
-        final report = _fromDocument(doc.id, doc.data());
-        // A report whose restore window has already closed is as good as
-        // gone: the backend purges it, so it must not sit in My reports.
-        if (report == null || report.isRestoreExpired) continue;
-        reports.add(report);
+    final byId = <String, SubmittedReport>{};
+    Future<void> collect(Query<Map<String, dynamic>> query) async {
+      try {
+        final snapshot = await query.limit(limit).get();
+        for (final doc in snapshot.docs) {
+          final report = _fromDocument(doc.id, doc.data());
+          // A report whose restore window has already closed is as good as
+          // gone: the backend purges it, so it must not sit in My reports.
+          if (report == null || report.isRestoreExpired) continue;
+          byId[report.id] = report;
+        }
+      } catch (_) {
+        // One query failing must not hide the other list.
       }
-      reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return reports;
-    } catch (_) {
-      return const [];
     }
+
+    await collect(
+      _firestore().collection('reports').where('reporterId', isEqualTo: uid),
+    );
+    // US-35: an anonymous report has no reporter UID, only the citizen's keyed
+    // identity tag, so My reports finds those with a second query.
+    final ownerTag = await _identity.ensureOwnerTag();
+    if (ownerTag != null && ownerTag.isNotEmpty) {
+      await collect(
+        _firestore()
+            .collection('reports')
+            .where('identityTag', isEqualTo: ownerTag),
+      );
+    }
+    final reports = byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return reports;
   }
 
   /// Firebase UID of the citizen using the app, when signed in.
@@ -317,6 +346,7 @@ class ReportService {
   /// Returns up to [limit] visible posts, reading past withdrawn documents, so
   /// a batch that happens to contain them still fills the page.
   Future<List<SubmittedReport>> allReports({int limit = 50}) async {
+    await _warmOwnerTag();
     try {
       final snapshot = await _firestore()
           .collection('reports')
@@ -327,8 +357,34 @@ class ReportService {
       for (final doc in snapshot.docs) {
         final report = _fromDocument(doc.id, doc.data());
         // A withdrawn report stays in the author's own history but must never
-        // resurface in the community feed.
-        if (report == null || report.isCancelled) continue;
+        // resurface in the community feed. A flagged or merged report is hidden
+        // from public view as soon as moderation writes the flag.
+        if (report == null ||
+            report.isCancelled ||
+            report.isHiddenFromPublic) {
+          continue;
+        }
+        reports.add(report);
+      }
+      return await _withAuthorProfiles(reports);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Every report for the admin moderation tool, including hidden, flagged and
+  /// merged reports, newest first.
+  Future<List<SubmittedReport>> moderationReports({int limit = 200}) async {
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report == null) continue;
         reports.add(report);
       }
       return await _withAuthorProfiles(reports);
@@ -345,6 +401,7 @@ class ReportService {
   /// the backend would refuse. Returns null when the document cannot be read;
   /// the caller then keeps the copy it already has.
   Future<SubmittedReport?> fetchReport(String id) async {
+    await _warmOwnerTag();
     try {
       final snapshot = await _firestore().collection('reports').doc(id).get();
       final data = snapshot.data();
@@ -366,6 +423,8 @@ class ReportService {
   ) async {
     final missing = <String>{};
     for (final report in reports) {
+      // An anonymous report must never be filled in from the public profile.
+      if (report.isAnonymous) continue;
       final hasName = (report.authorName ?? '').trim().isNotEmpty;
       final hasHandle = (report.authorUsername ?? '').trim().isNotEmpty;
       final uid = report.reporterId;
@@ -403,7 +462,7 @@ class ReportService {
     SubmittedReport report,
     Map<String, dynamic>? data,
   ) {
-    if (data == null) return report;
+    if (data == null || report.isAnonymous) return report;
     final name = (data['name'] as String?)?.trim() ?? '';
     final username = (data['username'] as String?)?.trim() ?? '';
     final photoUrl = (data['photoUrl'] as String?)?.trim() ?? '';
@@ -478,6 +537,7 @@ class ReportService {
     int limit, {
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
   }) async {
+    await _warmOwnerTag();
     final reports = <SubmittedReport>[];
     var cursor = startAfter;
     var hasMore = false;
@@ -502,7 +562,11 @@ class ReportService {
       final batch = hasMore ? docs.take(remaining).toList() : docs;
       for (final doc in batch) {
         final report = _fromDocument(doc.id, doc.data());
-        if (report != null && !report.isCancelled) reports.add(report);
+        if (report != null &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic) {
+          reports.add(report);
+        }
       }
       cursor = batch.last;
       if (!hasMore) break;
@@ -516,16 +580,31 @@ class ReportService {
     final uid = _currentUid();
     if (uid == null) return 0;
 
+    var total = 0;
     try {
       final count = await _firestore()
           .collection('reports')
           .where('reporterId', isEqualTo: uid)
           .count()
           .get();
-      return count.count ?? 0;
+      total += count.count ?? 0;
     } catch (_) {
-      return 0;
+      // Keep the other count.
     }
+    final ownerTag = await _identity.ensureOwnerTag();
+    if (ownerTag != null && ownerTag.isNotEmpty) {
+      try {
+        final count = await _firestore()
+            .collection('reports')
+            .where('identityTag', isEqualTo: ownerTag)
+            .count()
+            .get();
+        total += count.count ?? 0;
+      } catch (_) {
+        // Keep the other count.
+      }
+    }
+    return total;
   }
 
   /// The reports still waiting on this phone, newest first.
@@ -650,6 +729,11 @@ class ReportService {
       authorAvatarColor: data['authorAvatarColor'] is String
           ? data['authorAvatarColor'] as String
           : null,
+      contactPhone: _nonEmpty(data['contactPhone'] ?? data['phone']),
+      contactEmail: _nonEmpty(data['contactEmail'] ?? data['email']),
+      isAnonymous:
+          data['isAnonymous'] == true || data['anonymous'] == true,
+      identityTag: _nonEmpty(data['identityTag']),
       likedBy: _stringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
       quickTags: _stringList(data['quickTags']),
@@ -683,6 +767,16 @@ class ReportService {
           : 48,
       slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
       slaExtensionReason: _nonEmpty(data['slaExtensionReason']),
+      hidden: data['hidden'] == true,
+      moderationStatus: _nonEmpty(data['moderationStatus']),
+      moderationReason: _nonEmpty(data['moderationReason']),
+      moderationNote: _nonEmpty(data['moderationNote']),
+      mergedInto: _nonEmpty(data['mergedInto']),
+      mergedIntoCode: _nonEmpty(data['mergedIntoCode']),
+      mergedAt: _parseDate(data['mergedAt']),
+      disputeStatus: _nonEmpty(data['disputeStatus']),
+      disputeMessage: _nonEmpty(data['disputeMessage']),
+      disputedAt: _parseDate(data['disputedAt']),
     );
   }
 
@@ -810,10 +904,19 @@ class ReportService {
           voiceNoteDurationMs: voiceNoteDurationMs,
           status: SubmittedReport.statusReported,
         );
+        final anonymousIdentity = ready.isAnonymous
+            ? await _identity.issue(kind: 'report', id: ready.id)
+            : null;
         await _firestore()
             .collection('reports')
             .doc(report.id)
-            .set(_reportDocument(ready, uid));
+            .set(
+              _reportDocument(
+                ready,
+                uid,
+                anonymousIdentity: anonymousIdentity,
+              ),
+            );
         sent++;
       } catch (_) {
         remaining.add(entry);
@@ -983,7 +1086,11 @@ class ReportService {
       reportsChanged.value++;
       return;
     }
-    final mine = current.reporterId == uid;
+    final mine =
+        current.reporterId == uid ||
+        (current.isAnonymous &&
+            current.identityTag != null &&
+            current.identityTag == await _identity.ensureOwnerTag());
     if (!mine) {
       throw const ReportActionException('This report is not yours.');
     }
@@ -1129,11 +1236,7 @@ class ReportService {
     if (report == null || data == null) {
       throw const ReportActionException('This report is not yours.');
     }
-    final mine =
-        data['reporterId'] == uid ||
-        data['userId'] == uid ||
-        data['authorId'] == uid;
-    if (!mine) {
+    if (!(await _ownsReportData(data, uid))) {
       throw const ReportActionException('This report is not yours.');
     }
     if (!report.canEditOrWithdraw) throw const ReportLockedException();
@@ -1204,11 +1307,7 @@ class ReportService {
     if (report == null || data == null) {
       throw const ReportActionException('This report is not yours.');
     }
-    final mine =
-        data['reporterId'] == uid ||
-        data['userId'] == uid ||
-        data['authorId'] == uid;
-    if (!mine) {
+    if (!(await _ownsReportData(data, uid))) {
       throw const ReportActionException('This report is not yours.');
     }
     if (!report.isCancelled) {
@@ -1224,19 +1323,58 @@ class ReportService {
     return report;
   }
 
-  Map<String, Object?> _reportDocument(SubmittedReport report, String uid) {
+  /// Loads the citizen's own keyed tag so feed cards know their anonymous
+  /// posts. A failure never blocks the feed.
+  Future<void> _warmOwnerTag() async {
+    try {
+      await _identity.ensureOwnerTag();
+    } catch (_) {}
+  }
+
+  /// Whether the stored document belongs to [uid]. An anonymous report has no
+  /// plain UID, so the citizen's own keyed identity tag decides.
+  Future<bool> _ownsReportData(Map<String, dynamic> data, String uid) async {
+    if (data['reporterId'] == uid ||
+        data['userId'] == uid ||
+        data['authorId'] == uid) {
+      return true;
+    }
+    if (data['isAnonymous'] != true) return false;
+    final tag = data['identityTag'];
+    if (tag is! String || tag.isEmpty) return false;
+    final ownTag = await _identity.ensureOwnerTag();
+    return ownTag != null && ownTag == tag;
+  }
+
+  Map<String, Object?> _reportDocument(
+    SubmittedReport report,
+    String uid, {
+    AnonymousIdentity? anonymousIdentity,
+  }) {
     final profile = ProfileService.instance.notifier.value;
+    final anonymous = report.isAnonymous;
+    if (anonymous && anonymousIdentity == null) {
+      throw StateError('An anonymous report needs an encrypted identity.');
+    }
     return {
-      'reporterId': uid,
-      'userId': uid,
-      'authorId': uid,
-      'authorName': _authorName(report),
-      'authorUsername': profile?.username,
-      'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
-      'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
-      'contactPhone': _contactPhone(report),
-      'contactEmail': _contactEmail(report),
-      'isAnonymous': report.isAnonymous,
+      // US-35: an anonymous report stores no name, phone, email or UID. Only
+      // the backend can decrypt the sealed identity, and the keyed tag lets
+      // the backend and the author manage the report.
+      if (anonymous) ...{
+        'identityCipher': anonymousIdentity!.cipher,
+        'identityTag': anonymousIdentity.tag,
+      } else ...{
+        'reporterId': uid,
+        'userId': uid,
+        'authorId': uid,
+        'authorName': _authorName(report),
+        'authorUsername': profile?.username,
+        'authorPhotoUrl': profile?.photoUrl ?? report.authorPhotoUrl,
+        'authorAvatarColor': profile?.avatarColor ?? report.authorAvatarColor,
+        'contactPhone': _contactPhone(report),
+        'contactEmail': _contactEmail(report),
+      },
+      'isAnonymous': anonymous,
       'category': report.category.desk,
       'subcategory': report.category.key,
       'desk': report.category.desk,

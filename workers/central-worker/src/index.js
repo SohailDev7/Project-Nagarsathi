@@ -1,3 +1,16 @@
+// NagarSathi central worker (`workers/central-worker`, deployed as
+// `nagarsathi-central`).
+//
+// This is the central backend for the app and the other workers. It owns the
+// Firebase service account (Firestore reads/writes and Auth admin), Gmail mail
+// delivery, push/FCM helpers, AI photo classify, report lifecycle, data export,
+// staff/citizen admin and report moderation. Other workers should reuse these
+// facilities through this worker instead of keeping duplicate Firebase or
+// Gmail secrets.
+//
+// The email OTP sign-in flow also lives here, so file names, endpoint paths and
+// the D1 database still say "otp" / "OTP_PEPPER" for compatibility.
+
 import {
   createCitizenDeletionHandlers,
   createD1Jobs,
@@ -22,9 +35,11 @@ import {
 } from "./export.js";
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
+import { createAnonymousIdentityHandlers } from "./anonymous_identity.js";
 import { createReportStatusHandlers } from "./report_status.js";
 import { createMediaCleanupHandlers } from "./media_cleanup.js";
 import { createFeedAdminHandlers } from "./feed_admin.js";
+import { createModerationHandlers } from "./moderation.js";
 import { createCitizenAdminHandlers } from "./citizen_admin.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -345,6 +360,8 @@ async function sendMail(env, { to, subject, text, html }) {
       ok: false,
       error: "The email could not be sent.",
       detail,
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
 
@@ -353,9 +370,11 @@ async function sendMail(env, { to, subject, text, html }) {
     return {
       ok: false,
       error: mailPayload?.error || "The email could not be sent.",
+      httpStatus: mailResponse.status,
+      sent: false,
     };
   }
-  return { ok: true };
+  return { ok: true, httpStatus: mailResponse.status, sent: true };
 }
 
 async function verifyFirebaseIdToken(env, idToken) {
@@ -411,7 +430,7 @@ function getExportSecret(env) {
 }
 
 const EXPORT_ORIGIN_FALLBACK =
-  "https://nagarsathi-otp.sohailk2064.workers.dev";
+  "https://nagarsathi-central.sohailk2064.workers.dev";
 let dataExportTableReady = false;
 
 /**
@@ -714,6 +733,7 @@ async function handleDataExportRequest(request, env) {
     verified.projectId,
     verified.accessToken,
     verified.user,
+    getExportSecret(env),
   );
   const recipientEmail = String(
     exportData.profile.email || verified.user.email || "",
@@ -1662,6 +1682,11 @@ async function publicReport(env, rawId) {
     );
     if (!document || !document.fields) return reportNotFoundPage();
     report = firestoreFieldsToObject(document.fields);
+    // A report hidden by moderation (flagged spam/false or merged into a
+    // master report) must not stay visible through a shared public link.
+    if (report.hidden === true || String(report.mergedInto || "").trim()) {
+      return reportNotFoundPage();
+    }
     [milestones, commentCount, comments] = await Promise.all([
       firestoreListDocuments(
         env,
@@ -1857,7 +1882,7 @@ async function publicReport(env, rawId) {
 }
 
 // Marks the signed-in citizen's email as verified. The app calls this only
-// after the OTP worker has confirmed a 6-digit code for that address.
+// after the central worker has confirmed a 6-digit code for that address.
 // Exchanges a saved Firebase refresh token for a short-lived custom token, so
 // the app can switch back to a saved account without asking for its password.
 // The refresh token never leaves the device except for this one exchange.
@@ -2346,6 +2371,15 @@ const reportEdits = createReportEditHandlers({
 
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
+// US-35: encrypts the identity behind an anonymous report or comment, and
+// lets a super admin reveal it for an abuse audit.
+const anonymousIdentity = createAnonymousIdentityHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  superAdminEmails: SUPER_ADMIN_EMAILS,
+  logger: console,
+});
+
 const reportStatus = createReportStatusHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
@@ -2353,6 +2387,7 @@ const reportStatus = createReportStatusHandlers({
     getMessagingAccessToken(env, forceRefresh),
   superAdminEmails: SUPER_ADMIN_EMAILS,
   logger: console,
+  sendMail: (env, message) => sendMail(env, message),
 });
 
 // US-24: one photo in, a category and severity out. The provider keys live only
@@ -2409,6 +2444,24 @@ const feedAdmin = createFeedAdminHandlers({
   verifyStaffManager,
   firestoreGetDocument,
   destroyCloudinaryUrls,
+});
+
+// Report moderation reuses this worker's Firebase service account and Gmail
+// mail secrets. Only the AI duplicate suggestions call the separate moderation
+// worker, which needs just GEMINI_API_KEY / GROQ_API_KEY.
+const moderation = createModerationHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  sendEmail: async (env, message) => {
+    if (!env?.GMAIL_MAIL_ENDPOINT || !env?.GMAIL_MAIL_SECRET) return false;
+    const result = await sendMail(env, {
+      to: message?.to,
+      subject: message?.subject,
+      text: message?.text,
+    });
+    return result.ok === true;
+  },
+  logger: console,
 });
 
 const citizenAdmin = createCitizenAdminHandlers({
@@ -2504,6 +2557,262 @@ async function purgeExpiredWithdrawnReports(env) {
   return purged;
 }
 
+// ─── Health check ──────────────────────────────────────────────────────────
+//
+// GET /health tells the operator which secrets are present and, where
+// possible, proves them with a live call. It never returns secret values.
+// The Gmail secret check sends an intentionally invalid recipient so the
+// Apps Script endpoint reports an auth error or a recipient error, but never
+// sends a real email.
+
+const HEALTH_TIMEOUT_MS = 8000;
+
+async function fetchWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkDatabaseHealth(env) {
+  if (!env.DB) {
+    return { ok: false, detail: "DB binding is missing." };
+  }
+  try {
+    const row = await env.DB.prepare("SELECT 1 AS ok").first();
+    return Number(row?.ok) === 1
+      ? { ok: true }
+      : { ok: false, detail: "Database query returned no result." };
+  } catch {
+    return { ok: false, detail: "Database query failed." };
+  }
+}
+
+function checkOtpPepperHealth(env) {
+  if (!String(env.OTP_PEPPER || "").trim()) {
+    return { ok: false, detail: "OTP_PEPPER is not set." };
+  }
+  return { ok: true };
+}
+
+async function checkFirebaseHealth(env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) {
+    if (env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
+      const account = readServiceAccount(env);
+      if (!account?.project_id) {
+        return { ok: false, detail: "FIREBASE_PROJECT_ID is missing." };
+      }
+    } else {
+      return { ok: false, detail: "FIREBASE_SERVICE_ACCOUNT is not set." };
+    }
+  } else {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+    } catch {
+      return {
+        ok: false,
+        detail:
+          "FIREBASE_SERVICE_ACCOUNT is not valid JSON. Paste the full downloaded service-account JSON file.",
+      };
+    }
+    if (!parsed || !parsed.client_email || !parsed.private_key) {
+      return {
+        ok: false,
+        detail:
+          "FIREBASE_SERVICE_ACCOUNT JSON is missing client_email or private_key.",
+      };
+    }
+  }
+
+  const account = readServiceAccount(env);
+  if (!account) {
+    return {
+      ok: false,
+      detail: "FIREBASE_SERVICE_ACCOUNT could not be read.",
+    };
+  }
+  if (!account.project_id) {
+    return { ok: false, detail: "The service account has no project_id." };
+  }
+
+  let accessToken = null;
+  try {
+    accessToken = await getGoogleAccessToken(env);
+  } catch {
+    accessToken = null;
+  }
+  if (!accessToken) {
+    return {
+      ok: false,
+      detail:
+        "Google rejected the service account key. Download a fresh key JSON and set it again.",
+    };
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/databases/(default)/documents/config?pageSize=1`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    if (!response.ok) {
+      return {
+        ok: false,
+        detail: `The key works, but Firestore rejected project "${account.project_id}" (status ${response.status}).`,
+      };
+    }
+  } catch {
+    return { ok: false, detail: "Could not reach Firestore to test the key." };
+  }
+  return { ok: true };
+}
+
+function checkGmailEndpointHealth(env) {
+  const endpoint = String(env.GMAIL_MAIL_ENDPOINT || "").trim();
+  if (!endpoint) {
+    return { ok: false, detail: "GMAIL_MAIL_ENDPOINT is not set." };
+  }
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/.test(endpoint)) {
+    return {
+      ok: false,
+      detail:
+        "GMAIL_MAIL_ENDPOINT must be the Apps Script Web app URL ending in /exec.",
+    };
+  }
+  return { ok: true };
+}
+
+async function checkGmailSecretHealth(env) {
+  const endpoint = String(env.GMAIL_MAIL_ENDPOINT || "").trim();
+  const secret = String(env.GMAIL_MAIL_SECRET || "").trim();
+  if (!secret) {
+    return { ok: false, detail: "GMAIL_MAIL_SECRET is not set." };
+  }
+  if (!checkGmailEndpointHealth(env).ok) {
+    return { ok: false, detail: "Fix GMAIL_MAIL_ENDPOINT first." };
+  }
+
+  let response;
+  try {
+    response = await fetchWithTimeout(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        apiKey: secret,
+        to: "health-check-invalid-recipient",
+        subject: "NagarSathi health check",
+        text: "This request is rejected before any email is sent.",
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      detail: "Could not reach GMAIL_MAIL_ENDPOINT. Check the deployment URL.",
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      detail: `GMAIL_MAIL_ENDPOINT returned status ${response.status}.`,
+    };
+  }
+
+  const payload = await response.json().catch(() => null);
+  if (!payload) {
+    return {
+      ok: false,
+      detail:
+        "The mail endpoint did not return JSON. Check that the Web app access is set to Anyone.",
+    };
+  }
+  if (payload.error === "Invalid recipient.") {
+    return { ok: true };
+  }
+  if (payload.error === "Unauthorized.") {
+    return {
+      ok: false,
+      detail:
+        "GMAIL_MAIL_SECRET does not match MAIL_API_KEY in the Apps Script properties.",
+    };
+  }
+  return {
+    ok: false,
+    detail: `The mail endpoint answered: ${String(payload.error || "unexpected response").slice(0, 120)}`,
+  };
+}
+
+async function checkCloudinaryHealth(env) {
+  const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
+  const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
+  const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
+  const missing = [
+    !cloudName ? "CLOUDINARY_CLOUD_NAME" : null,
+    !apiKey ? "CLOUDINARY_API_KEY" : null,
+    !apiSecret ? "CLOUDINARY_API_SECRET" : null,
+  ].filter(Boolean);
+  if (missing.length) {
+    return { ok: false, detail: `Missing secret: ${missing.join(", ")}.` };
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/resources/image?max_results=1`,
+      {
+        headers: {
+          Authorization: `Basic ${btoa(`${apiKey}:${apiSecret}`)}`,
+        },
+      },
+    );
+    if (response.ok) {
+      const payload = await response.json().catch(() => null);
+      if (Array.isArray(payload?.resources)) return { ok: true };
+      return { ok: false, detail: "Cloudinary returned an unexpected response." };
+    }
+    return {
+      ok: false,
+      detail: `Cloudinary rejected the cloud name or API key/secret (status ${response.status}).`,
+    };
+  } catch {
+    return { ok: false, detail: "Could not reach Cloudinary to test the credentials." };
+  }
+}
+
+async function healthCheck(env) {
+  const [database, firebase, gmailSecret, cloudinary] = await Promise.all([
+    checkDatabaseHealth(env),
+    checkFirebaseHealth(env),
+    checkGmailSecretHealth(env),
+    checkCloudinaryHealth(env),
+  ]);
+
+  const checks = {
+    database,
+    firebase,
+    otpPepper: checkOtpPepperHealth(env),
+    gmailEndpoint: checkGmailEndpointHealth(env),
+    gmailSecret,
+    cloudinary,
+  };
+  const ok = Object.values(checks).every((check) => check.ok);
+
+  return json(
+    {
+      ok,
+      service: "nagarsathi-central",
+      checks,
+      optional: {
+        gemini: Boolean(env.GEMINI_API_KEY),
+        groq: Boolean(env.GROQ_API_KEY),
+      },
+    },
+    ok ? 200 : 503,
+  );
+}
+
 export default {
   async scheduled(_event, env) {
     // Expired challenges contain email addresses; do not retain them after
@@ -2550,6 +2859,9 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === "GET") {
+      if (url.pathname === "/health" || url.pathname === "/health/") {
+        return healthCheck(env);
+      }
       const profileMatch = /^\/u\/([A-Za-z0-9._]{1,30})\/?$/.exec(
         url.pathname,
       );
@@ -2560,6 +2872,12 @@ export default {
       if (reportMatch) return publicReport(env, reportMatch[1]);
       if (url.pathname === "/data-export/download") {
         return downloadDataExport(request, env);
+      }
+      if (
+        url.pathname === "/email-preferences" ||
+        url.pathname === "/unsubscribe-email"
+      ) {
+        return reportStatus.emailPreferences(request, env);
       }
       return json({ error: "Not found." }, 404);
     }
@@ -2592,6 +2910,15 @@ export default {
     }
     if (url.pathname === "/reports/delete-media") {
       return mediaCleanup.deleteReportMedia(request, env);
+    }
+    if (url.pathname === "/anonymous/identity") {
+      return anonymousIdentity.issueIdentity(request, env);
+    }
+    if (url.pathname === "/anonymous/reveal") {
+      return anonymousIdentity.revealIdentity(request, env);
+    }
+    if (url.pathname === "/comments/delete") {
+      return anonymousIdentity.deleteComment(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);
@@ -2631,6 +2958,42 @@ export default {
     }
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
+    }
+    if (url.pathname === "/moderation/duplicate-candidates") {
+      return moderation.findDuplicateCandidates(request, env);
+    }
+    if (url.pathname === "/moderation/merge-duplicate") {
+      return moderation.mergeDuplicate(request, env);
+    }
+    if (url.pathname === "/moderation/flag-spam") {
+      return moderation.flagReport(request, env);
+    }
+    if (url.pathname === "/moderation/dispute-flag") {
+      return moderation.disputeFlag(request, env);
+    }
+    if (url.pathname === "/moderation/resolve-dispute") {
+      return moderation.resolveDispute(request, env);
+    }
+    if (url.pathname === "/moderation/duplicate-scan/start") {
+      return moderation.startDuplicateScan(request, env);
+    }
+    if (url.pathname === "/moderation/duplicate-scan/step") {
+      return moderation.stepDuplicateScan(request, env);
+    }
+    if (url.pathname === "/moderation/duplicate-scan/status") {
+      return moderation.duplicateScanStatus(request, env);
+    }
+    if (url.pathname === "/moderation/duplicate-pair/resolve") {
+      return moderation.resolveDuplicatePair(request, env);
+    }
+    if (url.pathname === "/reports/comments") {
+      return reportStatus.addComment(request, env);
+    }
+    if (
+      url.pathname === "/email-preferences" ||
+      url.pathname === "/unsubscribe-email"
+    ) {
+      return reportStatus.emailPreferences(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

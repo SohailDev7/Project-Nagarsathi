@@ -16,6 +16,8 @@
 // public profile, the handle reservation and — for the explicit paths — the
 // sign-in account itself.
 
+import { identitySecret, identityTagForUid } from "./anonymous_identity.js";
+
 const AUTH_BASE = "https://identitytoolkit.googleapis.com/v1";
 const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
 const PAGE_SIZE = 200;
@@ -261,6 +263,18 @@ export function createCitizenPurge({
       });
       for (const document of documents) reports.set(document.name, document);
     }
+    // US-35: anonymous reports hide the UID behind the keyed identity tag.
+    const identityTag = await identityTagForUid(identitySecret(env), uid);
+    if (identityTag) {
+      const documents = await listWhere(env, token, {
+        collectionId: "reports",
+        fieldPath: "identityTag",
+        value: identityTag,
+        allDescendants: false,
+        limit: MAX_PAGE_SIZE,
+      });
+      for (const document of documents) reports.set(document.name, document);
+    }
 
     for (const document of reports.values()) {
       if (now() >= deadline) return { ...summary, complete: false };
@@ -279,13 +293,26 @@ export function createCitizenPurge({
       summary.reports += 1;
     }
 
-    // Comments this citizen wrote on other citizens' reports.
+    // Comments this citizen wrote on other citizens' reports, including the
+    // anonymous ones, which are found by their keyed identity tag.
+    const commentDocs = new Map();
     const comments = await listWhere(env, token, {
       collectionId: "comments",
       fieldPath: "authorId",
       value: uid,
     });
-    for (const document of comments) {
+    for (const document of comments) commentDocs.set(document.name, document);
+    if (identityTag) {
+      const anonymousComments = await listWhere(env, token, {
+        collectionId: "comments",
+        fieldPath: "identityTag",
+        value: identityTag,
+      });
+      for (const document of anonymousComments) {
+        commentDocs.set(document.name, document);
+      }
+    }
+    for (const document of commentDocs.values()) {
       if (now() >= deadline) return { ...summary, complete: false };
       await deleteDocumentTree(env, token, documentPathFromName(document.name));
       summary.comments += 1;

@@ -168,6 +168,26 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
+      // US-35: an anonymous report or comment stores only the backend-sealed
+      // identity and its keyed tag. No name, phone, email or UID is allowed.
+      function hasSealedIdentity() {
+        return request.resource.data.get('identityCipher', null) is string
+          && request.resource.data.identityCipher.size() > 0
+          && request.resource.data.identityCipher.size() <= 8192
+          && request.resource.data.get('identityTag', null) is string
+          && request.resource.data.identityTag.matches('^[0-9a-f]{64}$');
+      }
+      function hasNoAuthorFields() {
+        return !('reporterId' in request.resource.data)
+          && !('userId' in request.resource.data)
+          && !('authorId' in request.resource.data)
+          && !('authorName' in request.resource.data)
+          && !('authorUsername' in request.resource.data)
+          && !('authorPhotoUrl' in request.resource.data)
+          && !('authorAvatarColor' in request.resource.data)
+          && !('contactPhone' in request.resource.data)
+          && !('contactEmail' in request.resource.data);
+      }
       // The assigned field worker: an active `field_workers` account whose
       // worker ID matches the report's `assignedWorkerId`.
       function isAssignedWorker() {
@@ -183,11 +203,19 @@ service cloud.firestore {
       // initial status are fixed on creation; only the trusted backend moves a
       // report forward from here.
       allow create: if isLiveCitizen(request.auth.uid)
-        && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status == 'reported';
+        && request.resource.data.status == 'reported'
+        && (
+          (request.resource.data.get('isAnonymous', false) == true
+            && hasNoAuthorFields()
+            && hasSealedIdentity())
+          || (request.resource.data.get('isAnonymous', false) == false
+            && request.resource.data.reporterId == request.auth.uid
+            && request.resource.data.userId == request.auth.uid
+            && !('identityCipher' in request.resource.data)
+            && !('identityTag' in request.resource.data))
+        );
       // Author edits and withdrawals go through the trusted backend
-      // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
+      // (`/reports/edit` and `/reports/withdraw` on the central worker), which
       // re-reads the document and verifies ownership and the ward's
       // acceptance before writing. Clients may only toggle `likedBy`, while
       // active ward staff / super admins may advance triage `status`.
@@ -243,12 +271,35 @@ service cloud.firestore {
       // Comments live with the report they discuss. Any signed-in citizen may
       // read the thread and add a comment; only its author may remove one.
       match /comments/{commentId} {
+        function commentHasSealedIdentity() {
+          return request.resource.data.get('identityCipher', null) is string
+            && request.resource.data.identityCipher.size() > 0
+            && request.resource.data.identityCipher.size() <= 8192
+            && request.resource.data.get('identityTag', null) is string
+            && request.resource.data.identityTag.matches('^[0-9a-f]{64}$');
+        }
+        function commentHasNoAuthorFields() {
+          return !('authorId' in request.resource.data)
+            && !('userId' in request.resource.data)
+            && !('authorName' in request.resource.data)
+            && !('authorUsername' in request.resource.data)
+            && !('authorPhotoUrl' in request.resource.data)
+            && !('authorAvatarColor' in request.resource.data);
+        }
         allow read: if request.auth != null;
         allow create: if isLiveCitizen(request.auth.uid)
-          && request.resource.data.authorId == request.auth.uid
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
-          && request.resource.data.body.size() <= 280;
+          && request.resource.data.body.size() <= 280
+          && (
+            (request.resource.data.get('isAnonymous', false) == true
+              && commentHasNoAuthorFields()
+              && commentHasSealedIdentity())
+            || (request.resource.data.get('isAnonymous', false) == false
+              && request.resource.data.authorId == request.auth.uid
+              && !('identityCipher' in request.resource.data)
+              && !('identityTag' in request.resource.data))
+          );
         allow update: if false;
         allow delete: if request.auth != null
           && resource.data.authorId == request.auth.uid;

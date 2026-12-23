@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
 import '../model/user_profile.dart';
+import '../repo/anonymous_identity_service.dart';
 import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
 import '../repo/profile_service.dart';
@@ -415,7 +416,13 @@ class FeedViewModel extends ChangeNotifier {
 
   bool isMine(SubmittedReport report) {
     final uid = _service.currentUserId;
-    return uid != null && report.reporterId == uid;
+    if (uid == null) return false;
+    if (report.reporterId == uid) return true;
+    // US-35: an anonymous report has no reporter UID; the citizen's own keyed
+    // identity tag marks it as theirs.
+    if (!report.isAnonymous || report.identityTag == null) return false;
+    return report.identityTag ==
+        AnonymousIdentityService.instance.cachedOwnerTag;
   }
 
   Future<FeedActionStatus> toggleLike(SubmittedReport report) async {

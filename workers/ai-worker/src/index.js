@@ -1,11 +1,11 @@
 import {
   createIssueClassifyHandlers,
   readBearerToken,
-} from "../../otp-worker/src/ai_classify.js";
+} from "../../central-worker/src/ai_classify.js";
 import { verifyFirebaseIdToken } from "./firebase_auth.js";
 
-/// The classifier itself is the same tested module the OTP worker imports, so
-/// there is one implementation and this worker only adds the entry point.
+/// The classifier itself is the same tested module the central worker imports,
+/// so there is one implementation and this worker only adds the entry point.
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {

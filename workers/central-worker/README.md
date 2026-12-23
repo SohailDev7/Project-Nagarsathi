@@ -1,7 +1,27 @@
-# NagarSathi email OTP worker
+# NagarSathi central worker (`nagarsathi-central`)
 
-Cloudflare Worker that emails a 6-digit code and, once it is verified, mints a
-Firebase custom token so the app can call `signInWithCustomToken`.
+This is the **central backend** of NagarSathi, in `workers/central-worker` and
+deployed as `nagarsathi-central`. It used to be called `otp-worker` because
+email OTP sign-in was its first job.
+
+The central worker owns:
+
+- the Firebase service account: Firestore reads/writes and Firebase Auth admin;
+- Gmail mail delivery through the Apps Script endpoint (`sendMail`);
+- push/FCM helpers used for report notifications;
+- email OTP sign-in, staff/citizen admin, data export, public profile and
+  report pages, report edit/withdraw/delete, AI photo classification and report
+  moderation.
+
+New workers that need Firestore, Gmail or push should call the central worker,
+or add their endpoint here, instead of keeping another copy of the Firebase or
+Gmail secrets. The AI-only helpers `workers/ai-worker` and
+`workers/moderation-worker` hold just `GEMINI_API_KEY` / `GROQ_API_KEY`, and the
+central worker calls them.
+
+Some names keep the old "otp" wording for compatibility: the D1 database
+`nagarsathi-otp`, the `OTP_PEPPER` secret, and the `/request-email-otp` style
+endpoint paths.
 
 ## Endpoints
 
@@ -19,11 +39,30 @@ Firebase custom token so the app can call `signInWithCustomToken`.
 | `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
 | `POST /ai/classify-issue` | `Authorization: Bearer <firebaseIdToken>`, `{ "image": "<base64 JPEG>", "mimeType": "image/jpeg", "language": "en\|ne", "categories": [{ "key", "label" }] }` | `{ category, confidence, severity, provider, latencyMs }`, or `{ unclear: true, reason }` when the photo cannot be classified — the app then keeps manual selection. Needs `GEMINI_API_KEY` and/or `GROQ_API_KEY`; without a key it answers `503` and the app continues. |
 | `POST /reports/delete-media` | `Authorization: Bearer <firebaseIdToken>`, `{ "urls": ["https://res.cloudinary.com/..."] }` | `{ deleted, failed }` — destroys report photos/clips that no report references any more (a replaced picture, or uploads from a filing that never saved). Only the citizen who filed the report may remove its media. Needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`; without them it answers 503 and the app carries on. |
+| `POST /anonymous/identity` | `Authorization: Bearer <firebaseIdToken>`, `{ "kind": "report\|comment\|owner", "id", "reportId"? }` | `{ identityCipher, identityTag }` for an anonymous report or comment, or `{ identityTag }` for `owner`. `identityCipher` is AES-256-GCM ciphertext bound to the document path; `identityTag` is a keyed HMAC of the UID. |
+| `POST /anonymous/reveal` | Super-admin `Authorization: Bearer <firebaseIdToken>`, `{ "kind": "report\|comment", "id", "reportId"? }` | `{ identity }` — decrypts the anonymous identity for an abuse audit. The reveal is logged with the admin UID. |
+| `POST /comments/delete` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "commentId" }` | `{ deleted: true }` — removes the caller's own comment. Anonymous comments are checked by `identityTag`; plain comments by `authorId`. |
 | `GET /u/{username}` | none — public page | Shareable citizen profile: avatar photo (or initials), display name, handle, ward, verified badge and reports filed, plus Open Graph tags so the photo and name show in link previews. Deactivated or deleted accounts answer as not found. |
+| `POST /moderation/duplicate-scan/start` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>` | Clears the old scan and starts a new batch duplicate scan of every report. Returns `{ scan }`. |
+| `POST /moderation/duplicate-scan/step` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>` | Runs one small batch: pages Firestore, pre-filters same category + ward text in D1, sends only likely pairs to the moderation worker, stores confident pairs in D1, and returns `{ scan, openCount }`. Repeat until `scan.status` is `done`. |
+| `POST /moderation/duplicate-scan/status` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>` | Returns `{ scan, pairs, openCount }`; `pairs` are the open duplicate pairs (max 100) for review. |
+| `POST /moderation/duplicate-pair/resolve` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>`, `{ "pairId", "outcome": "merged" \| "dismissed" }` | Removes a scanned pair from the review list after a merge or when it is not a duplicate. |
+| `POST /moderation/duplicate-candidates` | verified super-admin / active staff manager | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId": "..." }` | Reads the report and recent candidates, sends compact text to the moderation worker, and returns `{ matches: [{ reportId, trackingCode, confidence, reason, description, category, ward, createdAt, status, upvoteCount, likeCount }], provider, candidatesChecked }`. |
+| `POST /moderation/merge-duplicate` | verified super-admin / active staff manager | `{ "primaryReportId", "duplicateReportId" }` | Links a duplicate to the primary master report: adds upvotes and supporters, copies comments into the primary thread, hides the duplicate (`mergedInto`). |
+| `POST /moderation/flag-spam` | verified super-admin / active staff manager | `{ "reportId", "reason": "spam" \| "false" \| "abusive", "note"? }` | Hides the report at once, writes a warning to the author's in-app notifications and emails the same warning when the author has a saved email. |
+| `POST /moderation/dispute-flag` | report author | `{ "reportId", "message"? }` | Marks the flag dispute as `pending` on the report and warning notice so an admin can review it. |
+| `POST /moderation/resolve-dispute` | verified super-admin / active staff manager | `{ "reportId", "decision": "restore" \| "uphold", "note"? }` | Restores the report or upholds the flag, and adds the outcome to the author's in-app notifications. |
 
 The two `/admin/*` endpoints require an `Authorization: Bearer <Firebase ID token>`
 header from a verified super-admin (or an active staff manager) and are used by
 the Ward Officer Management screen.
+
+`/anonymous/identity` implements US-35. An anonymous report or comment stores
+no name, phone, email or UID. It keeps `identityCipher` (AES-256-GCM over the
+identity, keyed by `ANONYMOUS_IDENTITY_KEY`, falling back to
+`EXPORT_ENCRYPTION_KEY` or `OTP_PEPPER`) and `identityTag` (HMAC-SHA256 of the
+UID). Backend ownership checks, account deletion and data export use the tag;
+abuse auditing uses `/anonymous/reveal`, which only a super admin may call.
 
 `/reports/edit` and `/reports/withdraw` implement US-19. Firestore rules refuse
 every client update of `reports`, so these endpoints are the only way an author
@@ -148,12 +187,25 @@ open a session from it and falls back to the password/reset message.
    npx wrangler deploy
    ```
 
-   Point the app at the deployed URL (defaults to
-   `https://nagarsathi-otp.sohailk2064.workers.dev`):
+   The app already calls `https://nagarsathi-central.sohailk2064.workers.dev`
+   by default, so a normal `flutter build apk` needs no `--dart-define` flags.
+   `CENTRAL_WORKER_URL` still overrides it for tests or a different host.
 
-   ```bash
-   flutter run --dart-define=OTP_WORKER_URL=https://your-worker.workers.dev
-   ```
+   > If you are moving from the old `nagarsathi-otp` Worker, Cloudflare treats
+   > the new name as a new Worker. Set all secrets again on
+   > `nagarsathi-central` after the first deploy.
+
+## Report moderation
+
+Report moderation runs on this worker so it reuses the existing
+`FIREBASE_SERVICE_ACCOUNT` and `GMAIL_MAIL_ENDPOINT` + `GMAIL_MAIL_SECRET`
+secrets. No new secrets are needed here.
+
+`findDuplicateCandidates` sends compact report text to the moderation worker at
+`MODERATION_WORKER_URL` (set in `wrangler.toml`, default
+`https://nagarsathi-moderation.sohailk2064.workers.dev`) with the caller's
+Firebase ID token. That worker holds only `GEMINI_API_KEY` and/or
+`GROQ_API_KEY`. See [`workers/moderation-worker/README.md`](../moderation-worker/README.md).
 
 ## AI photo suggestions (US-24)
 

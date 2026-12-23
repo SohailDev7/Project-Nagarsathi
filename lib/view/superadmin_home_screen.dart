@@ -25,6 +25,7 @@ import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
 import 'feed_post_delete_screen.dart';
 import 'field_worker_management_screen.dart';
+import 'report_moderation_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
 import 'settings_screen.dart';
@@ -231,6 +232,14 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
       NsPageRoute<void>(builder: (_) => const FeedPostDeleteScreen()),
+    );
+  }
+
+  /// Opens the report moderation tool: duplicate merge and spam flags.
+  void _openModeration() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const ReportModerationScreen()),
     );
   }
 
@@ -464,6 +473,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                         NsIosSectionTitle('Content'),
                         NsIosGroup(
                           children: [
+                            NsIosRow(
+                              key: const Key('open-report-moderation'),
+                              icon: Icons.gavel_rounded,
+                              title: 'Report moderation',
+                              subtitle:
+                                  'Merge duplicate reports, flag spam and review disputes',
+                              chevron: true,
+                              onTap: _openModeration,
+                            ),
                             NsIosRow(
                               key: const Key('delete-feed-post'),
                               icon: Icons.delete_sweep_rounded,

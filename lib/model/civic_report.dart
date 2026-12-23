@@ -309,6 +309,7 @@ class ReportDraft {
     this.locationSource,
     ReportPriority? priority,
     this.aiSuggestion,
+    this.isAnonymous = false,
     this.step = 0,
   }) : selectedPriority = priority;
 
@@ -346,6 +347,9 @@ class ReportDraft {
 
   /// The classifier's answer, so the filed report records what was suggested.
   final AiSuggestion? aiSuggestion;
+
+  /// True when the citizen chose to post this report anonymously (US-35).
+  final bool isAnonymous;
 
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
@@ -409,6 +413,7 @@ class ReportDraft {
     String? locationSource,
     ReportPriority? priority,
     AiSuggestion? aiSuggestion,
+    bool? isAnonymous,
     int? step,
   }) {
     return ReportDraft(
@@ -424,6 +429,7 @@ class ReportDraft {
       locationSource: locationSource ?? this.locationSource,
       priority: priority ?? selectedPriority,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
+      isAnonymous: isAnonymous ?? this.isAnonymous,
       step: step ?? this.step,
     );
   }
@@ -441,6 +447,7 @@ class ReportDraft {
     'locationSource': locationSource,
     'priority': selectedPriority?.key,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
+    'isAnonymous': isAnonymous,
     'step': step,
   };
 
@@ -504,6 +511,7 @@ class ReportDraft {
           ? ReportPriority.fromValue(raw['priority'])
           : null,
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
+      isAnonymous: raw['isAnonymous'] == true,
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -548,6 +556,7 @@ class SubmittedReport {
     this.contactPhone,
     this.contactEmail,
     this.isAnonymous = false,
+    this.identityTag,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
@@ -570,6 +579,16 @@ class SubmittedReport {
     this.slaHours = 48,
     this.slaExtendedUntil,
     this.slaExtensionReason,
+    this.hidden = false,
+    this.moderationStatus,
+    this.moderationReason,
+    this.moderationNote,
+    this.mergedInto,
+    this.mergedIntoCode,
+    this.mergedAt,
+    this.disputeStatus,
+    this.disputeMessage,
+    this.disputedAt,
   });
 
   static const statusReported = 'reported';
@@ -690,6 +709,11 @@ class SubmittedReport {
   /// True when the citizen filed the report without showing their identity.
   final bool isAnonymous;
 
+  /// Keyed pseudonym stored on an anonymous report instead of the author UID
+  /// (US-35). The backend uses it to find the owner without exposing who the
+  /// author is; the app uses it to recognise its own anonymous reports.
+  final String? identityTag;
+
   /// UIDs of the citizens who liked this report.
   ///
   /// A report is liked by a handful of neighbours, so the list lives on the
@@ -763,6 +787,60 @@ class SubmittedReport {
 
   /// Formal SLA extension notice reason written by the ward officer.
   final String? slaExtensionReason;
+
+  /// True when moderation hides this report from public view.
+  final bool hidden;
+
+  /// `flagged`, `merged` or `restored` after moderation acted on this report.
+  final String? moderationStatus;
+
+  /// `spam`, `false` or `abusive` when an admin flagged this report.
+  final String? moderationReason;
+
+  /// Optional admin note saved with a flag or with a dispute decision.
+  final String? moderationNote;
+
+  /// Report id of the primary master report when this report was merged.
+  final String? mergedInto;
+
+  /// Short tracking code of [mergedInto], when stored.
+  final String? mergedIntoCode;
+
+  /// When this report was merged into [mergedInto].
+  final DateTime? mergedAt;
+
+  /// `pending`, `resolved` (restored) or `upheld` once a flag is disputed.
+  final String? disputeStatus;
+
+  /// Optional message the author wrote when disputing a flag.
+  final String? disputeMessage;
+
+  /// When the author disputed the flag.
+  final DateTime? disputedAt;
+
+  /// True when moderation hides this report from the public feed.
+  bool get isHiddenFromPublic => hidden || isMerged;
+
+  /// True when this report was combined into a primary master report.
+  bool get isMerged => mergedInto != null && mergedInto!.trim().isNotEmpty;
+
+  /// True when an admin flagged this report as spam, false or abusive.
+  bool get isFlaggedSpam =>
+      moderationStatus == 'flagged' || (hidden && !isMerged);
+
+  /// True while the author can still dispute the flag from the warning notice.
+  bool get canDisputeFlag =>
+      isFlaggedSpam &&
+      (disputeStatus == null ||
+          disputeStatus!.trim().isEmpty ||
+          disputeStatus == 'none');
+
+  /// True while the author's dispute waits for an admin decision.
+  bool get isDisputePending => disputeStatus == 'pending';
+
+  /// True after an admin reviewed a dispute.
+  bool get isDisputeResolved =>
+      disputeStatus == 'resolved' || disputeStatus == 'upheld';
 
   bool get isSlaExtended =>
       slaExtendedUntil != null ||
@@ -918,6 +996,7 @@ class SubmittedReport {
     String? contactPhone,
     String? contactEmail,
     bool? isAnonymous,
+    String? identityTag,
     List<String>? likedBy,
     ReportPriority? priority,
     List<String>? quickTags,
@@ -942,6 +1021,16 @@ class SubmittedReport {
     DateTime? slaExtendedUntil,
     String? slaExtensionReason,
     bool clearRejection = false,
+    bool? hidden,
+    String? moderationStatus,
+    String? moderationReason,
+    String? moderationNote,
+    String? mergedInto,
+    String? mergedIntoCode,
+    DateTime? mergedAt,
+    String? disputeStatus,
+    String? disputeMessage,
+    DateTime? disputedAt,
   }) {
     return SubmittedReport(
       id: id,
@@ -975,6 +1064,7 @@ class SubmittedReport {
       contactPhone: contactPhone ?? this.contactPhone,
       contactEmail: contactEmail ?? this.contactEmail,
       isAnonymous: isAnonymous ?? this.isAnonymous,
+      identityTag: identityTag ?? this.identityTag,
       likedBy: likedBy ?? this.likedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
@@ -1001,6 +1091,16 @@ class SubmittedReport {
       slaHours: slaHours ?? this.slaHours,
       slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
       slaExtensionReason: slaExtensionReason ?? this.slaExtensionReason,
+      hidden: hidden ?? this.hidden,
+      moderationStatus: moderationStatus ?? this.moderationStatus,
+      moderationReason: moderationReason ?? this.moderationReason,
+      moderationNote: moderationNote ?? this.moderationNote,
+      mergedInto: mergedInto ?? this.mergedInto,
+      mergedIntoCode: mergedIntoCode ?? this.mergedIntoCode,
+      mergedAt: mergedAt ?? this.mergedAt,
+      disputeStatus: disputeStatus ?? this.disputeStatus,
+      disputeMessage: disputeMessage ?? this.disputeMessage,
+      disputedAt: disputedAt ?? this.disputedAt,
     );
   }
 
@@ -1039,6 +1139,7 @@ class SubmittedReport {
     'contactPhone': contactPhone,
     'contactEmail': contactEmail,
     'isAnonymous': isAnonymous,
+    if (identityTag != null) 'identityTag': identityTag,
     'likedBy': likedBy,
     'priority': priority.key,
     'quickTags': quickTags,
@@ -1064,6 +1165,16 @@ class SubmittedReport {
     if (slaExtendedUntil != null)
       'slaExtendedUntil': slaExtendedUntil!.toUtc().toIso8601String(),
     if (slaExtensionReason != null) 'slaExtensionReason': slaExtensionReason,
+    if (hidden) 'hidden': hidden,
+    if (moderationStatus != null) 'moderationStatus': moderationStatus,
+    if (moderationReason != null) 'moderationReason': moderationReason,
+    if (moderationNote != null) 'moderationNote': moderationNote,
+    if (mergedInto != null) 'mergedInto': mergedInto,
+    if (mergedIntoCode != null) 'mergedIntoCode': mergedIntoCode,
+    if (mergedAt != null) 'mergedAt': mergedAt!.toUtc().toIso8601String(),
+    if (disputeStatus != null) 'disputeStatus': disputeStatus,
+    if (disputeMessage != null) 'disputeMessage': disputeMessage,
+    if (disputedAt != null) 'disputedAt': disputedAt!.toUtc().toIso8601String(),
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -1160,6 +1271,9 @@ class SubmittedReport {
         _ => null,
       },
       isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
+      identityTag: raw['identityTag'] is String
+          ? raw['identityTag'] as String
+          : null,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
@@ -1222,6 +1336,44 @@ class SubmittedReport {
               (raw['slaExtensionReason'] as String).trim().isNotEmpty
           ? (raw['slaExtensionReason'] as String).trim()
           : null,
+      hidden: raw['hidden'] == true,
+      moderationStatus:
+          raw['moderationStatus'] is String &&
+              (raw['moderationStatus'] as String).trim().isNotEmpty
+          ? (raw['moderationStatus'] as String).trim()
+          : null,
+      moderationReason:
+          raw['moderationReason'] is String &&
+              (raw['moderationReason'] as String).trim().isNotEmpty
+          ? (raw['moderationReason'] as String).trim()
+          : null,
+      moderationNote:
+          raw['moderationNote'] is String &&
+              (raw['moderationNote'] as String).trim().isNotEmpty
+          ? (raw['moderationNote'] as String).trim()
+          : null,
+      mergedInto:
+          raw['mergedInto'] is String &&
+              (raw['mergedInto'] as String).trim().isNotEmpty
+          ? (raw['mergedInto'] as String).trim()
+          : null,
+      mergedIntoCode:
+          raw['mergedIntoCode'] is String &&
+              (raw['mergedIntoCode'] as String).trim().isNotEmpty
+          ? (raw['mergedIntoCode'] as String).trim()
+          : null,
+      mergedAt: DateTime.tryParse('${raw['mergedAt']}'),
+      disputeStatus:
+          raw['disputeStatus'] is String &&
+              (raw['disputeStatus'] as String).trim().isNotEmpty
+          ? (raw['disputeStatus'] as String).trim()
+          : null,
+      disputeMessage:
+          raw['disputeMessage'] is String &&
+              (raw['disputeMessage'] as String).trim().isNotEmpty
+          ? (raw['disputeMessage'] as String).trim()
+          : null,
+      disputedAt: DateTime.tryParse('${raw['disputedAt']}'),
     );
   }
 

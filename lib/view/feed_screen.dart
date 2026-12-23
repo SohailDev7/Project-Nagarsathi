@@ -11,6 +11,7 @@ import '../model/civic_report.dart';
 import '../model/issue_category.dart';
 import '../model/municipality.dart';
 import '../model/report_comment.dart';
+import '../repo/anonymous_identity_service.dart';
 import '../model/user_profile.dart';
 import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
@@ -835,6 +836,7 @@ class _CommentsSheet extends StatefulWidget {
 class _CommentsSheetState extends State<_CommentsSheet> {
   final TextEditingController _controller = TextEditingController();
   bool _sending = false;
+  bool _anonymous = false;
 
   @override
   void dispose() {
@@ -863,6 +865,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         authorUsername: currentProfile?.username,
         authorPhotoUrl: currentProfile?.photoUrl,
         authorAvatarColor: currentProfile?.avatarColor,
+        isAnonymous: _anonymous,
       );
       _controller.clear();
       widget.onCommentAdded();
@@ -1060,7 +1063,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                             for (final c in comments) ...[
                               Builder(
                                 builder: (_) {
-                                  final isAuthor = c.isMine(uid);
+                                  final isAuthor = c.isMine(
+                                    uid,
+                                    ownerTag: AnonymousIdentityService
+                                        .instance
+                                        .cachedOwnerTag,
+                                  );
                                   return Padding(
                                     padding: const EdgeInsets.only(bottom: 12),
                                     child: Row(
@@ -1083,7 +1091,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                                   children: [
                                                     TextSpan(
                                                       text:
-                                                          '${c.captionName(strings.feedCitizen)}  ',
+                                                          '${c.isAnonymous ? strings.feedAnonymousCitizen : c.captionName(strings.feedCitizen)}  ',
                                                       style: TextStyle(
                                                         fontSize: 13.5,
                                                         fontWeight:
@@ -1136,6 +1144,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                                       .delete(
                                                         widget.report.id,
                                                         c.id,
+                                                        isAnonymous: c.isAnonymous,
                                                       );
                                                   widget.onCommentAdded();
                                                 } on CommentException catch (
@@ -1171,7 +1180,39 @@ class _CommentsSheetState extends State<_CommentsSheet> {
             Divider(height: 1, color: tokens.hairline),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.visibility_off_rounded,
+                        size: 16,
+                        color: tokens.muted,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          strings.postAnonymously,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.ink,
+                          ),
+                        ),
+                      ),
+                      Switch.adaptive(
+                        key: const Key('comment-anonymous-toggle'),
+                        value: _anonymous,
+                        onChanged: _sending
+                            ? null
+                            : (value) =>
+                                  setState(() => _anonymous = value),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
                 children: [
                   Expanded(
                     child: Container(
@@ -1233,6 +1274,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                     ),
                   ),
                 ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -1257,6 +1300,16 @@ class _CommentAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (comment.isAnonymous) {
+      return NsUserAvatar(
+        profile: UserProfile(
+          uid: comment.id,
+          displayName: context.l10n.feedAnonymousCitizen,
+        ),
+        size: size,
+        color: feedDeterministicColor(comment.id),
+      );
+    }
     final stored = _storedProfile();
     if (!isMine) return _avatar(stored);
     // The thread already carries the author's current cloud photo; a crop kept

@@ -35,8 +35,8 @@ class DataExportService {
   }) : _workerUrl = workerUrl ?? _defaultWorkerUrl;
 
   static const _defaultWorkerUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
   static const _latestExportPrefsPrefix = 'latest_data_export_';
   static const _latestExportFallbackKey = 'latest_data_export_last';
