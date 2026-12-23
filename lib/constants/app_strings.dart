@@ -334,6 +334,9 @@ abstract class AppStrings {
   String get feedCommentDeleted;
   String get feedDeleteComment;
   String get feedNoCommentsYet;
+  String get feedAnonymousCitizen;
+  String get postAnonymously;
+  String get postAnonymouslyHint;
   String feedViewAllComments(int count);
 
   // ── Map ───────────────────────────────────────────────────────────────────
@@ -1959,6 +1962,13 @@ class EnglishStrings extends AppStrings {
   String get feedYou => 'You';
   @override
   String get feedCitizen => 'Citizen';
+  @override
+  String get feedAnonymousCitizen => 'Anonymous Citizen';
+  @override
+  String get postAnonymously => 'Post anonymously';
+  @override
+  String get postAnonymouslyHint =>
+      'Your name, phone number and email stay hidden.';
   @override
   String get feedLoadFailed => "Couldn't load the feed. Pull down to retry.";
   @override
@@ -3868,6 +3878,13 @@ class NepaliStrings extends AppStrings {
   String get feedYou => 'तपाईं';
   @override
   String get feedCitizen => 'नागरिक';
+  @override
+  String get feedAnonymousCitizen => 'अज्ञात नागरिक';
+  @override
+  String get postAnonymously => 'गुमनाम रूपमा पोस्ट गर्नुहोस्';
+  @override
+  String get postAnonymouslyHint =>
+      'तपाईंको नाम, फोन नम्बर र इमेल लुकाइन्छ।';
   @override
   String get feedLoadFailed =>
       'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';

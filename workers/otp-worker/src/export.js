@@ -193,6 +193,8 @@ export function decodeFirestoreDocument(doc) {
   };
 }
 
+import { identityTagForUid } from "./anonymous_identity.js";
+
 async function fetchFirestoreDoc(projectId, accessToken, docPath) {
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${docPath}`;
   const response = await fetch(url, {
@@ -274,8 +276,17 @@ function deduplicateById(items) {
 /**
  * Fetches the authenticated user's profile, reports, and comments from Firestore.
  */
-export async function fetchUserExportData(projectId, accessToken, authUser) {
+export async function fetchUserExportData(
+  projectId,
+  accessToken,
+  authUser,
+  identitySecretValue = "",
+) {
   const uid = authUser.uid;
+  // US-35: anonymous reports and comments are found by the keyed identity tag.
+  const identityTag = identitySecretValue
+    ? await identityTagForUid(identitySecretValue, uid)
+    : "";
   const [citizenDoc, officerDoc, workerDoc] = await Promise.all([
     fetchFirestoreDoc(projectId, accessToken, `users/${uid}`),
     fetchFirestoreDoc(projectId, accessToken, `ward_officers/${uid}`),
@@ -293,6 +304,8 @@ export async function fetchUserExportData(projectId, accessToken, authUser) {
     nestedCommentsByUserId,
     nestedCommentsByAuthorId,
     userSubComments,
+    reportsByAnonymousTag,
+    nestedCommentsByAnonymousTag,
   ] = await Promise.all([
     queryFirestoreCollection(projectId, accessToken, "", "reports", "userId", uid),
     queryFirestoreCollection(projectId, accessToken, "", "reports", "authorId", uid),
@@ -307,6 +320,27 @@ export async function fetchUserExportData(projectId, accessToken, authUser) {
       allDescendants: true,
     }),
     queryFirestoreCollection(projectId, accessToken, `users/${uid}`, "comments", null, uid),
+    identityTag
+      ? queryFirestoreCollection(
+          projectId,
+          accessToken,
+          "",
+          "reports",
+          "identityTag",
+          identityTag,
+        )
+      : [],
+    identityTag
+      ? queryFirestoreCollection(
+          projectId,
+          accessToken,
+          "",
+          "comments",
+          "identityTag",
+          identityTag,
+          { allDescendants: true },
+        )
+      : [],
   ]);
 
   const reports = deduplicateById([
@@ -314,6 +348,7 @@ export async function fetchUserExportData(projectId, accessToken, authUser) {
     ...reportsByAuthorId,
     ...reportsByReporterId,
     ...userSubReports,
+    ...reportsByAnonymousTag,
   ]);
   const comments = deduplicateById([
     ...commentsByUserId,
@@ -321,6 +356,7 @@ export async function fetchUserExportData(projectId, accessToken, authUser) {
     ...nestedCommentsByUserId,
     ...nestedCommentsByAuthorId,
     ...userSubComments,
+    ...nestedCommentsByAnonymousTag,
   ]);
 
   const profile = {
