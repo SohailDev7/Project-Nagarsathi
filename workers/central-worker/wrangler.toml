@@ -1,0 +1,30 @@
+# NagarSathi central worker. This is the central backend: it owns the Firebase
+# service account (Firestore + Auth admin), Gmail mail delivery, push/FCM
+# helpers, AI photo classify, data export, admin tools and report moderation.
+# Other workers reuse these facilities through this worker instead of keeping
+# duplicate Firebase or Gmail secrets.
+name = "nagarsathi-central"
+main = "src/index.js"
+compatibility_date = "2026-11-18"
+
+[vars]
+# Project id used by moderation and AI checks.
+FIREBASE_PROJECT_ID = "nagar-sathi-23080"
+# AI-only helper worker for moderation duplicate suggestions.
+MODERATION_WORKER_URL = "https://nagarsathi-moderation.sohailk2064.workers.dev"
+
+# The AI moderation worker lives in the same account. A service binding is used
+# instead of its workers.dev URL because a Worker cannot fetch another Worker
+# on workers.dev (Cloudflare error 1042).
+[[services]]
+binding = "MODERATION_AI"
+service = "nagarsathi-moderation"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+# The D1 database keeps its original name from when this worker only did OTP.
+database_name = "nagarsathi-otp"
+database_id = "4f8e1748-87d3-4283-9f62-064886e0722c"
