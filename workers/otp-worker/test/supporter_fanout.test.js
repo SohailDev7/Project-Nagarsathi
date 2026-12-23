@@ -13,6 +13,7 @@ import { createReportStatusHandlers } from "../src/report_status.js";
 const NOW = Date.UTC(2026, 11, 15, 10, 0, 0);
 const PROJECT = "project";
 const OFFICER = { localId: "officer-1", email: "officer@nagarsathi.com" };
+const COMMENT_ID = "comment_abc123";
 const OUTBOX_PREFIX = `projects/${PROJECT}/databases/(default)/documents/notification_outbox/`;
 
 function str(value) {
@@ -242,6 +243,16 @@ function fixture({
       if (rest === "reports/rep_1/timeline") {
         return Response.json({ documents: [] });
       }
+      if (rest.startsWith("reports/rep_1/official_comments/")) {
+        const name = `projects/${PROJECT}/databases/(default)/documents/${rest}`;
+        const doc = docs.get(name);
+        if (!doc) return new Response("", { status: 404 });
+        return Response.json({
+          name: doc.name,
+          fields: doc.fields,
+          updateTime: doc.updateTime,
+        });
+      }
       if (rest === "reports/missing") {
         return new Response("", { status: 404 });
       }
@@ -379,6 +390,11 @@ function postRequest(path, body) {
 }
 
 const approve = { reportId: "rep_1", status: "under_review" };
+const commentBody = {
+  reportId: "rep_1",
+  commentId: COMMENT_ID,
+  text: "Our team checked the bin and scheduled a pickup tomorrow morning.",
+};
 
 function sendsFor(f, token) {
   return f.sends.filter((message) => message.token === token);
@@ -620,6 +636,30 @@ test("repeating the same status request queues no second fan-out and sends nothi
   assert.equal(f.sends.length, 0);
 });
 
+test("a comment is not duplicated and its second request queues no second fan-out", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+
+  const first = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal(first.status, 200);
+  assert.equal(
+    f.jobFields(`report_comment_rep_1_${COMMENT_ID}_fanout`).type.stringValue,
+    "report_fanout",
+  );
+  const fanoutIdsAfterFirst = f.outboxIds();
+  const sendsAfterFirst = f.sends.length;
+
+  // A retried request for the same comment is answered by the saved comment.
+  const second = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).notification.state, "unchanged");
+  assert.deepEqual(f.outboxIds(), fanoutIdsAfterFirst);
+  assert.equal(f.sends.length, sendsAfterFirst);
+  assert.equal(f.sends.filter((message) => message.token === "token-one").length, 1);
+});
+
 test("a retried batch neither duplicates a child job nor loses a supporter", async () => {
   // The first attempt to write the child jobs hits a conflict, like a retry
   // after a lost response. The worker checks what exists and commits the rest.
@@ -742,6 +782,55 @@ test("large supporter lists page in bounded batches under the subrequest limit",
   assert.equal(f.sends.length, 15);
 });
 
+test("an official comment notifies supporters with the tracking code and a short excerpt", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a", "sup_b"]) }),
+    users: {
+      sup_a: { devices: ["tok-a"] },
+      sup_b: { devices: ["tok-b"] },
+    },
+  });
+
+  const text = `Line one\n\n${"and more detail ".repeat(20)}`;
+  const response = await f.addComment(
+    postRequest("/reports/comments", { ...commentBody, text }),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const fanout = f.jobFields(`report_comment_rep_1_${COMMENT_ID}_fanout`);
+  assert.equal(fanout.type.stringValue, "report_fanout");
+  assert.equal(fanout.eventType.stringValue, "report_comment_supporter");
+  assert.equal(fanout.commentId.stringValue, COMMENT_ID);
+  assert.equal(fanout.excerpt.stringValue.endsWith("…"), true);
+  assert.equal(fanout.excerpt.stringValue.includes("\n"), false);
+  assert.equal(fanout.excerpt.stringValue.length <= 120, true);
+
+  // Owner copy went out immediately; supporters wait for the sweep.
+  assert.equal(sendsFor(f, "token-one").length, 1);
+  assert.equal(f.sends[0].data.type, "report_comment");
+
+  await f.sweep();
+
+  for (const token of ["tok-a", "tok-b"]) {
+    const message = sendsFor(f, token)[0];
+    assert.equal(message.data.type, "report_comment_supporter");
+    assert.equal(message.data.reportId, "rep_1");
+    assert.equal(message.data.commentId, COMMENT_ID);
+    assert.equal(message.data.trackingCode, "NS-MGK31S");
+    assert.equal(message.notification.title, "New official comment on report NS-MGK31S");
+    assert.match(
+      message.notification.body,
+      /^A report you supported got an official comment: Line one and more detail /,
+    );
+    assert.equal(message.notification.body.endsWith("…"), true);
+    assert.equal(JSON.stringify(message).includes("sup_a"), false);
+  }
+  // Owner gets only the owner comment copy, never a supporter copy.
+  assert.equal(sendsFor(f, "token-one").length, 1);
+  assert.equal(f.sends.length, 3);
+});
+
 test("a failed supporter push stays pending and is delivered on the next retry", async () => {
   const f = fixture({
     report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
@@ -830,6 +919,33 @@ test("a status change writes one history row for the owner only", async () => {
     ),
   );
   assert.deepEqual(write.currentDocument, { exists: false });
+});
+
+test("a comment writes owner history with the tracking code and excerpt", async () => {
+  const f = fixture();
+  await f.addComment(postRequest("/reports/comments", commentBody), {});
+
+  assert.deepEqual(f.historyIds("citizen-1"), [
+    `report_comment_rep_1_${COMMENT_ID}`,
+  ]);
+  const fields = f.docFields(
+    `users/citizen-1/notifications/report_comment_rep_1_${COMMENT_ID}`,
+  );
+  assert.equal(fields.type.stringValue, "report_comment");
+  assert.equal(fields.commentId.stringValue, COMMENT_ID);
+  assert.equal(
+    fields.title.stringValue,
+    "New official comment on report NS-MGK31S",
+  );
+  assert.equal(
+    fields.body.stringValue,
+    "Official comment: Our team checked the bin and scheduled a pickup tomorrow morning.",
+  );
+  assert.equal(fields.read.booleanValue, false);
+  assert.equal(fields.reportId.stringValue, "rep_1");
+  assert.equal(fields.trackingCode.stringValue, "NS-MGK31S");
+  assert.equal("uid" in fields, false);
+  assert.equal("token" in fields, false);
 });
 
 test("every supporter gets history even without push or a device; only allowed devices get pushes", async () => {
@@ -972,6 +1088,36 @@ test("large snapshots split into bounded chunks and still notify every supporter
   assert.equal(f.docFields("notification_snapshots/report_status_rep_1_under_review_mxn2ne80_c_1") !== undefined, true);
 });
 
+test("comment supporter history has the comment context and a short excerpt", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+  const text = `Line one\n\n${"and more detail ".repeat(20)}`;
+  await f.addComment(
+    postRequest("/reports/comments", { ...commentBody, text }),
+    {},
+  );
+
+  const historyId = `report_comment_rep_1_${COMMENT_ID}_s_0`;
+  assert.deepEqual(f.historyIds("sup_a"), [historyId]);
+  const fields = f.docFields(`users/sup_a/notifications/${historyId}`);
+  assert.equal(fields.type.stringValue, "report_comment_supporter");
+  assert.equal(fields.commentId.stringValue, COMMENT_ID);
+  assert.equal(fields.reportId.stringValue, "rep_1");
+  assert.equal(fields.trackingCode.stringValue, "NS-MGK31S");
+  assert.equal(
+    fields.title.stringValue,
+    "New official comment on report NS-MGK31S",
+  );
+  assert.match(
+    fields.body.stringValue,
+    /^A report you supported got an official comment: Line one and more detail /,
+  );
+  assert.equal(fields.body.stringValue.endsWith("…"), true);
+  assert.equal(fields.body.stringValue.length <= "A report you supported got an official comment: ".length + 120, true);
+});
+
 test("the owner who also supports keeps a single history row", async () => {
   const f = fixture({
     report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
@@ -1017,6 +1163,21 @@ test("repeating events and retried batches never duplicate history", async () =>
   assert.deepEqual(f.historyIds("citizen-1"), ["report_status_rep_1_under_review_mxn2ne80"]);
   assert.equal(f.historyIds("sup_a").length, 1);
   assert.equal(f.historyIds("sup_b").length, 1);
+});
+
+test("a duplicate comment request writes no second history row", async () => {
+  const f = fixture({
+    report: reportFields({ likedBy: likedBy(["citizen-1", "sup_a"]) }),
+    users: { sup_a: { devices: ["tok-a"] } },
+  });
+  await f.addComment(postRequest("/reports/comments", commentBody), {});
+  const before = f.historyIds("citizen-1");
+  const supporterBefore = f.historyIds("sup_a");
+
+  const second = await f.addComment(postRequest("/reports/comments", commentBody), {});
+  assert.equal((await second.json()).notification.state, "unchanged");
+  assert.deepEqual(f.historyIds("citizen-1"), before);
+  assert.deepEqual(f.historyIds("sup_a"), supporterBefore);
 });
 
 // ── US-27 Phase 5: notification history security rules ───────────────────

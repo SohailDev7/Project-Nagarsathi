@@ -72,6 +72,12 @@ const MAX_JOBS_PER_SWEEP = 3;
 const LEASE_MS = 120 * 1000;
 const NOTIFICATION_CHANNEL = "app_updates";
 
+// US-27 Phase 3: official staff comments. The comment text is capped on the
+// server, and the push carries only a short one-line excerpt of it.
+const OFFICIAL_COMMENTS_COLLECTION = "official_comments";
+const COMMENT_MAX_LENGTH = 1000;
+const COMMENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
 // Short excerpt length kept for push copy helpers.
 const COMMENT_EXCERPT_LENGTH = 120;
 
@@ -103,6 +109,17 @@ const SUPPORTER_EVENT_TYPES = new Set([
 ]);
 // The app stores the push preference under NotificationChannel.push.key.
 const NOTIFICATION_PREF_KEY = "push";
+const EMAIL_CHANNEL_KEY = "email";
+// Status transitions that trigger an email update. Every status a ward can move
+// a report to gets an email, the same way the resolved update already works.
+const EMAIL_STATUS_TRANSITIONS = new Set([
+  "under_review",
+  "accepted",
+  "rejected",
+  "assigned",
+  "in_progress",
+  "resolved",
+]);
 
 // A staff record must say exactly `staff`. `admin` is refused on purpose:
 // this endpoint advances a ward's work, not staff administration. Super admins
@@ -308,6 +325,24 @@ function pushDisabledFor(userData) {
   return !channels.includes(NOTIFICATION_PREF_KEY);
 }
 
+// Email is opt-in through the citizen's channel list. An account with no
+// stored channels keeps the old default of push only, but a missing list is
+// treated as "not yet chosen", so legacy accounts can still receive updates.
+function emailEnabledFor(userData) {
+  const raw = userData?.notificationChannels;
+  if (!Array.isArray(raw) || raw.length === 0) return true;
+  const channels = raw.map((entry) =>
+    String(entry || "")
+      .trim()
+      .toLowerCase(),
+  );
+  return channels.includes(EMAIL_CHANNEL_KEY);
+}
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+}
+
 function retryDelayMillis(attempts) {
   const index = Math.min(Math.max(attempts, 0), RETRY_DELAYS_SECONDS.length - 1);
   return RETRY_DELAYS_SECONDS[index] * 1000;
@@ -321,12 +356,456 @@ export function createReportStatusHandlers({
   fetch: fetchImpl = (...args) => fetch(...args),
   now = Date.now,
   logger = console,
-}) {
+  sendMail,
+  mail,
+  mailer,
+  email,
+  sendEmail,
+} = {}) {
+  const mailCandidates = [sendMail, mail, mailer, email, sendEmail].filter(
+    (value) => typeof value === "function",
+  );
+  // Temporary diagnostics for status emails. Only enum labels, booleans and a
+  // short reason code leave this log: no address, id, token, header or content.
+  const sendStatusEmail = async (env, message, diag = null) => {
+    if (mailCandidates.length > 0) {
+      const candidate = mailCandidates[0];
+      if (diag) diag.gmailAttempted = true;
+      try {
+        const result =
+          candidate.length >= 2
+            ? await candidate(env, message)
+            : await candidate(message);
+        if (diag) {
+          diag.appsScriptStatus = Number.isFinite(result?.httpStatus)
+            ? result.httpStatus
+            : null;
+          diag.appsScriptSent =
+            typeof result?.sent === "boolean" ? result.sent : null;
+        }
+        return result;
+      } catch (error) {
+        logger?.error?.("Status email failed", {
+          code: String(error?.message || error),
+        });
+        if (diag) diag.reason = "failed";
+        return { ok: false, error: String(error?.message || error) };
+      }
+    }
+    if (env?.GMAIL_MAIL_ENDPOINT && env?.GMAIL_MAIL_SECRET) {
+      if (diag) diag.gmailAttempted = true;
+      try {
+        const response = await fetchImpl(env.GMAIL_MAIL_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            apiKey: env.GMAIL_MAIL_SECRET,
+            to: message.to,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
+          }),
+        });
+        if (diag) diag.appsScriptStatus = response.status;
+        if (!response.ok) {
+          const detail = await response.text().catch(() => "");
+          if (diag) diag.appsScriptSent = false;
+          return { ok: false, detail };
+        }
+        // Same contract as the OTP sender: Apps Script answers HTTP 200 with
+        // `{ error }` on a rejected key or recipient, so only `sent: true`
+        // means the message was handed to Gmail.
+        const mailPayload = await response.json().catch(() => null);
+        if (diag) diag.appsScriptSent = mailPayload?.sent === true;
+        if (!mailPayload || mailPayload.sent !== true) {
+          return {
+            ok: false,
+            error: mailPayload?.error || "The email could not be sent.",
+          };
+        }
+        return { ok: true };
+      } catch (error) {
+        logger?.error?.("Status email failed", {
+          code: String(error?.message || error),
+        });
+        if (diag) diag.reason = "failed";
+        return { ok: false, error: String(error?.message || error) };
+      }
+    }
+    if (diag) diag.reason = "failed";
+    return { ok: false, skipped: true };
+  };
+
+  function safeStatusForLog(status) {
+    const value = String(status || "")
+      .trim()
+      .toLowerCase();
+    return value === "reported" ||
+      value === "cancelled" ||
+      STATUS_PHASE.has(value)
+      ? value
+      : "unknown";
+  }
+
+  function logStatusEmailDiagnostic(current, target, fields = {}) {
+    logger?.info?.("Status email diagnostic", {
+      transition: `${safeStatusForLog(current)}->${safeStatusForLog(target)}`,
+      emailBranch: false,
+      recipientFound: false,
+      gmailAttempted: false,
+      appsScriptStatus: null,
+      appsScriptSent: null,
+      emailState: "skipped",
+      reason: null,
+      ...fields,
+    });
+  }
   async function contextFor(env) {
     const project = projectId(env);
     const token = project ? await accessToken(env) : null;
     if (!project || !token) return null;
     return { project, token };
+  }
+
+  function safeOrigin(request) {
+    try {
+      return new URL(request.url).origin;
+    } catch {
+      return "";
+    }
+  }
+
+  function firstReportPhoto(report) {
+    const thumbnails = Array.isArray(report?.photoThumbnails)
+      ? report.photoThumbnails
+      : [];
+    const photos = Array.isArray(report?.photoUrls) ? report.photoUrls : [];
+    for (const value of [...thumbnails, ...photos]) {
+      const url = String(value || "").trim();
+      if (url) return url;
+    }
+    return String(report?.photoUrl || report?.photoThumbnail || "").trim();
+  }
+
+  function officialResponseText(progressNote, report, status) {
+    const note = String(progressNote || "").trim();
+    if (note) return note;
+    const notes = Array.isArray(report?.progressNotes)
+      ? report.progressNotes
+      : [];
+    const last = notes.length ? notes[notes.length - 1] : null;
+    const body = String(last?.body || last?.text || "").trim();
+    if (body) return body;
+    return PHASE_NOTE.get(status) || statusLabelFor(status);
+  }
+
+  function trackingLinkFor(request, reportId) {
+    const origin = safeOrigin(request);
+    const base = origin || "https://nagarsathi-push.sohailk2064.workers.dev";
+    return `${base}/r/${encodeURIComponent(String(reportId || "").trim())}`;
+  }
+
+  function isValidUrl(value) {
+    const text = String(value || "").trim();
+    return /^https?:\/\//i.test(text);
+  }
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  async function ownerEmailAddress(ctx, uid, env) {
+    if (!uid) return "";
+    const profile = await readDocument(ctx, `users/${uid}`);
+    if (profile.state === "found") {
+      for (const field of ["email", "emailAddress", "mail"]) {
+        const value = String(profile.data?.[field] || "").trim();
+        if (isValidEmail(value)) return value;
+      }
+    }
+    if (ctx?.project && ctx?.token) {
+      try {
+        const response = await fetchImpl(
+          `${AUTH_BASE}/projects/${ctx.project}/accounts:lookup`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${ctx.token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ localId: [uid] }),
+          },
+        );
+        if (response.ok) {
+          const payload = await response.json().catch(() => null);
+          const user = Array.isArray(payload?.users)
+            ? payload.users[0]
+            : null;
+          const value = String(user?.email || "").trim();
+          if (isValidEmail(value)) return value;
+        }
+      } catch {
+        // Email lookup is best effort.
+      }
+    }
+    return "";
+  }
+
+  function base64UrlEncode(text) {
+    const bytes = new TextEncoder().encode(String(text || ""));
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+  }
+
+  function base64UrlDecode(text) {
+    const normalized = String(text || "")
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function hmacSha256Base64Url(secret, value) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(String(secret || "")),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(String(value || "")),
+    );
+    const bytes = new Uint8Array(signature);
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+  }
+
+  async function signPreferenceToken(env, uid) {
+    const secret = String(
+      env?.GMAIL_MAIL_SECRET || env?.OTP_PEPPER || "",
+    ).trim();
+    const payload = {
+      uid: String(uid || "").trim(),
+      exp: Number(now()) + 365 * 24 * 60 * 60 * 1000,
+    };
+    const encoded = base64UrlEncode(JSON.stringify(payload));
+    if (!secret) return encoded;
+    const signature = await hmacSha256Base64Url(secret, encoded);
+    return `${encoded}.${signature}`;
+  }
+
+  async function verifyPreferenceToken(env, token) {
+    const value = String(token || "").trim();
+    if (!value) return "";
+    const parts = value.split(".");
+    if (parts.length !== 2) return "";
+    const [encoded, signature] = parts;
+    const secret = String(
+      env?.GMAIL_MAIL_SECRET || env?.OTP_PEPPER || "",
+    ).trim();
+    if (!secret) return "";
+    const expected = await hmacSha256Base64Url(secret, encoded);
+    if (signature !== expected) return "";
+    try {
+      const payload = JSON.parse(base64UrlDecode(encoded));
+      if (Number(payload?.exp || 0) < Number(now())) return "";
+      return String(payload?.uid || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  async function unsubscribeLink(env, uid, request) {
+    const origin = safeOrigin(request);
+    const base =
+      origin || "https://nagarsathi-push.sohailk2064.workers.dev";
+    const token = await signPreferenceToken(env, uid);
+    return `${base}/email-preferences?token=${encodeURIComponent(token)}&action=unsubscribe`;
+  }
+
+  function statusBadge(status) {
+    const label = statusLabelFor(status);
+    const color =
+      status === "resolved"
+        ? "#2E7D0B"
+        : status === "in_progress"
+          ? "#E8730C"
+          : status === "accepted"
+            ? "#1CB0F6"
+            : "#57685A";
+    return `<span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${color};color:#ffffff;font-size:12px;font-weight:800;letter-spacing:.3px;">${escapeHtml(
+      label,
+    )}</span>`;
+  }
+
+  function buildStatusEmail({
+    status,
+    trackingCode,
+    photoUrl,
+    officialResponse,
+    trackingLink,
+    unsubscribeUrl,
+  }) {
+    const label = statusLabelFor(status);
+    const badge = statusBadge(status);
+    const safePhoto = isValidUrl(photoUrl) ? photoUrl.trim() : "";
+    const photoHtml = safePhoto
+      ? `<img src="${escapeHtml(safePhoto)}" alt="Report photo" width="100%" style="display:block;width:100%;max-width:560px;height:auto;border-radius:14px;border:1px solid #DCEAD0;" />`
+      : `<div style="padding:18px;border-radius:14px;background:#F1F8EC;border:1px solid #DCEAD0;color:#5B7166;font-size:13px;font-weight:700;">No photo available for this report.</div>`;
+    const responseText = String(officialResponse || "").trim();
+    const subject = `Report ${trackingCode} update: ${label}`;
+    const text = [
+      `Your report ${trackingCode} is now ${label}.`,
+      "",
+      `Status: ${label}`,
+      responseText ? `Official response: ${responseText}` : "",
+      safePhoto ? `Photo: ${safePhoto}` : "",
+      `Track your report: ${trackingLink}`,
+      "",
+      `Manage email preferences or unsubscribe: ${unsubscribeUrl}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(subject)}</title>
+<style>
+@media (max-width:600px){.wrap{padding:16px !important}.card{padding:18px !important}.title{font-size:20px !important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F2F9EB;font-family:Arial,Helvetica,sans-serif;color:#12321F;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F9EB;">
+<tr><td align="center" class="wrap" style="padding:24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #DCEAD0;border-radius:22px;overflow:hidden;">
+<tr><td class="card" style="padding:24px;">
+<p style="margin:0 0 12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84;">NagarSathi report update</p>
+<h1 class="title" style="margin:0 0 12px;font-size:22px;line-height:1.28;font-weight:800;color:#12321F;">Report ${escapeHtml(
+      trackingCode,
+    )}</h1>
+<div style="margin:0 0 16px;">${badge}</div>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#1B3B28;">Your report status is now <strong>${escapeHtml(
+      label,
+    )}</strong>.</p>
+<div style="margin:0 0 16px;">${photoHtml}</div>
+${
+  responseText
+    ? `<div style="margin:0 0 16px;padding:14px;border-radius:14px;background:#F1F8EC;border:1px solid #DCEAD0;">
+<p style="margin:0 0 6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84;">Official response</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#1B3B28;overflow-wrap:anywhere;">${escapeHtml(
+        responseText,
+      )}</p>
+</div>`
+    : ""
+}
+<p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#5B7166;">Direct tracking link</p>
+<p style="margin:0 0 18px;"><a href="${escapeHtml(
+      trackingLink,
+    )}" style="color:#14472A;font-weight:800;word-break:break-all;">${escapeHtml(
+      trackingLink,
+    )}</a></p>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#5B7166;">Manage email preferences or <a href="${escapeHtml(
+      unsubscribeUrl,
+    )}" style="color:#14472A;">unsubscribe</a>.</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`;
+    return { subject, text, html };
+  }
+
+  function buildCommentEmail({
+    trackingCode,
+    authorName,
+    commentText,
+    trackingLink,
+    unsubscribeUrl,
+  }) {
+    const author =
+      String(authorName || "").trim() || "Ward Officer";
+    const comment = String(commentText || "").trim();
+    const subject = `New official comment on report ${trackingCode}`;
+    const text = [
+      `Your report ${trackingCode} has a new official comment from ${author}.`,
+      "",
+      `Comment: ${comment}`,
+      `Track your report: ${trackingLink}`,
+      "",
+      `Manage email preferences or unsubscribe: ${unsubscribeUrl}`,
+    ].join("\n");
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(subject)}</title>
+<style>
+@media (max-width:600px){.wrap{padding:16px !important}.card{padding:18px !important}.title{font-size:20px !important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F2F9EB;font-family:Arial,Helvetica,sans-serif;color:#12321F;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F9EB;">
+<tr><td align="center" class="wrap" style="padding:24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #DCEAD0;border-radius:22px;overflow:hidden;">
+<tr><td class="card" style="padding:24px;">
+<p style="margin:0 0 12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84;">NagarSathi official comment</p>
+<h1 class="title" style="margin:0 0 12px;font-size:22px;line-height:1.28;font-weight:800;color:#12321F;">Report ${escapeHtml(
+      trackingCode,
+    )}</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#1B3B28;">${escapeHtml(
+      author,
+    )} added an official comment to your report.</p>
+<div style="margin:0 0 16px;padding:14px;border-radius:14px;background:#F1F8EC;border:1px solid #DCEAD0;">
+<p style="margin:0 0 6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#7C8E84;">Official comment</p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#1B3B28;overflow-wrap:anywhere;">${escapeHtml(
+      comment,
+    )}</p>
+</div>
+<p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#5B7166;">Direct tracking link</p>
+<p style="margin:0 0 18px;"><a href="${escapeHtml(
+      trackingLink,
+    )}" style="color:#14472A;font-weight:800;word-break:break-all;">${escapeHtml(
+      trackingLink,
+    )}</a></p>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#5B7166;">Manage email preferences or <a href="${escapeHtml(
+      unsubscribeUrl,
+    )}" style="color:#14472A;">unsubscribe</a>.</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`;
+    return { subject, text, html };
+  }
+
+  function htmlResponse(html, status = 200) {
+    return new Response(String(html || ""), {
+      status,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
   }
 
   function documentName(project, path) {
@@ -981,6 +1460,7 @@ export function createReportStatusHandlers({
     const trackingCode = trackingCodeFor(reportId);
 
     if (current === "cancelled") {
+      logStatusEmailDiagnostic(current, target, { reason: "cancelled" });
       return json(
         { error: "This report was withdrawn and cannot change.", code: "cancelled" },
         409,
@@ -988,13 +1468,16 @@ export function createReportStatusHandlers({
     }
 
     if (current === target) {
+      logStatusEmailDiagnostic(current, target, { reason: "unchanged" });
       return json({
         report: { id: reportId, status: current, trackingCode },
         notification: { state: "unchanged", notified: 0, failed: 0 },
+        email: { state: "unchanged", sent: false },
       });
     }
 
     if (!(STATUS_FLOW.get(current) || []).includes(target)) {
+      logStatusEmailDiagnostic(current, target, { reason: "invalid-transition" });
       return json(
         {
           error: "This report cannot move to that status from here.",
@@ -1271,6 +1754,86 @@ export function createReportStatusHandlers({
           };
     }
 
+    // US-28: email updates are independent of push delivery. A failed mail
+    // call is logged and reported, but it never blocks the status change.
+    let emailResult = { state: "skipped", sent: false };
+    const emailDiag = {};
+    if (EMAIL_STATUS_TRANSITIONS.has(target) && ownerUid) {
+      emailDiag.emailBranch = true;
+      const ownerProfile = await readDocument(ctx, `users/${ownerUid}`);
+      const ownerData =
+        ownerProfile.state === "found" ? ownerProfile.data : null;
+      if (!emailEnabledFor(ownerData)) {
+        emailResult = { state: "disabled", sent: false };
+        emailDiag.reason = "disabled";
+      } else {
+        const recipient = await ownerEmailAddress(ctx, ownerUid, env);
+        if (!isValidEmail(recipient)) {
+          emailResult = { state: "no-recipient", sent: false };
+          emailDiag.reason = "no-recipient";
+        } else {
+          emailDiag.recipientFound = true;
+          const photoUrl = firstReportPhoto(report);
+          const responseText = officialResponseText(
+            progressNote,
+            report,
+            target,
+          );
+          const link = trackingLinkFor(request, reportId);
+          const manageUrl = await unsubscribeLink(env, ownerUid, request);
+          const content = buildStatusEmail({
+            status: target,
+            trackingCode,
+            photoUrl,
+            officialResponse: responseText,
+            trackingLink: link,
+            unsubscribeUrl: manageUrl,
+          });
+          try {
+            const result = await sendStatusEmail(
+              env,
+              {
+                to: recipient,
+                subject: content.subject,
+                text: content.text,
+                html: content.html,
+              },
+              emailDiag,
+            );
+            const mailOk =
+              result === true ||
+              result?.ok === true ||
+              result?.sent === true ||
+              result?.success === true;
+            emailResult = mailOk
+              ? { state: "sent", sent: true }
+              : {
+                  state: "failed",
+                  sent: false,
+                  error: result?.error || result?.detail || null,
+                };
+            if (!mailOk && !emailDiag.reason) {
+              emailDiag.reason = result?.skipped
+                ? "failed"
+                : "endpoint-rejected";
+            }
+          } catch (error) {
+            logger?.error?.("Status email failed", {
+              reportId,
+              status: target,
+              code: String(error?.message || error),
+            });
+            emailResult = { state: "failed", sent: false };
+            if (!emailDiag.reason) emailDiag.reason = "failed";
+          }
+        }
+      }
+    }
+    logStatusEmailDiagnostic(current, target, {
+      ...emailDiag,
+      emailState: emailResult.state,
+    });
+
     // Start the first supporter batch now; the cron finishes the rest and
     // delivers the child jobs. A failure here leaves the job for the sweep.
     if (fanoutJob) {
@@ -1292,6 +1855,7 @@ export function createReportStatusHandlers({
     return json({
       report: { id: reportId, status: target, trackingCode, phase },
       notification,
+      email: emailResult,
     });
   }
 
@@ -1677,6 +2241,351 @@ export function createReportStatusHandlers({
     return { created, finished, nextCursor };
   }
 
+  /// US-27 Phase 3: an active ward officer adds an official comment, and the
+  /// report owner is told.
+  ///
+  /// The caller is identified by the Firebase ID token only; a uid, role or
+  /// ward in the request body is ignored. The comment and its outbox job go in
+  /// one atomic commit, so a duplicate request with the same `commentId` finds
+  /// the stored comment and sends nothing again.
+  async function addComment(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Comments are not available right now." }, 500);
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The comment could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const commentId = String(body.commentId || "").trim();
+    if (!COMMENT_ID.test(commentId)) {
+      return json({ error: "A valid comment id is required." }, 400);
+    }
+
+    const rawText = body.text;
+    if (typeof rawText !== "string") {
+      return json({ error: "Write a comment first." }, 400);
+    }
+    const text = rawText.trim();
+    if (!text) {
+      return json({ error: "Write a comment first." }, 400);
+    }
+    if (text.length > COMMENT_MAX_LENGTH) {
+      return json(
+        { error: `Comments can be up to ${COMMENT_MAX_LENGTH} characters.` },
+        400,
+      );
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+
+    const admin = await isSuperAdmin(ctx, caller.email);
+    let authorName = "";
+    if (!admin) {
+      const staff = await readDocument(ctx, `ward_officers/${caller.uid}`);
+      if (staff.state !== "found") {
+        return json({ error: "Your staff record was not found." }, 403);
+      }
+      const refused = officerForWard(staff.data, report);
+      if (refused) return json({ error: refused }, 403);
+      authorName = String(
+        staff.data?.name || staff.data?.fullName || "Ward Officer",
+      ).trim();
+    } else {
+      authorName = caller.email || "Super Admin";
+    }
+
+    if (String(report.status || "").trim() === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+
+    const commentPath = `reports/${reportId}/${OFFICIAL_COMMENTS_COLLECTION}/${commentId}`;
+    const existing = await readDocument(ctx, commentPath);
+    if (existing.state === "found") {
+      // Same request again: return the saved comment and send nothing new.
+      if (
+        String(existing.data?.authorUid || "") === caller.uid &&
+        String(existing.data?.text || "") === text
+      ) {
+        return json({
+          comment: {
+            id: commentId,
+            reportId,
+            createdAt: existing.data?.createdAt || null,
+          },
+          notification: { state: "unchanged", notified: 0, failed: 0 },
+          email: { state: "unchanged", sent: false },
+        });
+      }
+      return json(
+        { error: "This comment already exists.", code: "conflict" },
+        409,
+      );
+    }
+    if (existing.state !== "missing") {
+      return json({ error: "Could not save the comment. Try again." }, 502);
+    }
+
+    const trackingCode = trackingCodeFor(reportId);
+    const excerpt = safeExcerpt(text);
+    const ownerUid = await ownerOf(report, reportId, env);
+    const supporters = supporterUids(report, ownerUid);
+    const tokens = await deviceTokensFor(ctx, ownerUid);
+
+    const devices = [];
+    for (const token of tokens) {
+      devices.push({
+        key: await deviceKey(token),
+        token,
+        state: "pending",
+        attempts: 0,
+      });
+    }
+
+    const at = now();
+    const jobId = `report_comment_${reportId}_${commentId}`;
+    const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
+
+    // Supporter fan-out for this comment, fixed per comment id.
+    let ownerHistoryWrite = null;
+    if (ownerUid) {
+      ownerHistoryWrite = historyWriteFor(ctx, ownerUid, jobId, {
+        copy: notificationCopy({
+          type: "report_comment",
+          trackingCode,
+          excerpt,
+        }),
+        data: {
+          type: "report_comment",
+          reportId,
+          trackingCode,
+          commentId,
+        },
+        at,
+      });
+    }
+    let fanoutJob = null;
+    let fanoutWrite = null;
+    let snapshotWrites = [];
+    if (supporters.length > 0) {
+      const fanoutId = `${jobId}_fanout`;
+      const fanoutName = documentName(
+        ctx.project,
+        `${OUTBOX_COLLECTION}/${fanoutId}`,
+      );
+      snapshotWrites = snapshotWritesFor(ctx, jobId, supporters, at);
+      const fanoutData = fanoutJobData({
+        eventType: "report_comment_supporter",
+        reportId,
+        commentId,
+        trackingCode,
+        excerpt,
+        ownerUid,
+        totalSupporters: supporters.length,
+        snapshotChunks: snapshotWrites.length,
+        createdAt: at,
+      });
+      fanoutWrite = {
+        update: { name: fanoutName, fields: fanoutJobFields(fanoutData) },
+        currentDocument: { exists: false },
+      };
+      fanoutJob = { name: fanoutName, data: fanoutData };
+    }
+
+    const writes = [
+      {
+        update: {
+          name: documentName(ctx.project, commentPath),
+          fields: {
+            reportId: stringValue(reportId),
+            authorUid: stringValue(caller.uid),
+            authorName: stringValue(authorName || "Ward Officer"),
+            text: stringValue(text),
+            createdAt: timeValue(at),
+          },
+        },
+        // A second writer with the same commentId cannot overwrite the first.
+        currentDocument: { exists: false },
+      },
+    ];
+
+    const pendingJob = devices.length > 0;
+    const jobFields = {
+      type: stringValue("report_comment"),
+      reportId: stringValue(reportId),
+      commentId: stringValue(commentId),
+      trackingCode: stringValue(trackingCode),
+      excerpt: stringValue(excerpt),
+      ownerUid: stringValue(ownerUid),
+      state: stringValue(pendingJob ? "pending" : "done"),
+      attempts: intValue(0),
+      createdAt: timeValue(at),
+      devices: devicesMapValue(devices),
+    };
+    if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
+
+    writes.push({
+      update: { name: jobName, fields: jobFields },
+      currentDocument: { exists: false },
+    });
+    if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
+    writes.push(...snapshotWrites);
+    if (fanoutWrite) writes.push(fanoutWrite);
+
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return json(
+          { error: "This comment changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      logger.error?.("Official comment commit failed", { reportId });
+      return json({ error: "Could not save the comment. Try again." }, 502);
+    }
+
+    const jobWriteIndex = writes.findIndex(
+      (write) => write.update?.name === jobName,
+    );
+    const jobUpdateTime =
+      committed.results?.[jobWriteIndex]?.updateTime || committed.commitTime;
+
+    let notification = { state: "done", notified: 0, failed: 0 };
+    if (devices.length > 0) {
+      const job = {
+        name: jobName,
+        updateTime: jobUpdateTime,
+        data: {
+          type: "report_comment",
+          reportId,
+          commentId,
+          trackingCode,
+          excerpt,
+          ownerUid,
+          state: "pending",
+          attempts: 0,
+          createdAt: at,
+          devices: Object.fromEntries(
+            devices.map((entry) => [
+              entry.key,
+              { token: entry.token, state: "pending", attempts: 0 },
+            ]),
+          ),
+        },
+      };
+      const sent = await deliverJob(env, ctx, job).catch((error) => {
+        logger.error?.("Immediate comment push failed", {
+          code: String(error?.message || error),
+        });
+        return { skipped: true };
+      });
+      notification = sent.skipped
+        ? { state: "pending", notified: 0, failed: 0 }
+        : {
+            state: sent.failed > 0 ? "pending" : "done",
+            notified: sent.notified || 0,
+            failed: sent.failed || 0,
+          };
+    }
+
+    // US-28: an official comment also emails the report owner through the same
+    // Gmail path the status update uses. A failed mail call is reported and
+    // never blocks the saved comment. A duplicate comment request returns above
+    // before reaching this point, so the same comment never emails twice.
+    let commentEmail = { state: "skipped", sent: false };
+    if (ownerUid) {
+      const ownerProfile = await readDocument(ctx, `users/${ownerUid}`);
+      const ownerData =
+        ownerProfile.state === "found" ? ownerProfile.data : null;
+      if (!emailEnabledFor(ownerData)) {
+        commentEmail = { state: "disabled", sent: false };
+      } else {
+        const recipient = await ownerEmailAddress(ctx, ownerUid, env);
+        if (!isValidEmail(recipient)) {
+          commentEmail = { state: "no-recipient", sent: false };
+        } else {
+          const link = trackingLinkFor(request, reportId);
+          const manageUrl = await unsubscribeLink(env, ownerUid, request);
+          const content = buildCommentEmail({
+            trackingCode,
+            authorName,
+            commentText: text,
+            trackingLink: link,
+            unsubscribeUrl: manageUrl,
+          });
+          try {
+            const result = await sendStatusEmail(env, {
+              to: recipient,
+              subject: content.subject,
+              text: content.text,
+              html: content.html,
+            });
+            const mailOk =
+              result === true ||
+              result?.ok === true ||
+              result?.sent === true ||
+              result?.success === true;
+            commentEmail = mailOk
+              ? { state: "sent", sent: true }
+              : {
+                  state: "failed",
+                  sent: false,
+                  error: result?.error || result?.detail || null,
+                };
+          } catch (error) {
+            logger?.error?.("Comment email failed", {
+              reportId,
+              code: String(error?.message || error),
+            });
+            commentEmail = { state: "failed", sent: false };
+          }
+        }
+      }
+    }
+
+    if (fanoutJob) {
+      const fanoutIndex = writes.findIndex(
+        (write) => write.update?.name === fanoutJob.name,
+      );
+      const fanoutUpdateTime =
+        committed.results?.[fanoutIndex]?.updateTime || committed.commitTime;
+      await processFanoutJob(env, ctx, {
+        ...fanoutJob,
+        updateTime: fanoutUpdateTime,
+      }).catch((error) => {
+        logger.error?.("Supporter fan-out start failed", {
+          code: String(error?.message || error),
+        });
+      });
+    }
+
+    return json({
+      comment: { id: commentId, reportId, createdAt: new Date(at).toISOString() },
+      notification,
+      email: commentEmail,
+    });
+  }
+
   /// Cron sweep: resume jobs the immediate send could not finish.
   ///
   /// Two single-field queries keep this free of a composite index. A job whose
@@ -1753,6 +2662,91 @@ export function createReportStatusHandlers({
     }
   }
 
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeAddComment(request, env) {
+    try {
+      return await addComment(request, env);
+    } catch (error) {
+      logger.error?.("Official comment request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
+  async function emailPreferences(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Email preferences are not available right now." }, 500);
+    }
+
+    const url = new URL(request.url);
+    let token = String(url.searchParams.get("token") || "").trim();
+    if (!token && request.method === "POST") {
+      const body = await parseJson(request);
+      token = String(body?.token || "").trim();
+    }
+
+    const uid = await verifyPreferenceToken(env, token);
+    if (!uid) {
+      return htmlResponse(
+        "<h1>Email preferences</h1><p>This link is invalid or has expired.</p>",
+        400,
+      );
+    }
+
+    const profile = await readDocument(ctx, `users/${uid}`);
+    const existing = Array.isArray(profile.data?.notificationChannels)
+      ? profile.data.notificationChannels
+      : [];
+    const updated = existing
+      .map((value) => String(value || "").trim().toLowerCase())
+      .filter((value) => value && value !== EMAIL_CHANNEL_KEY);
+    if (!updated.includes(NOTIFICATION_PREF_KEY)) {
+      updated.push(NOTIFICATION_PREF_KEY);
+    }
+
+    const committed = await writeCommit(ctx, [
+      {
+        update: {
+          name: documentName(ctx.project, `users/${uid}`),
+          fields: {
+            notificationChannels: {
+              arrayValue: { values: updated.map((value) => stringValue(value)) },
+            },
+          },
+        },
+        updateMask: { fieldPaths: ["notificationChannels"] },
+      },
+    ]);
+    if (!committed.ok) {
+      return json({ error: "Could not update email preferences." }, 502);
+    }
+
+    return htmlResponse(
+      "<h1>Email preferences updated</h1>" +
+        "<p>Email updates for your reports are now turned off. " +
+        "Push notifications remain on.</p>",
+    );
+  }
+
+  async function safeEmailPreferences(request, env) {
+    try {
+      return await emailPreferences(request, env);
+    } catch (error) {
+      logger.error?.("Email preference request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
   async function safeRetryPending(env) {
     try {
       await retryPending(env);
@@ -1765,6 +2759,13 @@ export function createReportStatusHandlers({
 
   return {
     updateStatus: safeUpdateStatus,
+    addComment: safeAddComment,
+    emailPreferences: safeEmailPreferences,
+    unsubscribeEmail: safeEmailPreferences,
+    unsubscribe: safeEmailPreferences,
+    manageEmailPreferences: safeEmailPreferences,
+    handleEmailPreferences: safeEmailPreferences,
+    handleUnsubscribe: safeEmailPreferences,
     retryPending: safeRetryPending,
     trackingCodeFor,
     STATUS_PHASE,

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
+import '../model/official_comment.dart';
 import '../model/field_worker.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
@@ -53,6 +55,8 @@ class WardTriageService {
   );
 
   static const reportsCollection = 'reports';
+  static const officialCommentsCollection = 'official_comments';
+  static const commentMaxLength = 1000;
 
   Stream<List<SubmittedReport>>? watchWardReports(int? wardNumber) {
     if (!FirebaseBootstrap.isReady || wardNumber == null) return null;
@@ -327,6 +331,102 @@ class WardTriageService {
     }
   }
 
+  /// Adds an official ward comment to a report (US-27 Phase 3) through the
+  /// worker, which checks the officer's ward and notifies the report owner.
+  ///
+  /// [commentId] is an idempotency key: the same id twice returns the first
+  /// saved comment and sends no second push. A fresh id is made per call when
+  /// the caller does not pass one.
+  Future<OfficialCommentResult> addOfficialComment({
+    required String reportId,
+    required String text,
+    String? commentId,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final commentText = text.trim();
+    if (commentText.isEmpty) {
+      throw ArgumentError.value(text, 'text', 'Write a comment first.');
+    }
+    if (commentText.length > commentMaxLength) {
+      throw ArgumentError.value(
+        text,
+        'text',
+        'Comments can be up to $commentMaxLength characters.',
+      );
+    }
+
+    final key = (commentId ?? newCommentId()).trim();
+    if (!_commentIdPattern.hasMatch(key)) {
+      throw ArgumentError.value(
+        commentId,
+        'commentId',
+        'A valid comment id is required.',
+      );
+    }
+
+    final payload = await _postJson(
+      path: '/reports/comments',
+      body: {'reportId': id, 'commentId': key, 'text': commentText},
+      signInMessage: 'Sign in again to add an official comment.',
+      timeoutMessage:
+          'The comment timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not add the comment.',
+    );
+
+    final comment = payload['comment'];
+    final notification = payload['notification'];
+    return OfficialCommentResult(
+      id: comment is Map ? (comment['id']?.toString() ?? key) : key,
+      reportId: id,
+      notificationState: notification is Map
+          ? (notification['state']?.toString() ?? '')
+          : '',
+    );
+  }
+
+  /// Loads the stored official comments of one report, oldest first.
+  Future<List<OfficialComment>> loadOfficialComments(String reportId) async {
+    final id = reportId.trim();
+    if (id.isEmpty || !FirebaseBootstrap.isReady) return const [];
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(reportsCollection)
+          .doc(id)
+          .collection(officialCommentsCollection)
+          .orderBy('createdAt')
+          .get();
+      final comments = <OfficialComment>[];
+      for (final doc in snapshot.docs) {
+        final comment = OfficialComment.tryFromMap(doc.id, doc.data());
+        if (comment != null) comments.add(comment);
+      }
+      return comments;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static final RegExp _commentIdPattern = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
+  static final Random _random = Random.secure();
+
+  /// A random, URL-safe id for one comment request, at least 24 characters.
+  static String newCommentId() {
+    final buffer = StringBuffer('c');
+    for (var index = 0; index < 12; index++) {
+      buffer.write(_random.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buffer.toString();
+  }
+
   /// Posts a JSON body to the worker with the staff bearer token, and returns
   /// the decoded 200 payload or throws a [WardTriageException].
   Future<Map<String, dynamic>> _postJson({
@@ -554,6 +654,15 @@ class WardTriageService {
             SubmittedReport.statusResolved => 'report_resolved',
             _ => 'report_update',
           };
+      // One stable key per report state, so a repeated request cannot send a
+      // second email for the same update.
+      final updatedAt = data?['updatedAt'];
+      final stamp = updatedAt is Timestamp
+          ? updatedAt.toDate().toUtc().millisecondsSinceEpoch.toString()
+          : updatedAt?.toString() ?? '';
+      final dedupeKey = stamp.isNotEmpty
+          ? '${resolvedEvent}_${reportId}_$stamp'
+          : '${resolvedEvent}_$reportId';
       final sender = const NotificationSender();
       await sender.send(
         event: resolvedEvent,
@@ -561,6 +670,7 @@ class WardTriageService {
         reportId: reportId,
         title: title,
         body: body,
+        dedupeKey: dedupeKey,
       );
       if (!alsoSupporters) return;
 
@@ -579,10 +689,26 @@ class WardTriageService {
           reportId: reportId,
           title: title,
           body: body,
+          dedupeKey: dedupeKey,
         );
       }
     } catch (_) {
       // The status write already succeeded; a missed notice is not fatal.
     }
   }
+}
+
+/// What the worker saved for one official comment request.
+class OfficialCommentResult {
+  const OfficialCommentResult({
+    required this.id,
+    required this.reportId,
+    required this.notificationState,
+  });
+
+  final String id;
+  final String reportId;
+
+  /// `done`, `pending` (the cron will retry), or `unchanged` for a repeat.
+  final String notificationState;
 }

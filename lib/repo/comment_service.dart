@@ -247,13 +247,13 @@ class CommentService {
             : 'Could not post that comment.',
       );
     }
-    unawaited(_notifyReportAuthor(reportId));
+    unawaited(_notifyReportAuthor(reportId, comment.id));
     _previews.remove(reportId);
     return comment;
   }
 
   /// Tells the reporter that someone commented, unless they wrote it.
-  Future<void> _notifyReportAuthor(String reportId) async {
+  Future<void> _notifyReportAuthor(String reportId, String commentId) async {
     try {
       final doc = await _firestore
           .collection('reports')
@@ -265,6 +265,7 @@ class CommentService {
         event: 'report_comment',
         toUid: authorId,
         reportId: reportId,
+        dedupeKey: 'report_comment_$commentId',
       );
     } catch (_) {
       // The comment is already saved; a missed notice is not fatal.
