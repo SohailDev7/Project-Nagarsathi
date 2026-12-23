@@ -107,7 +107,7 @@ class AuthService {
   static bool get isConfigured => FirebaseBootstrap.isReady;
 
   static const _users = 'users';
-  static const _otpWorkerUrl = String.fromEnvironment(
+  static const _centralWorkerUrl = String.fromEnvironment(
     'CENTRAL_WORKER_URL',
     defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
@@ -115,7 +115,7 @@ class AuthService {
   static const _emailLinkContinueUrl =
       'https://nagar-sathi-23080.firebaseapp.com/finishSignIn';
 
-  /// Calls one of the OTP worker endpoints and returns its JSON payload.
+  /// Calls one of the central worker endpoints and returns its JSON payload.
   ///
   /// The worker answers with a plain `{"error": "..."}` body on failure, which
   /// is surfaced as an [AuthFailure] so screens can show it directly.
@@ -126,7 +126,7 @@ class AuthService {
     try {
       final response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl$path'),
+            Uri.parse('$_centralWorkerUrl$path'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
@@ -273,18 +273,18 @@ class AuthService {
 
   /// The public page shared from a citizen's profile.
   static String profileLink(String username) =>
-      '$_otpWorkerUrl/u/${username.trim().toLowerCase()}';
+      '$_centralWorkerUrl/u/${username.trim().toLowerCase()}';
 
   /// The public status timeline page of one report.
   ///
   /// Anyone who has this link can read the approved public timeline, so the
   /// app shares it only for a report the citizen can already see.
   static String reportTimelineLink(String reportId) =>
-      '$_otpWorkerUrl/r/${reportId.trim()}';
+      '$_centralWorkerUrl/r/${reportId.trim()}';
 
   /// Asks the worker to stamp `emailVerified` on the signed-in account.
   ///
-  /// Only called after the OTP worker verified a code for that address, so the
+  /// Only called after the central worker verified a code for that address, so the
   /// account really owns the email. Reloads the Firebase user so
   /// [User.emailVerified] reflects the new flag.
   Future<bool> markEmailVerified() async {
@@ -297,7 +297,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/mark-email-verified'),
+            Uri.parse('$_centralWorkerUrl/mark-email-verified'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)
@@ -783,7 +783,7 @@ class AuthService {
     }
   }
 
-  /// Asks the OTP worker to delete the profile. The worker holds the Firebase
+  /// Asks the central worker to delete the profile. The worker holds the Firebase
   /// service account and derives the account from the ID token, so the app
   /// never sends a user id or an email.
   Future<Map<String, dynamic>> _deleteViaWorker(
@@ -795,7 +795,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/delete-citizen-profile'),
+            Uri.parse('$_centralWorkerUrl/delete-citizen-profile'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)
@@ -910,7 +910,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/cancel-citizen-deletion'),
+            Uri.parse('$_centralWorkerUrl/cancel-citizen-deletion'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)

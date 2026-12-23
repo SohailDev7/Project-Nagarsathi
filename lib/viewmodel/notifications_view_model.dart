@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../model/app_notification.dart';
+import '../repo/moderation_service.dart';
 import '../repo/notification_history_service.dart';
 
 /// Loads and updates the signed-in citizen's own notification history.
@@ -11,10 +12,13 @@ class NotificationsViewModel extends ChangeNotifier {
     NotificationHistoryService? service,
     this.providedUid,
     Stream<List<ReportNotification>>? stream,
+    ModerationService? moderationService,
   }) : _service = service ?? const NotificationHistoryService(),
-       _streamOverride = stream;
+       _streamOverride = stream,
+       _moderation = moderationService ?? ModerationService.instance;
 
   final NotificationHistoryService _service;
+  final ModerationService _moderation;
   final String? providedUid;
   final Stream<List<ReportNotification>>? _streamOverride;
 
@@ -158,6 +162,23 @@ class NotificationsViewModel extends ChangeNotifier {
       return true;
     } catch (_) {
       _items = previous;
+      _actionError = actionFailedError;
+      _notify();
+      return false;
+    }
+  }
+
+  /// Sends a dispute for a moderation warning from the bell.
+  ///
+  /// The worker marks the report and the warning row `pending`; the live bell
+  /// stream then shows the new state without a manual refresh.
+  Future<bool> disputeFlag(String reportId) async {
+    if (reportId.trim().isEmpty) return false;
+    _actionError = null;
+    try {
+      await _moderation.dispute(reportId: reportId);
+      return true;
+    } catch (_) {
       _actionError = actionFailedError;
       _notify();
       return false;

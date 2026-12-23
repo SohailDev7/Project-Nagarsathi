@@ -579,6 +579,16 @@ class SubmittedReport {
     this.slaHours = 48,
     this.slaExtendedUntil,
     this.slaExtensionReason,
+    this.hidden = false,
+    this.moderationStatus,
+    this.moderationReason,
+    this.moderationNote,
+    this.mergedInto,
+    this.mergedIntoCode,
+    this.mergedAt,
+    this.disputeStatus,
+    this.disputeMessage,
+    this.disputedAt,
   });
 
   static const statusReported = 'reported';
@@ -778,6 +788,60 @@ class SubmittedReport {
   /// Formal SLA extension notice reason written by the ward officer.
   final String? slaExtensionReason;
 
+  /// True when moderation hides this report from public view.
+  final bool hidden;
+
+  /// `flagged`, `merged` or `restored` after moderation acted on this report.
+  final String? moderationStatus;
+
+  /// `spam`, `false` or `abusive` when an admin flagged this report.
+  final String? moderationReason;
+
+  /// Optional admin note saved with a flag or with a dispute decision.
+  final String? moderationNote;
+
+  /// Report id of the primary master report when this report was merged.
+  final String? mergedInto;
+
+  /// Short tracking code of [mergedInto], when stored.
+  final String? mergedIntoCode;
+
+  /// When this report was merged into [mergedInto].
+  final DateTime? mergedAt;
+
+  /// `pending`, `resolved` (restored) or `upheld` once a flag is disputed.
+  final String? disputeStatus;
+
+  /// Optional message the author wrote when disputing a flag.
+  final String? disputeMessage;
+
+  /// When the author disputed the flag.
+  final DateTime? disputedAt;
+
+  /// True when moderation hides this report from the public feed.
+  bool get isHiddenFromPublic => hidden || isMerged;
+
+  /// True when this report was combined into a primary master report.
+  bool get isMerged => mergedInto != null && mergedInto!.trim().isNotEmpty;
+
+  /// True when an admin flagged this report as spam, false or abusive.
+  bool get isFlaggedSpam =>
+      moderationStatus == 'flagged' || (hidden && !isMerged);
+
+  /// True while the author can still dispute the flag from the warning notice.
+  bool get canDisputeFlag =>
+      isFlaggedSpam &&
+      (disputeStatus == null ||
+          disputeStatus!.trim().isEmpty ||
+          disputeStatus == 'none');
+
+  /// True while the author's dispute waits for an admin decision.
+  bool get isDisputePending => disputeStatus == 'pending';
+
+  /// True after an admin reviewed a dispute.
+  bool get isDisputeResolved =>
+      disputeStatus == 'resolved' || disputeStatus == 'upheld';
+
   bool get isSlaExtended =>
       slaExtendedUntil != null ||
       (slaExtensionReason != null && slaExtensionReason!.trim().isNotEmpty);
@@ -957,6 +1021,16 @@ class SubmittedReport {
     DateTime? slaExtendedUntil,
     String? slaExtensionReason,
     bool clearRejection = false,
+    bool? hidden,
+    String? moderationStatus,
+    String? moderationReason,
+    String? moderationNote,
+    String? mergedInto,
+    String? mergedIntoCode,
+    DateTime? mergedAt,
+    String? disputeStatus,
+    String? disputeMessage,
+    DateTime? disputedAt,
   }) {
     return SubmittedReport(
       id: id,
@@ -1017,6 +1091,16 @@ class SubmittedReport {
       slaHours: slaHours ?? this.slaHours,
       slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
       slaExtensionReason: slaExtensionReason ?? this.slaExtensionReason,
+      hidden: hidden ?? this.hidden,
+      moderationStatus: moderationStatus ?? this.moderationStatus,
+      moderationReason: moderationReason ?? this.moderationReason,
+      moderationNote: moderationNote ?? this.moderationNote,
+      mergedInto: mergedInto ?? this.mergedInto,
+      mergedIntoCode: mergedIntoCode ?? this.mergedIntoCode,
+      mergedAt: mergedAt ?? this.mergedAt,
+      disputeStatus: disputeStatus ?? this.disputeStatus,
+      disputeMessage: disputeMessage ?? this.disputeMessage,
+      disputedAt: disputedAt ?? this.disputedAt,
     );
   }
 
@@ -1081,6 +1165,16 @@ class SubmittedReport {
     if (slaExtendedUntil != null)
       'slaExtendedUntil': slaExtendedUntil!.toUtc().toIso8601String(),
     if (slaExtensionReason != null) 'slaExtensionReason': slaExtensionReason,
+    if (hidden) 'hidden': hidden,
+    if (moderationStatus != null) 'moderationStatus': moderationStatus,
+    if (moderationReason != null) 'moderationReason': moderationReason,
+    if (moderationNote != null) 'moderationNote': moderationNote,
+    if (mergedInto != null) 'mergedInto': mergedInto,
+    if (mergedIntoCode != null) 'mergedIntoCode': mergedIntoCode,
+    if (mergedAt != null) 'mergedAt': mergedAt!.toUtc().toIso8601String(),
+    if (disputeStatus != null) 'disputeStatus': disputeStatus,
+    if (disputeMessage != null) 'disputeMessage': disputeMessage,
+    if (disputedAt != null) 'disputedAt': disputedAt!.toUtc().toIso8601String(),
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -1242,6 +1336,44 @@ class SubmittedReport {
               (raw['slaExtensionReason'] as String).trim().isNotEmpty
           ? (raw['slaExtensionReason'] as String).trim()
           : null,
+      hidden: raw['hidden'] == true,
+      moderationStatus:
+          raw['moderationStatus'] is String &&
+              (raw['moderationStatus'] as String).trim().isNotEmpty
+          ? (raw['moderationStatus'] as String).trim()
+          : null,
+      moderationReason:
+          raw['moderationReason'] is String &&
+              (raw['moderationReason'] as String).trim().isNotEmpty
+          ? (raw['moderationReason'] as String).trim()
+          : null,
+      moderationNote:
+          raw['moderationNote'] is String &&
+              (raw['moderationNote'] as String).trim().isNotEmpty
+          ? (raw['moderationNote'] as String).trim()
+          : null,
+      mergedInto:
+          raw['mergedInto'] is String &&
+              (raw['mergedInto'] as String).trim().isNotEmpty
+          ? (raw['mergedInto'] as String).trim()
+          : null,
+      mergedIntoCode:
+          raw['mergedIntoCode'] is String &&
+              (raw['mergedIntoCode'] as String).trim().isNotEmpty
+          ? (raw['mergedIntoCode'] as String).trim()
+          : null,
+      mergedAt: DateTime.tryParse('${raw['mergedAt']}'),
+      disputeStatus:
+          raw['disputeStatus'] is String &&
+              (raw['disputeStatus'] as String).trim().isNotEmpty
+          ? (raw['disputeStatus'] as String).trim()
+          : null,
+      disputeMessage:
+          raw['disputeMessage'] is String &&
+              (raw['disputeMessage'] as String).trim().isNotEmpty
+          ? (raw['disputeMessage'] as String).trim()
+          : null,
+      disputedAt: DateTime.tryParse('${raw['disputedAt']}'),
     );
   }
 

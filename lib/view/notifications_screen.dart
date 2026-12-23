@@ -80,6 +80,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  Future<void> _dispute(ReportNotification notification) async {
+    final ok = await _viewModel.disputeFlag(notification.reportId);
+    if (!mounted) return;
+    _showMessage(
+      ok
+          ? 'Dispute sent. An admin will review your report.'
+          : 'Could not send the dispute. Try again.',
+    );
+  }
+
   Future<void> _openNotification(ReportNotification notification) async {
     // Marking read is best effort; a tap still opens the report if the write
     // fails, so the user can always reach their report.
@@ -233,6 +243,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             notification: server,
             onTap: () => _openNotification(server),
             onMarkRead: server.read ? null : () => _markOneRead(server),
+            onDispute: server.canDisputeNow ? () => _dispute(server) : null,
           );
         },
       );
@@ -340,6 +351,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           notification: item,
           onTap: () => _openNotification(item),
           onMarkRead: item.read ? null : () => _markOneRead(item),
+          onDispute: item.canDisputeNow ? () => _dispute(item) : null,
         );
       },
     );
@@ -415,11 +427,13 @@ class _NotificationTile extends StatelessWidget {
     required this.notification,
     required this.onTap,
     required this.onMarkRead,
+    this.onDispute,
   });
 
   final ReportNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onMarkRead;
+  final VoidCallback? onDispute;
 
   IconData get _icon {
     if (notification.type == reportCommentNotificationType ||
@@ -515,6 +529,59 @@ class _NotificationTile extends StatelessWidget {
                           color: tokens.ink,
                         ),
                       ),
+                    ],
+                    if (notification.isModerationWarning) ...[
+                      const SizedBox(height: 8),
+                      if (notification.canDisputeNow && onDispute != null)
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'notification-dispute-${notification.id}',
+                          ),
+                          onPressed: onDispute,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tokens.accentText,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.gavel_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Dispute'),
+                        )
+                      else if (notification.hasPendingDispute)
+                        Text(
+                          'Dispute pending review',
+                          key: ValueKey(
+                            'notification-dispute-pending-${notification.id}',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeAccepted)
+                        Text(
+                          'Dispute accepted · report restored',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeUpheld)
+                        Text(
+                          'Dispute reviewed · flag upheld',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.muted,
+                          ),
+                        ),
                     ],
                     const SizedBox(height: 8),
                     Row(

@@ -71,7 +71,8 @@ Citizen sign-up, sign-in and password resets are wired to Firebase:
 - Citizen passwordless sign-in ("Try another way" → **Sign in with an email
   link**) uses Firebase Authentication email links. The app stores the requested
   email locally and completes the link when it opens on Android.
-- Sign-up email verification still uses the Cloudflare Worker in
+- Sign-up email verification, email OTP sign-in, Firestore writes, Gmail mail
+  and push helpers run on the central Cloudflare Worker in
   `workers/central-worker/` (deployed as `nagarsathi-central`). See
   [`workers/central-worker/README.md`](workers/central-worker/README.md)
   for deployment details.
@@ -141,7 +142,7 @@ The server removes the private profile and credentials, anonymizes public
 contributions, revokes sessions, and sends a final email when an email address
 is available. Interrupted cleanup and email delivery are retried hourly.
 
-The Firestore rules/indexes and the OTP worker's retention schedule must be
+The Firestore rules/indexes and the central worker's retention schedule must be
 deployed before this workflow is available in a live build. See the
 [central worker README](workers/central-worker/README.md) for the deployment steps.
 
@@ -270,7 +271,7 @@ link:
 https://nagarsathi-central.sohailk2064.workers.dev/u/{username}
 ```
 
-The OTP worker serves that page from `users/{usernameLower}` and shows only the
+The central worker serves that page from `users/{usernameLower}` and shows only the
 display name, handle and confirmed ward. Existing links keep working without
 the app installed.
 
@@ -279,7 +280,7 @@ sign-in the app asks the worker to stamp `emailVerified` on the Firebase
 account (`POST /mark-email-verified`, authenticated with the ID token). Anyone
 who signed in with a password but never verified sees
 `NsEmailVerificationGate`: it sends a 6-digit code to the account email, checks
-it with the same OTP worker, then refreshes the gate. Google and Facebook
+it with the same central worker, then refreshes the gate. Google and Facebook
 sign-ins and phone-only accounts are not gated. The worker mirrors the flag to
 `users/{uid}.emailVerified`.
 
@@ -364,25 +365,16 @@ shipping.
 
 #### Release feed proxy
 
-By default the app reads releases through the Cloudflare Worker in
+The app reads releases through the Cloudflare Worker in
 `workers/release-proxy-worker/`, which keeps the GitHub token server-side and caches the
 list at the edge, so phones never hit GitHub's 60-requests-per-hour-per-IP limit
-(see that folder's README for deploy steps). Override the feed with
-`--dart-define=UPDATE_PROXY_URL=https://.../releases`.
+(see that folder's README for deploy steps). The feed URL is built into the
+app (`lib/constants/update_config.dart`), so a normal `flutter build apk
+--release` needs no extra flags.
 
-#### Optional overrides
-
-```sh
-flutter build apk --release \
-  --dart-define=GITHUB_REPO_OWNER=your-user \
-  --dart-define=GITHUB_REPO_NAME=your-repo \
-  --dart-define=UPDATE_PROXY_URL=https://nagarsathi-releases.example.workers.dev/releases \
-  --dart-define=GITHUB_TOKEN=github_pat_xxx
-```
-
-`GITHUB_TOKEN` is only for private repositories. Don't ship a token in the APK:
-GitHub's Terms of Service forbid sharing a token to exceed rate limits. Put it
-on the Worker instead with `npx wrangler secret put GITHUB_TOKEN`.
+Don't ship a token in the APK: GitHub's Terms of Service forbid sharing a token
+to exceed rate limits. Put `GITHUB_TOKEN` on the Worker with
+`npx wrangler secret put GITHUB_TOKEN`.
 
 ### 2. Shorebird over-the-air patches
 

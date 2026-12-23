@@ -357,8 +357,34 @@ class ReportService {
       for (final doc in snapshot.docs) {
         final report = _fromDocument(doc.id, doc.data());
         // A withdrawn report stays in the author's own history but must never
-        // resurface in the community feed.
-        if (report == null || report.isCancelled) continue;
+        // resurface in the community feed. A flagged or merged report is hidden
+        // from public view as soon as moderation writes the flag.
+        if (report == null ||
+            report.isCancelled ||
+            report.isHiddenFromPublic) {
+          continue;
+        }
+        reports.add(report);
+      }
+      return await _withAuthorProfiles(reports);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Every report for the admin moderation tool, including hidden, flagged and
+  /// merged reports, newest first.
+  Future<List<SubmittedReport>> moderationReports({int limit = 200}) async {
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report == null) continue;
         reports.add(report);
       }
       return await _withAuthorProfiles(reports);
@@ -536,7 +562,11 @@ class ReportService {
       final batch = hasMore ? docs.take(remaining).toList() : docs;
       for (final doc in batch) {
         final report = _fromDocument(doc.id, doc.data());
-        if (report != null && !report.isCancelled) reports.add(report);
+        if (report != null &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic) {
+          reports.add(report);
+        }
       }
       cursor = batch.last;
       if (!hasMore) break;
@@ -737,6 +767,16 @@ class ReportService {
           : 48,
       slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
       slaExtensionReason: _nonEmpty(data['slaExtensionReason']),
+      hidden: data['hidden'] == true,
+      moderationStatus: _nonEmpty(data['moderationStatus']),
+      moderationReason: _nonEmpty(data['moderationReason']),
+      moderationNote: _nonEmpty(data['moderationNote']),
+      mergedInto: _nonEmpty(data['mergedInto']),
+      mergedIntoCode: _nonEmpty(data['mergedIntoCode']),
+      mergedAt: _parseDate(data['mergedAt']),
+      disputeStatus: _nonEmpty(data['disputeStatus']),
+      disputeMessage: _nonEmpty(data['disputeMessage']),
+      disputedAt: _parseDate(data['disputedAt']),
     );
   }
 

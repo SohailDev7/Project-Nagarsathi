@@ -2,7 +2,8 @@
 
 US-24 Smart Capture: one photo in, a suggested category and severity out.
 
-This worker is deliberately separate from the central worker (`workers/central-worker`, deployed as `nagarsathi-central`) so deploying the
+This worker is deliberately separate from the central worker
+(`workers/central-worker`, deployed as `nagarsathi-central`) so deploying the
 photo reader never replaces the central backend's production code. It imports the
 same tested classifier module (`../central-worker/src/ai_classify.js`), so there is
 one implementation of the prompt, the JSON schema, the provider fallback and the

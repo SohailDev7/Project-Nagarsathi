@@ -276,7 +276,7 @@ class SettingsViewModel extends ChangeNotifier {
   }
 
   /// Direct Firebase Auth sign-in used only for the dev citizen path (bypasses
-  /// the OTP worker that the production sign-in flow requires).
+  /// the central worker that the production sign-in flow requires).
   static Future<void> _fbSignIn(String email, String password) async {
     try {
       await fb.FirebaseAuth.instance.signInWithEmailAndPassword(

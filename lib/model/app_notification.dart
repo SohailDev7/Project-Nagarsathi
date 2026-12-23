@@ -140,6 +140,10 @@ const String reportStatusSupporterNotificationType = 'report_status_supporter';
 const String reportCommentSupporterNotificationType =
     'report_comment_supporter';
 
+/// In-app warning written by moderation when a report is flagged as spam,
+/// false or abusive. The same row offers the author a dispute action.
+const String reportModerationNotificationType = 'moderation_warning';
+
 const Set<String> _reportNotificationTypes = {
   reportStatusNotificationType,
   reportCommentNotificationType,
@@ -261,6 +265,9 @@ class ReportNotification {
     required this.read,
     required this.createdAt,
     this.commentId,
+    this.canDispute = false,
+    this.disputeStatus,
+    this.moderationReason,
   });
 
   final String id;
@@ -273,7 +280,34 @@ class ReportNotification {
   final DateTime? createdAt;
   final String? commentId;
 
+  /// True when the warning row carries a dispute action for the author.
+  final bool canDispute;
+
+  /// `none`, `pending`, `resolved` or `upheld`.
+  final String? disputeStatus;
+
+  /// `spam`, `false` or `abusive` when written by moderation.
+  final String? moderationReason;
+
   bool get isUnread => !read;
+
+  /// True for a moderation warning or outcome row.
+  bool get isModerationWarning => type == reportModerationNotificationType;
+
+  /// True while the author may still press Dispute on this warning.
+  bool get canDisputeNow =>
+      isModerationWarning &&
+      canDispute &&
+      (disputeStatus == null || disputeStatus!.trim().isEmpty || disputeStatus == 'none');
+
+  /// True while the author's dispute waits for an admin decision.
+  bool get hasPendingDispute => disputeStatus == 'pending';
+
+  /// True when an admin accepted the dispute and restored the report.
+  bool get disputeAccepted => disputeStatus == 'resolved';
+
+  /// True when an admin upheld the flag after a dispute.
+  bool get disputeUpheld => disputeStatus == 'upheld';
 
   /// True when this notification can open a report timeline.
   bool get hasReport =>
@@ -294,17 +328,21 @@ class ReportNotification {
     );
   }
 
-  ReportNotification copyWith({bool? read}) => ReportNotification(
-    id: id,
-    title: title,
-    body: body,
-    type: type,
-    reportId: reportId,
-    trackingCode: trackingCode,
-    read: read ?? this.read,
-    createdAt: createdAt,
-    commentId: commentId,
-  );
+  ReportNotification copyWith({bool? read, String? disputeStatus}) =>
+      ReportNotification(
+        id: id,
+        title: title,
+        body: body,
+        type: type,
+        reportId: reportId,
+        trackingCode: trackingCode,
+        read: read ?? this.read,
+        createdAt: createdAt,
+        commentId: commentId,
+        canDispute: canDispute,
+        disputeStatus: disputeStatus ?? this.disputeStatus,
+        moderationReason: moderationReason,
+      );
 
   /// Reads a stored history row. Rows with no title and no body are dropped.
   static ReportNotification? tryFromMap(String id, Map<String, dynamic> data) {
@@ -327,6 +365,9 @@ class ReportNotification {
       read: data['read'] == true,
       createdAt: createdAt,
       commentId: _clean(data['commentId']),
+      canDispute: data['canDispute'] == true,
+      disputeStatus: _clean(data['disputeStatus']),
+      moderationReason: _clean(data['moderationReason']),
     );
   }
 

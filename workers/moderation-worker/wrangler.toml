@@ -1,0 +1,13 @@
+# AI-only helper for report moderation duplicate suggestions. Firestore writes,
+# Gmail warning emails and admin checks live in the central worker
+# (`workers/central-worker`), so this worker
+# needs only GEMINI_API_KEY and/or GROQ_API_KEY as secrets (put them with
+# `wrangler secret put`). Local development secrets live in .dev.vars
+# (git-ignored).
+name = "nagarsathi-moderation"
+main = "src/index.js"
+compatibility_date = "2026-11-18"
+
+[vars]
+# Firebase project id used to check the caller's ID token audience.
+FIREBASE_PROJECT_ID = "nagar-sathi-23080"

@@ -35,7 +35,7 @@ class AccountSaveResult {
 ///
 /// Limits: 2 citizen, 1 staff, and 1 super admin account. Only a Firebase
 /// refresh token is stored (in secure storage, never a password). Account
-/// switching exchanges that token through the OTP worker for a short-lived
+/// switching exchanges that token through the central worker for a short-lived
 /// custom token and signs the account back in.
 class AccountSwitcherService {
   AccountSwitcherService._();

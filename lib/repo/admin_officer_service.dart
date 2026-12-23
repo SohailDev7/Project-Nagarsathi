@@ -111,8 +111,9 @@ class AdminOfficerService {
   static const String auditLogsCollection = 'officer_audit_logs';
   static const String notificationsCollection = 'notifications';
 
-  /// Backend worker that owns the Firebase service account and the Gmail mail
-  /// endpoint. It is also used by the citizen OTP flow.
+  /// Central backend worker (`workers/central-worker`) that owns the Firebase
+  /// service account, Firestore, Gmail mail and push helpers. It is also used
+  /// by the citizen OTP flow.
   static const String _backendUrl = String.fromEnvironment(
     'CENTRAL_WORKER_URL',
     defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
@@ -806,7 +807,7 @@ class AdminOfficerService {
       final message = payload['error'];
       if (response.statusCode == 404) {
         throw const AdminOfficerException(
-          'The staff account service is not available. Update the OTP worker and try again.',
+          'The staff account service is not available. Update the central worker and try again.',
         );
       }
       throw AdminOfficerException(

@@ -1,0 +1,477 @@
+// AI-only duplicate suggestions for report moderation.
+//
+// Firestore reads/writes and Gmail warning emails live in the central worker
+// (`workers/central-worker`), which already holds those secrets. It sends compact report text here together with
+// the caller's Firebase ID token. This worker checks that token, asks Gemini
+// (with Groq as fallback) and answers with candidate ids, confidence and a
+// short reason. Only GEMINI_API_KEY and/or GROQ_API_KEY are needed here.
+
+const REPORT_ID = /^[A-Za-z0-9_-]{3,128}$/;
+
+const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_KEY_SLOTS = 20;
+const GEMINI_KEY_ERROR_STATUSES = new Set([400, 401, 403, 429]);
+const GEMINI_QUOTA_COOLDOWN_MS = 10 * 60 * 1000;
+const GEMINI_AUTH_COOLDOWN_MS = 60 * 60 * 1000;
+const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODEL = "qwen/qwen3.8-27b";
+const PROVIDER_TIMEOUT_MS = 20000;
+
+const MAX_CANDIDATES = 30;
+const MAX_MATCHES = 5;
+const MIN_MATCH_CONFIDENCE = 0.55;
+const MAX_DESCRIPTION_IN_PROMPT = 300;
+
+const DEFAULT_PROJECT_ID = "nagar-sathi-23080";
+const GOOGLE_JWKS_URL =
+  "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const JWKS_TTL_MS = 60 * 60 * 1000;
+
+export function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+    },
+  });
+}
+
+function readBearerToken(request) {
+  const header = request.headers.get("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : "";
+}
+
+async function parseJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+// ─── Firebase ID token check (no service account needed) ────────────────────
+
+function base64UrlToBytes(value) {
+  let normalized = String(value || "").replaceAll("-", "+").replaceAll("_", "/");
+  while (normalized.length % 4 !== 0) normalized += "=";
+  const binary = atob(normalized);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function decodeJsonSegment(segment) {
+  return JSON.parse(new TextDecoder().decode(base64UrlToBytes(segment)));
+}
+
+let jwksCache = null;
+let jwksExpiresAt = 0;
+
+async function googleKeys(fetchImpl, nowMs) {
+  if (jwksCache && jwksExpiresAt > nowMs) return jwksCache;
+  const response = await fetchImpl(GOOGLE_JWKS_URL).catch(() => null);
+  if (!response || !response.ok) return jwksCache;
+  const payload = await response.json().catch(() => null);
+  const keys = Array.isArray(payload?.keys) ? payload.keys : null;
+  if (!keys) return jwksCache;
+  jwksCache = keys;
+  jwksExpiresAt = nowMs + JWKS_TTL_MS;
+  return keys;
+}
+
+/// Checks a Firebase Auth ID token against Google's public secure-token keys.
+/// Returns `{ uid, email }` or `null`. No secret is used.
+export async function verifyFirebaseIdToken(
+  idToken,
+  env,
+  { fetch: fetchImpl = (...args) => fetch(...args), now = Date.now } = {},
+) {
+  const projectId = String(
+    env?.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID,
+  ).trim();
+  const parts = String(idToken || "").trim().split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+
+  let header = null;
+  let payload = null;
+  try {
+    header = decodeJsonSegment(parts[0]);
+    payload = decodeJsonSegment(parts[1]);
+  } catch {
+    return null;
+  }
+  if (header?.alg !== "RS256" || typeof header?.kid !== "string") return null;
+
+  const nowSeconds = Math.floor(now() / 1000);
+  const exp = Number(payload?.exp);
+  const iat = Number(payload?.iat);
+  if (!Number.isFinite(exp) || exp <= nowSeconds) return null;
+  if (!Number.isFinite(iat) || iat > nowSeconds + 60) return null;
+  if (String(payload?.aud || "") !== projectId) return null;
+  if (
+    String(payload?.iss || "") !==
+    `https://securetoken.google.com/${projectId}`
+  ) {
+    return null;
+  }
+  const uid = String(payload?.sub || "").trim();
+  if (!uid) return null;
+
+  const keys = await googleKeys(fetchImpl, now());
+  const jwk = Array.isArray(keys)
+    ? keys.find((key) => key?.kid === header.kid)
+    : null;
+  if (!jwk || jwk.kty !== "RSA" || !jwk.n || !jwk.e) return null;
+
+  try {
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      { kty: "RSA", n: jwk.n, e: jwk.e },
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      key,
+      base64UrlToBytes(parts[2]),
+      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+    );
+    if (!valid) return null;
+  } catch {
+    return null;
+  }
+  return { uid, email: String(payload?.email || "").trim().toLowerCase() };
+}
+
+// ─── Prompt and providers ───────────────────────────────────────────────────
+
+function compactEntry(entry) {
+  const ward = Number(entry?.ward);
+  return {
+    id: String(entry?.id || "").trim(),
+    category: String(entry?.category || "").trim(),
+    ward: Number.isFinite(ward) ? ward : null,
+    place: String(entry?.place || "").trim().slice(0, 80),
+    createdAt: String(entry?.createdAt || ""),
+    description: String(entry?.description || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_DESCRIPTION_IN_PROMPT),
+  };
+}
+
+function buildDuplicatePrompt(target, candidates) {
+  return [
+    "You are a moderation assistant for NagarSathi, a civic issue reporting app in Nepal.",
+    "Compare the TARGET report with each CANDIDATE report and decide which candidates describe the same physical civic issue as the target (same problem at the same place, even if the wording is different).",
+    "Be strict: reports about the same category in the same ward are NOT duplicates unless the text clearly points to the same issue. Related but separate issues are not duplicates.",
+    "",
+    `TARGET: ${JSON.stringify(target)}`,
+    "",
+    "CANDIDATES:",
+    ...candidates.map((candidate) => JSON.stringify(candidate)),
+    "",
+    "Reply with JSON ONLY in this format:",
+    '{"matches":[{"id":"<candidate id>","confidence":0.0,"reason":"<short reason, max 20 words>"}]}',
+    "Rules:",
+    "- Only include candidates with confidence >= 0.55, sorted highest first, at most 5.",
+    "- Use only candidate ids from the CANDIDATES list.",
+    "- confidence is a number from 0 to 1.",
+    '- If nothing is a duplicate, return {"matches":[]}.',
+  ].join("\n");
+}
+
+/// Models sometimes wrap JSON in a code fence despite instructions.
+function parseAnswer(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  let cleaned = text
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    cleaned = cleaned.slice(start, end + 1);
+    try {
+      const parsed = JSON.parse(cleaned);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/// Collects Gemini API keys from GEMINI_API_KEY, GEMINI_API_KEY_1.._20 and
+/// GEMINI_API_KEYS (comma or space separated). Duplicate keys are dropped.
+export function geminiApiKeys(env) {
+  const keys = [];
+  const add = (value) => {
+    if (typeof value !== "string") return;
+    for (const part of value.split(/[\s,]+/)) {
+      const key = part.trim();
+      if (key && !keys.includes(key)) keys.push(key);
+    }
+  };
+  add(env?.GEMINI_API_KEY);
+  for (let slot = 1; slot <= GEMINI_KEY_SLOTS; slot += 1) {
+    add(env?.[`GEMINI_API_KEY_${slot}`]);
+  }
+  add(env?.GEMINI_API_KEYS);
+  return keys;
+}
+
+async function geminiAnswerWithKey(apiKey, prompt, fetchImpl) {
+  const response = await fetchImpl(
+    `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 700,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "object",
+            properties: {
+              matches: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    confidence: { type: "number" },
+                    reason: { type: "string" },
+                  },
+                  required: ["id", "confidence", "reason"],
+                },
+              },
+            },
+            required: ["matches"],
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    },
+  );
+  if (!response.ok) {
+    const error = new Error(`gemini-${response.status}`);
+    error.geminiStatus = response.status;
+    throw error;
+  }
+  const payload = await response.json().catch(() => null);
+  const parts = payload?.candidates?.[0]?.content?.parts;
+  const text = Array.isArray(parts)
+    ? parts.map((part) => part?.text || "").join("")
+    : "";
+  const answer = parseAnswer(text);
+  if (!answer) throw new Error("gemini-bad-json");
+  return answer;
+}
+
+/// Tries each Gemini key in turn. Keys that hit quota or an auth error are put
+/// on a cooldown and skipped first on later calls. Other keys are still tried
+/// when a call fails, so one empty key never blocks the rest.
+async function geminiAnswer(keys, keyState, prompt, fetchImpl, logger) {
+  if (keys.length === 0) throw new Error("gemini-no-key");
+  const now = Date.now();
+  const ordered = keys
+    .map((key) => ({ key, cooled: (keyState.get(key) || 0) > now }))
+    .sort((a, b) => Number(a.cooled) - Number(b.cooled));
+  let lastError = null;
+  for (const entry of ordered) {
+    try {
+      const answer = await geminiAnswerWithKey(entry.key, prompt, fetchImpl);
+      keyState.delete(entry.key);
+      return answer;
+    } catch (error) {
+      lastError = error;
+      const status = Number(error?.geminiStatus || 0);
+      logger.error?.("Gemini key failed.", {
+        status: status || String(error?.message || error),
+        keySlot: keys.indexOf(entry.key) + 1,
+        ofKeys: keys.length,
+      });
+      if (!GEMINI_KEY_ERROR_STATUSES.has(status)) throw error;
+      const cooldown =
+        status === 429 ? GEMINI_QUOTA_COOLDOWN_MS : GEMINI_AUTH_COOLDOWN_MS;
+      keyState.set(entry.key, Date.now() + cooldown);
+    }
+  }
+  throw lastError || new Error("gemini-failed");
+}
+
+async function groqAnswer(env, prompt, fetchImpl) {
+  const response = await fetchImpl(GROQ_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.GROQ_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      temperature: 0,
+      max_tokens: 700,
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: prompt }],
+    }),
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`groq-${response.status}`);
+  const payload = await response.json().catch(() => null);
+  const answer = parseAnswer(payload?.choices?.[0]?.message?.content || "");
+  if (!answer) throw new Error("groq-bad-json");
+  return answer;
+}
+
+function providerList(env, fetchImpl, geminiKeyState, logger) {
+  const providers = [];
+  const geminiKeys = geminiApiKeys(env);
+  if (geminiKeys.length > 0) {
+    providers.push({
+      name: "gemini",
+      ask: (prompt) =>
+        geminiAnswer(geminiKeys, geminiKeyState, prompt, fetchImpl, logger),
+    });
+  }
+  if (env?.GROQ_API_KEY) {
+    providers.push({
+      name: "groq",
+      ask: (prompt) => groqAnswer(env, prompt, fetchImpl),
+    });
+  }
+  return providers;
+}
+
+function normalizeMatches(answer, candidateById) {
+  const raw = Array.isArray(answer?.matches) ? answer.matches : [];
+  const seen = new Set();
+  const matches = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = String(entry.id || "").trim();
+    if (!candidateById.has(id) || seen.has(id)) continue;
+    let confidence = Number(entry.confidence);
+    if (!Number.isFinite(confidence)) continue;
+    if (confidence > 1 && confidence <= 100) confidence /= 100;
+    confidence = Math.min(1, Math.max(0, confidence));
+    if (confidence < MIN_MATCH_CONFIDENCE) continue;
+    seen.add(id);
+    const reason = String(entry.reason || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 180);
+    matches.push({
+      id,
+      confidence: Math.round(confidence * 100) / 100,
+      reason,
+    });
+  }
+  matches.sort((a, b) => b.confidence - a.confidence);
+  return matches.slice(0, MAX_MATCHES);
+}
+
+export function createDuplicateSuggestionHandler({
+  fetch: fetchImpl = (...args) => fetch(...args),
+  verifyToken = (token, env) =>
+    verifyFirebaseIdToken(token, env, { fetch: fetchImpl }),
+  logger = console,
+} = {}) {
+  // Shared per handler instance so a key that hits its quota stays on
+  // cooldown for later requests in the same worker isolate.
+  const geminiKeyState = new Map();
+  return async function suggestDuplicates(request, env) {
+    const idToken = readBearerToken(request);
+    if (!idToken) {
+      return json({ error: "Sign in to continue." }, 401);
+    }
+    const caller = await verifyToken(idToken, env).catch(() => null);
+    if (!caller?.uid) {
+      return json(
+        { error: "Your session has expired. Sign in again." },
+        401,
+      );
+    }
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object") {
+      return json({ error: "The request could not be read." }, 400);
+    }
+    const target = compactEntry(body.target);
+    if (!REPORT_ID.test(target.id)) {
+      return json({ error: "A valid target report is required." }, 400);
+    }
+
+    const candidateById = new Map();
+    const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
+    for (const raw of rawCandidates.slice(0, MAX_CANDIDATES)) {
+      const entry = compactEntry(raw);
+      if (!REPORT_ID.test(entry.id) || entry.id === target.id) continue;
+      candidateById.set(entry.id, entry);
+    }
+    const candidates = [...candidateById.values()];
+    if (candidates.length === 0) {
+      return json({ matches: [], provider: null, candidatesChecked: 0 });
+    }
+
+    const providers = providerList(env, fetchImpl, geminiKeyState, logger);
+    if (providers.length === 0) {
+      return json(
+        {
+          error:
+            "AI duplicate check is not configured. Add GEMINI_API_KEY or GROQ_API_KEY to the moderation worker.",
+          code: "unconfigured",
+        },
+        503,
+      );
+    }
+
+    const prompt = buildDuplicatePrompt(target, candidates);
+    let answer = null;
+    let providerName = null;
+    for (const provider of providers) {
+      try {
+        answer = await provider.ask(prompt);
+        providerName = provider.name;
+        break;
+      } catch (error) {
+        logger.error?.("Duplicate suggestion failed.", {
+          provider: provider.name,
+          code: String(error?.message || error),
+        });
+      }
+    }
+    if (!answer) {
+      return json(
+        {
+          error: "AI duplicate check is unavailable right now. Try again.",
+          code: "unavailable",
+        },
+        502,
+      );
+    }
+
+    return json({
+      matches: normalizeMatches(answer, candidateById),
+      provider: providerName,
+      candidatesChecked: candidates.length,
+    });
+  };
+}

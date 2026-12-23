@@ -215,7 +215,7 @@ service cloud.firestore {
             && !('identityTag' in request.resource.data))
         );
       // Author edits and withdrawals go through the trusted backend
-      // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
+      // (`/reports/edit` and `/reports/withdraw` on the central worker), which
       // re-reads the document and verifies ownership and the ward's
       // acceptance before writing. Clients may only toggle `likedBy`, while
       // active ward staff / super admins may advance triage `status`.

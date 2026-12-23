@@ -29,14 +29,14 @@ class IssueClassifierService {
     this.timeout = const Duration(seconds: 60),
   }) : _backendUrl = (backendUrl ?? defaultAiBackendUrl).trim();
 
-  /// Same worker the rest of the app already calls.
+  /// Same central worker the rest of the app already calls.
   static const defaultBackendUrl = String.fromEnvironment(
     'CENTRAL_WORKER_URL',
     defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
   /// Photograph reading runs on its own worker (`workers/ai-worker`), so the
-  /// OTP worker is untouched by it. Point both at the OTP worker with
+  /// central worker is untouched by it. Point both at the central worker with
   /// `--dart-define=AI_WORKER_URL=...` when testing one deployment.
   static const defaultAiBackendUrl = String.fromEnvironment(
     'AI_WORKER_URL',
