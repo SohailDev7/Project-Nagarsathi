@@ -517,6 +517,13 @@ abstract class AppStrings {
   String get reportReviewNoAddress;
   String get reportReviewLocation;
   String get reportReviewEditHint;
+  String get reportDuplicateTitle;
+  String get reportDuplicateSubtitle;
+  String reportDuplicateDistance(int meters);
+  String get reportDuplicateUpvote;
+  String get reportDuplicateSubmitAnyway;
+  String get reportDuplicateUpvoted;
+  String get reportDuplicateUpvoteFailed;
   String get reportWardLabel;
   String get reportWardHint;
   String get reportWardInvalid;
@@ -1722,6 +1729,23 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportReviewEditHint =>
       'Tap Edit on any section to change it before sending.';
+  @override
+  String get reportDuplicateTitle => 'Possible Duplicate Found';
+  @override
+  String get reportDuplicateSubtitle =>
+      'A neighbour already reported this nearby. Support it instead of filing a new report.';
+  @override
+  String reportDuplicateDistance(int meters) => '$meters m away';
+  @override
+  String get reportDuplicateUpvote => 'Upvote Existing Report';
+  @override
+  String get reportDuplicateSubmitAnyway =>
+      'This is different — submit as a separate issue';
+  @override
+  String get reportDuplicateUpvoted => 'You are now supporting this report.';
+  @override
+  String get reportDuplicateUpvoteFailed =>
+      'Could not add your support. Check your connection and try again.';
   @override
   String get reportStepLocation => 'Location';
   @override
@@ -3640,6 +3664,23 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportReviewEditHint =>
       'पठाउनुअघि कुनै पनि भाग बदल्न "सम्पादन" थिच्नुहोस्।';
+  @override
+  String get reportDuplicateTitle => 'सम्भावित दोहोरो रिपोर्ट भेटियो';
+  @override
+  String get reportDuplicateSubtitle =>
+      'छिमेकीले यही समस्यालाई नजिकै रिपोर्ट गरिसकेका छन्। नयाँ नबनाई त्यसलाई समर्थन गर्नुहोस्।';
+  @override
+  String reportDuplicateDistance(int meters) => '$meters मिटर टाढा';
+  @override
+  String get reportDuplicateUpvote => 'भएको रिपोर्टलाई अपभोट गर्नुहोस्';
+  @override
+  String get reportDuplicateSubmitAnyway =>
+      'यो फरक समस्या हो — छुट्टै रिपोर्ट पठाउनुहोस्';
+  @override
+  String get reportDuplicateUpvoted => 'तपाईंले यो रिपोर्टलाई समर्थन गर्नुभयो।';
+  @override
+  String get reportDuplicateUpvoteFailed =>
+      'समर्थन थप्न सकिएन। इन्टरनेट जाँच गरेर फेरि प्रयास गर्नुहोस्।';
   @override
   String get reportStepLocation => 'स्थान';
   @override
