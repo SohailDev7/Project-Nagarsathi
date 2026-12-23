@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../model/civic_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
+import '../model/report_progress.dart';
 import 'notification_sender.dart';
 import '../model/report_media.dart';
 import 'cloudinary_service.dart';
@@ -660,13 +661,59 @@ class ReportService {
       cancellationReason: data['cancellationReason'] is String
           ? data['cancellationReason'] as String
           : null,
-      cancelledAt: switch (data['cancelledAt']) {
-        final Timestamp value => value.toDate(),
-        final String value => DateTime.tryParse(value),
-        _ => null,
-      },
+      cancelledAt: _parseDate(data['cancelledAt']),
+      rejectionReason: _nonEmpty(data['rejectionReason']),
+      rejectionNote: _nonEmpty(data['rejectionNote']),
+      rejectedAt: _parseDate(data['rejectedAt']),
+      reassignedFromWard: data['reassignedFromWard'] is num
+          ? (data['reassignedFromWard'] as num).toInt()
+          : null,
+      transferNote: _nonEmpty(data['transferNote']),
+      assignedTeam: _nonEmpty(data['assignedTeam']),
+      assignedStaff: _nonEmpty(data['assignedStaff']),
+      assignedWorkerId: _nonEmpty(data['assignedWorkerId']),
+      assignedAt: _parseDate(data['assignedAt']),
+      resolutionPhotos: _stringList(data['resolutionPhotos']),
+      resolutionNote: _nonEmpty(data['resolutionNote']),
+      resolvedPendingAt: _parseDate(data['resolvedPendingAt']),
+      resolvedAt: _parseDate(data['resolvedAt']),
+      progressNotes: ReportProgressNote.listFrom(data['progressNotes']),
+      slaHours:
+          data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
+          ? (data['slaHours'] as num).toInt()
+          : 48,
+      slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
+      slaExtensionReason: _nonEmpty(data['slaExtensionReason']),
     );
   }
+
+  /// Watches a single report document for live status, public notice, and SLA updates.
+  Stream<SubmittedReport?> watchReport(String reportId) {
+    final id = reportId.trim();
+    if (id.isEmpty) return Stream<SubmittedReport?>.value(null);
+    return FirebaseFirestore.instance
+        .collection('reports')
+        .doc(id)
+        .snapshots()
+        .map((doc) {
+          final data = doc.data();
+          if (!doc.exists || data == null) return null;
+          return _fromDocument(doc.id, data);
+        });
+  }
+
+  static String? _nonEmpty(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static DateTime? _parseDate(Object? raw) => switch (raw) {
+    final Timestamp value => value.toDate(),
+    final DateTime value => value,
+    final String value => DateTime.tryParse(value),
+    _ => null,
+  };
 
   static List<String> _stringList(Object? raw) => [
     if (raw is List)
