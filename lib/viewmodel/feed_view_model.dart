@@ -10,6 +10,7 @@ import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/saved_reports_service.dart';
 
 /// Which municipality slice of the community feed is shown.
 ///
@@ -50,6 +51,7 @@ class FeedViewModel extends ChangeNotifier {
   String? _categoryKey;
   String _query = '';
   bool _nearMe = false;
+  bool _savedOnly = false;
   double? _originLatitude;
   double? _originLongitude;
   String? _busyReportId;
@@ -72,6 +74,7 @@ class FeedViewModel extends ChangeNotifier {
   String? get categoryKey => _categoryKey;
   String get query => _query;
   bool get nearMe => _nearMe;
+  bool get savedOnly => _savedOnly;
   String? get busyReportId => _busyReportId;
   int get currentLimit => _currentLimit;
   bool get hasMore => _hasMore;
@@ -94,7 +97,8 @@ class FeedViewModel extends ChangeNotifier {
       _deskKey != null ||
       _categoryKey != null ||
       _query.trim().isNotEmpty ||
-      _nearMe;
+      _nearMe ||
+      _savedOnly;
 
   /// Whether more pages should be fetched while scrolling.
   bool get wantsMore =>
@@ -102,6 +106,12 @@ class FeedViewModel extends ChangeNotifier {
 
   /// Loads categories and the signed-in profile, then the first page.
   void start() {
+    ProfileService.instance.notifier.addListener(_onProfileChanged);
+    unawaited(
+      SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
     unawaited(
       CategoryService.instance.ensureLoaded().whenComplete(() {
         _notify();
@@ -111,6 +121,14 @@ class FeedViewModel extends ChangeNotifier {
       unawaited(ProfileService.instance.loadProfile());
     }
     unawaited(load());
+  }
+
+  void _onProfileChanged() {
+    unawaited(
+      SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
   }
 
   Future<void> load({bool showSpinner = false}) async {
@@ -128,6 +146,12 @@ class FeedViewModel extends ChangeNotifier {
       _failed = false;
       notifyListeners();
       _loadPreviews(reports);
+      unawaited(
+        SavedReportsService.instance.syncStatuses(
+          ProfileService.instance.notifier.value?.uid,
+          reports,
+        ),
+      );
     } catch (_) {
       if (_disposed) return;
       _loading = false;
@@ -264,6 +288,13 @@ class FeedViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows only the reports the citizen saved to follow.
+  void setSavedOnly(bool value) {
+    if (_savedOnly == value) return;
+    _savedOnly = value;
+    notifyListeners();
+  }
+
   void clearFilters() {
     if (!hasActiveFilters) return;
     _filter = FeedFilter.all;
@@ -272,6 +303,7 @@ class FeedViewModel extends ChangeNotifier {
     _categoryKey = null;
     _query = '';
     _nearMe = false;
+    _savedOnly = false;
     _originLatitude = null;
     _originLongitude = null;
     notifyListeners();
@@ -295,6 +327,7 @@ class FeedViewModel extends ChangeNotifier {
             (!_myWardOnly || _matchesHomeWard(report, profile)) &&
             (_deskKey == null || report.category.desk == _deskKey) &&
             (_categoryKey == null || report.category.key == _categoryKey) &&
+            (!_savedOnly || SavedReportsService.instance.isSaved(report.id)) &&
             (query.isEmpty || _matchesQuery(report, query)))
           report,
     ];
@@ -466,6 +499,7 @@ class FeedViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     ReportService.reportsChanged.removeListener(_onReportsChanged);
+    ProfileService.instance.notifier.removeListener(_onProfileChanged);
     super.dispose();
   }
 }

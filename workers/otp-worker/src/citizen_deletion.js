@@ -572,9 +572,10 @@ export function createCitizenDeletionHandlers({
     const uid = caller.uid;
     const claims = caller.claims || {};
 
-    const staff = await firestoreProbe(env, token, `staff/${uid}`);
+    const officer = await firestoreProbe(env, token, `ward_officers/${uid}`);
+    const worker = await firestoreProbe(env, token, `field_workers/${uid}`);
     const profile = await firestoreProbe(env, token, `users/${uid}`);
-    if (staff.exists === null || profile.exists === null) {
+    if (officer.exists === null || worker.exists === null || profile.exists === null) {
       return json(
         { error: "Could not verify your account. Please try again later." },
         500,
@@ -582,7 +583,8 @@ export function createCitizenDeletionHandlers({
     }
     const role = profile.document?.fields?.role?.stringValue;
     if (
-      staff.exists ||
+      officer.exists ||
+      worker.exists ||
       claims.admin === true ||
       claims.staff === true ||
       (claims.role && claims.role !== "citizen") ||
@@ -657,6 +659,16 @@ export function createCitizenDeletionHandlers({
       });
     }
 
+    // The username becomes free as soon as deletion is requested, so another
+    // citizen can claim it. Restoring the account re-claims it when free.
+    try {
+      await purge.releaseHandles(env, token, uid);
+    } catch (error) {
+      logger.error("Could not release the username reservation.", {
+        code: error?.message || "unknown",
+      });
+    }
+
     if (body?.immediate === true) {
       const purged = await processDeletion(env, token, uid, { force: true });
       if (purged?.status === "deleted") {
@@ -723,6 +735,39 @@ export function createCitizenDeletionHandlers({
       );
     }
 
+    // Re-claim the old username when it is still free.
+    try {
+      const profile = await firestoreProbe(env, token, `users/${uid}`);
+      const key = String(
+        profile.document?.fields?.usernameLower?.stringValue || "",
+      ).trim().toLowerCase();
+      if (key) {
+        const existing = await firestoreProbe(env, token, `usernames/${key}`);
+        if (existing.exists === false) {
+          await firestoreCommit(env, token, [
+            {
+              update: {
+                name: `projects/${projectId(env)}/databases/(default)/documents/usernames/${key}`,
+                fields: {
+                  uid: { stringValue: uid },
+                  username: {
+                    stringValue:
+                      profile.document?.fields?.username?.stringValue || key,
+                  },
+                  createdAt: { timestampValue: new Date(now()).toISOString() },
+                },
+              },
+              currentDocument: { exists: false },
+            },
+          ]);
+        }
+      }
+    } catch (error) {
+      logger.error("Could not re-claim the username reservation.", {
+        code: error?.message || "unknown",
+      });
+    }
+
     return json({ status: "active" });
   }
 
@@ -774,5 +819,6 @@ export function createCitizenDeletionHandlers({
     retryCitizenDeletions,
     purgeCitizenAccount: purge.purgeCitizenAccount,
     purgeOrphanedCitizens: purge.purgeOrphanedCitizens,
+    releaseStaleHandles: purge.releaseStaleHandles,
   };
 }

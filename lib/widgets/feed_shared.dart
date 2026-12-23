@@ -2,6 +2,7 @@ import '../constants/app_strings.dart';
 import '../model/citizen_avatar.dart';
 import '../model/civic_report.dart';
 import '../model/user_profile.dart';
+import '../model/ward_triage_decision.dart';
 import '../constants/app_theme.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -115,6 +116,10 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
       strings.reportStatusAccepted,
       tokens.accentText,
     ),
+    SubmittedReport.statusResolvedPending => (
+      'Awaiting approval',
+      AppColors.sky,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       tokens.accentText,
@@ -129,6 +134,17 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
     ),
     _ => (strings.reportStatusSubmitted, AppColors.sun),
   };
+}
+
+/// The rejection wording a feed card and report sheet show: the official
+/// reason label plus the note the ward added, or the official citizen message
+/// when there is no note. Null unless the ward rejected the report.
+({String label, String detail})? feedRejectionInfo(SubmittedReport report) {
+  if (!report.isRejected) return null;
+  final reason = TriageRejectionReason.tryFromWire(report.rejectionReason);
+  final note = report.rejectionNote?.trim() ?? '';
+  final detail = note.isNotEmpty ? note : (reason?.citizenMessage ?? '');
+  return (label: reason?.label ?? 'No reason recorded', detail: detail);
 }
 
 /// "Just now", "10m ago", a day count, then a plain date.

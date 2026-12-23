@@ -23,6 +23,9 @@ import {
 import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
 import { createReportStatusHandlers } from "./report_status.js";
+import { createMediaCleanupHandlers } from "./media_cleanup.js";
+import { createFeedAdminHandlers } from "./feed_admin.js";
+import { createCitizenAdminHandlers } from "./citizen_admin.js";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WINDOW_MS = 60 * 60 * 1000;
@@ -1859,6 +1862,60 @@ async function publicReport(env, rawId) {
 
 // Marks the signed-in citizen's email as verified. The app calls this only
 // after the OTP worker has confirmed a 6-digit code for that address.
+// Exchanges a saved Firebase refresh token for a short-lived custom token, so
+// the app can switch back to a saved account without asking for its password.
+// The refresh token never leaves the device except for this one exchange.
+async function accountSwitchToken(request, env) {
+  const body = await parseJson(request);
+  const refreshToken =
+    typeof body?.refreshToken === "string" ? body.refreshToken.trim() : "";
+  if (!refreshToken) {
+    return json({ error: "Missing saved account session." }, 400);
+  }
+
+  const apiKey =
+    env.FIREBASE_API_KEY || "AIzaSyDOkcMhw7gpQWvHhbecJsOtvp-ToEYXwxU";
+  let response;
+  try {
+    response = await fetch(
+      `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      },
+    );
+  } catch {
+    return json({ error: "Could not reach the account service." }, 503);
+  }
+
+  const payload = await response.json().catch(() => null);
+  const uid = typeof payload?.user_id === "string" ? payload.user_id : "";
+  if (!response.ok || !uid) {
+    return json(
+      { error: "This saved account needs to sign in again." },
+      401,
+    );
+  }
+
+  const customToken = await createFirebaseCustomToken(env, uid);
+  if (!customToken) {
+    return json({ error: "Account switching is not available." }, 503);
+  }
+
+  return json({
+    customToken,
+    uid,
+    refreshToken:
+      typeof payload.refresh_token === "string" && payload.refresh_token
+        ? payload.refresh_token
+        : refreshToken,
+  });
+}
+
 async function markEmailVerified(request, env) {
   const account = readServiceAccount(env);
   if (!account?.project_id) {
@@ -2007,18 +2064,19 @@ async function verifyStaffManager(request, env, accessToken) {
 
   let allowed = adminEmails.has(email);
   if (!allowed && uid) {
-    const staffDoc = await firestoreGetDocument(
+    // One record per person: the officer record holds the role and status.
+    const officerDoc = await firestoreGetDocument(
       env,
       accessToken,
-      `staff/${uid}`,
+      `ward_officers/${uid}`,
     );
-    const fields = staffDoc?.fields || {};
-    const isStaff = fields.role?.stringValue === "staff";
-    const isActive = fields.active?.booleanValue === true;
+    const fields = officerDoc?.fields || {};
+    const isActive = fields.status?.stringValue === "active";
     const isManager =
       fields.admin?.booleanValue === true ||
-      fields.accountType?.stringValue === "ward_creator";
-    allowed = isStaff && isActive && isManager;
+      fields.accountType?.stringValue === "ward_creator" ||
+      fields.role?.stringValue === "super_admin";
+    allowed = isActive && isManager;
   }
 
   if (!allowed) {
@@ -2338,305 +2396,36 @@ const citizenDeletion = createCitizenDeletionHandlers({
   logger: console,
 });
 
-// ─── Cloudinary cleanup ───────────────────────────────────────────────────
-//
-// Destroying an uploaded asset needs the Cloudinary API secret, which must
-// never ship in the app, so the app asks this worker to sign the call. Only
-// report photos and clips are accepted, and only the citizen who filed the
-// report they belong to may remove them.
+const mediaCleanup = createMediaCleanupHandlers({
+  json,
+  readBearerToken,
+  readServiceAccount,
+  getGoogleAccessToken,
+  firestoreGetDocument,
+});
 
-function cloudinaryTarget(imageUrl, cloudName) {
-  try {
-    const url = new URL(String(imageUrl));
-    if (url.hostname !== "res.cloudinary.com") return null;
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts[0] !== cloudName) return null;
-    const resourceType = parts[1];
-    if (resourceType !== "image" && resourceType !== "video") return null;
-    if (parts[2] !== "upload") return null;
+const { destroyCloudinaryUrls } = mediaCleanup;
 
-    let tail = parts.slice(3);
-    const versionIndex = tail.findLastIndex((part) => /^v\d+$/.test(part));
-    if (versionIndex >= 0) tail = tail.slice(versionIndex + 1);
-    const file = tail[tail.length - 1];
-    if (!file) return null;
+const feedAdmin = createFeedAdminHandlers({
+  json,
+  parseJson,
+  readServiceAccount,
+  getGoogleAccessToken,
+  verifyStaffManager,
+  firestoreGetDocument,
+  destroyCloudinaryUrls,
+});
 
-    const dot = file.lastIndexOf(".");
-    const publicId = dot > 0 ? file.slice(0, dot) : file;
-    const reportMatch = /^report_(.+)_\d+$/.exec(publicId);
-    if (!reportMatch) return null;
-
-    return { publicId, resourceType, reportId: reportMatch[1] };
-  } catch {
-    return null;
-  }
-}
-
-async function sha1Hex(value) {
-  const digest = await crypto.subtle.digest(
-    "SHA-1",
-    new TextEncoder().encode(value),
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function deleteReportMedia(request, env) {
-  const idToken = readBearerToken(request);
-  if (!idToken) return json({ error: "Sign in to continue." }, 401);
-
-  const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
-  const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
-  const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
-  if (!cloudName || !apiKey || !apiSecret) {
-    return json({ error: "Media cleanup is not configured." }, 503);
-  }
-
-  const account = readServiceAccount(env);
-  if (!account?.project_id) {
-    return json({ error: "Server is not configured." }, 500);
-  }
-  const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) {
-    return json({ error: "Could not authenticate with Firebase." }, 500);
-  }
-
-  const lookup = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/projects/${account.project_id}/accounts:lookup`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ idToken }),
-    },
-  );
-  if (!lookup.ok) {
-    return json({ error: "Your session has expired. Sign in again." }, 401);
-  }
-
-  const payload = await lookup.json().catch(() => null);
-  const user = Array.isArray(payload?.users) ? payload.users[0] : null;
-  const uid = String(user?.localId || "").trim();
-  if (!uid) return json({ error: "Sign in to continue." }, 401);
-
-  const body = await request.json().catch(() => null);
-  const urls = Array.isArray(body?.urls)
-    ? body.urls.filter((entry) => typeof entry === "string").slice(0, 10)
-    : [];
-  if (urls.length === 0) return json({ deleted: 0, failed: [] });
-
-  const ownership = new Map();
-  const deleted = [];
-  const failed = [];
-  const timestamp = Math.floor(Date.now() / 1000);
-
-  for (const url of urls) {
-    const target = cloudinaryTarget(url, cloudName);
-    if (!target) {
-      failed.push({ url, reason: "unsupported-url" });
-      continue;
-    }
-
-    if (!ownership.has(target.reportId)) {
-      let owner = null;
-      try {
-        const document = await firestoreGetDocument(
-          env,
-          accessToken,
-          `reports/${target.reportId}`,
-        );
-        owner = document?.fields?.reporterId?.stringValue || null;
-      } catch {
-        owner = null;
-      }
-      ownership.set(target.reportId, owner);
-    }
-
-    if (ownership.get(target.reportId) !== uid) {
-      failed.push({ url, reason: "not-owner" });
-      continue;
-    }
-
-    const signature = await sha1Hex(
-      `public_id=${target.publicId}&timestamp=${timestamp}${apiSecret}`,
-    );
-    const form = new URLSearchParams({
-      public_id: target.publicId,
-      timestamp: String(timestamp),
-      api_key: apiKey,
-      signature,
-    });
-
-    try {
-      const response = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/${target.resourceType}/destroy`,
-        { method: "POST", body: form },
-      );
-      const result = await response.json().catch(() => null);
-      if (response.ok && result?.result === "ok") {
-        deleted.push(target.publicId);
-      } else if (response.ok && result?.result === "not found") {
-        deleted.push(target.publicId);
-      } else {
-        failed.push({
-          url,
-          reason: result?.error?.message || `status-${response.status}`,
-        });
-      }
-    } catch (error) {
-      failed.push({ url, reason: String(error?.message || error) });
-    }
-  }
-
-  return json({ deleted: deleted.length, failed });
-}
-
-// ─── Citizen account deletion (super admin) ──────────────────────────────
-//
-// Deleting the sign-in account in the Firebase Console never calls the app,
-// so the reports it left behind stayed in the feed as anonymous "Citizen"
-// posts. This endpoint deletes the account and everything it owns in one
-// request; the cron sweep is the safety net for console deletions.
-
-async function findCitizenUidByEmail(env, accessToken, email) {
-  const account = readServiceAccount(env);
-  if (!account?.project_id || !email) return null;
-
-  for (const fieldPath of ["emailLower", "email"]) {
-    const response = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents:runQuery`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: "users" }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath },
-                op: "EQUAL",
-                value: { stringValue: email },
-              },
-            },
-            limit: 1,
-          },
-        }),
-      },
-    );
-    if (!response.ok) continue;
-    const rows = await response.json().catch(() => []);
-    const name = Array.isArray(rows)
-      ? rows.find((row) => row?.document?.name)?.document?.name
-      : null;
-    const marker = "/documents/users/";
-    const index = String(name || "").indexOf(marker);
-    if (index >= 0) {
-      return String(name).slice(index + marker.length);
-    }
-  }
-  return null;
-}
-
-async function deleteCitizenAccount(request, env) {
-  const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) {
-    return json({ error: "Server is not configured." }, 500);
-  }
-
-  const caller = await verifyStaffManager(request, env, accessToken);
-  if (caller.error) return caller.error;
-
-  const body = await parseJson(request);
-  if (body?.confirm !== true) {
-    return json({ error: "Confirm permanent account deletion." }, 400);
-  }
-
-  const requestedUid = String(body?.uid || "").trim();
-  const email = String(body?.email || "").trim().toLowerCase();
-  if (!requestedUid && !isValidEmail(email)) {
-    return json({ error: "Provide the citizen email or uid." }, 400);
-  }
-
-  // The account may already be gone (deleted in the console); its profile
-  // is then the only way back to the reports it left behind.
-  const targetUid =
-    requestedUid ||
-    (await findFirebaseUser(env, accessToken, email)) ||
-    (await findCitizenUidByEmail(env, accessToken, email));
-  if (!targetUid) {
-    return json(
-      { error: "No citizen account or reports were found for that address." },
-      404,
-    );
-  }
-
-  try {
-    const result = await citizenDeletion.purgeCitizenAccount(env, targetUid);
-    if (!result.deleted) {
-      return json(
-        {
-          error:
-            "The account has more content than one run can remove. Try again in a few minutes.",
-        },
-        503,
-      );
-    }
-    return json({ deleted: true, ...result });
-  } catch (error) {
-    console.error("Citizen account deletion failed.", error?.message || error);
-    return json(
-      { error: "Could not delete the citizen account. Please try again." },
-      500,
-    );
-  }
-}
-
-// Signs and performs Cloudinary destroys for the media a deleted citizen
-// uploaded. Leftovers are picked up by the next sweep run.
-async function destroyCloudinaryUrls(env, urls) {
-  const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
-  const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
-  const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
-  if (!cloudName || !apiKey || !apiSecret) return 0;
-
-  let deleted = 0;
-  const timestamp = Math.floor(Date.now() / 1000);
-  for (const url of (Array.isArray(urls) ? urls : []).slice(0, 60)) {
-    const target = cloudinaryTarget(url, cloudName);
-    if (!target) continue;
-    const signature = await sha1Hex(
-      `public_id=${target.publicId}&timestamp=${timestamp}${apiSecret}`,
-    );
-    const form = new URLSearchParams({
-      public_id: target.publicId,
-      timestamp: String(timestamp),
-      api_key: apiKey,
-      signature,
-    });
-    try {
-      const response = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/${target.resourceType}/destroy`,
-        { method: "POST", body: form },
-      );
-      const result = await response.json().catch(() => null);
-      if (
-        response.ok &&
-        (result?.result === "ok" || result?.result === "not found")
-      ) {
-        deleted += 1;
-      }
-    } catch {
-      // Leftover media is retried by the next sweep run.
-    }
-  }
-  return deleted;
-}
+const citizenAdmin = createCitizenAdminHandlers({
+  json,
+  parseJson,
+  readServiceAccount,
+  getGoogleAccessToken,
+  verifyStaffManager,
+  isValidEmail,
+  findFirebaseUser,
+  citizenDeletion,
+});
 
 // A withdrawn report outlives its 10-day restore window in Firestore until
 // this sweep permanently removes it: the document plus every Cloudinary asset
@@ -2737,6 +2526,11 @@ export default {
       console.error("Orphaned citizen sweep failed.", error?.message || error);
     }
     try {
+      await citizenDeletion.releaseStaleHandles(env);
+    } catch (error) {
+      console.error("Stale username cleanup failed.", error?.message || error);
+    }
+    try {
       await purgeExpiredWithdrawnReports(env);
     } catch (error) {
       console.error(
@@ -2804,8 +2598,11 @@ export default {
     if (url.pathname === "/mark-email-verified") {
       return markEmailVerified(request, env);
     }
+    if (url.pathname === "/account-switch-token") {
+      return accountSwitchToken(request, env);
+    }
     if (url.pathname === "/reports/delete-media") {
-      return deleteReportMedia(request, env);
+      return mediaCleanup.deleteReportMedia(request, env);
     }
     if (url.pathname === "/admin/delete-staff-account") {
       return deleteStaffAccount(request, env);
@@ -2820,7 +2617,10 @@ export default {
       return citizenDeletion.cancelCitizenDeletion(request, env);
     }
     if (url.pathname === "/admin/delete-citizen") {
-      return deleteCitizenAccount(request, env);
+      return citizenAdmin.deleteCitizenAccount(request, env);
+    }
+    if (url.pathname === "/admin/delete-feed-post") {
+      return feedAdmin.deleteFeedPost(request, env);
     }
     if (url.pathname === "/request-data-export") {
       return requestDataExport(request, env);
@@ -2842,9 +2642,6 @@ export default {
     }
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
-    }
-    if (url.pathname === "/reports/comments") {
-      return reportStatus.addComment(request, env);
     }
     if (
       url.pathname === "/email-preferences" ||
