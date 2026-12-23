@@ -274,9 +274,9 @@ class _AppLockViewState extends State<_AppLockView>
                               ? null
                               : () => _confirmSignOut(vm),
                           style: TextButton.styleFrom(
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.primary,
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .primary,
                             minimumSize: const Size(0, 40),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
@@ -339,10 +339,8 @@ class _AppLockViewState extends State<_AppLockView>
 
   List<Widget> _methodChips(BiometricAvailability availability) {
     return <Widget>[
-      if (availability.hasFace)
-        const _MethodChip(label: 'FACE UNLOCK'),
-      if (availability.hasFingerprint)
-        const _MethodChip(label: 'FINGERPRINT'),
+      if (availability.hasFace) const _MethodChip(label: 'FACE UNLOCK'),
+      if (availability.hasFingerprint) const _MethodChip(label: 'FINGERPRINT'),
       if (availability.hasIris) const _MethodChip(label: 'IRIS UNLOCK'),
       if (availability.hasGenericBiometric)
         const _MethodChip(label: 'BIOMETRIC'),

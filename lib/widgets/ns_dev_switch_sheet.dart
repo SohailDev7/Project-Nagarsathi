@@ -125,6 +125,7 @@ class _DevSwitchSheetState extends State<_DevSwitchSheet> {
       identifier: email,
       isPhone: false,
       isSuperAdmin: effectiveSuperAdmin,
+      isWorker: !effectiveSuperAdmin && session.isWorker,
     );
   }
 
@@ -171,7 +172,7 @@ class _DevSwitchSheetState extends State<_DevSwitchSheet> {
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border.all(color: tokens.border, width: 1.5),
       ),
       padding: EdgeInsets.fromLTRB(22, 10, 22, 24 + insets.bottom),
@@ -223,7 +224,7 @@ class _DevSwitchSheetState extends State<_DevSwitchSheet> {
                           'Switch Account',
                           style: TextStyle(
                             fontSize: 19,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                             letterSpacing: -0.4,
                           ),

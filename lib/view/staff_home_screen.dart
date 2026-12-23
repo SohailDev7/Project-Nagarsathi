@@ -19,7 +19,7 @@ import '../widgets/ns_logo.dart';
 import '../widgets/ns_settings_sheet.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../repo/developer_mode_service.dart';
-import '../widgets/ns_dev_switch_sheet.dart';
+import '../repo/account_switcher_service.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
@@ -139,6 +139,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   }
 
   Future<void> _signOut(StaffHomeViewModel vm) async {
+    await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -178,7 +179,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       backgroundColor: NsColors.of(context).surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => _StaffAccountSheet(
         identifier: widget.staffIdentifier,
@@ -195,12 +196,6 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           Navigator.of(sheetContext).pop();
           _signOut(vm);
         },
-        onSwitchAccount: _devMode
-            ? () {
-                Navigator.of(sheetContext).pop();
-                showDevSwitchSheet(context);
-              }
-            : null,
       ),
     );
   }
@@ -443,7 +438,7 @@ class _StaffTopBar extends StatelessWidget {
             style: TextStyle(
               fontSize: 16.5,
               height: 1.05,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
               letterSpacing: -0.5,
             ),
@@ -565,8 +560,8 @@ class _WardHeroCard extends StatelessWidget {
                     strings.staffSignedInLabel,
                     style: TextStyle(
                       fontSize: 9.5,
-                      fontWeight: FontWeight.w900,
-                      color: tokens.primaryStrong,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.accentText,
                       letterSpacing: 1.0,
                     ),
                   ),
@@ -720,7 +715,7 @@ class _FilterPill extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w700,
                   color: selected ? tokens.accentText : tokens.muted,
                 ),
               ),
@@ -833,7 +828,7 @@ class _ProgressCard extends StatelessWidget {
             strings.staffProgress,
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
             ),
           ),
@@ -856,7 +851,7 @@ class _ProgressCard extends StatelessWidget {
                   '${(rows[index].$2 * 100).round()}%',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: tokens.muted,
                   ),
                 ),
@@ -1045,7 +1040,7 @@ class _NavItem extends StatelessWidget {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = active
-        ? (isDark ? tokens.accentText : tokens.primaryStrong)
+        ? (isDark ? tokens.accentText : tokens.accentText)
         : tokens.muted;
 
     return Expanded(
@@ -1108,7 +1103,7 @@ class _NavItem extends StatelessWidget {
                                 badgeCount > 99 ? '99+' : '$badgeCount',
                                 style: const TextStyle(
                                   fontSize: 9.5,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                   color: Colors.white,
                                 ),
                               ),
@@ -1124,7 +1119,7 @@ class _NavItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
-                      fontWeight: active ? FontWeight.w900 : FontWeight.w700,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w700,
                       color: color,
                       letterSpacing: 0.1,
                     ),
@@ -1146,7 +1141,6 @@ class _StaffAccountSheet extends StatelessWidget {
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onSignOut,
-    this.onSwitchAccount,
   });
 
   final String identifier;
@@ -1154,7 +1148,6 @@ class _StaffAccountSheet extends StatelessWidget {
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final VoidCallback onSignOut;
-  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1208,7 +1201,7 @@ class _StaffAccountSheet extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                           letterSpacing: -0.4,
                         ),
@@ -1246,13 +1239,6 @@ class _StaffAccountSheet extends StatelessWidget {
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
-                if (onSwitchAccount != null)
-                  NsIosRow(
-                    icon: Icons.switch_account_rounded,
-                    title: 'Switch Account',
-                    chevron: true,
-                    onTap: onSwitchAccount,
-                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOutOfStaff,

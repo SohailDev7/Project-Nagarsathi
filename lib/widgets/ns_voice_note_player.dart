@@ -274,7 +274,7 @@ class _NsVoiceNotePlayerState extends State<NsVoiceNotePlayer> {
                         _speed == 1.5 ? '1.5x' : '1x',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                         ),
                       ),

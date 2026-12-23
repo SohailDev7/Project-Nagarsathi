@@ -48,7 +48,6 @@ class _ReportActionsSheet extends StatelessWidget {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final editable = report.canEditOrWithdraw;
     final restorable = report.canRestore;
     final place = report.locationLabel ?? report.coordinates;
@@ -65,18 +64,11 @@ class _ReportActionsSheet extends StatelessWidget {
           margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
           decoration: BoxDecoration(
             color: tokens.surface,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: tokens.border, width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
-                offset: const Offset(0, 14),
-                blurRadius: 34,
-              ),
-            ],
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: tokens.hairline, width: 1),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(27),
+            borderRadius: BorderRadius.circular(20),
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
               child: Column(
@@ -224,23 +216,17 @@ class _ReportActionsSheet extends StatelessWidget {
   ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 10, 12, 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tokens.mint, tokens.surface],
-        ),
-      ),
+      color: tokens.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Center(
             child: Container(
-              width: 42,
-              height: 4.5,
+              width: 36,
+              height: 5,
               decoration: BoxDecoration(
-                color: tokens.border,
-                borderRadius: BorderRadius.circular(999),
+                color: tokens.hairline,
+                borderRadius: BorderRadius.circular(3),
               ),
             ),
           ),
@@ -251,22 +237,8 @@ class _ReportActionsSheet extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      tokens.primaryStrong,
-                      tokens.primaryStrong.withValues(alpha: 0.72),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tokens.primaryStrong.withValues(alpha: 0.28),
-                      offset: const Offset(0, 4),
-                      blurRadius: 10,
-                    ),
-                  ],
+                  color: tokens.primaryStrong,
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   report.category.icon,
@@ -285,7 +257,7 @@ class _ReportActionsSheet extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 17.5,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                         color: tokens.heading,
                       ),
@@ -416,6 +388,10 @@ class _ReportActionsSheet extends StatelessWidget {
         strings.reportStatusAccepted,
         NsChipTone.green,
       ),
+      SubmittedReport.statusResolvedPending => (
+        'Awaiting approval',
+        NsChipTone.sky,
+      ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,
@@ -475,15 +451,8 @@ class _ActionTile extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      foreground.withValues(alpha: 0.2),
-                      foreground.withValues(alpha: 0.08),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(13),
+                  color: foreground.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(icon, size: 20, color: foreground),
               ),
@@ -498,7 +467,7 @@ class _ActionTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14.5,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                         color: tokens.heading,
                       ),

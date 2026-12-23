@@ -110,7 +110,7 @@ class NsSettingsSheet extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border.all(color: tokens.border, width: 1.5),
       ),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
@@ -165,7 +165,7 @@ class NsSettingsSheet extends StatelessWidget {
                                 strings.settings,
                                 style: TextStyle(
                                   fontSize: 19,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                   color: tokens.heading,
                                   letterSpacing: -0.4,
                                 ),
@@ -317,7 +317,7 @@ class _SectionLabel extends StatelessWidget {
       label.toUpperCase(),
       style: TextStyle(
         fontSize: 10.5,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.9,
         color: NsColors.of(context).muted,
       ),
@@ -375,7 +375,7 @@ class _SettingsPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.1,
-                fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w700,
                 color: ink,
                 letterSpacing: 0.1,
               ),

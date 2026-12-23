@@ -184,7 +184,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -254,7 +254,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
-                        color: tokens.muted.withValues(alpha: 0.9),
+                        color: tokens.muted,
                       ),
                     ),
                   ],

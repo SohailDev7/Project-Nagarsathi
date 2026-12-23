@@ -305,7 +305,7 @@ class _NsSplashCurtainState extends State<NsSplashCurtain>
           style: TextStyle(
             fontSize: 32,
             height: 1.0,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             letterSpacing: -0.8,
             color: tokens.heading,
             decoration: TextDecoration.none,
@@ -375,10 +375,7 @@ class _NsSplashCurtainState extends State<NsSplashCurtain>
         decoration: BoxDecoration(
           color: tokens.surfaceSoft,
           borderRadius: BorderRadius.circular(99),
-          border: Border.all(
-            color: tokens.border,
-            width: 1,
-          ),
+          border: Border.all(color: tokens.border, width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -435,17 +432,13 @@ class _NsSplashCurtainState extends State<NsSplashCurtain>
         child: Stack(
           children: [
             Positioned.fill(
-              child: ColoredBox(
-                color: tokens.border.withValues(alpha: 0.3),
-              ),
+              child: ColoredBox(color: tokens.border.withValues(alpha: 0.3)),
             ),
             Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: 0.1 + 0.9 * widget.progress,
-                child: ColoredBox(
-                  color: tokens.heading.withValues(alpha: 0.8),
-                ),
+                child: ColoredBox(color: tokens.heading.withValues(alpha: 0.8)),
               ),
             ),
           ],
@@ -457,10 +450,7 @@ class _NsSplashCurtainState extends State<NsSplashCurtain>
 
 /// Minimal circular loader with rotating segment.
 class _MinimalLoaderPainter extends CustomPainter {
-  _MinimalLoaderPainter({
-    required this.progress,
-    required this.color,
-  });
+  _MinimalLoaderPainter({required this.progress, required this.color});
 
   final double progress;
   final Color color;

@@ -62,6 +62,7 @@ Future<bool?> showRememberMeNotification({
   String? staffIdentifier,
   bool isPhone = false,
   bool isSuperAdmin = false,
+  bool isWorker = false,
   SessionService sessionService = const SessionService(),
 }) async {
   final viewModel = RememberMeViewModel(
@@ -69,6 +70,7 @@ Future<bool?> showRememberMeNotification({
     staffIdentifier: staffIdentifier,
     isPhone: isPhone,
     isSuperAdmin: isSuperAdmin,
+    isWorker: isWorker,
     sessionService: sessionService,
   );
 
@@ -86,14 +88,10 @@ Future<bool?> showRememberMeNotification({
             constraints: const BoxConstraints(maxWidth: 300),
             child: NsRememberMeNotification(
               isStaff: isStaff,
-              onDismiss: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(false),
-              onRemember: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(true),
+              onDismiss: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(false),
+              onRemember: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(true),
             ),
           ),
         ),

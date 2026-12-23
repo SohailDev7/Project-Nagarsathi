@@ -20,7 +20,7 @@ import '../repo/ward_zone_service.dart';
 import '../constants/image_compress.dart';
 
 /// Result of an attachment pick.
-enum MediaPickStatus { added, photoLimit, photoTooLarge, videoTooLarge, failed }
+enum MediaPickStatus { added, photoLimit, photoTooLarge, failed }
 
 /// Owns the guided report wizard: the draft, its autosave, validation, media
 /// picks, ward resolution for a pinned spot, and submission.
@@ -140,6 +140,10 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<String> get quickTags => List.unmodifiable(_quickTags);
   bool get canAddQuickTag => _quickTags.length < ReportDraft.maxQuickTags;
 
+  /// Contextual preset quick tags for the currently selected category (US-23).
+  List<ReportQuickTag> get availableQuickTags =>
+      ReportQuickTag.forCategory(_category);
+
   int get step => _step;
 
   /// The classifier's last answer, shown until the wizard closes.
@@ -184,7 +188,6 @@ class ReportIssueViewModel extends ChangeNotifier {
   int get photoCount => ReportMediaPolicy.photoCount(_media);
   bool get hasPhoto => photoCount > 0;
   bool get canAddPhoto => ReportMediaPolicy.canAddPhoto(_media);
-  bool get canAddVideo => ReportMediaPolicy.canAddVideo(_media);
 
   ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
   bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
@@ -402,6 +405,15 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   void selectCategory(IssueCategory category) {
     _category = category;
+    // Drop any selected quick tags that don't belong to the new problem type.
+    final allowed = ReportQuickTag.forCategory(category);
+    final allowedLabels = {for (final tag in allowed) tag.label};
+    final allowedKeys = {for (final tag in allowed) tag.key};
+    _quickTags = _quickTags.where((raw) {
+      if (allowedLabels.contains(raw)) return true;
+      final parsed = ReportQuickTag.fromValue(raw);
+      return parsed != null && allowedKeys.contains(parsed.key);
+    }).toList();
     // Changing the AI's answer is the citizen staying in control; the
     // suggestion is kept so the filed report records what was proposed.
     if (_suggestion != null && _suggestion!.categoryKey != category.key) {
@@ -419,6 +431,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   void clearCategory() {
     if (_category == null) return;
     _category = null;
+    _quickTags = const [];
     _suggestionApplied = false;
     notifyListeners();
   }
@@ -716,40 +729,6 @@ class ReportIssueViewModel extends ChangeNotifier {
 
       if (skipped) return MediaPickStatus.photoTooLarge;
       if (picked.length > remaining) return MediaPickStatus.photoLimit;
-      return MediaPickStatus.added;
-    } catch (_) {
-      return MediaPickStatus.failed;
-    }
-  }
-
-  Future<MediaPickStatus> pickVideo(ImageSource source) async {
-    if (!ReportMediaPolicy.canAddVideo(_media)) {
-      return MediaPickStatus.photoLimit;
-    }
-    try {
-      final picker = imagePicker ?? ImagePicker();
-      final picked = await picker.pickVideo(
-        source: source,
-        maxDuration: const Duration(seconds: ReportMediaPolicy.maxVideoSeconds),
-      );
-      if (picked == null || _disposed) return MediaPickStatus.failed;
-
-      final length = await picked.length();
-      if (!ReportMediaPolicy.videoFits(length)) {
-        return MediaPickStatus.videoTooLarge;
-      }
-      if (_disposed) return MediaPickStatus.failed;
-
-      _media = [
-        ..._media,
-        ReportMedia(
-          kind: ReportMediaKind.video,
-          name: picked.name.isEmpty ? picked.path : picked.name,
-          path: picked.path,
-        ),
-      ];
-      _showErrors = false;
-      notifyListeners();
       return MediaPickStatus.added;
     } catch (_) {
       return MediaPickStatus.failed;
