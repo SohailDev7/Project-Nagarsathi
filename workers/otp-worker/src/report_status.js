@@ -67,20 +67,21 @@ const MAX_JOBS_PER_SWEEP = 3;
 const LEASE_MS = 120 * 1000;
 const NOTIFICATION_CHANNEL = "app_updates";
 
-// US-27 Phase 3: official staff comments. The comment text is capped on the
-// server, and the push carries only a short one-line excerpt of it.
-const OFFICIAL_COMMENTS_COLLECTION = "official_comments";
-const COMMENT_MAX_LENGTH = 1000;
-const COMMENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+// Short excerpt length kept for push copy helpers.
 const COMMENT_EXCERPT_LENGTH = 120;
 
 // US-32 assignment and progress fields accepted with a status transition. The
 // worker writes them in the same service-account commit as the status, so the
 // app never needs a direct Firestore write that security rules could reject.
 const ASSIGNED_TEAM = /^[a-z][a-z0-9_]{1,31}$/;
+const ASSIGNED_WORKER_ID = /^\d{6}$/;
 const ASSIGNED_STAFF_MAX = 80;
 const PROGRESS_NOTE_MIN = 5;
 const PROGRESS_NOTE_MAX = 280;
+const RESOLUTION_PHOTOS_MIN = 1;
+const RESOLUTION_PHOTOS_MAX = 5;
+const RESOLUTION_URL_MAX = 1000;
+const RESOLUTION_NOTE_MAX = 280;
 
 // US-27 Phase 4: supporter fan-out. One fan-out job pages through the report's
 // `likedBy` list and creates one small delivery job per supporter. Each
@@ -930,8 +931,10 @@ ${
   /// report sits in their ward. The manager flag is deliberately not required.
   function officerForWard(staffData, report) {
     if (!staffData) return "Your staff record was not found.";
-    if (staffData.active !== true) return "This staff account is not active.";
-    if (staffData.role !== OFFICER_ROLE) {
+    const active = staffData.status === "active" || staffData.active === true;
+    if (!active) return "This staff account is not active.";
+    const role = staffData.role;
+    if (role && role !== OFFICER_ROLE) {
       return "Your account cannot change reports.";
     }
 
@@ -1067,6 +1070,20 @@ ${
     }
   }
 
+  /// A field worker may only start an assigned report and then resolve it.
+  /// The worker account must be active and match the report's assigned id.
+  function workerForReport(workerData, report) {
+    const worker = workerData || {};
+    const active = worker.active === true || worker.status === "active";
+    if (!active) return "This worker account is not active.";
+    const workerId = String(worker.workerId || "").trim();
+    const assignedWorkerId = String(report?.assignedWorkerId || "").trim();
+    if (!workerId || !assignedWorkerId || workerId !== assignedWorkerId) {
+      return "This report is assigned to another field worker.";
+    }
+    return null;
+  }
+
   function notificationCopy({ type, trackingCode, status, excerpt }) {
     if (type === "report_comment") {
       const line = String(excerpt || "").trim();
@@ -1114,6 +1131,7 @@ ${
       trackingCode,
       excerpt,
       commentId,
+      notificationId,
     },
     { forceRefresh = false } = {},
   ) {
@@ -1134,6 +1152,7 @@ ${
     // no comment text beyond the short excerpt that is already in the body,
     // and no push carries a UID, a name or any other supporter's data.
     const data = { type: kind, reportId, trackingCode };
+    if (notificationId) data.notificationId = String(notificationId);
     if (kind === "report_comment" || kind === "report_comment_supporter") {
       if (commentId) data.commentId = commentId;
     } else {
@@ -1252,6 +1271,7 @@ ${
         trackingCode: job.data.trackingCode,
         excerpt: job.data.excerpt,
         commentId: job.data.commentId,
+        notificationId: job.data.notificationId,
       };
       let result = await sendPush(env, ctx, payload);
       // A rejected OAuth token gets one fresh attempt, never a loop.
@@ -1357,8 +1377,52 @@ ${
       typeof body.assignedTeam === "string" ? body.assignedTeam.trim() : "";
     const assignedStaff =
       typeof body.assignedStaff === "string" ? body.assignedStaff.trim() : "";
+    const assignedWorkerId =
+      typeof body.assignedWorkerId === "string"
+        ? body.assignedWorkerId.trim()
+        : "";
     const progressNote =
       typeof body.progressNote === "string" ? body.progressNote.trim() : "";
+    const resolutionNote =
+      typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
+    let resolutionPhotos = null;
+    if (body.resolutionPhotos !== undefined) {
+      if (!Array.isArray(body.resolutionPhotos)) {
+        return json({ error: "Choose valid proof photos." }, 400);
+      }
+      resolutionPhotos = body.resolutionPhotos.map((value) =>
+        typeof value === "string" ? value.trim() : "",
+      );
+      if (
+        resolutionPhotos.length < RESOLUTION_PHOTOS_MIN ||
+        resolutionPhotos.length > RESOLUTION_PHOTOS_MAX ||
+        resolutionPhotos.some(
+          (url) => !isValidUrl(url) || url.length > RESOLUTION_URL_MAX,
+        )
+      ) {
+        return json(
+          { error: "Add between 1 and 5 valid proof photos." },
+          400,
+        );
+      }
+    }
+    if (resolutionNote.length > RESOLUTION_NOTE_MAX) {
+      return json({ error: "The resolution note is too long." }, 400);
+    }
+    if (target !== "resolved") {
+      if (resolutionPhotos !== null) {
+        return json(
+          { error: "Resolution photos only apply when resolving a report." },
+          400,
+        );
+      }
+      if (resolutionNote) {
+        return json(
+          { error: "A resolution note only applies when resolving a report." },
+          400,
+        );
+      }
+    }
     if (assignedTeam && target !== "assigned") {
       return json(
         { error: "Assignment details only apply when assigning a report." },
@@ -1376,6 +1440,15 @@ ${
     }
     if (assignedStaff.length > ASSIGNED_STAFF_MAX) {
       return json({ error: "The worker name is too long." }, 400);
+    }
+    if (assignedWorkerId && target !== "assigned") {
+      return json(
+        { error: "Assignment details only apply when assigning a report." },
+        400,
+      );
+    }
+    if (assignedWorkerId && !ASSIGNED_WORKER_ID.test(assignedWorkerId)) {
+      return json({ error: "Choose a valid field worker." }, 400);
     }
     if (progressNote) {
       if (target !== "assigned" && target !== "in_progress") {
@@ -1413,13 +1486,53 @@ ${
       .toLowerCase();
 
     const admin = await isSuperAdmin(ctx, caller.email);
+    let fieldWorker = null;
     if (!admin) {
-      const staff = await readDocument(ctx, `staff/${caller.uid}`);
-      if (staff.state !== "found") {
-        return json({ error: "Your staff record was not found." }, 403);
+      const staff = await readDocument(ctx, `ward_officers/${caller.uid}`);
+      if (staff.state === "found") {
+        const refused = officerForWard(staff.data, report);
+        if (refused) return json({ error: refused }, 403);
+      } else {
+        const workerDoc = await readDocument(
+          ctx,
+          `field_workers/${caller.uid}`,
+        );
+        if (workerDoc.state !== "found") {
+          return json({ error: "Your staff record was not found." }, 403);
+        }
+        const refusedWorker = workerForReport(workerDoc.data, report);
+        if (refusedWorker) {
+          return json({ error: refusedWorker }, 403);
+        }
+        fieldWorker = {
+          ...workerDoc.data,
+          workerId: String(workerDoc.data?.workerId || "").trim(),
+        };
+        const workerMove =
+          (current === "assigned" && target === "in_progress") ||
+          (current === "in_progress" && target === "resolved") ||
+          // A retried request for the state already stored is idempotent.
+          (current === target &&
+            (target === "in_progress" || target === "resolved"));
+        if (!workerMove) {
+          return json(
+            {
+              error:
+                "A field worker can only start or resolve an assigned report.",
+            },
+            403,
+          );
+        }
+        if (
+          target === "resolved" &&
+          (!resolutionPhotos || resolutionPhotos.length < RESOLUTION_PHOTOS_MIN)
+        ) {
+          return json(
+            { error: "Add at least one proof photo to resolve the report." },
+            400,
+          );
+        }
       }
-      const refused = officerForWard(staff.data, report);
-      if (refused) return json({ error: refused }, 403);
     }
 
     const trackingCode = trackingCodeFor(reportId);
@@ -1432,7 +1545,22 @@ ${
       );
     }
 
-    if (current === target) {
+    // An officer may change the worker on a report that is already assigned
+    // without a status move. The assignment is written by the same commit, so
+    // `assigned` -> `assigned` is allowed only when something really changes.
+    const assignmentChanged =
+      target === "assigned" &&
+      ((assignedTeam &&
+        assignedTeam !== String(report.assignedTeam || "").trim()) ||
+        (assignedWorkerId &&
+          assignedWorkerId !== String(report.assignedWorkerId || "").trim()) ||
+        (assignedStaff &&
+          assignedStaff !== String(report.assignedStaff || "").trim()) ||
+        Boolean(progressNote));
+    const assignmentOnlyUpdate =
+      current === target && target === "assigned" && assignmentChanged;
+
+    if (current === target && !assignmentOnlyUpdate) {
       logStatusEmailDiagnostic(current, target, { reason: "unchanged" });
       return json({
         report: { id: reportId, status: current, trackingCode },
@@ -1441,7 +1569,10 @@ ${
       });
     }
 
-    if (!(STATUS_FLOW.get(current) || []).includes(target)) {
+    if (
+      !assignmentOnlyUpdate &&
+      !(STATUS_FLOW.get(current) || []).includes(target)
+    ) {
       logStatusEmailDiagnostic(current, target, { reason: "invalid-transition" });
       return json(
         {
@@ -1482,6 +1613,8 @@ ${
     const stamp = eventStamp(loaded.document.updateTime, at);
     // One id per report state, target status and transition, so `under_review`,
     // `accepted` and `assigned` never collide on the same job or history row.
+    // The same id goes into the push data so the phone's local bell and the
+    // server history row merge into one entry instead of two.
     const jobId = `report_status_${reportId}_${target}_${stamp}`;
     const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
 
@@ -1551,6 +1684,10 @@ ${
       } else {
         reportMask.push("assignedStaff");
       }
+      if (assignedWorkerId) {
+        reportFields.assignedWorkerId = stringValue(assignedWorkerId);
+        reportMask.push("assignedWorkerId");
+      }
       reportTransforms.push({
         fieldPath: "assignedAt",
         setToServerValue: "REQUEST_TIME",
@@ -1570,6 +1707,26 @@ ${
         reportTransforms.push(
           progressNoteTransform(progressNote, caller.email, at),
         );
+      }
+    }
+    if (target === "resolved") {
+      reportTransforms.push({
+        fieldPath: "resolvedAt",
+        setToServerValue: "REQUEST_TIME",
+      });
+      if (resolutionPhotos) {
+        reportFields.resolutionPhotos = {
+          arrayValue: { values: resolutionPhotos.map((url) => stringValue(url)) },
+        };
+        reportMask.push("resolutionPhotos");
+      }
+      if (resolutionNote) {
+        reportFields.resolutionNote = stringValue(resolutionNote);
+        reportMask.push("resolutionNote");
+      }
+      if (fieldWorker) {
+        reportFields.resolvedByWorkerId = stringValue(fieldWorker.workerId);
+        reportMask.push("resolvedByWorkerId");
       }
     }
 
@@ -1637,6 +1794,7 @@ ${
       reportId: stringValue(reportId),
       status: stringValue(target),
       phase: stringValue(phase),
+      notificationId: stringValue(jobId),
       trackingCode: stringValue(trackingCode),
       ownerUid: stringValue(ownerUid),
       state: stringValue(pendingJob ? "pending" : "done"),
@@ -1685,6 +1843,7 @@ ${
           reportId,
           status: target,
           phase,
+          notificationId: jobId,
           trackingCode,
           ownerUid,
           state: "pending",
@@ -1734,7 +1893,7 @@ ${
           emailDiag.recipientFound = true;
           const photoUrl = firstReportPhoto(report);
           const responseText = officialResponseText(
-            progressNote,
+            progressNote || resolutionNote,
             report,
             target,
           );
@@ -2084,6 +2243,7 @@ ${
         const childFields = {
           type: stringValue(eventType),
           reportId: stringValue(reportId),
+          notificationId: stringValue(`${fanoutId}_s_${index}`),
           trackingCode: stringValue(trackingCode),
           ownerUid: stringValue(uid),
           state: stringValue("pending"),
@@ -2200,351 +2360,6 @@ ${
     return { created, finished, nextCursor };
   }
 
-  /// US-27 Phase 3: an active ward officer adds an official comment, and the
-  /// report owner is told.
-  ///
-  /// The caller is identified by the Firebase ID token only; a uid, role or
-  /// ward in the request body is ignored. The comment and its outbox job go in
-  /// one atomic commit, so a duplicate request with the same `commentId` finds
-  /// the stored comment and sends nothing again.
-  async function addComment(request, env) {
-    const ctx = await contextFor(env);
-    if (!ctx) {
-      return json({ error: "Comments are not available right now." }, 500);
-    }
-
-    const caller = await callerFor(request, ctx);
-    if (caller.response) return caller.response;
-
-    const body = await parseJson(request);
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return json({ error: "The comment could not be read." }, 400);
-    }
-
-    const reportId = String(body.reportId || "").trim();
-    if (!REPORT_ID.test(reportId)) {
-      return json({ error: "A valid report id is required." }, 400);
-    }
-
-    const commentId = String(body.commentId || "").trim();
-    if (!COMMENT_ID.test(commentId)) {
-      return json({ error: "A valid comment id is required." }, 400);
-    }
-
-    const rawText = body.text;
-    if (typeof rawText !== "string") {
-      return json({ error: "Write a comment first." }, 400);
-    }
-    const text = rawText.trim();
-    if (!text) {
-      return json({ error: "Write a comment first." }, 400);
-    }
-    if (text.length > COMMENT_MAX_LENGTH) {
-      return json(
-        { error: `Comments can be up to ${COMMENT_MAX_LENGTH} characters.` },
-        400,
-      );
-    }
-
-    const loaded = await readDocument(ctx, `reports/${reportId}`);
-    if (loaded.state === "missing") {
-      return json({ error: "This report is no longer available." }, 404);
-    }
-    if (loaded.state !== "found") {
-      return json({ error: "Could not load this report. Try again." }, 502);
-    }
-    const report = loaded.data;
-
-    const admin = await isSuperAdmin(ctx, caller.email);
-    let authorName = "";
-    if (!admin) {
-      const staff = await readDocument(ctx, `staff/${caller.uid}`);
-      if (staff.state !== "found") {
-        return json({ error: "Your staff record was not found." }, 403);
-      }
-      const refused = officerForWard(staff.data, report);
-      if (refused) return json({ error: refused }, 403);
-      authorName = String(
-        staff.data?.name || staff.data?.fullName || "Ward Officer",
-      ).trim();
-    } else {
-      authorName = caller.email || "Super Admin";
-    }
-
-    if (String(report.status || "").trim() === "cancelled") {
-      return json(
-        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
-        409,
-      );
-    }
-
-    const commentPath = `reports/${reportId}/${OFFICIAL_COMMENTS_COLLECTION}/${commentId}`;
-    const existing = await readDocument(ctx, commentPath);
-    if (existing.state === "found") {
-      // Same request again: return the saved comment and send nothing new.
-      if (
-        String(existing.data?.authorUid || "") === caller.uid &&
-        String(existing.data?.text || "") === text
-      ) {
-        return json({
-          comment: {
-            id: commentId,
-            reportId,
-            createdAt: existing.data?.createdAt || null,
-          },
-          notification: { state: "unchanged", notified: 0, failed: 0 },
-          email: { state: "unchanged", sent: false },
-        });
-      }
-      return json(
-        { error: "This comment already exists.", code: "conflict" },
-        409,
-      );
-    }
-    if (existing.state !== "missing") {
-      return json({ error: "Could not save the comment. Try again." }, 502);
-    }
-
-    const trackingCode = trackingCodeFor(reportId);
-    const excerpt = safeExcerpt(text);
-    const ownerUid = await ownerOf(report);
-    const supporters = supporterUids(report, ownerUid);
-    const tokens = await deviceTokensFor(ctx, ownerUid);
-
-    const devices = [];
-    for (const token of tokens) {
-      devices.push({
-        key: await deviceKey(token),
-        token,
-        state: "pending",
-        attempts: 0,
-      });
-    }
-
-    const at = now();
-    const jobId = `report_comment_${reportId}_${commentId}`;
-    const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
-
-    // Supporter fan-out for this comment, fixed per comment id.
-    let ownerHistoryWrite = null;
-    if (ownerUid) {
-      ownerHistoryWrite = historyWriteFor(ctx, ownerUid, jobId, {
-        copy: notificationCopy({
-          type: "report_comment",
-          trackingCode,
-          excerpt,
-        }),
-        data: {
-          type: "report_comment",
-          reportId,
-          trackingCode,
-          commentId,
-        },
-        at,
-      });
-    }
-    let fanoutJob = null;
-    let fanoutWrite = null;
-    let snapshotWrites = [];
-    if (supporters.length > 0) {
-      const fanoutId = `${jobId}_fanout`;
-      const fanoutName = documentName(
-        ctx.project,
-        `${OUTBOX_COLLECTION}/${fanoutId}`,
-      );
-      snapshotWrites = snapshotWritesFor(ctx, jobId, supporters, at);
-      const fanoutData = fanoutJobData({
-        eventType: "report_comment_supporter",
-        reportId,
-        commentId,
-        trackingCode,
-        excerpt,
-        ownerUid,
-        totalSupporters: supporters.length,
-        snapshotChunks: snapshotWrites.length,
-        createdAt: at,
-      });
-      fanoutWrite = {
-        update: { name: fanoutName, fields: fanoutJobFields(fanoutData) },
-        currentDocument: { exists: false },
-      };
-      fanoutJob = { name: fanoutName, data: fanoutData };
-    }
-
-    const writes = [
-      {
-        update: {
-          name: documentName(ctx.project, commentPath),
-          fields: {
-            reportId: stringValue(reportId),
-            authorUid: stringValue(caller.uid),
-            authorName: stringValue(authorName || "Ward Officer"),
-            text: stringValue(text),
-            createdAt: timeValue(at),
-          },
-        },
-        // A second writer with the same commentId cannot overwrite the first.
-        currentDocument: { exists: false },
-      },
-    ];
-
-    const pendingJob = devices.length > 0;
-    const jobFields = {
-      type: stringValue("report_comment"),
-      reportId: stringValue(reportId),
-      commentId: stringValue(commentId),
-      trackingCode: stringValue(trackingCode),
-      excerpt: stringValue(excerpt),
-      ownerUid: stringValue(ownerUid),
-      state: stringValue(pendingJob ? "pending" : "done"),
-      attempts: intValue(0),
-      createdAt: timeValue(at),
-      devices: devicesMapValue(devices),
-    };
-    if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
-
-    writes.push({
-      update: { name: jobName, fields: jobFields },
-      currentDocument: { exists: false },
-    });
-    if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
-    writes.push(...snapshotWrites);
-    if (fanoutWrite) writes.push(fanoutWrite);
-
-    const committed = await writeCommit(ctx, writes);
-    if (!committed.ok) {
-      if (committed.conflict) {
-        return json(
-          { error: "This comment changed. Refresh and try again.", code: "conflict" },
-          409,
-        );
-      }
-      logger.error?.("Official comment commit failed", { reportId });
-      return json({ error: "Could not save the comment. Try again." }, 502);
-    }
-
-    const jobWriteIndex = writes.findIndex(
-      (write) => write.update?.name === jobName,
-    );
-    const jobUpdateTime =
-      committed.results?.[jobWriteIndex]?.updateTime || committed.commitTime;
-
-    let notification = { state: "done", notified: 0, failed: 0 };
-    if (devices.length > 0) {
-      const job = {
-        name: jobName,
-        updateTime: jobUpdateTime,
-        data: {
-          type: "report_comment",
-          reportId,
-          commentId,
-          trackingCode,
-          excerpt,
-          ownerUid,
-          state: "pending",
-          attempts: 0,
-          createdAt: at,
-          devices: Object.fromEntries(
-            devices.map((entry) => [
-              entry.key,
-              { token: entry.token, state: "pending", attempts: 0 },
-            ]),
-          ),
-        },
-      };
-      const sent = await deliverJob(env, ctx, job).catch((error) => {
-        logger.error?.("Immediate comment push failed", {
-          code: String(error?.message || error),
-        });
-        return { skipped: true };
-      });
-      notification = sent.skipped
-        ? { state: "pending", notified: 0, failed: 0 }
-        : {
-            state: sent.failed > 0 ? "pending" : "done",
-            notified: sent.notified || 0,
-            failed: sent.failed || 0,
-          };
-    }
-
-    // US-28: an official comment also emails the report owner through the same
-    // Gmail path the status update uses. A failed mail call is reported and
-    // never blocks the saved comment. A duplicate comment request returns above
-    // before reaching this point, so the same comment never emails twice.
-    let commentEmail = { state: "skipped", sent: false };
-    if (ownerUid) {
-      const ownerProfile = await readDocument(ctx, `users/${ownerUid}`);
-      const ownerData =
-        ownerProfile.state === "found" ? ownerProfile.data : null;
-      if (!emailEnabledFor(ownerData)) {
-        commentEmail = { state: "disabled", sent: false };
-      } else {
-        const recipient = await ownerEmailAddress(ctx, ownerUid, env);
-        if (!isValidEmail(recipient)) {
-          commentEmail = { state: "no-recipient", sent: false };
-        } else {
-          const link = trackingLinkFor(request, reportId);
-          const manageUrl = await unsubscribeLink(env, ownerUid, request);
-          const content = buildCommentEmail({
-            trackingCode,
-            authorName,
-            commentText: text,
-            trackingLink: link,
-            unsubscribeUrl: manageUrl,
-          });
-          try {
-            const result = await sendStatusEmail(env, {
-              to: recipient,
-              subject: content.subject,
-              text: content.text,
-              html: content.html,
-            });
-            const mailOk =
-              result === true ||
-              result?.ok === true ||
-              result?.sent === true ||
-              result?.success === true;
-            commentEmail = mailOk
-              ? { state: "sent", sent: true }
-              : {
-                  state: "failed",
-                  sent: false,
-                  error: result?.error || result?.detail || null,
-                };
-          } catch (error) {
-            logger?.error?.("Comment email failed", {
-              reportId,
-              code: String(error?.message || error),
-            });
-            commentEmail = { state: "failed", sent: false };
-          }
-        }
-      }
-    }
-
-    if (fanoutJob) {
-      const fanoutIndex = writes.findIndex(
-        (write) => write.update?.name === fanoutJob.name,
-      );
-      const fanoutUpdateTime =
-        committed.results?.[fanoutIndex]?.updateTime || committed.commitTime;
-      await processFanoutJob(env, ctx, {
-        ...fanoutJob,
-        updateTime: fanoutUpdateTime,
-      }).catch((error) => {
-        logger.error?.("Supporter fan-out start failed", {
-          code: String(error?.message || error),
-        });
-      });
-    }
-
-    return json({
-      comment: { id: commentId, reportId, createdAt: new Date(at).toISOString() },
-      notification,
-      email: commentEmail,
-    });
-  }
-
   /// Cron sweep: resume jobs the immediate send could not finish.
   ///
   /// Two single-field queries keep this free of a composite index. A job whose
@@ -2612,21 +2427,6 @@ ${
       return await updateStatus(request, env);
     } catch (error) {
       logger.error?.("Report status request failed", {
-        code: String(error?.message || error),
-      });
-      return json(
-        { error: "Something went wrong. Try again.", code: "server_error" },
-        500,
-      );
-    }
-  }
-
-  /// Every unexpected failure becomes JSON, never an HTML worker error page.
-  async function safeAddComment(request, env) {
-    try {
-      return await addComment(request, env);
-    } catch (error) {
-      logger.error?.("Official comment request failed", {
         code: String(error?.message || error),
       });
       return json(
@@ -2718,7 +2518,6 @@ ${
 
   return {
     updateStatus: safeUpdateStatus,
-    addComment: safeAddComment,
     emailPreferences: safeEmailPreferences,
     unsubscribeEmail: safeEmailPreferences,
     unsubscribe: safeEmailPreferences,
