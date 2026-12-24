@@ -10,7 +10,7 @@ import 'issue_category.dart';
 /// (not withdrawn, hidden, rejected or already resolved).
 abstract final class DuplicateReport {
   /// Checks for existing reports within this many metres of the pin.
-  static const double radiusMeters = 50;
+  static const double radiusMeters = 100;
 
   /// True while the ward can still act on [report], so supporting it matters.
   static bool isOpen(SubmittedReport report) =>
@@ -78,3 +78,12 @@ List<NearbyReportMatch> findNearbyDuplicateReports({
   matches.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
   return matches;
 }
+
+/// Keeps only the nearby reports the moderation worker confirmed as duplicates.
+List<NearbyReportMatch> keepConfirmedDuplicates(
+  List<NearbyReportMatch> nearby,
+  Set<String> matchedIds,
+) => [
+  for (final match in nearby)
+    if (matchedIds.contains(match.report.id)) match,
+];
