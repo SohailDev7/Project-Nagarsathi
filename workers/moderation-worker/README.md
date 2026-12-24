@@ -14,13 +14,27 @@ needs only `GEMINI_API_KEY` and/or `GROQ_API_KEY`.
 
 | Route | Caller | Body | Purpose |
 | --- | --- | --- | --- |
-| `POST /duplicate-candidates` | central worker (forwards the signed-in staff member's Firebase ID token) | `{ "target": { "id", "category", "ward", "place", "createdAt", "description" }, "candidates": [ ...same shape... ] }` | Checks the Firebase ID token, asks Gemini (or Groq) and returns `{ matches: [{ id, confidence, reason }], provider, candidatesChecked }`. Only candidates with confidence >= 0.55 are returned, highest first, at most 5. Answers `503` with `code: "unconfigured"` when no AI key is set. |
+| `POST /duplicate-candidates` | central worker (staff moderation, forwards the staff member's Firebase ID token) or the Flutter app (citizen report wizard, with the citizen's Firebase ID token) | `{ "target": { "id", "category", "ward", "place", "createdAt", "description", "latitude"?, "longitude"? }, "candidates": [ ...same shape... ], "radiusMeters"? }` | Checks the Firebase ID token, asks Gemini (or Groq) and returns `{ matches: [{ id, confidence, reason }], provider, candidatesChecked }`. Only candidates with confidence >= 0.55 are returned, highest first, at most 5. When the target has `latitude` and `longitude`, the worker keeps only candidates with the same category and within `radiusMeters` (default `100`, max `500`) before asking the AI. Answers `503` with `code: "unconfigured"` when no AI key is set. |
 | `GET /health` | any | none | Lists which provider keys the deployment has (`providers`) and the number of Gemini keys (`geminiKeys`). |
 
 The caller's Firebase ID token is verified against Google's public secure-token
 keys and the project id in `FIREBASE_PROJECT_ID` (from `wrangler.toml`), so no
 service account is needed here. Contact details and other private report fields
 are never sent to this worker.
+
+## Citizen duplicate check (US-33)
+
+The report wizard calls `POST /duplicate-candidates` directly with the citizen's
+Firebase ID token. The target is the unfinished draft (`id: "draft"`) with its
+category, description and pin coordinates. The candidates are the open reports
+with a location that the app already has. The worker keeps the same-category
+reports within `radiusMeters` (default `100`) and asks Gemini (or Groq) which of
+them describe the same issue. The app shows the `Possible Duplicate Found`
+banner only for the confirmed matches; when the check cannot run (offline,
+signed out or no AI key) it falls back to the proximity matches.
+
+The app reads the worker base URL from `--dart-define=MODERATION_WORKER_URL`,
+defaulting to `https://nagarsathi-moderation.sohailk2064.workers.dev`.
 
 ## Gemini key pool
 
