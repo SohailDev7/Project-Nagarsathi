@@ -102,6 +102,14 @@ class ReportService {
     defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
 
+  /// AI duplicate check worker (`workers/moderation-worker`) that holds the
+  /// Gemini and Groq API keys. Overridable with
+  /// `--dart-define=MODERATION_WORKER_URL=...`.
+  static const moderationWorkerUrl = String.fromEnvironment(
+    'MODERATION_WORKER_URL',
+    defaultValue: 'https://nagarsathi-moderation.sohailk2064.workers.dev',
+  );
+
   final CloudinaryService _cloudinary;
   final AnonymousIdentityService _identity;
 
@@ -375,23 +383,120 @@ class ReportService {
 
   /// Existing open reports near a pin with the same category (US-33).
   ///
-  /// Reads the same community reports the feed shows and checks the distance
-  /// and category on the device, so no extra index is needed. Returns the
-  /// closest matches first; an empty list when offline.
+  /// Reads the same community reports the feed shows, keeps the ones within
+  /// [radiusMeters] of the pin, then asks the moderation worker's AI check
+  /// (Gemini with Groq fallback) which of them describe the same issue. When
+  /// the AI check cannot run (signed out, offline or no key) the proximity
+  /// matches are returned as they are. Closest matches come first.
   Future<List<NearbyReportMatch>> nearbyReports({
     required double latitude,
     required double longitude,
     required IssueCategory category,
+    String description = '',
+    int? ward,
+    String? place,
     double radiusMeters = DuplicateReport.radiusMeters,
   }) async {
     final reports = await allReports(limit: 100);
-    return findNearbyDuplicateReports(
+    final nearby = findNearbyDuplicateReports(
       reports: reports,
       latitude: latitude,
       longitude: longitude,
       category: category,
       radiusMeters: radiusMeters,
     );
+    if (nearby.isEmpty) return nearby;
+
+    final matchedIds = await _confirmedDuplicateIds(
+      latitude: latitude,
+      longitude: longitude,
+      category: category,
+      description: description,
+      ward: ward,
+      place: place,
+      radiusMeters: radiusMeters,
+      nearby: nearby,
+    );
+    if (matchedIds == null) return nearby;
+    return keepConfirmedDuplicates(nearby, matchedIds);
+  }
+
+  /// Asks the moderation worker which of the [nearby] reports are the same
+  /// issue as the draft. Returns the confirmed report ids, or null when the
+  /// worker could not be checked (no session, offline or an error), so the
+  /// caller keeps the proximity matches.
+  Future<Set<String>?> _confirmedDuplicateIds({
+    required double latitude,
+    required double longitude,
+    required IssueCategory category,
+    required String description,
+    required int? ward,
+    required String? place,
+    required double radiusMeters,
+    required List<NearbyReportMatch> nearby,
+  }) async {
+    String? token;
+    try {
+      token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) return null;
+
+    final body = <String, Object?>{
+      'radiusMeters': radiusMeters,
+      'target': <String, Object?>{
+        // The draft has no report id yet; the worker accepts this placeholder.
+        'id': 'draft',
+        'category': category.key,
+        'ward': ward,
+        'place': place ?? '',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'description': description.trim(),
+        'latitude': latitude,
+        'longitude': longitude,
+      },
+      'candidates': [
+        for (final match in nearby)
+          <String, Object?>{
+            'id': match.report.id,
+            'category': match.report.category.key,
+            'ward': match.report.ward,
+            'place': match.report.locationLabel ?? '',
+            'createdAt': match.report.createdAt.toUtc().toIso8601String(),
+            'description': match.report.description,
+            'latitude': match.report.latitude,
+            'longitude': match.report.longitude,
+          },
+      ],
+    };
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$moderationWorkerUrl/duplicate-candidates'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return null;
+      final rawMatches = decoded['matches'];
+      if (rawMatches is! List) return null;
+      final ids = <String>{};
+      for (final entry in rawMatches) {
+        if (entry is! Map) continue;
+        final id = entry['id'];
+        if (id is String && id.trim().isNotEmpty) ids.add(id.trim());
+      }
+      return ids;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Every report for the admin moderation tool, including hidden, flagged and
