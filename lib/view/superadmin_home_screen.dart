@@ -25,6 +25,7 @@ import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
 import 'feed_post_delete_screen.dart';
 import 'field_worker_management_screen.dart';
+import 'official_info_editor_screen.dart';
 import 'report_moderation_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
@@ -133,6 +134,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     Navigator.of(
       context,
     ).push(NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()));
+  }
+
+  void _openOfficialInfo() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const OfficialInfoEditorScreen()),
+    );
   }
 
   Future<void> _openSettings() async {
@@ -518,6 +526,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               subtitle: strings.categoryManagementDesc,
                               chevron: true,
                               onTap: _openCategories,
+                            ),
+                            NsIosRow(
+                              icon: Icons.location_city_rounded,
+                              title: strings.officialInfoEditor,
+                              subtitle: strings.officialInfoEditorDesc,
+                              chevron: true,
+                              onTap: _openOfficialInfo,
                             ),
                             NsIosRow(
                               icon: Icons.tune_rounded,

@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
@@ -42,21 +43,21 @@ abstract final class IssueCategoryIcons {
   ];
 
   static IconData resolve(String name) => switch (name) {
-    construction => Icons.construction_rounded,
-    waste => Icons.delete_outline_rounded,
-    lightbulb => Icons.lightbulb_outline_rounded,
-    water => Icons.water_drop_outlined,
-    plumbing => Icons.plumbing_rounded,
-    park => Icons.park_outlined,
-    parking => Icons.local_parking_rounded,
-    pets => Icons.pets_rounded,
-    volume => Icons.volume_up_rounded,
-    cart => Icons.shopping_cart_outlined,
-    school => Icons.school_outlined,
-    health => Icons.health_and_safety_outlined,
-    signpost => Icons.signpost_outlined,
-    noStreetlight => Icons.dark_mode_rounded,
-    _ => Icons.report_problem_outlined,
+    construction => LucideIcons.construction,
+    waste => LucideIcons.trash2,
+    lightbulb => LucideIcons.lightbulb,
+    water => LucideIcons.droplet,
+    plumbing => LucideIcons.wrench,
+    park => LucideIcons.trees,
+    parking => LucideIcons.circleParking,
+    pets => LucideIcons.pawPrint,
+    volume => LucideIcons.volume2,
+    cart => LucideIcons.shoppingCart,
+    school => LucideIcons.graduationCap,
+    health => LucideIcons.heartPulse,
+    signpost => LucideIcons.signpost,
+    noStreetlight => LucideIcons.moon,
+    _ => LucideIcons.triangleAlert,
   };
 }
 

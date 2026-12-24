@@ -151,14 +151,23 @@ deployed before this workflow is available in a live build. See the
 Across Authentication → Sign-in method, enable **Google**. It opens the built-in
 Android account picker; the app never redirects to a browser.
 
-Register the Android signing certificate so Google can verify the app. For this
-machine's debug build, add both values under Project settings → Your apps
-(Android, package `com.softwarica.nagarsathi.projectnagarsathi`):
+Register the Android signing certificates so Google can verify the app. Under
+Project settings → Your apps (Android, package
+`com.softwarica.nagarsathi.projectnagarsathi`), these fingerprints are
+registered for this machine's debug keystore (`~/.android/debug.keystore`):
+
+- SHA-1: `30:12:DA:D5:57:4F:BA:63:9F:54:DA:3F:83:01:63:81:FE:7A:97:40`
+- SHA-256: `4F:56:ED:23:9B:1E:22:99:C4:26:9B:3C:8E:8C:C0:74:B7:04:AB:2E:8B:6A:68:23:B6:E3:47:95:A2:2F:2C:F1`
+
+These older debug fingerprints are also registered, so existing debug and
+release builds signed with that keystore keep working:
 
 - SHA-1: `62:57:33:C5:36:43:6D:DF:12:A1:74:43:A6:23:36:8A:F6:5E:AE:09`
 - SHA-256: `D8:08:F2:F2:8D:B7:CB:40:76:4C:65:9B:F4:90:9A:15:DD:90:54:4D:62:CC:D5:C7:F1:0C:64:F1:32:AC:78:B2`
 
-Add your release keystore's fingerprints too before shipping. After enabling
+If `~/.android/debug.keystore` is regenerated again, register the new
+fingerprints before testing Google sign-in. Add your release keystore's
+fingerprints too before shipping. After enabling
 Google, re-run `flutterfire configure` (or re-download `google-services.json`
 into `android/app/`, where it stays git-ignored) so the file contains a web
 OAuth client (`client_type: 3`) next to the Android client. If you keep the JSON
