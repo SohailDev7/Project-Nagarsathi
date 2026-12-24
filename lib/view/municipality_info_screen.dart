@@ -1,14 +1,10 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:picons/picons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
-import '../constants/app_theme.dart';
 import '../model/municipality.dart';
 import '../model/official_info.dart';
 import '../repo/official_info_service.dart';
-import '../widgets/ns_back_button.dart';
-import '../widgets/ns_background.dart';
-import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_ranjana_text.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/official_info_widgets.dart';
@@ -81,69 +77,95 @@ class _MunicipalityInfoScreenState extends State<MunicipalityInfoScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final tokens = NsColors.of(context);
+    final data = _data;
+    final info = data?.municipality(widget.municipality.code);
+    final nepali = strings.languageCode == 'ne';
+
+    final name = (info?.name(nepali: nepali) ?? '').isNotEmpty
+        ? info!.name(nepali: nepali)
+        : widget.municipality.name;
+    final otherName = info == null ? '' : (nepali ? info.nameEn : info.nameNe);
+
+    final Widget body;
+    if (_loading) {
+      body = const OfficialLoading();
+    } else if (_failed || data == null || info == null) {
+      body = OfficialError(onRetry: _load);
+    } else {
+      body = _MunicipalitySections(
+        data: data,
+        info: info,
+        strings: strings,
+        municipality: widget.municipality,
+        onOpenWard: _openWard,
+      );
+    }
 
     return Scaffold(
-      body: NsBackground(
-        ambientGlow: true,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 16, 0),
-                child: Row(
-                  children: [
-                    const NsBackButton(),
-                    const SizedBox(width: 2),
-                    Expanded(
-                      child: Text(
-                        strings.yourMunicipalityInfo,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.heading,
-                        ),
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: OfficialBackdrop(
+              grand: true,
+              child: ListView(
+                padding: EdgeInsets.only(
+                  bottom: 32 + MediaQuery.paddingOf(context).bottom,
+                ),
+                children: [
+                  OfficialHero(
+                    grand: true,
+                    ranjanaTitle: NsRanjanaText.yourMunicipality,
+                    title: strings.yourMunicipalityInfo,
+                    nameLine: name,
+                    otherNameLine: otherName,
+                    bannerAsset: 'assets/images/heritage_municipality_banner.jpg',
+                  ),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                        child: body,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _failed || _data == null
-                    ? _MunicipalityErrorState(onRetry: _load)
-                    : _buildContent(context, _data!, strings),
-              ),
-            ],
+            ),
           ),
-        ),
+          Positioned(
+            left: 10,
+            top: MediaQuery.paddingOf(context).top + 8,
+            child: const OfficialHeroBackButton(),
+          ),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildContent(
-    BuildContext context,
-    OfficialInfoData data,
-    AppStrings strings,
-  ) {
-    final tokens = NsColors.of(context);
+class _MunicipalitySections extends StatelessWidget {
+  const _MunicipalitySections({
+    required this.data,
+    required this.info,
+    required this.strings,
+    required this.municipality,
+    required this.onOpenWard,
+  });
+
+  final OfficialInfoData data;
+  final MunicipalityOfficialInfo info;
+  final AppStrings strings;
+  final Municipality municipality;
+  final ValueChanged<int> onOpenWard;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = OfficialPalette.of(context);
     final nepali = strings.languageCode == 'ne';
-    final info = data.municipality(widget.municipality.code);
-
-    if (info == null) {
-      return _MunicipalityErrorState(onRetry: _load);
-    }
-
-    final name = info.name(nepali: nepali).isNotEmpty
-        ? info.name(nepali: nepali)
-        : widget.municipality.name;
-    final otherName = nepali ? info.nameEn : info.nameNe;
-    final wardCount = info.wardCount > 0
-        ? info.wardCount
-        : widget.municipality.wardCount;
+    final wardCount =
+        info.wardCount > 0 ? info.wardCount : municipality.wardCount;
     final address = info.officeAddress(nepali: nepali);
     final hours = info.officeHours(nepali: nepali);
     final mapFallback = info.officeAddressEn.isNotEmpty
@@ -159,380 +181,289 @@ class _MunicipalityInfoScreenState extends State<MunicipalityInfoScreen> {
       info.spokesperson,
     ];
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 44),
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: NsRanjanaText(
-                NsRanjanaText.yourMunicipality,
-                size: 34,
-                color: tokens.heading,
+    final officeTiles = <Widget>[
+      if (address.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.mapPin,
+          label: strings.officeAddress,
+          value: address,
+        ),
+      if (info.officePhone.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.phone,
+          label: strings.officePhone,
+          value: info.officePhone,
+          onTap: () => openOfficialUrl('tel:${info.officePhone}'),
+        ),
+      if (info.officeEmail.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.envelope,
+          label: strings.officeEmail,
+          value: info.officeEmail,
+          onTap: () => openOfficialUrl('mailto:${info.officeEmail}'),
+        ),
+      if (info.website.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.globe,
+          label: strings.officeWebsite,
+          value: info.website,
+          onTap: () => openOfficialUrl(info.website),
+        ),
+      if (hours.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.clock,
+          label: strings.officeHours,
+          value: hours,
+        ),
+      OfficialInfoTile(
+        icon: PiconsFill.buildings,
+        label: strings.wards,
+        value: strings.wardCountLabel(wardCount),
+      ),
+    ];
+
+    final budgetTiles = <Widget>[
+      if (info.budgetTitle(nepali: nepali).isNotEmpty ||
+          info.budgetUrl.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.wallet,
+          label: strings.annualBudget,
+          value: info.budgetTitle(nepali: nepali).isNotEmpty
+              ? info.budgetTitle(nepali: nepali)
+              : strings.annualBudget,
+          onTap: info.budgetUrl.isEmpty
+              ? null
+              : () => openOfficialUrl(info.budgetUrl),
+        ),
+      if (info.projectsUrl.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.clipboardText,
+          label: strings.projectsAndPlans,
+          value: info.projectsUrl,
+          onTap: () => openOfficialUrl(info.projectsUrl),
+        ),
+    ];
+
+    final sourceTiles = <Widget>[
+      if (info.sourceUrl.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.sealCheck,
+          label: strings.officialSource,
+          value: info.sourceUrl,
+          onTap: () => openOfficialUrl(info.sourceUrl),
+        ),
+      if (info.updatedAt.isNotEmpty)
+        OfficialInfoTile(
+          icon: PiconsFill.arrowsClockwise,
+          label: strings.lastUpdated,
+          value: info.updatedAt,
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── Profile: key officials ─────────────────────────────────────────
+        OfficialSectionTitle(
+          strings.municipalityProfile,
+          icon: PiconsFill.crown,
+        ),
+        for (var i = 0; i < leaders.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          OfficialPersonCard(person: leaders[i], highlight: i == 0),
+        ],
+        const SizedBox(height: 22),
+
+        // ── Quick actions ──────────────────────────────────────────────────
+        OfficialSectionTitle(strings.quickActions, icon: PiconsFill.phone),
+        OfficialQuickActions(
+          actions: [
+            if (info.officePhone.isNotEmpty)
+              OfficialQuickAction(
+                icon: PiconsFill.phone,
+                label: strings.officePhone,
+                onTap: () => openOfficialUrl('tel:${info.officePhone}'),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              strings.yourMunicipalityInfo,
-              style: TextStyle(
-                fontSize: 28,
-                height: 1.1,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.8,
-                color: tokens.heading,
+            if (info.officeEmail.isNotEmpty)
+              OfficialQuickAction(
+                icon: PiconsFill.envelope,
+                label: strings.officeEmail,
+                onTap: () => openOfficialUrl('mailto:${info.officeEmail}'),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              name,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.4,
-                fontWeight: FontWeight.w700,
-                color: tokens.muted,
-              ),
-            ),
-            if (otherName.isNotEmpty && otherName != name) ...[
-              const SizedBox(height: 1),
-              Text(
-                otherName,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
+            if (hasMap)
+              OfficialQuickAction(
+                icon: PiconsFill.mapTrifold,
+                label: strings.viewOnMap,
+                onTap: () => openOfficialDirections(
+                  latitude: info.mapLat,
+                  longitude: info.mapLng,
+                  fallbackQuery: mapFallback,
                 ),
               ),
-            ],
-            const SizedBox(height: 22),
+          ],
+        ),
+        const SizedBox(height: 22),
 
-            // ── Key officials ──────────────────────────────────────────────
-            NsIosSectionTitle(strings.keyOfficials),
-            for (var i = 0; i < leaders.length; i++) ...[
-              if (i > 0) const SizedBox(height: 10),
-              OfficialPersonCard(person: leaders[i], highlight: i == 0),
-            ],
-            const SizedBox(height: 22),
+        // ── Municipality office ────────────────────────────────────────────
+        OfficialSectionTitle(
+          strings.municipalityOffice,
+          icon: PiconsFill.buildings,
+        ),
+        OfficialCard(
+          padding: EdgeInsets.zero,
+          child: Column(children: _separated(officeTiles, p)),
+        ),
+        const SizedBox(height: 22),
 
-            // ── Municipality office ────────────────────────────────────────
-            NsIosSectionTitle(strings.municipalityOffice),
-            NsIosGroup(
-              children: [
-                if (address.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.mapPin,
-                    label: strings.officeAddress,
-                    value: address,
-                  ),
-                if (info.officePhone.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.phone,
-                    label: strings.officePhone,
-                    value: info.officePhone,
-                    onTap: () => openOfficialUrl('tel:${info.officePhone}'),
-                  ),
-                if (info.officeEmail.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.mail,
-                    label: strings.officeEmail,
-                    value: info.officeEmail,
-                    onTap: () =>
-                        openOfficialUrl('mailto:${info.officeEmail}'),
-                  ),
-                if (info.website.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.globe,
-                    label: strings.officeWebsite,
-                    value: info.website,
-                    onTap: () => openOfficialUrl(info.website),
-                  ),
-                if (hours.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.clock,
-                    label: strings.officeHours,
-                    value: hours,
-                  ),
-                OfficialInfoTile(
-                  icon: LucideIcons.building2,
-                  label: strings.wards,
-                  value: strings.wardCountLabel(wardCount),
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
-
-            // ── All wards ──────────────────────────────────────────────────
-            NsIosSectionTitle(strings.allWardsTitle),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (var ward = 1; ward <= wardCount; ward++)
-                  _WardTile(
-                    label: strings.wardTitle(ward),
-                    chairName: data
-                            .ward(widget.municipality.code, ward)
-                            ?.chairperson
-                            .name(nepali: nepali) ??
-                        '',
-                    onTap: () => _openWard(ward),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 22),
-
-            // ── Departments ────────────────────────────────────────────────
-            if (info.departments.isNotEmpty) ...[
-              NsIosSectionTitle(
-                '${strings.departments} (${info.departments.length})',
-              ),
-              NsIosGroup(
-                children: [
+        // ── Departments ────────────────────────────────────────────────────
+        if (info.departments.isNotEmpty) ...[
+          OfficialSectionTitle(
+            '${strings.departments} (${info.departments.length})',
+            icon: PiconsFill.identificationBadge,
+          ),
+          OfficialCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: _separated(
+                [
                   for (final department in info.departments)
-                    _DepartmentRow(
+                    OfficialDepartmentRow(
                       department: department,
                       nepali: nepali,
                     ),
                 ],
-              ),
-              const SizedBox(height: 22),
-            ],
-
-            // ── Budget and projects ────────────────────────────────────────
-            NsIosSectionTitle(strings.budgetAndProjects),
-            NsIosGroup(
-              children: [
-                if (info.budgetTitle(nepali: nepali).isNotEmpty ||
-                    info.budgetUrl.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.wallet,
-                    label: strings.annualBudget,
-                    value: info.budgetTitle(nepali: nepali).isNotEmpty
-                        ? info.budgetTitle(nepali: nepali)
-                        : strings.annualBudget,
-                    onTap: info.budgetUrl.isEmpty
-                        ? null
-                        : () => openOfficialUrl(info.budgetUrl),
-                  ),
-                if (info.projectsUrl.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.clipboardList,
-                    label: strings.projectsAndPlans,
-                    value: info.projectsUrl,
-                    onTap: () => openOfficialUrl(info.projectsUrl),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 22),
-
-            // ── Notices ────────────────────────────────────────────────────
-            if (info.notices.isNotEmpty) ...[
-              NsIosSectionTitle(strings.notices),
-              NsIosGroup(
-                children: [
-                  for (final notice in info.notices)
-                    OfficialNoticeRow(notice: notice),
-                ],
-              ),
-              const SizedBox(height: 22),
-            ],
-
-            // ── Map and directions ─────────────────────────────────────────
-            if (hasMap) ...[
-              NsIosSectionTitle(strings.mapAndDirections),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => openOfficialDirections(
-                        latitude: info.mapLat,
-                        longitude: info.mapLng,
-                        fallbackQuery: mapFallback,
-                      ),
-                      icon: const Icon(LucideIcons.map, size: 18),
-                      label: Text(strings.viewOnMap),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => openOfficialDirections(
-                        latitude: info.mapLat,
-                        longitude: info.mapLng,
-                        fallbackQuery: mapFallback,
-                        directions: true,
-                      ),
-                      icon: const Icon(LucideIcons.navigation, size: 18),
-                      label: Text(strings.getDirections),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-            ],
-
-            // ── Source and last updated ────────────────────────────────────
-            NsIosSectionTitle(strings.sourceAndUpdated),
-            NsIosGroup(
-              children: [
-                if (info.sourceUrl.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.badgeCheck,
-                    label: strings.officialSource,
-                    value: info.sourceUrl,
-                    onTap: () => openOfficialUrl(info.sourceUrl),
-                  ),
-                if (info.updatedAt.isNotEmpty)
-                  OfficialInfoTile(
-                    icon: LucideIcons.refreshCcw,
-                    label: strings.lastUpdated,
-                    value: info.updatedAt,
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WardTile extends StatelessWidget {
-  const _WardTile({
-    required this.label,
-    required this.chairName,
-    required this.onTap,
-  });
-
-  final String label;
-  final String chairName;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Wrap gives loose constraints; size each tile from the screen width.
-        final width = (MediaQuery.sizeOf(context).width.clamp(0, 640) - 42) / 2;
-        return Material(
-          color: tokens.surface,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Container(
-              width: width,
-              constraints: const BoxConstraints(minHeight: 64),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: tokens.hairline),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: tokens.heading,
-                          ),
-                        ),
-                        if (chairName.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            chairName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    LucideIcons.chevronRight,
-                    size: 20,
-                    color: tokens.muted.withValues(alpha: 0.65),
-                  ),
-                ],
+                p,
               ),
             ),
           ),
-        );
-      },
-    );
-  }
-}
+          const SizedBox(height: 22),
+        ],
 
-class _DepartmentRow extends StatelessWidget {
-  const _DepartmentRow({required this.department, required this.nepali});
+        // ── All wards ──────────────────────────────────────────────────────
+        OfficialSectionTitle(strings.allWardsTitle, icon: PiconsFill.mapPin),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = (constraints.maxWidth - 10) / 2;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (var ward = 1; ward <= wardCount; ward++)
+                  SizedBox(
+                    width: width,
+                    child: OfficialWardTile(
+                      label: strings.wardTitle(ward),
+                      chairName: data
+                              .ward(municipality.code, ward)
+                              ?.chairperson
+                              .name(nepali: nepali) ??
+                          '',
+                      onTap: () => onOpenWard(ward),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 22),
 
-  final OfficialDepartment department;
-  final bool nepali;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = department.name(nepali: nepali);
-    final details = [
-      if (department.phone.isNotEmpty) department.phone,
-      if (department.address.isNotEmpty) department.address,
-    ].join(' · ');
-    return NsIosRow(
-      icon: LucideIcons.building2,
-      title: name.isNotEmpty ? name : department.nameEn,
-      subtitle: details.isEmpty ? null : details,
-      onTap: department.phone.isEmpty
-          ? null
-          : () => openOfficialUrl('tel:${department.phone}'),
-    );
-  }
-}
-
-class _MunicipalityErrorState extends StatelessWidget {
-  const _MunicipalityErrorState({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.triangleAlert, size: 40, color: tokens.muted),
+        // ── Services: budget, projects and notices ─────────────────────────
+        if (budgetTiles.isNotEmpty || info.notices.isNotEmpty) ...[
+          OfficialSectionTitle(strings.services, icon: PiconsFill.clipboardText),
+          if (budgetTiles.isNotEmpty)
+            OfficialCard(
+              padding: EdgeInsets.zero,
+              child: Column(children: _separated(budgetTiles, p)),
+            ),
+          if (budgetTiles.isNotEmpty && info.notices.isNotEmpty)
             const SizedBox(height: 12),
-            Text(
-              strings.officialInfoLoadFailed,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
+          if (info.notices.isNotEmpty)
+            OfficialCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: _separated(
+                  [
+                    for (final notice in info.notices)
+                      OfficialNoticeRow(notice: notice),
+                  ],
+                  p,
+                ),
               ),
             ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: Text(strings.retry)),
-          ],
-        ),
-      ),
+          const SizedBox(height: 22),
+        ],
+
+        // ── Map and directions ─────────────────────────────────────────────
+        if (hasMap) ...[
+          OfficialSectionTitle(
+            strings.mapAndDirections,
+            icon: PiconsFill.mapTrifold,
+          ),
+          OfficialCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: OfficialSecondaryButton(
+                    label: strings.viewOnMap,
+                    icon: PiconsFill.mapTrifold,
+                    onPressed: () => openOfficialDirections(
+                      latitude: info.mapLat,
+                      longitude: info.mapLng,
+                      fallbackQuery: mapFallback,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OfficialPrimaryButton(
+                    label: strings.getDirections,
+                    icon: PiconsFill.navigationArrow,
+                    onPressed: () => openOfficialDirections(
+                      latitude: info.mapLat,
+                      longitude: info.mapLng,
+                      fallbackQuery: mapFallback,
+                      directions: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+        ],
+
+        // ── Source and last updated ────────────────────────────────────────
+        if (sourceTiles.isNotEmpty) ...[
+          OfficialSectionTitle(
+            strings.sourceAndUpdated,
+            icon: PiconsFill.sealCheck,
+          ),
+          OfficialCard(
+            padding: EdgeInsets.zero,
+            child: Column(children: _separated(sourceTiles, p)),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
     );
   }
+}
+
+List<Widget> _separated(List<Widget> tiles, OfficialPalette p) {
+  final children = <Widget>[];
+  for (var i = 0; i < tiles.length; i++) {
+    if (i > 0) {
+      children.add(
+        Divider(
+          height: 0.6,
+          thickness: 0.6,
+          indent: 16,
+          endIndent: 16,
+          color: p.line.withValues(alpha: p.isDark ? 0.55 : 0.85),
+        ),
+      );
+    }
+    children.add(tiles[i]);
+  }
+  return children;
 }

@@ -172,11 +172,19 @@ class NotificationsViewModel extends ChangeNotifier {
   ///
   /// The worker marks the report and the warning row `pending`; the live bell
   /// stream then shows the new state without a manual refresh.
-  Future<bool> disputeFlag(String reportId) async {
+  Future<bool> disputeFlag(
+    String reportId, {
+    String reason = 'other',
+    String? message,
+  }) async {
     if (reportId.trim().isEmpty) return false;
     _actionError = null;
     try {
-      await _moderation.dispute(reportId: reportId);
+      await _moderation.dispute(
+        reportId: reportId,
+        reason: reason,
+        message: message,
+      );
       return true;
     } catch (_) {
       _actionError = actionFailedError;

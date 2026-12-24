@@ -45,7 +45,7 @@ export function reportMediaUrls(document) {
       push(entry?.stringValue);
     }
   }
-  for (const key of ["photoUrl", "thumbnailUrl", "videoUrl"]) {
+  for (const key of ["photoUrl", "thumbnailUrl", "videoUrl", "voiceNoteUrl"]) {
     push(document?.fields?.[key]?.stringValue);
   }
   return [...urls];

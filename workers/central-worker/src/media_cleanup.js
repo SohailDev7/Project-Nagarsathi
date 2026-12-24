@@ -176,15 +176,19 @@ async function deleteReportMedia(request, env) {
   return json({ deleted: deleted.length, failed });
 }
 
-// Signs and performs Cloudinary destroys for the media a deleted citizen
-// uploaded. Leftovers are picked up by the next sweep run.
-async function destroyCloudinaryUrls(env, urls) {
+// Signs and performs Cloudinary destroys for report media. Returns the counts
+// so a caller (the moderation hold sweep) can keep the report for a retry when
+// Cloudinary is configured but some media could not be removed.
+async function destroyCloudinaryUrlsChecked(env, urls) {
   const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
   const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
   const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
-  if (!cloudName || !apiKey || !apiSecret) return 0;
+  if (!cloudName || !apiKey || !apiSecret) {
+    return { deleted: 0, failed: 0, configured: false };
+  }
 
   let deleted = 0;
+  let failed = 0;
   const timestamp = Math.floor(Date.now() / 1000);
   for (const url of (Array.isArray(urls) ? urls : []).slice(0, 60)) {
     const target = cloudinaryTarget(url, cloudName);
@@ -209,19 +213,26 @@ async function destroyCloudinaryUrls(env, urls) {
         (result?.result === "ok" || result?.result === "not found")
       ) {
         deleted += 1;
+      } else {
+        failed += 1;
       }
     } catch {
-      // Leftover media is retried by the next sweep run.
+      failed += 1;
     }
   }
-  return deleted;
+  return { deleted, failed, configured: true };
 }
 
+async function destroyCloudinaryUrls(env, urls) {
+  const result = await destroyCloudinaryUrlsChecked(env, urls);
+  return result.deleted;
+}
 
   return {
     cloudinaryTarget,
     sha1Hex,
     deleteReportMedia,
     destroyCloudinaryUrls,
+    destroyCloudinaryUrlsChecked,
   };
 }

@@ -16,7 +16,11 @@ class _FakeModerationService extends ModerationService {
   bool fail = false;
 
   @override
-  Future<void> dispute({required String reportId, String? message}) async {
+  Future<void> dispute({
+    required String reportId,
+    String reason = 'other',
+    String? message,
+  }) async {
     if (fail) throw const ModerationException('offline');
     disputeCalls.add(reportId);
   }
@@ -198,6 +202,15 @@ void main() {
     expect(find.text('Dispute'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('notification-dispute-moderation_rep_1_100')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dispute the flag'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dispute-reason-wrong_photo')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('dispute-note-field')),
+      'Wrong picture.',
+    );
+    await tester.tap(find.byKey(const Key('confirm-dispute')));
     await tester.pumpAndSettle();
 
     expect(moderation.disputeCalls, ['rep_1']);

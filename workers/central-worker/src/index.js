@@ -2452,6 +2452,15 @@ const feedAdmin = createFeedAdminHandlers({
 const moderation = createModerationHandlers({
   projectId: (env) => readServiceAccount(env)?.project_id || "",
   accessToken: (env) => getGoogleAccessToken(env),
+  // Auto-delete removes Cloudinary media before the report document. A failed
+  // delete throws so the hold sweep keeps the report and retries next run.
+  deleteMedia: async (env, urls) => {
+    const result = await mediaCleanup.destroyCloudinaryUrlsChecked(env, urls);
+    if (result.configured && result.failed > 0) {
+      throw new Error("cloudinary-delete-failed");
+    }
+    return result.deleted;
+  },
   sendEmail: async (env, message) => {
     if (!env?.GMAIL_MAIL_ENDPOINT || !env?.GMAIL_MAIL_SECRET) return false;
     const result = await sendMail(env, {
@@ -2850,6 +2859,12 @@ export default {
     } catch (error) {
       console.error("Push retry sweep failed.", error?.message || error);
     }
+    // 7-day moderation holds: remind at day 6, auto-delete at day 7.
+    try {
+      await moderation.processHolds(env);
+    } catch (error) {
+      console.error("Moderation hold sweep failed.", error?.message || error);
+    }
   },
 
   async fetch(request, env) {
@@ -2964,6 +2979,15 @@ export default {
     }
     if (url.pathname === "/moderation/merge-duplicate") {
       return moderation.mergeDuplicate(request, env);
+    }
+    if (url.pathname === "/moderation/merge-group") {
+      return moderation.mergeGroup(request, env);
+    }
+    if (url.pathname === "/moderation/history") {
+      return moderation.moderationHistory(request, env);
+    }
+    if (url.pathname === "/moderation/undo-restore") {
+      return moderation.undoRestore(request, env);
     }
     if (url.pathname === "/moderation/flag-spam") {
       return moderation.flagReport(request, env);

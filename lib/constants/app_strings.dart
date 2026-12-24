@@ -281,6 +281,9 @@ abstract class AppStrings {
   String get yourWardMunicipality;
   String get yourWardInfo;
   String get yourMunicipalityInfo;
+  String get wardProfile;
+  String get municipalityProfile;
+  String get services;
   String get wardInfoSubtitle;
   String get municipalityInfoSubtitle;
   String get officialInfoLoadFailed;
@@ -1390,6 +1393,12 @@ class EnglishStrings extends AppStrings {
   String get yourWardInfo => 'Your Ward';
   @override
   String get yourMunicipalityInfo => 'Your Municipality';
+  @override
+  String get wardProfile => 'Ward profile';
+  @override
+  String get municipalityProfile => 'Municipality profile';
+  @override
+  String get services => 'Services';
   @override
   String get wardInfoSubtitle => 'Officials, office & committee';
   @override
@@ -3410,6 +3419,12 @@ class NepaliStrings extends AppStrings {
   String get yourWardInfo => 'तपाईंको वडा';
   @override
   String get yourMunicipalityInfo => 'तपाईंको नगरपालिका';
+  @override
+  String get wardProfile => 'वडा प्रोफाइल';
+  @override
+  String get municipalityProfile => 'नगरपालिका प्रोफाइल';
+  @override
+  String get services => 'सेवाहरू';
   @override
   String get wardInfoSubtitle => 'पदाधिकारी, कार्यालय र वडा समिति';
   @override

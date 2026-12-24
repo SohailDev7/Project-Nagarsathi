@@ -525,7 +525,7 @@ class _Segment extends StatelessWidget {
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 180),
                   style: TextStyle(
-                    fontFamily: 'Nunito',
+                    fontFamily: 'Geist',
                     fontSize: 12.5,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     letterSpacing: -0.1,

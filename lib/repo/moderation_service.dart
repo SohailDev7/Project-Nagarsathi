@@ -105,6 +105,8 @@ class FlagResult {
     required this.inAppNotice,
     required this.emailStatus,
     this.alreadyFlagged = false,
+    this.holdUntil,
+    this.holdDays = 7,
   });
 
   final String trackingCode;
@@ -117,6 +119,11 @@ class FlagResult {
   final String emailStatus;
 
   final bool alreadyFlagged;
+
+  /// End of the 7-day hold. The report is deleted after this time.
+  final DateTime? holdUntil;
+
+  final int holdDays;
 
   bool get emailed => emailStatus == 'sent';
 }
@@ -260,6 +267,85 @@ class DuplicateScanSnapshot {
   }
 }
 
+/// One duplicate that could not be merged during a group merge.
+class GroupMergeFailure {
+  const GroupMergeFailure({required this.reportId, required this.error});
+
+  final String reportId;
+  final String error;
+}
+
+/// Result of merging many duplicates into one master report.
+class GroupMergeResult {
+  const GroupMergeResult({
+    required this.primaryReportId,
+    required this.primaryTrackingCode,
+    required this.upvoteCount,
+    required this.subscriberCount,
+    required this.commentsMerged,
+    required this.mergedReportIds,
+    required this.failed,
+  });
+
+  final String primaryReportId;
+  final String primaryTrackingCode;
+  final int upvoteCount;
+  final int subscriberCount;
+  final int commentsMerged;
+  final List<String> mergedReportIds;
+  final List<GroupMergeFailure> failed;
+
+  int get mergedCount => mergedReportIds.length;
+}
+
+/// One row of the moderation history log.
+class ModerationLogEntry {
+  const ModerationLogEntry({
+    required this.id,
+    required this.action,
+    this.adminEmail = '',
+    this.adminId = '',
+    this.reportId = '',
+    this.trackingCode = '',
+    this.reason = '',
+    this.note = '',
+    this.decision = '',
+    this.createdAt,
+  });
+
+  final String id;
+  final String action;
+  final String adminEmail;
+  final String adminId;
+  final String reportId;
+  final String trackingCode;
+  final String reason;
+  final String note;
+  final String decision;
+  final DateTime? createdAt;
+
+  bool get isRestoreDecision => action == 'resolve_dispute' && decision == 'restore';
+
+  static ModerationLogEntry? tryFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    String text(String key) => (raw[key] ?? '').toString().trim();
+    final action = text('action');
+    if (action.isEmpty) return null;
+    return ModerationLogEntry(
+      id: text('id'),
+      action: action,
+      adminEmail: text('adminEmail'),
+      adminId: text('adminId'),
+      reportId: text('reportId'),
+      trackingCode: text('trackingCode'),
+      reason: text('reason'),
+      note: text('note'),
+      decision: text('decision'),
+      createdAt: DateTime.tryParse(text('createdAt')),
+    );
+  }
+}
+
 /// Client for the report moderation endpoints on the central worker
 /// (`workers/central-worker`).
 ///
@@ -382,14 +468,84 @@ class ModerationService {
       inAppNotice: warning['inApp'] == true,
       emailStatus: (warning['email'] ?? 'skipped').toString(),
       alreadyFlagged: payload['alreadyFlagged'] == true,
+      holdUntil: DateTime.tryParse((payload['holdUntil'] ?? '').toString()),
+      holdDays: payload['holdDays'] is num
+          ? (payload['holdDays'] as num).toInt()
+          : 7,
     );
   }
 
+  /// Result of merging many duplicates into one master report.
+  Future<GroupMergeResult> mergeGroup({
+    required String primaryReportId,
+    required List<String> duplicateReportIds,
+  }) async {
+    final payload = await _post('/moderation/merge-group', {
+      'primaryReportId': primaryReportId,
+      'duplicateReportIds': duplicateReportIds,
+    });
+    final rawMerged = payload['mergedReportIds'];
+    final rawFailed = payload['failed'];
+    final primary = payload['primary'] is Map
+        ? Map<String, dynamic>.from(payload['primary'] as Map)
+        : const <String, dynamic>{};
+    return GroupMergeResult(
+      primaryReportId: (primary['reportId'] ?? primaryReportId).toString(),
+      primaryTrackingCode: (primary['trackingCode'] ?? '').toString(),
+      upvoteCount: primary['upvoteCount'] is num
+          ? (primary['upvoteCount'] as num).toInt()
+          : 0,
+      subscriberCount: primary['subscriberCount'] is num
+          ? (primary['subscriberCount'] as num).toInt()
+          : 0,
+      commentsMerged: primary['commentsMerged'] is num
+          ? (primary['commentsMerged'] as num).toInt()
+          : 0,
+      mergedReportIds: rawMerged is List
+          ? [for (final entry in rawMerged) entry.toString()]
+          : const [],
+      failed: rawFailed is List
+          ? [
+              for (final entry in rawFailed)
+                if (entry is Map)
+                  GroupMergeFailure(
+                    reportId: (entry['reportId'] ?? '').toString(),
+                    error: (entry['error'] ?? '').toString(),
+                  ),
+            ]
+          : const [],
+    );
+  }
+
+  /// Moderation history log, newest first.
+  Future<List<ModerationLogEntry>> history() async {
+    final payload = await _post('/moderation/history', const {});
+    final raw = payload['entries'];
+    if (raw is! List) return const [];
+    return [
+      for (final entry in raw) ?ModerationLogEntry.tryFromJson(entry),
+    ];
+  }
+
+  /// Puts a restored report back on a 7-day hold.
+  Future<void> undoRestore({required String reportId, String? note}) async {
+    final cleanNote = note?.trim();
+    await _post('/moderation/undo-restore', {
+      'reportId': reportId,
+      if (cleanNote != null && cleanNote.isNotEmpty) 'note': cleanNote,
+    });
+  }
+
   /// Lets the report author dispute a flag from the warning notice.
-  Future<void> dispute({required String reportId, String? message}) async {
+  Future<void> dispute({
+    required String reportId,
+    String reason = 'other',
+    String? message,
+  }) async {
     final cleanMessage = message?.trim();
     await _post('/moderation/dispute-flag', {
       'reportId': reportId,
+      'reason': reason,
       if (cleanMessage != null && cleanMessage.isNotEmpty) 'message': cleanMessage,
     });
   }
@@ -398,12 +554,14 @@ class ModerationService {
   Future<void> resolveDispute({
     required String reportId,
     required String decision,
+    String? reason,
     String? note,
   }) async {
     final cleanNote = note?.trim();
     await _post('/moderation/resolve-dispute', {
       'reportId': reportId,
       'decision': decision,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
       if (cleanNote != null && cleanNote.isNotEmpty) 'note': cleanNote,
     });
   }

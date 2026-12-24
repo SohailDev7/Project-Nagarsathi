@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:picons/picons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -889,7 +889,7 @@ class _GlanceRow extends StatelessWidget {
         children: [
           Expanded(
             child: _GlanceCard(
-              icon: LucideIcons.map,
+              icon: PiconsFill.mapTrifold,
               caption: strings.wardReports,
               value: wardValue,
               note: wardNote,
@@ -900,7 +900,7 @@ class _GlanceRow extends StatelessWidget {
           Expanded(
             child: _GlanceCard(
               key: const Key('home-my-reports'),
-              icon: LucideIcons.fileText,
+              icon: PiconsFill.fileText,
               caption: strings.myReports,
               value: reportsLoading ? '…' : '$reportsCount',
               note: reportsNote,
@@ -1051,7 +1051,7 @@ class _BellButton extends StatelessWidget {
                   clipBehavior: Clip.none,
                   children: [
                     Icon(
-                      LucideIcons.bell,
+                      PiconsFill.bell,
                       size: 19,
                       color: tokens.heading,
                     ),
@@ -1117,7 +1117,7 @@ class _WardRow extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              locating ? LucideIcons.locateFixed : LucideIcons.mapPin,
+              locating ? PiconsFill.crosshair : PiconsFill.mapPin,
               size: 15,
               color: tokens.accentText,
             ),
@@ -1151,7 +1151,7 @@ class _WardRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Icon(LucideIcons.chevronRight, size: 20, color: tokens.muted),
+            Icon(PiconsFill.caretRight, size: 20, color: tokens.muted),
           ],
         ),
       ),
@@ -1182,7 +1182,7 @@ class _PrimaryAction extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(LucideIcons.plus, size: 20, color: ink),
+            Icon(PiconsFill.plus, size: 20, color: ink),
             const SizedBox(width: 7),
             Text(
               label,
@@ -1245,7 +1245,7 @@ class _OfficialInfoRow extends StatelessWidget {
           _OfficialInfoButton(
             ranjana: NsRanjanaText.yourWard,
             label: strings.yourWardInfo,
-            icon: LucideIcons.building2,
+            icon: PiconsFill.buildings,
             iconColor: tokens.skyText,
             iconSurface: tokens.skySurface,
             onTap: onWard,
@@ -1259,7 +1259,7 @@ class _OfficialInfoRow extends StatelessWidget {
           _OfficialInfoButton(
             ranjana: NsRanjanaText.yourMunicipality,
             label: strings.yourMunicipalityInfo,
-            icon: LucideIcons.landmark,
+            icon: PiconsFill.bank,
             iconColor: tokens.amberText,
             iconSurface: tokens.amberSurface,
             onTap: onMunicipality,
@@ -1340,7 +1340,7 @@ class _OfficialInfoButton extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Icon(
-                  LucideIcons.chevronRight,
+                  PiconsFill.caretRight,
                   size: 20,
                   color: tokens.muted,
                 ),
@@ -1471,7 +1471,7 @@ class _AccountSheet extends StatelessWidget {
             NsIosGroup(
               children: [
                 NsIosRow(
-                  icon: LucideIcons.refreshCw,
+                  icon: PiconsFill.arrowClockwise,
                   title: checkingForUpdate
                       ? '${strings.checkForUpdates}…'
                       : strings.checkForUpdates,
@@ -1480,13 +1480,13 @@ class _AccountSheet extends StatelessWidget {
                 ),
                 NsIosRow(
                   key: const Key('open-settings'),
-                  icon: LucideIcons.settings2,
+                  icon: PiconsFill.gearSix,
                   title: strings.settings,
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
                 NsIosRow(
-                  icon: LucideIcons.logOut,
+                  icon: PiconsFill.signOut,
                   title: strings.signOut,
                   danger: true,
                   onTap: onSignOut,
@@ -1550,7 +1550,7 @@ class _ConfirmWardDialog extends StatelessWidget {
                   ),
                 ),
                 child: Icon(
-                  LucideIcons.mapPin,
+                  PiconsFill.mapPin,
                   size: 28,
                   color: tokens.accentText,
                 ),
@@ -1602,7 +1602,7 @@ class _ConfirmWardDialog extends StatelessWidget {
             const SizedBox(height: 20),
             NsPrimaryButton(
               label: strings.yesThatsMe,
-              icon: LucideIcons.check,
+              icon: PiconsFill.check,
               onPressed: () => Navigator.of(context).pop(true),
             ),
             TextButton(

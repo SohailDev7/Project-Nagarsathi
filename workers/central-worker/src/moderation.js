@@ -11,6 +11,7 @@
 // record; citizens are verified by their Firebase ID token and must own the
 // report they dispute.
 
+import { reportMediaUrls } from "./citizen_purge.js";
 import {
   PREFILTER_THRESHOLD,
   SCAN_CANDIDATE_POOL,
@@ -38,6 +39,26 @@ const MAX_DISPUTE_MESSAGE = 500;
 const MAX_NOTE = 300;
 
 const FLAG_REASONS = new Set(["spam", "false", "abusive"]);
+const DISPUTE_REASONS = new Set([
+  "not_spam",
+  "wrong_photo",
+  "already_fixed",
+  "other",
+]);
+const DECISION_REASONS = new Set([
+  "valid_report",
+  "wrong_flag",
+  "still_spam",
+  "still_false",
+  "still_abusive",
+  "insufficient_evidence",
+]);
+// A flagged report stays hidden for 7 days and is deleted after that unless a
+// dispute is pending or an admin restores it.
+const HOLD_DAYS = 7;
+const HOLD_MS = HOLD_DAYS * 24 * 60 * 60 * 1000;
+const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
+const MAX_GROUP_MERGE = 50;
 const DEFAULT_ADMIN_EMAILS = [
   "admin@nagarsathi.app",
   "sohail@nagarsathi.app",
@@ -196,6 +217,29 @@ function reasonLabel(reason) {
   return "spam";
 }
 
+function formatDay(millis) {
+  const parsed = Number(millis);
+  if (!Number.isFinite(parsed)) return "";
+  return new Date(parsed).toUTCString().slice(5, 16);
+}
+
+function disputeReasonLabel(reason) {
+  if (reason === "not_spam") return "this is not spam";
+  if (reason === "wrong_photo") return "the photo does not match";
+  if (reason === "already_fixed") return "the issue is already fixed";
+  return "another reason";
+}
+
+function decisionReasonLabel(reason) {
+  if (reason === "valid_report") return "the report is valid";
+  if (reason === "wrong_flag") return "the flag was a mistake";
+  if (reason === "still_spam") return "the report is still spam";
+  if (reason === "still_false") return "the report is still false";
+  if (reason === "still_abusive") return "the content is still abusive";
+  if (reason === "insufficient_evidence") return "the dispute did not give enough proof";
+  return "a moderation reason";
+}
+
 /// Compact report shape sent to the moderation worker. Contact details and
 /// other private fields never leave this worker.
 function compactReport(id, data) {
@@ -220,6 +264,7 @@ export function createModerationHandlers({
   now = Date.now,
   logger = console,
   sendEmail = async () => false,
+  deleteMedia = null,
   superAdminEmails = new Set(DEFAULT_ADMIN_EMAILS),
 }) {
   async function contextFor(env) {
@@ -815,6 +860,9 @@ export function createModerationHandlers({
           mergedAt: timeValue(at),
           hidden: boolValue(true),
           moderationStatus: stringValue("merged"),
+          holdUntil: nullValue(),
+          holdStartedAt: nullValue(),
+          holdReminderSent: boolValue(false),
         },
       },
       updateMask: {
@@ -824,6 +872,9 @@ export function createModerationHandlers({
           "mergedAt",
           "hidden",
           "moderationStatus",
+          "holdUntil",
+          "holdStartedAt",
+          "holdReminderSent",
         ],
       },
       currentDocument: { updateTime: duplicate.updateTime },
@@ -955,27 +1006,32 @@ export function createModerationHandlers({
       );
     }
     if (data.hidden === true && data.moderationStatus === "flagged") {
+      const existingHold = String(data.holdUntil || "");
       return json({
         flagged: true,
         alreadyFlagged: true,
         reportId,
         trackingCode: String(data.trackingCode || "").trim() || trackingCodeFor(reportId),
         reason: data.moderationReason || reason,
+        holdUntil: existingHold,
+        holdDays: HOLD_DAYS,
         warning: { inApp: false, email: "skipped" },
       });
     }
 
     const at = now();
+    const holdUntil = at + HOLD_MS;
     const trackingCode =
       String(data.trackingCode || "").trim() || trackingCodeFor(reportId);
     const ownerUid = ownerOf(data);
     const notificationId = `moderation_${reportId}_${at}`;
     const label = reasonLabel(reason);
-    const title = `Report ${trackingCode} was hidden`;
+    const deleteDay = formatDay(holdUntil);
+    const title = `Report ${trackingCode} is on hold`;
     const message =
-      `Your report ${trackingCode} was flagged as ${label} and is now hidden ` +
-      "from public view. If you think this was a mistake, dispute this " +
-      "decision in the app under Notifications, or reply to this email.";
+      `Your report ${trackingCode} was flagged as ${label} and is hidden for ` +
+      `${HOLD_DAYS} days. It will be deleted on ${deleteDay} unless you ` +
+      "dispute this decision in the app under Notifications.";
 
     const writes = [
       {
@@ -989,6 +1045,16 @@ export function createModerationHandlers({
             moderationFlaggedAt: timeValue(at),
             moderationFlaggedBy: stringValue(caller.uid),
             moderationNotificationId: stringValue(notificationId),
+            holdStartedAt: timeValue(at),
+            holdUntil: timeValue(holdUntil),
+            holdReminderSent: boolValue(false),
+            disputeStatus: stringValue("none"),
+            disputeRound: intValue(0),
+            disputeMessage: nullValue(),
+            disputeReason: nullValue(),
+            disputedAt: nullValue(),
+            disputeResolvedAt: nullValue(),
+            appealAvailable: boolValue(false),
           },
         },
         updateMask: {
@@ -1000,6 +1066,16 @@ export function createModerationHandlers({
             "moderationFlaggedAt",
             "moderationFlaggedBy",
             "moderationNotificationId",
+            "holdStartedAt",
+            "holdUntil",
+            "holdReminderSent",
+            "disputeStatus",
+            "disputeRound",
+            "disputeMessage",
+            "disputeReason",
+            "disputedAt",
+            "disputeResolvedAt",
+            "appealAvailable",
           ],
         },
         currentDocument: { updateTime: report.updateTime },
@@ -1020,7 +1096,9 @@ export function createModerationHandlers({
             trackingCode: stringValue(trackingCode),
             moderationReason: stringValue(reason),
             canDispute: boolValue(true),
+            canAppeal: boolValue(false),
             disputeStatus: stringValue("none"),
+            holdUntil: timeValue(holdUntil),
             read: boolValue(false),
             createdAt: timeValue(at),
           },
@@ -1066,7 +1144,8 @@ export function createModerationHandlers({
             subject: `NagarSathi: report ${trackingCode} was flagged as ${label}`,
             text:
               `Hello,\n\n` +
-              `Your report ${trackingCode} on NagarSathi was flagged as ${label} and has been hidden from public view.\n\n` +
+              `Your report ${trackingCode} on NagarSathi was flagged as ${label} and is on hold for ${HOLD_DAYS} days.\n\n` +
+              `It will be deleted on ${deleteDay} unless an admin restores it after a dispute.\n\n` +
               "You can dispute this decision:\n" +
               '1. Open NagarSathi, go to Notifications and choose "Dispute" on this warning.\n' +
               "2. Or reply to this email and explain why you think this was a mistake.\n\n" +
@@ -1089,6 +1168,8 @@ export function createModerationHandlers({
       trackingCode,
       reason,
       hidden: true,
+      holdUntil: new Date(holdUntil).toISOString(),
+      holdDays: HOLD_DAYS,
       warning: {
         inApp: Boolean(ownerUid),
         email: emailStatus,
@@ -1110,6 +1191,13 @@ export function createModerationHandlers({
       return json({ error: "A valid report id is required." }, 400);
     }
     const message = String(body.message || "").trim().slice(0, MAX_DISPUTE_MESSAGE);
+    const reason = String(body.reason || "other").trim().toLowerCase();
+    if (!DISPUTE_REASONS.has(reason)) {
+      return json(
+        { error: "Choose a dispute reason: not_spam, wrong_photo, already_fixed or other." },
+        400,
+      );
+    }
 
     const report = await readDocument(ctx, `reports/${reportId}`);
     if (report.state === "missing") {
@@ -1143,12 +1231,39 @@ export function createModerationHandlers({
         trackingCode: String(data.trackingCode || "").trim() || trackingCodeFor(reportId),
       });
     }
-    if (currentDispute === "resolved" || currentDispute === "upheld") {
+    if (currentDispute === "resolved") {
       return json(
-        { error: "This dispute was already reviewed.", code: "closed" },
+        { error: "This dispute was already reviewed and the report was restored.", code: "closed" },
         409,
       );
     }
+    const currentRound = Number(data.disputeRound) || 0;
+    let appeal = false;
+    if (currentDispute === "upheld") {
+      if (currentRound >= 2) {
+        return json(
+          { error: "This flag was already appealed. The decision is final.", code: "closed" },
+          409,
+        );
+      }
+      const resolvedAt = Date.parse(String(data.disputeResolvedAt || ""));
+      if (Number.isFinite(resolvedAt) && now() - resolvedAt > HOLD_MS) {
+        return json(
+          { error: "The 7-day appeal window has closed.", code: "window_closed" },
+          409,
+        );
+      }
+      appeal = true;
+    } else {
+      const flaggedAt = Date.parse(String(data.moderationFlaggedAt || ""));
+      if (Number.isFinite(flaggedAt) && now() - flaggedAt > HOLD_MS) {
+        return json(
+          { error: "The 7-day dispute window has closed.", code: "window_closed" },
+          409,
+        );
+      }
+    }
+    const nextRound = appeal ? 2 : 1;
 
     const at = now();
     const trackingCode =
@@ -1159,12 +1274,22 @@ export function createModerationHandlers({
           name: report.name,
           fields: {
             disputeStatus: stringValue("pending"),
+            disputeReason: stringValue(reason),
             disputeMessage: message ? stringValue(message) : nullValue(),
             disputedAt: timeValue(at),
+            disputeRound: intValue(nextRound),
+            appealAvailable: boolValue(false),
           },
         },
         updateMask: {
-          fieldPaths: ["disputeStatus", "disputeMessage", "disputedAt"],
+          fieldPaths: [
+            "disputeStatus",
+            "disputeReason",
+            "disputeMessage",
+            "disputedAt",
+            "disputeRound",
+            "appealAvailable",
+          ],
         },
         currentDocument: { updateTime: report.updateTime },
       },
@@ -1179,10 +1304,19 @@ export function createModerationHandlers({
           ),
           fields: {
             disputeStatus: stringValue("pending"),
+            disputeReason: stringValue(reason),
             disputedAt: timeValue(at),
+            canAppeal: boolValue(false),
           },
         },
-        updateMask: { fieldPaths: ["disputeStatus", "disputedAt"] },
+        updateMask: {
+          fieldPaths: [
+            "disputeStatus",
+            "disputeReason",
+            "disputedAt",
+            "canAppeal",
+          ],
+        },
       });
     }
     writes.push(
@@ -1191,7 +1325,9 @@ export function createModerationHandlers({
         adminId: caller.uid,
         reportId,
         trackingCode,
+        reason,
         message,
+        round: String(nextRound),
       }),
     );
 
@@ -1206,7 +1342,15 @@ export function createModerationHandlers({
       return json({ error: "Could not submit the dispute. Try again." }, 502);
     }
 
-    return json({ disputed: true, status: "pending", reportId, trackingCode });
+    return json({
+      disputed: true,
+      status: "pending",
+      reportId,
+      trackingCode,
+      reason,
+      round: nextRound,
+      appeal,
+    });
   }
 
   // ─── Review a dispute (admin) ─────────────────────────────────────────────
@@ -1226,6 +1370,13 @@ export function createModerationHandlers({
     if (decision !== "restore" && decision !== "uphold") {
       return json({ error: "Choose restore or uphold." }, 400);
     }
+    const reason = String(body.reason || "").trim().toLowerCase();
+    if (!DECISION_REASONS.has(reason)) {
+      return json(
+        { error: "Choose a reason for the decision." },
+        400,
+      );
+    }
     const note = String(body.note || "").trim().slice(0, MAX_NOTE);
 
     const report = await readDocument(ctx, `reports/${reportId}`);
@@ -1242,6 +1393,12 @@ export function createModerationHandlers({
     if (data.moderationStatus !== "flagged" && data.hidden !== true) {
       return json({ error: "This report is not hidden by a moderation flag." }, 409);
     }
+    if (String(data.disputeStatus || "").trim().toLowerCase() !== "pending") {
+      return json(
+        { error: "This report has no pending dispute to review.", code: "no_dispute" },
+        409,
+      );
+    }
 
     const at = now();
     const trackingCode =
@@ -1249,6 +1406,10 @@ export function createModerationHandlers({
     const ownerUid = ownerOf(data);
     const restore = decision === "restore";
     const disputeStatus = restore ? "resolved" : "upheld";
+    const round = Number(data.disputeRound) || 1;
+    const appealAvailable = !restore && round < 2;
+    const holdMillis = Date.parse(String(data.holdUntil || ""));
+    const deleteDay = formatDay(holdMillis);
     const fields = {
       hidden: boolValue(!restore),
       moderationStatus: stringValue(restore ? "restored" : "flagged"),
@@ -1256,6 +1417,15 @@ export function createModerationHandlers({
       disputeResolvedAt: timeValue(at),
       disputeResolutionNote: note ? stringValue(note) : nullValue(),
       disputeResolvedBy: stringValue(caller.uid),
+      disputeDecisionReason: stringValue(reason),
+      appealAvailable: boolValue(appealAvailable),
+      ...(restore
+        ? {
+            holdUntil: nullValue(),
+            holdStartedAt: nullValue(),
+            holdReminderSent: boolValue(false),
+          }
+        : {}),
     };
     const writes = [
       {
@@ -1268,6 +1438,11 @@ export function createModerationHandlers({
             "disputeResolvedAt",
             "disputeResolutionNote",
             "disputeResolvedBy",
+            "disputeDecisionReason",
+            "appealAvailable",
+            ...(restore
+              ? ["holdUntil", "holdStartedAt", "holdReminderSent"]
+              : []),
           ],
         },
         currentDocument: { updateTime: report.updateTime },
@@ -1286,9 +1461,19 @@ export function createModerationHandlers({
           ),
           fields: {
             disputeStatus: stringValue(disputeStatus),
+            disputeReason: stringValue(reason),
+            canDispute: boolValue(false),
+            canAppeal: boolValue(appealAvailable),
           },
         },
-        updateMask: { fieldPaths: ["disputeStatus"] },
+        updateMask: {
+          fieldPaths: [
+            "disputeStatus",
+            "disputeReason",
+            "canDispute",
+            "canAppeal",
+          ],
+        },
       });
     }
     if (ownerUid) {
@@ -1296,10 +1481,21 @@ export function createModerationHandlers({
       const title = restore
         ? `Report ${trackingCode} was restored`
         : `Report ${trackingCode} stays hidden`;
+      const outcomeLabel = decisionReasonLabel(reason);
+      const deleteLine =
+        !restore && deleteDay ? ` It will be deleted on ${deleteDay}.` : "";
+      const appealLine = appealAvailable
+        ? " You can appeal this decision once from Notifications."
+        : "";
       const bodyText = restore
-        ? `Your dispute was accepted. Report ${trackingCode} is visible in the feed again.`
+        ? `Your dispute was accepted. Report ${trackingCode} is visible in the feed again. ` +
+          `Reason: ${outcomeLabel}.` +
+          (note ? ` Note: ${note}` : "")
         : `Your dispute was reviewed. Report ${trackingCode} stays hidden.` +
-          (note ? ` Note: ${note}` : "");
+          deleteLine +
+          ` Reason: ${outcomeLabel}.` +
+          (note ? ` Note: ${note}` : "") +
+          appealLine;
       writes.push({
         update: {
           name: documentName(
@@ -1313,8 +1509,12 @@ export function createModerationHandlers({
             reportId: stringValue(reportId),
             trackingCode: stringValue(trackingCode),
             moderationReason: stringValue(String(data.moderationReason || "spam")),
+            disputeReason: stringValue(reason),
+            disputeNote: stringValue(note),
             canDispute: boolValue(false),
+            canAppeal: boolValue(appealAvailable),
             disputeStatus: stringValue(disputeStatus),
+            ...(Number.isFinite(holdMillis) ? { holdUntil: timeValue(holdMillis) } : {}),
             read: boolValue(false),
             createdAt: timeValue(at),
           },
@@ -1330,6 +1530,7 @@ export function createModerationHandlers({
         reportId,
         trackingCode,
         decision,
+        reason,
         note,
       }),
     );
@@ -1350,8 +1551,10 @@ export function createModerationHandlers({
       reportId,
       trackingCode,
       decision,
+      reason,
       hidden: !restore,
       disputeStatus,
+      appealAvailable,
     });
   }
 
@@ -1704,12 +1907,438 @@ export function createModerationHandlers({
     return json({ resolved: true, pairId, outcome });
   }
 
+  // ─── Group merge (one master, many duplicates) ────────────────────────────
+
+  async function mergeGroup(request, env) {
+    const auth = await requireStaff(request, env);
+    if (auth.response) return auth.response;
+    const { ctx } = auth;
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The request could not be read." }, 400);
+    const primaryId = String(body.primaryReportId || "").trim();
+    const rawIds = Array.isArray(body.duplicateReportIds)
+      ? body.duplicateReportIds
+      : [];
+    const ids = [];
+    const seen = new Set();
+    for (const value of rawIds) {
+      const id = String(value || "").trim();
+      if (!id || id === primaryId || seen.has(id)) continue;
+      if (!REPORT_ID.test(id)) {
+        return json({ error: "A valid duplicate report id is required." }, 400);
+      }
+      seen.add(id);
+      ids.push(id);
+    }
+    if (!REPORT_ID.test(primaryId)) {
+      return json({ error: "A valid primary report id is required." }, 400);
+    }
+    if (ids.length === 0) {
+      return json({ error: "Choose at least one duplicate report." }, 400);
+    }
+    if (ids.length > MAX_GROUP_MERGE) {
+      return json(
+        { error: `Merge at most ${MAX_GROUP_MERGE} reports at once.` },
+        400,
+      );
+    }
+
+    const authorization = request.headers.get("Authorization") || "";
+    const merged = [];
+    const failed = [];
+    for (const duplicateId of ids) {
+      const sub = new Request("https://moderation.internal/merge-duplicate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({
+          primaryReportId: primaryId,
+          duplicateReportId: duplicateId,
+        }),
+      });
+      const response = await mergeDuplicate(sub, env);
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch {
+        payload = {};
+      }
+      if (response.status === 200 && payload.merged) {
+        merged.push(payload);
+        try {
+          if (env?.DB) {
+            await env.DB.prepare(
+              "UPDATE duplicate_scan_pairs SET status = 'merged' WHERE id_a = ? OR id_b = ? OR id_a = ? OR id_b = ?",
+            )
+              .bind(duplicateId, duplicateId, primaryId, primaryId)
+              .run();
+          }
+        } catch {
+          // The D1 pair table is optional during a group merge.
+        }
+      } else {
+        failed.push({
+          reportId: duplicateId,
+          error: String(payload?.error || "Could not merge this report."),
+        });
+      }
+    }
+
+    const last = merged.length > 0 ? merged[merged.length - 1].primary : null;
+    let primary = last;
+    if (!primary) {
+      const doc = await readDocument(ctx, `reports/${primaryId}`);
+      const data = doc.state === "found" ? doc.data : {};
+      primary = {
+        reportId: primaryId,
+        trackingCode:
+          String(data.trackingCode || "").trim() || trackingCodeFor(primaryId),
+        upvoteCount: upvotesOf(data),
+        subscriberCount: likedByOf(data).length,
+        commentsMerged: 0,
+      };
+    }
+    return json({
+      ok: failed.length === 0,
+      primary,
+      mergedReportIds: merged.map((entry) => entry.duplicate.reportId),
+      mergedCount: merged.length,
+      failed,
+    });
+  }
+
+  // ─── Moderation history and undo ───────────────────────────────────────────
+
+  async function moderationHistory(request, env) {
+    const auth = await requireStaff(request, env);
+    if (auth.response) return auth.response;
+    const { ctx } = auth;
+    const docs = await listAllDocuments(ctx, "moderation_logs", 200);
+    if (docs === null) {
+      return json(
+        { error: "Could not load the moderation history. Try again." },
+        502,
+      );
+    }
+    const entries = docs
+      .map((doc) => ({ id: doc.id, ...doc.data }))
+      .sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+      );
+    return json({ entries });
+  }
+
+  async function undoRestore(request, env) {
+    const auth = await requireStaff(request, env);
+    if (auth.response) return auth.response;
+    const { ctx, caller } = auth;
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The request could not be read." }, 400);
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+    const note = String(body.note || "").trim().slice(0, MAX_NOTE);
+    const report = await readDocument(ctx, `reports/${reportId}`);
+    if (report.state === "missing") {
+      return json({ error: "This report was not found." }, 404);
+    }
+    if (report.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const data = report.data;
+    if (data.mergedInto) {
+      return json({ error: "A merged report cannot be put back on hold." }, 409);
+    }
+    if (data.moderationStatus !== "restored") {
+      return json(
+        { error: "Only a restored report can be put back on hold." },
+        409,
+      );
+    }
+
+    const at = now();
+    const holdUntil = at + HOLD_MS;
+    const trackingCode =
+      String(data.trackingCode || "").trim() || trackingCodeFor(reportId);
+    const ownerUid = ownerOf(data);
+    const reason = String(data.moderationReason || "spam");
+    const deleteDay = formatDay(holdUntil);
+    const writes = [
+      {
+        update: {
+          name: report.name,
+          fields: {
+            hidden: boolValue(true),
+            moderationStatus: stringValue("flagged"),
+            holdStartedAt: timeValue(at),
+            holdUntil: timeValue(holdUntil),
+            holdReminderSent: boolValue(false),
+            disputeStatus: stringValue("upheld"),
+            disputeResolvedAt: timeValue(at),
+            disputeResolutionNote: note ? stringValue(note) : nullValue(),
+            appealAvailable: boolValue(false),
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            "hidden",
+            "moderationStatus",
+            "holdStartedAt",
+            "holdUntil",
+            "holdReminderSent",
+            "disputeStatus",
+            "disputeResolvedAt",
+            "disputeResolutionNote",
+            "appealAvailable",
+          ],
+        },
+        currentDocument: { updateTime: report.updateTime },
+      },
+    ];
+    if (ownerUid) {
+      const notificationId = `moderation_rehold_${reportId}_${at}`;
+      writes.push({
+        update: {
+          name: documentName(
+            ctx,
+            `users/${ownerUid}/notifications/${notificationId}`,
+          ),
+          fields: {
+            title: stringValue(`Report ${trackingCode} is on hold again`),
+            body: stringValue(
+              `An admin reviewed the earlier restore. Report ${trackingCode} ` +
+                `is hidden again and will be deleted on ${deleteDay}.` +
+                (note ? ` Note: ${note}` : ""),
+            ),
+            type: stringValue("moderation_warning"),
+            reportId: stringValue(reportId),
+            trackingCode: stringValue(trackingCode),
+            moderationReason: stringValue(reason),
+            canDispute: boolValue(false),
+            canAppeal: boolValue(false),
+            disputeStatus: stringValue("upheld"),
+            holdUntil: timeValue(holdUntil),
+            read: boolValue(false),
+            createdAt: timeValue(at),
+          },
+        },
+        currentDocument: { exists: false },
+      });
+    }
+    writes.push(
+      auditWrite(ctx, at, {
+        action: "undo_restore",
+        adminId: caller.uid,
+        adminEmail: caller.email,
+        reportId,
+        trackingCode,
+        note,
+      }),
+    );
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      return json({ error: "Could not undo the restore. Try again." }, 502);
+    }
+    return json({
+      undid: true,
+      reportId,
+      trackingCode,
+      hidden: true,
+      holdUntil: new Date(holdUntil).toISOString(),
+    });
+  }
+
+  // ─── 7-day hold sweep: reminder at day 6 and auto-delete at day 7 ───────────
+
+  async function processHolds(env) {
+    const ctx = await contextFor(env);
+    const summary = {
+      checked: 0,
+      deleted: 0,
+      reminded: 0,
+      cancelled: 0,
+      media: 0,
+    };
+    if (!ctx) return summary;
+    const reports = await listReports(ctx, 500);
+    summary.checked = reports.length;
+    const mailConfigured = Boolean(
+      env?.GMAIL_MAIL_ENDPOINT && env?.GMAIL_MAIL_SECRET,
+    );
+
+    for (const doc of reports) {
+      const data = doc.data || {};
+      if (data.mergedInto) continue;
+      if (data.hidden !== true) continue;
+      const until = Date.parse(String(data.holdUntil || ""));
+      if (!Number.isFinite(until)) continue;
+      const at = now();
+      const trackingCode =
+        String(data.trackingCode || "").trim() || trackingCodeFor(doc.id);
+      const ownerUid = ownerOf(data);
+      const reason = String(data.moderationReason || "spam");
+
+      // A withdrawn report already leaves public view; cancel its hold.
+      if (String(data.status || "") === "cancelled") {
+        const cleared = await writeCommit(ctx, [
+          {
+            update: {
+              name: doc.name,
+              fields: {
+                holdUntil: nullValue(),
+                holdReminderSent: boolValue(false),
+              },
+            },
+            updateMask: {
+              fieldPaths: ["holdUntil", "holdReminderSent"],
+            },
+            currentDocument: { updateTime: doc.updateTime },
+          },
+        ]);
+        if (cleared.ok) summary.cancelled += 1;
+        continue;
+      }
+
+      // A pending dispute pauses the hold so an admin can review it first.
+      if (String(data.disputeStatus || "").trim().toLowerCase() === "pending") {
+        continue;
+      }
+
+      if (at >= until) {
+        const mediaUrls = reportMediaUrls({ fields: doc.fields });
+        let removedMedia = 0;
+        if (mediaUrls.length > 0 && typeof deleteMedia === "function") {
+          try {
+            removedMedia = Number(await deleteMedia(env, mediaUrls)) || 0;
+          } catch (error) {
+            // Keep the report so the next cron run retries the media delete.
+            logger.error?.("Auto-deleted report media could not be removed", {
+              reportId: doc.id,
+              code: String(error?.message || error),
+            });
+            continue;
+          }
+        }
+        const comments =
+          (await listAllDocuments(ctx, `reports/${doc.id}/comments`, 500)) || [];
+        const writes = [
+          ...comments.map((comment) => ({ delete: comment.name })),
+          { delete: doc.name },
+          auditWrite(ctx, at, {
+            action: "auto_delete_report",
+            reportId: doc.id,
+            trackingCode,
+            reason,
+            ownerUid,
+            mediaCount: String(removedMedia),
+          }),
+        ];
+        const committed = await writeCommit(ctx, writes);
+        if (!committed.ok) continue;
+        summary.deleted += 1;
+        summary.media += removedMedia;
+        continue;
+      }
+
+      if (at >= until - REMINDER_LEAD_MS && data.holdReminderSent !== true) {
+        const notificationId = `moderation_reminder_${doc.id}_${at}`;
+        const deleteDay = formatDay(until);
+        const writes = [];
+        if (ownerUid) {
+          writes.push({
+            update: {
+              name: documentName(
+                ctx,
+                `users/${ownerUid}/notifications/${notificationId}`,
+              ),
+              fields: {
+                title: stringValue(
+                  `Report ${trackingCode} will be deleted in 1 day`,
+                ),
+                body: stringValue(
+                  `Your report ${trackingCode} is on hold as ` +
+                    `${reasonLabel(reason)} and will be deleted on ${deleteDay}. ` +
+                    "Dispute this decision now if you think it is a mistake.",
+                ),
+                type: stringValue("moderation_warning"),
+                reportId: stringValue(doc.id),
+                trackingCode: stringValue(trackingCode),
+                moderationReason: stringValue(reason),
+                canDispute: boolValue(
+                  String(data.disputeStatus || "none") === "none" ||
+                    String(data.disputeStatus || "").trim() === "",
+                ),
+                canAppeal: boolValue(data.appealAvailable === true),
+                disputeStatus: stringValue(
+                  String(data.disputeStatus || "none") || "none",
+                ),
+                holdUntil: timeValue(until),
+                read: boolValue(false),
+                createdAt: timeValue(at),
+              },
+            },
+            currentDocument: { exists: false },
+          });
+        }
+        writes.push({
+          update: {
+            name: doc.name,
+            fields: { holdReminderSent: boolValue(true) },
+          },
+          updateMask: { fieldPaths: ["holdReminderSent"] },
+          currentDocument: { updateTime: doc.updateTime },
+        });
+        writes.push(
+          auditWrite(ctx, at, {
+            action: "hold_reminder",
+            reportId: doc.id,
+            trackingCode,
+            ownerUid,
+          }),
+        );
+        const committed = await writeCommit(ctx, writes);
+        if (!committed.ok) continue;
+        summary.reminded += 1;
+        if (ownerUid && mailConfigured) {
+          const email = await recipientEmailFor(ctx, data, ownerUid);
+          if (email) {
+            try {
+              await sendEmail(env, {
+                to: email,
+                subject: `NagarSathi: report ${trackingCode} will be deleted tomorrow`,
+                text:
+                  `Hello,\n\n` +
+                  `Your report ${trackingCode} on NagarSathi is on hold as ` +
+                  `${reasonLabel(reason)} and will be deleted on ${deleteDay}.\n\n` +
+                  "If you think this is a mistake, open NagarSathi, go to " +
+                  'Notifications and choose "Dispute" on this warning.\n\n' +
+                  "NagarSathi Moderation",
+              });
+            } catch (error) {
+              logger.error?.("Hold reminder email failed", {
+                code: String(error?.message || error),
+              });
+            }
+          }
+        }
+      }
+    }
+    return summary;
+  }
+
   return {
     findDuplicateCandidates,
     mergeDuplicate,
+    mergeGroup,
     flagReport,
     disputeFlag,
     resolveDispute,
+    moderationHistory,
+    undoRestore,
+    processHolds,
     startDuplicateScan,
     stepDuplicateScan,
     duplicateScanStatus,

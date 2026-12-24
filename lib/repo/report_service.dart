@@ -904,6 +904,13 @@ class ReportService {
       disputeStatus: _nonEmpty(data['disputeStatus']),
       disputeMessage: _nonEmpty(data['disputeMessage']),
       disputedAt: _parseDate(data['disputedAt']),
+      disputeReason: _nonEmpty(data['disputeReason']),
+      disputeRound: data['disputeRound'] is num
+          ? (data['disputeRound'] as num).toInt()
+          : 0,
+      disputeDecisionReason: _nonEmpty(data['disputeDecisionReason']),
+      appealAvailable: data['appealAvailable'] == true,
+      holdUntil: _parseDate(data['holdUntil']),
     );
   }
 

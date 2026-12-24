@@ -1,4 +1,4 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:picons/picons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
@@ -43,21 +43,21 @@ abstract final class IssueCategoryIcons {
   ];
 
   static IconData resolve(String name) => switch (name) {
-    construction => LucideIcons.construction,
-    waste => LucideIcons.trash2,
-    lightbulb => LucideIcons.lightbulb,
-    water => LucideIcons.droplet,
-    plumbing => LucideIcons.wrench,
-    park => LucideIcons.trees,
-    parking => LucideIcons.circleParking,
-    pets => LucideIcons.pawPrint,
-    volume => LucideIcons.volume2,
-    cart => LucideIcons.shoppingCart,
-    school => LucideIcons.graduationCap,
-    health => LucideIcons.heartPulse,
-    signpost => LucideIcons.signpost,
-    noStreetlight => LucideIcons.moon,
-    _ => LucideIcons.triangleAlert,
+    construction => PiconsFill.trafficCone,
+    waste => PiconsFill.trashSimple,
+    lightbulb => PiconsFill.lightbulb,
+    water => PiconsFill.drop,
+    plumbing => PiconsFill.wrench,
+    park => PiconsFill.tree,
+    parking => PiconsFill.car,
+    pets => PiconsFill.pawPrint,
+    volume => PiconsFill.speakerHigh,
+    cart => PiconsFill.shoppingCart,
+    school => PiconsFill.graduationCap,
+    health => PiconsFill.heartbeat,
+    signpost => PiconsFill.signpost,
+    noStreetlight => PiconsFill.moonStars,
+    _ => PiconsFill.warning,
   };
 }
 

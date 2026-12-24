@@ -52,7 +52,7 @@ properly (Android Studio SDK Manager), that block can be removed.
 - Separate staff sign-in with a work-email/password portal, staff badge and staff
   workspace; staff sign-out returns to the staff login screen
 - Shared green theme: vivid lime actions, forest ink and cream paper, bundled
-  Nunito in 400–900 weights, chunky depth buttons and inputs, springy entrance
+  Geist in 400–900 weights, chunky depth buttons and inputs, springy entrance
   animations, haptics and one-shot confetti (all motion honours reduced-motion)
 
 ### Firebase accounts
