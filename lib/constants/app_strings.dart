@@ -277,6 +277,47 @@ abstract class AppStrings {
   String get seeAll;
   String get noReportsYet;
   String get yourWard;
+  String get wardReports;
+  String get yourWardMunicipality;
+  String get yourWardInfo;
+  String get yourMunicipalityInfo;
+  String get wardInfoSubtitle;
+  String get municipalityInfoSubtitle;
+  String get officialInfoLoadFailed;
+  String get officialInfoSaved;
+  String get officialInfoSaveFailed;
+  String get officialInfoEditor;
+  String get officialInfoEditorDesc;
+  String wardTitle(int number);
+  String wardCountLabel(int count);
+  String get wardOffice;
+  String get wardChairperson;
+  String get party;
+  String get wardCommittee;
+  String get wardCommitteeMembers;
+  String get officeAddress;
+  String get officePhone;
+  String get officeEmail;
+  String get officeHours;
+  String get officeWebsite;
+  String get population;
+  String get area;
+  String get landmarks;
+  String get notices;
+  String get budgetAndProjects;
+  String get annualBudget;
+  String get projectsAndPlans;
+  String get mapAndDirections;
+  String get viewOnMap;
+  String get getDirections;
+  String get sourceAndUpdated;
+  String get officialSource;
+  String get lastUpdated;
+  String get keyOfficials;
+  String get municipalityOffice;
+  String get departments;
+  String get allWardsTitle;
+  String get wards;
   String get yourReports;
   String get yourReportsEmpty;
   String get yourReportsEmptyAction;
@@ -1334,6 +1375,91 @@ class EnglishStrings extends AppStrings {
   String get noReportsYet => 'No reports around you yet.';
   @override
   String get yourWard => 'Your ward';
+  @override
+  String get wardReports => 'Ward reports';
+  @override
+  String get yourWardMunicipality => 'Your Ward, Your Municipality';
+  @override
+  String get yourWardInfo => 'Your Ward';
+  @override
+  String get yourMunicipalityInfo => 'Your Municipality';
+  @override
+  String get wardInfoSubtitle => 'Officials, office & committee';
+  @override
+  String get municipalityInfoSubtitle => 'Mayor, office & all wards';
+  @override
+  String get officialInfoLoadFailed =>
+      'Could not load official information.';
+  @override
+  String get officialInfoSaved => 'Saved';
+  @override
+  String get officialInfoSaveFailed =>
+      'Could not save. Check your connection.';
+  @override
+  String get officialInfoEditor => 'Ward & municipality info';
+  @override
+  String get officialInfoEditorDesc =>
+      'Edit officials, office contacts, photos, budget and notices. Changes go live from Firestore.';
+  @override
+  String wardTitle(int number) => 'Ward $number';
+  @override
+  String wardCountLabel(int count) => '$count wards';
+  @override
+  String get wardOffice => 'Ward Office';
+  @override
+  String get wardChairperson => 'Ward Chairperson';
+  @override
+  String get party => 'Party';
+  @override
+  String get wardCommittee => 'Ward Committee';
+  @override
+  String get wardCommitteeMembers => 'Ward Committee Members';
+  @override
+  String get officeAddress => 'Office address';
+  @override
+  String get officePhone => 'Office phone';
+  @override
+  String get officeEmail => 'Office email';
+  @override
+  String get officeHours => 'Office hours';
+  @override
+  String get officeWebsite => 'Website';
+  @override
+  String get population => 'Population';
+  @override
+  String get area => 'Area';
+  @override
+  String get landmarks => 'Landmarks';
+  @override
+  String get notices => 'Notices';
+  @override
+  String get budgetAndProjects => 'Budget & projects';
+  @override
+  String get annualBudget => 'Annual budget';
+  @override
+  String get projectsAndPlans => 'Projects & plans';
+  @override
+  String get mapAndDirections => 'Map & directions';
+  @override
+  String get viewOnMap => 'View on map';
+  @override
+  String get getDirections => 'Get directions';
+  @override
+  String get sourceAndUpdated => 'Source & last updated';
+  @override
+  String get officialSource => 'Official source';
+  @override
+  String get lastUpdated => 'Last updated';
+  @override
+  String get keyOfficials => 'Key officials';
+  @override
+  String get municipalityOffice => 'Municipality office';
+  @override
+  String get departments => 'Departments';
+  @override
+  String get allWardsTitle => 'All wards';
+  @override
+  String get wards => 'Wards';
   @override
   String get yourReports => 'Your reports';
   @override
@@ -3251,6 +3377,91 @@ class NepaliStrings extends AppStrings {
   String get noReportsYet => 'तपाईंको क्षेत्रमा हाल कुनै रिपोर्ट छैन।';
   @override
   String get yourWard => 'तपाईंको वार्ड';
+  @override
+  String get wardReports => 'वडा रिपोर्ट';
+  @override
+  String get yourWardMunicipality =>
+      'तपाईंको वडा, तपाईंको नगरपालिका';
+  @override
+  String get yourWardInfo => 'तपाईंको वडा';
+  @override
+  String get yourMunicipalityInfo => 'तपाईंको नगरपालिका';
+  @override
+  String get wardInfoSubtitle => 'पदाधिकारी, कार्यालय र वडा समिति';
+  @override
+  String get municipalityInfoSubtitle => 'प्रमुख, कार्यालय र सबै वडा';
+  @override
+  String get officialInfoLoadFailed => 'आधिकारिक विवरण लोड हुन सकेन।';
+  @override
+  String get officialInfoSaved => 'सुरक्षित भयो';
+  @override
+  String get officialInfoSaveFailed =>
+      'सुरक्षित हुन सकेन। इन्टरनेट जाँच्नुहोस्।';
+  @override
+  String get officialInfoEditor => 'वडा तथा नगरपालिका विवरण';
+  @override
+  String get officialInfoEditorDesc =>
+      'पदाधिकारी, कार्यालय सम्पर्क, फोटो, बजेट र सूचना सम्पादन गर्नुहोस्। परिवर्तन Firestore बाट लागू हुन्छ।';
+  @override
+  String wardTitle(int number) => 'वडा नं. $number';
+  @override
+  String wardCountLabel(int count) => '$count वडा';
+  @override
+  String get wardOffice => 'वडा कार्यालय';
+  @override
+  String get wardChairperson => 'वडा अध्यक्ष';
+  @override
+  String get party => 'दल';
+  @override
+  String get wardCommittee => 'वडा समिति';
+  @override
+  String get wardCommitteeMembers => 'वडा समिति सदस्यहरू';
+  @override
+  String get officeAddress => 'कार्यालय ठेगाना';
+  @override
+  String get officePhone => 'कार्यालय फोन';
+  @override
+  String get officeEmail => 'कार्यालय इमेल';
+  @override
+  String get officeHours => 'कार्यालय समय';
+  @override
+  String get officeWebsite => 'वेबसाइट';
+  @override
+  String get population => 'जनसंख्या';
+  @override
+  String get area => 'क्षेत्रफल';
+  @override
+  String get landmarks => 'स्थलचिन्ह';
+  @override
+  String get notices => 'सूचनाहरू';
+  @override
+  String get budgetAndProjects => 'बजेट तथा आयोजना';
+  @override
+  String get annualBudget => 'वार्षिक बजेट';
+  @override
+  String get projectsAndPlans => 'आयोजना तथा योजना';
+  @override
+  String get mapAndDirections => 'नक्सा तथा दिशा';
+  @override
+  String get viewOnMap => 'नक्सामा हेर्नुहोस्';
+  @override
+  String get getDirections => 'बाटो देखाउनुहोस्';
+  @override
+  String get sourceAndUpdated => 'स्रोत तथा अन्तिम अद्यावधिक';
+  @override
+  String get officialSource => 'आधिकारिक स्रोत';
+  @override
+  String get lastUpdated => 'अन्तिम अद्यावधिक';
+  @override
+  String get keyOfficials => 'प्रमुख पदाधिकारी';
+  @override
+  String get municipalityOffice => 'नगरपालिका कार्यालय';
+  @override
+  String get departments => 'विभागहरू';
+  @override
+  String get allWardsTitle => 'सबै वडा';
+  @override
+  String get wards => 'वडा';
   @override
   String get yourReports => 'तपाईंका रिपोर्ट';
   @override
