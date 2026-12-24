@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
@@ -26,23 +27,23 @@ class NsBottomNavViewModel {
 
   List<NsBottomNavItem> get items => [
     NsBottomNavItem(
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
+      icon: LucideIcons.house,
+      activeIcon: LucideIcons.house,
       label: strings.navHome,
     ),
     NsBottomNavItem(
-      icon: Icons.dynamic_feed_outlined,
-      activeIcon: Icons.dynamic_feed_rounded,
+      icon: LucideIcons.newspaper,
+      activeIcon: LucideIcons.newspaper,
       label: strings.navFeed,
     ),
     NsBottomNavItem(
-      icon: Icons.map_outlined,
-      activeIcon: Icons.map_rounded,
+      icon: LucideIcons.map,
+      activeIcon: LucideIcons.map,
       label: strings.navMap,
     ),
     NsBottomNavItem(
-      icon: Icons.person_outline_rounded,
-      activeIcon: Icons.person_rounded,
+      icon: LucideIcons.user,
+      activeIcon: LucideIcons.user,
       label: strings.navProfile,
     ),
   ];
