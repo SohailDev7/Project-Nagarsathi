@@ -197,7 +197,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   ReportOutcome? get outcome => _outcome;
   bool get returnToReview => _returnToReview;
 
-  /// Open reports within 50 m of the pin with the same category (US-33).
+  /// Open reports within 100 m of the pin with the same category (US-33).
   List<NearbyReportMatch> get duplicateMatches =>
       List.unmodifiable(_duplicates);
 
@@ -671,8 +671,9 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   /// Checks the reports near the pin for a possible duplicate (US-33).
   ///
-  /// Runs when the wizard reaches the review step. One category and pin pair
-  /// is checked only once, so moving between steps repeats no read.
+  /// Runs when the wizard reaches the review step. One category, pin and
+  /// description set is checked only once, so moving between steps repeats no
+  /// read or AI call.
   Future<void> _checkDuplicates() async {
     if (_step != reviewStep) return;
     final category = _category;
@@ -680,8 +681,10 @@ class ReportIssueViewModel extends ChangeNotifier {
     final lon = _longitude;
     if (category == null || lat == null || lon == null) return;
 
+    final text = description.text.trim();
     final key =
-        '${category.key}|${lat.toStringAsFixed(5)}|${lon.toStringAsFixed(5)}';
+        '${category.key}|${lat.toStringAsFixed(5)}|'
+        '${lon.toStringAsFixed(5)}|$text';
     if (key == _duplicateCheckKey) return;
     _duplicateCheckKey = key;
     _duplicateAlertDismissed = false;
@@ -695,6 +698,9 @@ class ReportIssueViewModel extends ChangeNotifier {
         latitude: lat,
         longitude: lon,
         category: category,
+        description: text,
+        ward: _ward,
+        place: _addressLabel,
       );
     } catch (_) {
       matches = const [];
