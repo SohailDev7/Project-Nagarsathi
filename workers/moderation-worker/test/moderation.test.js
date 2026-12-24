@@ -136,6 +136,121 @@ test("duplicate suggestions asks Gemini and keeps only valid, confident matches"
   assert.match(prompt, /Garbage bin overflowing/);
 });
 
+test("duplicate suggestions check only same-category reports under 100 m when the target has coordinates", async () => {
+  const target = {
+    id: "draft",
+    category: "pothole",
+    ward: 10,
+    place: "School gate",
+    createdAt: "2026-12-21T09:00:00.000Z",
+    description: "Deep pothole beside the school gate.",
+    latitude: 27.7172,
+    longitude: 85.324,
+  };
+  const near = {
+    id: "rep_near",
+    category: "pothole",
+    ward: 10,
+    place: "School gate",
+    createdAt: "2026-12-20T09:00:00.000Z",
+    description: "Pothole in front of the school gate.",
+    latitude: 27.7175, // about 33 m north
+    longitude: 85.324,
+  };
+  const far = {
+    id: "rep_far",
+    category: "pothole",
+    ward: 10,
+    place: "School gate",
+    createdAt: "2026-12-20T08:00:00.000Z",
+    description: "Pothole near the school gate.",
+    latitude: 27.7188, // about 178 m north
+    longitude: 85.324,
+  };
+  const otherCategory = {
+    id: "rep_waste",
+    category: "waste",
+    ward: 10,
+    place: "School gate",
+    createdAt: "2026-12-20T07:00:00.000Z",
+    description: "Garbage pile beside the school gate.",
+    latitude: 27.7173,
+    longitude: 85.324,
+  };
+  const noLocation = {
+    id: "rep_plain",
+    category: "pothole",
+    ward: 10,
+    place: "School gate",
+    createdAt: "2026-12-20T06:00:00.000Z",
+    description: "Pothole by the school gate.",
+  };
+
+  const f = fixture({
+    aiMatches: [
+      { id: "rep_near", confidence: 0.9, reason: "Same pothole at the gate." },
+      { id: "rep_far", confidence: 0.9, reason: "Far away." },
+      { id: "rep_waste", confidence: 0.9, reason: "Other category." },
+      { id: "rep_plain", confidence: 0.9, reason: "No location." },
+    ],
+  });
+  const response = await f.suggest(
+    request({
+      target,
+      candidates: [near, far, otherCategory, noLocation],
+      radiusMeters: 100,
+    }),
+    f.env,
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.candidatesChecked, 1);
+  assert.deepEqual(payload.matches, [
+    { id: "rep_near", confidence: 0.9, reason: "Same pothole at the gate." },
+  ]);
+  const sent = JSON.parse(f.calls[0].init.body);
+  const prompt = sent.contents[0].parts[0].text;
+  assert.match(prompt, /rep_near/);
+  assert.doesNotMatch(prompt, /rep_far/);
+  assert.doesNotMatch(prompt, /rep_waste/);
+  assert.doesNotMatch(prompt, /rep_plain/);
+});
+
+test("duplicate suggestions default to a 100 m radius and accept a wider one", async () => {
+  const target = {
+    id: "draft",
+    category: "pothole",
+    description: "Pothole beside the school gate.",
+    latitude: 27.7172,
+    longitude: 85.324,
+  };
+  const mid = {
+    id: "rep_mid",
+    category: "pothole",
+    description: "Pothole beside the school gate.",
+    latitude: 27.7188, // about 178 m north
+    longitude: 85.324,
+  };
+  const f = fixture({
+    aiMatches: [{ id: "rep_mid", confidence: 0.8, reason: "Same pothole." }],
+  });
+
+  const defaultCheck = await f.suggest(
+    request({ target, candidates: [mid] }),
+    f.env,
+  );
+  assert.equal((await defaultCheck.json()).candidatesChecked, 0);
+  assert.equal(f.calls.length, 0);
+
+  const wide = await f.suggest(
+    request({ target, candidates: [mid], radiusMeters: 300 }),
+    f.env,
+  );
+  const payload = await wide.json();
+  assert.equal(payload.candidatesChecked, 1);
+  assert.equal(payload.matches[0].id, "rep_mid");
+});
+
 test("duplicate suggestions fall back to Groq when Gemini fails", async () => {
   const f = fixture({
     geminiStatus: 500,
