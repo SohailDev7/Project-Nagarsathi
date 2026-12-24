@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +13,7 @@ import '../model/citizen_avatar.dart';
 import '../model/citizen_location.dart';
 import '../model/civic_report.dart';
 import '../model/issue_category.dart';
+import '../model/municipality.dart';
 import '../model/user_profile.dart';
 import '../repo/auth_service.dart';
 import '../repo/location_service.dart';
@@ -30,6 +32,7 @@ import '../widgets/ns_mascot.dart';
 import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_profile_setup_dialog.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_ranjana_text.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
@@ -45,7 +48,9 @@ import 'map_screen.dart';
 import 'my_reports_screen.dart';
 import 'notifications_screen.dart';
 import 'around_ward_screen.dart';
+import 'municipality_info_screen.dart';
 import 'report_issue_screen.dart';
+import 'ward_info_screen.dart';
 import 'settings_screen.dart';
 
 /// Citizen home. A community reporting feed with the four primary
@@ -385,6 +390,32 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         .push(NsPageRoute<void>(builder: (_) => AroundWardScreen(ward: ward)));
   }
 
+  /// Opens the official information screen for the citizen's ward.
+  void _openWardInfo(Municipality municipality, int? savedWard) {
+    HapticFeedback.selectionClick();
+    final ward = savedWard != null && municipality.hasWard(savedWard)
+        ? savedWard
+        : 1;
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => WardInfoScreen(
+          municipality: municipality,
+          wardNumber: ward,
+        ),
+      ),
+    );
+  }
+
+  /// Opens the official information screen for the citizen's municipality.
+  void _openMunicipalityInfo(Municipality municipality) {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => MunicipalityInfoScreen(municipality: municipality),
+      ),
+    );
+  }
+
   /// Opens the citizen's full report history from the home top bar.
   void _openMyReports() {
     HapticFeedback.selectionClick();
@@ -573,13 +604,23 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                     onTap: () => _openReportWizard(vm),
                                   ),
                                   const SizedBox(height: 32),
-                                  _SectionTitle(strings.reportInOneTap),
+                                  _SectionTitle(strings.yourWardMunicipality),
                                   const SizedBox(height: 12),
-                                  _CategoryRow(
-                                    onSelect: (category) => _openReportWizard(
-                                      vm,
-                                      category: category,
+                                  _OfficialInfoRow(
+                                    onWard: () => _openWardInfo(
+                                      Municipality.fromValue(
+                                        profile?.homeMunicipality ??
+                                            vm.location?.municipality,
+                                      ),
+                                      savedHomeWard,
                                     ),
+                                    onMunicipality: () =>
+                                        _openMunicipalityInfo(
+                                          Municipality.fromValue(
+                                            profile?.homeMunicipality ??
+                                                vm.location?.municipality,
+                                          ),
+                                        ),
                                   ),
                                   const SizedBox(height: 32),
                                   Center(
@@ -848,8 +889,8 @@ class _GlanceRow extends StatelessWidget {
         children: [
           Expanded(
             child: _GlanceCard(
-              icon: Icons.location_city_rounded,
-              caption: strings.yourWard,
+              icon: LucideIcons.map,
+              caption: strings.wardReports,
               value: wardValue,
               note: wardNote,
               onTap: onWard,
@@ -859,7 +900,7 @@ class _GlanceRow extends StatelessWidget {
           Expanded(
             child: _GlanceCard(
               key: const Key('home-my-reports'),
-              icon: Icons.description_outlined,
+              icon: LucideIcons.fileText,
               caption: strings.myReports,
               value: reportsLoading ? '…' : '$reportsCount',
               note: reportsNote,
@@ -1010,7 +1051,7 @@ class _BellButton extends StatelessWidget {
                   clipBehavior: Clip.none,
                   children: [
                     Icon(
-                      Icons.notifications_none_rounded,
+                      LucideIcons.bell,
                       size: 19,
                       color: tokens.heading,
                     ),
@@ -1076,7 +1117,7 @@ class _WardRow extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              locating ? Icons.my_location_rounded : Icons.location_on_rounded,
+              locating ? LucideIcons.locateFixed : LucideIcons.mapPin,
               size: 15,
               color: tokens.accentText,
             ),
@@ -1110,7 +1151,7 @@ class _WardRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, size: 20, color: tokens.muted),
+            Icon(LucideIcons.chevronRight, size: 20, color: tokens.muted),
           ],
         ),
       ),
@@ -1141,7 +1182,7 @@ class _PrimaryAction extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add_rounded, size: 20, color: ink),
+            Icon(LucideIcons.plus, size: 20, color: ink),
             const SizedBox(width: 7),
             Text(
               label,
@@ -1181,94 +1222,131 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({required this.onSelect});
+class _OfficialInfoRow extends StatelessWidget {
+  const _OfficialInfoRow({required this.onWard, required this.onMunicipality});
 
-  final ValueChanged<ReportCategory> onSelect;
+  final VoidCallback onWard;
+  final VoidCallback onMunicipality;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final categories = [
-      (ReportCategory.pothole, strings.categoryRoads, AppColors.sun),
-      (ReportCategory.waste, strings.categoryGarbage, AppColors.primary),
-      (ReportCategory.streetlight, strings.categoryLights, AppColors.sky),
-      (ReportCategory.water, strings.categoryWaterHero, AppColors.sky),
-    ];
+    final tokens = NsColors.of(context);
 
-    return Row(
-      children: [
-        for (var index = 0; index < categories.length; index++) ...[
-          if (index > 0) const SizedBox(width: 10),
-          Expanded(
-            child: _CategoryTile(
-              icon: categories[index].$1.icon,
-              label: categories[index].$2,
-              tint: categories[index].$3,
-              onTap: () => onSelect(categories[index].$1),
-            ),
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline, width: 1),
+      ),
+      child: Column(
+        children: [
+          _OfficialInfoButton(
+            ranjana: NsRanjanaText.yourWard,
+            label: strings.yourWardInfo,
+            icon: LucideIcons.building2,
+            iconColor: tokens.skyText,
+            iconSurface: tokens.skySurface,
+            onTap: onWard,
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.6,
+            indent: 66,
+            color: tokens.hairline,
+          ),
+          _OfficialInfoButton(
+            ranjana: NsRanjanaText.yourMunicipality,
+            label: strings.yourMunicipalityInfo,
+            icon: LucideIcons.landmark,
+            iconColor: tokens.amberText,
+            iconSurface: tokens.amberSurface,
+            onTap: onMunicipality,
           ),
         ],
-      ],
+      ),
     );
   }
 }
 
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
-    required this.icon,
+class _OfficialInfoButton extends StatelessWidget {
+  const _OfficialInfoButton({
+    required this.ranjana,
     required this.label,
-    required this.tint,
+    required this.icon,
+    required this.iconColor,
+    required this.iconSurface,
     required this.onTap,
   });
 
-  final IconData icon;
+  final String ranjana;
   final String label;
-  final Color tint;
+  final IconData icon;
+  final Color iconColor;
+  final Color iconSurface;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return _Pressable(
-      onTap: onTap,
-      radius: 14,
-      label: label,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: tint.withValues(alpha: isDark ? 0.18 : 0.32),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                icon,
-                size: 19,
-                color: isDark ? tokens.heading : tokens.accentText,
-              ),
-            ),
-            const SizedBox(height: 8),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.ink,
-                  letterSpacing: -0.1,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Semantics(
+          button: true,
+          label: label,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: iconSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 20, color: iconColor),
                 ),
-              ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NsRanjanaText(
+                        ranjana,
+                        size: 20,
+                        color: tokens.heading,
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.ink,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  LucideIcons.chevronRight,
+                  size: 20,
+                  color: tokens.muted,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1393,7 +1471,7 @@ class _AccountSheet extends StatelessWidget {
             NsIosGroup(
               children: [
                 NsIosRow(
-                  icon: Icons.system_update_rounded,
+                  icon: LucideIcons.refreshCw,
                   title: checkingForUpdate
                       ? '${strings.checkForUpdates}…'
                       : strings.checkForUpdates,
@@ -1402,13 +1480,13 @@ class _AccountSheet extends StatelessWidget {
                 ),
                 NsIosRow(
                   key: const Key('open-settings'),
-                  icon: Icons.tune_rounded,
+                  icon: LucideIcons.settings2,
                   title: strings.settings,
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
                 NsIosRow(
-                  icon: Icons.logout_rounded,
+                  icon: LucideIcons.logOut,
                   title: strings.signOut,
                   danger: true,
                   onTap: onSignOut,
@@ -1472,7 +1550,7 @@ class _ConfirmWardDialog extends StatelessWidget {
                   ),
                 ),
                 child: Icon(
-                  Icons.location_on_rounded,
+                  LucideIcons.mapPin,
                   size: 28,
                   color: tokens.accentText,
                 ),
@@ -1524,7 +1602,7 @@ class _ConfirmWardDialog extends StatelessWidget {
             const SizedBox(height: 20),
             NsPrimaryButton(
               label: strings.yesThatsMe,
-              icon: Icons.check_rounded,
+              icon: LucideIcons.check,
               onPressed: () => Navigator.of(context).pop(true),
             ),
             TextButton(
