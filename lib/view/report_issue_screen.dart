@@ -15,6 +15,7 @@ import '../repo/category_service.dart';
 import '../repo/location_service.dart';
 import '../repo/report_service.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_duplicate_report_alert.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_process_splash.dart';
@@ -353,6 +354,24 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           ? strings.reportAccountRemoved
           : strings.reportSubmitFailed,
     );
+  }
+
+  Future<void> _upvoteDuplicate(
+    BuildContext context,
+    ReportIssueViewModel vm,
+    SubmittedReport report,
+  ) async {
+    if (_sending || vm.submitting || vm.upvotingReportId != null) return;
+    final strings = context.l10n;
+    HapticFeedback.mediumImpact();
+    final supported = await vm.upvoteExisting(report);
+    if (!context.mounted) return;
+    if (!supported) {
+      _showMessage(context, strings.reportDuplicateUpvoteFailed);
+      return;
+    }
+    _showMessage(context, strings.reportDuplicateUpvoted);
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -889,6 +908,16 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           subtitle: strings.reportReviewEditHint,
         ),
         const SizedBox(height: 22),
+        if (vm.showDuplicateAlert) ...[
+          NsDuplicateReportAlert(
+            matches: vm.duplicateMatches,
+            strings: strings,
+            upvotingReportId: vm.upvotingReportId,
+            onUpvote: (report) => _upvoteDuplicate(context, vm, report),
+            onSubmitAnyway: vm.dismissDuplicateAlert,
+          ),
+          const SizedBox(height: 14),
+        ],
         WizardGroupedCard(
           radius: 16,
           child: Column(
@@ -1088,30 +1117,33 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         const SizedBox(height: 14),
         WizardGroupedCard(
           radius: 16,
-          child: SwitchListTile.adaptive(
-            key: const Key('report-anonymous-toggle'),
-            value: vm.postAnonymously,
-            onChanged: vm.submitting ? null : vm.setPostAnonymously,
-            secondary: Icon(
-              Icons.visibility_off_rounded,
-              size: 22,
-              color: p.accent,
-            ),
-            title: Text(
-              strings.postAnonymously,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: p.heading,
+          child: Material(
+            color: p.surface,
+            child: SwitchListTile.adaptive(
+              key: const Key('report-anonymous-toggle'),
+              value: vm.postAnonymously,
+              onChanged: vm.submitting ? null : vm.setPostAnonymously,
+              secondary: Icon(
+                Icons.visibility_off_rounded,
+                size: 22,
+                color: p.accent,
               ),
-            ),
-            subtitle: Text(
-              strings.postAnonymouslyHint,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                fontWeight: FontWeight.w500,
-                color: p.muted,
+              title: Text(
+                strings.postAnonymously,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: p.heading,
+                ),
+              ),
+              subtitle: Text(
+                strings.postAnonymouslyHint,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                  color: p.muted,
+                ),
               ),
             ),
           ),

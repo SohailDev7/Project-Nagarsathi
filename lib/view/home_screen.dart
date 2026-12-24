@@ -35,6 +35,7 @@ import '../widgets/ns_route.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../widgets/ns_ward_picker.dart';
 import '../repo/developer_mode_service.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/update_dialog.dart';
 import 'citizen_profile_screen.dart';
@@ -453,6 +454,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           );
           await _refreshDevMode();
         },
+        onSwitchAccount: _devMode
+            ? () {
+                Navigator.of(sheetContext).pop();
+                showDevSwitchSheet(context);
+              }
+            : null,
       ),
     );
   }
@@ -1312,6 +1319,7 @@ class _AccountSheet extends StatelessWidget {
     required this.checkingForUpdate,
     this.profile,
     this.version,
+    this.onSwitchAccount,
   });
 
   final String name;
@@ -1324,6 +1332,7 @@ class _AccountSheet extends StatelessWidget {
   final VoidCallback onCheckForUpdates;
   final VoidCallback onOpenSettings;
   final bool checkingForUpdate;
+  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {

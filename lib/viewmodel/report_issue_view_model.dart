@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../model/civic_report.dart';
+import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_media.dart';
@@ -115,6 +116,12 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _submitting = false;
   bool _anonymous = false;
   ReportOutcome? _outcome;
+  List<NearbyReportMatch> _duplicates = const [];
+  bool _checkingDuplicates = false;
+  String? _duplicateCheckKey;
+  bool _duplicateAlertDismissed = false;
+  int _duplicateToken = 0;
+  String? _upvotingReportId;
   bool _disposed = false;
 
   bool _recording = false;
@@ -189,6 +196,23 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   ReportOutcome? get outcome => _outcome;
   bool get returnToReview => _returnToReview;
+
+  /// Open reports within 50 m of the pin with the same category (US-33).
+  List<NearbyReportMatch> get duplicateMatches =>
+      List.unmodifiable(_duplicates);
+
+  /// True while the duplicate check is running.
+  bool get checkingDuplicates => _checkingDuplicates;
+
+  /// True when the review step should show the "Possible Duplicate Found"
+  /// alert with the nearby report previews.
+  bool get showDuplicateAlert =>
+      _step == reviewStep &&
+      !_duplicateAlertDismissed &&
+      _duplicates.isNotEmpty;
+
+  /// Id of the nearby report whose upvote is being saved, or null.
+  String? get upvotingReportId => _upvotingReportId;
 
   int get photoCount => ReportMediaPolicy.photoCount(_media);
   bool get hasPhoto => photoCount > 0;
@@ -295,6 +319,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     _restored = false;
     _anonymous = false;
     _outcome = null;
+    _duplicates = const [];
+    _checkingDuplicates = false;
+    _duplicateCheckKey = null;
+    _duplicateAlertDismissed = false;
+    _duplicateToken += 1;
+    _upvotingReportId = null;
     _recordTimer?.cancel();
     _recordTimer = null;
     if (_recording) {
@@ -338,6 +368,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       // Consume it: the stored copy must not survive another visit.
       unawaited(_service.clearDraft());
       notifyListeners();
+      unawaited(_checkDuplicates());
       return;
     }
 
@@ -440,6 +471,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _returnToReview = false;
     _showErrors = false;
     notifyListeners();
+    unawaited(_checkDuplicates());
   }
 
   /// Drops the picked subcategory when the citizen switches to another parent
@@ -573,6 +605,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _step = step;
     _showErrors = false;
     notifyListeners();
+    unawaited(_checkDuplicates());
   }
 
   /// Moves back one step. Returns false at the first step, where the view
@@ -634,6 +667,85 @@ class ReportIssueViewModel extends ChangeNotifier {
     _outcome = outcome;
     notifyListeners();
     return true;
+  }
+
+  /// Checks the reports near the pin for a possible duplicate (US-33).
+  ///
+  /// Runs when the wizard reaches the review step. One category and pin pair
+  /// is checked only once, so moving between steps repeats no read.
+  Future<void> _checkDuplicates() async {
+    if (_step != reviewStep) return;
+    final category = _category;
+    final lat = _latitude;
+    final lon = _longitude;
+    if (category == null || lat == null || lon == null) return;
+
+    final key =
+        '${category.key}|${lat.toStringAsFixed(5)}|${lon.toStringAsFixed(5)}';
+    if (key == _duplicateCheckKey) return;
+    _duplicateCheckKey = key;
+    _duplicateAlertDismissed = false;
+    final token = ++_duplicateToken;
+    _checkingDuplicates = true;
+    notifyListeners();
+
+    List<NearbyReportMatch> matches;
+    try {
+      matches = await _service.nearbyReports(
+        latitude: lat,
+        longitude: lon,
+        category: category,
+      );
+    } catch (_) {
+      matches = const [];
+    }
+    if (_disposed || token != _duplicateToken) return;
+    _checkingDuplicates = false;
+    _duplicates = matches;
+    notifyListeners();
+  }
+
+  /// Hides the duplicate alert so the citizen can file a separate report.
+  void dismissDuplicateAlert() {
+    if (_duplicateAlertDismissed) return;
+    _duplicateAlertDismissed = true;
+    notifyListeners();
+  }
+
+  /// One-tap "Upvote Existing Report": supports [report] instead of filing a
+  /// duplicate. Returns false when the vote could not be saved.
+  Future<bool> upvoteExisting(SubmittedReport report) async {
+    if (_upvotingReportId != null) return false;
+    _upvotingReportId = report.id;
+    notifyListeners();
+
+    var supported = false;
+    try {
+      final uid = _service.currentUserId;
+      if (uid != null && report.isLikedBy(uid)) {
+        supported = true;
+      } else {
+        // `liked: false` means the citizen is not in likedBy yet, so setLiked
+        // adds them with one arrayUnion.
+        await _service.setLiked(report.id, liked: false);
+        supported = true;
+      }
+    } catch (_) {
+      supported = false;
+    }
+    if (_disposed) return supported;
+    _upvotingReportId = null;
+    if (supported) {
+      _duplicates = const [];
+      _duplicateAlertDismissed = true;
+      try {
+        await _service.clearDraft();
+      } catch (_) {
+        // Nothing stored, nothing to clear.
+      }
+    }
+    notifyListeners();
+    return supported;
   }
 
   /// Records the spot the citizen moved the map to and reads its address.

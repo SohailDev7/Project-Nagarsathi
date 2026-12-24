@@ -18,6 +18,7 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
@@ -359,6 +360,16 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       _openSettings();
                     },
                   ),
+                  if (_devMode)
+                    NsIosRow(
+                      icon: Icons.switch_account_rounded,
+                      title: 'Switch Account',
+                      chevron: true,
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showDevSwitchSheet(context);
+                      },
+                    ),
                   NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,

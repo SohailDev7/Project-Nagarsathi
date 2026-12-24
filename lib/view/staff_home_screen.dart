@@ -19,6 +19,7 @@ import '../widgets/ns_logo.dart';
 import '../widgets/ns_settings_sheet.dart';
 import '../widgets/ns_user_avatar.dart';
 import '../repo/developer_mode_service.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_rotating_line.dart';
@@ -196,6 +197,12 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           Navigator.of(sheetContext).pop();
           _signOut(vm);
         },
+        onSwitchAccount: _devMode
+            ? () {
+                Navigator.of(sheetContext).pop();
+                showDevSwitchSheet(context);
+              }
+            : null,
       ),
     );
   }
@@ -1141,6 +1148,7 @@ class _StaffAccountSheet extends StatelessWidget {
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onSignOut,
+    this.onSwitchAccount,
   });
 
   final String identifier;
@@ -1148,6 +1156,7 @@ class _StaffAccountSheet extends StatelessWidget {
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final VoidCallback onSignOut;
+  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1239,6 +1248,13 @@ class _StaffAccountSheet extends StatelessWidget {
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
+                if (onSwitchAccount != null)
+                  NsIosRow(
+                    icon: Icons.switch_account_rounded,
+                    title: 'Switch Account',
+                    chevron: true,
+                    onTap: onSwitchAccount,
+                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOutOfStaff,
