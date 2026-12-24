@@ -95,9 +95,8 @@ Future<void> _pumpWizard(
               builder: (context) => Scaffold(
                 body: Center(
                   child: TextButton(
-                    onPressed: () => Navigator.of(
-                      context,
-                    ).push(MaterialPageRoute<void>(builder: (_) => screen)),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => screen)),
                     child: const Text('open the wizard'),
                   ),
                 ),
@@ -147,10 +146,7 @@ void main() {
         latitude: _pinLat + 0.0002, // about 22 m north
       );
       final far = _report(id: 'far', latitude: _pinLat + 0.0012); // about 133 m
-      final otherCategory = _report(
-        id: 'other',
-        category: IssueCategory.waste,
-      );
+      final otherCategory = _report(id: 'other', category: IssueCategory.waste);
       final withdrawn = _report(
         id: 'withdrawn',
         status: SubmittedReport.statusCancelled,
@@ -222,37 +218,56 @@ void main() {
     });
   });
 
-  testWidgets('review shows the duplicate banner with a preview card', (
-    tester,
-  ) async {
-    _seedReviewDraft();
-    final service = _FakeReportService(
-      uid: 'me',
-      matches: [
-        NearbyReportMatch(
-          report: _report(
-            id: 'near1',
-            description: 'Big pothole in front of the school gate',
-            likedBy: const ['a', 'b'],
+  testWidgets(
+    'sending a duplicate shows the full-report popup and does not send',
+    (tester) async {
+      _seedReviewDraft();
+      final service = _FakeReportService(
+        uid: 'me',
+        matches: [
+          NearbyReportMatch(
+            report: _report(
+              id: 'near1',
+              description: 'Big pothole in front of the school gate',
+              likedBy: const ['a', 'b'],
+            ),
+            distanceMeters: 11.6,
           ),
-          distanceMeters: 11.6,
-        ),
-      ],
-    );
+        ],
+      );
 
-    await _pumpWizard(tester, service: service);
+      await _pumpWizard(tester, service: service);
 
-    expect(find.text('Possible Duplicate Found'), findsOneWidget);
-    expect(find.byKey(const Key('report-duplicate-banner')), findsOneWidget);
-    expect(find.byKey(const Key('report-duplicate-card-near1')), findsOneWidget);
-    expect(
-      find.text('Big pothole in front of the school gate'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('12 m away'), findsOneWidget);
-    expect(find.text('Upvote Existing Report'), findsOneWidget);
-    expect(find.byKey(const Key('report-duplicate-dismiss')), findsOneWidget);
-  });
+      // The review step itself no longer shows the duplicate detector.
+      expect(find.byKey(const Key('report-duplicate-popup')), findsNothing);
+      expect(find.text('Possible Duplicate Found'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('report-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('report-duplicate-popup')), findsOneWidget);
+      expect(find.text('Possible Duplicate Found'), findsOneWidget);
+      expect(
+        find.byKey(const Key('report-duplicate-card-near1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('report-duplicate-image-near1')),
+        findsOneWidget,
+      );
+      final description = tester.widget<Text>(
+        find.byKey(const Key('report-duplicate-description-near1')),
+      );
+      expect(description.data, 'Big pothole in front of the school gate');
+      expect(description.maxLines, isNull);
+      expect(find.textContaining('12 m away'), findsOneWidget);
+      expect(find.text('2 likes'), findsOneWidget);
+      expect(find.text('Upvote Existing Report'), findsOneWidget);
+      expect(find.byKey(const Key('report-duplicate-dismiss')), findsOneWidget);
+      // The duplicate was not filed.
+      expect(find.text('Saved on this phone'), findsNothing);
+    },
+  );
 
   testWidgets('one tap upvote supports the existing report and closes', (
     tester,
@@ -266,7 +281,9 @@ void main() {
     );
 
     await _pumpWizard(tester, service: service, pushRoute: true);
-    expect(find.text('Possible Duplicate Found'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('report-submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('report-duplicate-popup')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('report-duplicate-upvote-near1')));
     await tester.pumpAndSettle();
@@ -287,6 +304,9 @@ void main() {
     );
 
     await _pumpWizard(tester, service: service);
+    await tester.tap(find.byKey(const Key('report-submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('report-duplicate-popup')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('report-duplicate-dismiss')));
     await tester.pumpAndSettle();
@@ -305,11 +325,17 @@ void main() {
     expect(service.liked, isEmpty);
   });
 
-  testWidgets('no banner shows when nothing nearby matches', (tester) async {
+  testWidgets('no popup shows when nothing nearby matches', (tester) async {
     _seedReviewDraft();
     await _pumpWizard(tester, service: _FakeReportService());
 
-    expect(find.byKey(const Key('report-duplicate-banner')), findsNothing);
+    expect(find.byKey(const Key('report-duplicate-popup')), findsNothing);
     expect(find.text('Possible Duplicate Found'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('report-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('report-duplicate-popup')), findsNothing);
+    expect(find.text('Saved on this phone'), findsOneWidget);
   });
 }

@@ -118,9 +118,8 @@ class ReportIssueViewModel extends ChangeNotifier {
   ReportOutcome? _outcome;
   List<NearbyReportMatch> _duplicates = const [];
   bool _checkingDuplicates = false;
-  String? _duplicateCheckKey;
-  bool _duplicateAlertDismissed = false;
-  int _duplicateToken = 0;
+  bool _duplicatePopupVisible = false;
+  bool _skipDuplicateCheck = false;
   String? _upvotingReportId;
   bool _disposed = false;
 
@@ -204,12 +203,12 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// True while the duplicate check is running.
   bool get checkingDuplicates => _checkingDuplicates;
 
-  /// True when the review step should show the "Possible Duplicate Found"
-  /// alert with the nearby report previews.
-  bool get showDuplicateAlert =>
-      _step == reviewStep &&
-      !_duplicateAlertDismissed &&
-      _duplicates.isNotEmpty;
+  /// True when the "Possible Duplicate Found" popup should be open after the
+  /// citizen tapped Send report.
+  bool get showDuplicatePopup => _duplicatePopupVisible;
+
+  /// Kept for callers that check whether a duplicate alert is due.
+  bool get showDuplicateAlert => _duplicatePopupVisible;
 
   /// Id of the nearby report whose upvote is being saved, or null.
   String? get upvotingReportId => _upvotingReportId;
@@ -321,9 +320,8 @@ class ReportIssueViewModel extends ChangeNotifier {
     _outcome = null;
     _duplicates = const [];
     _checkingDuplicates = false;
-    _duplicateCheckKey = null;
-    _duplicateAlertDismissed = false;
-    _duplicateToken += 1;
+    _duplicatePopupVisible = false;
+    _skipDuplicateCheck = false;
     _upvotingReportId = null;
     _recordTimer?.cancel();
     _recordTimer = null;
@@ -368,7 +366,6 @@ class ReportIssueViewModel extends ChangeNotifier {
       // Consume it: the stored copy must not survive another visit.
       unawaited(_service.clearDraft());
       notifyListeners();
-      unawaited(_checkDuplicates());
       return;
     }
 
@@ -424,6 +421,7 @@ class ReportIssueViewModel extends ChangeNotifier {
 
   void _onDescriptionChanged() {
     if (_disposed) return;
+    _skipDuplicateCheck = false;
     notifyListeners();
   }
 
@@ -470,8 +468,10 @@ class ReportIssueViewModel extends ChangeNotifier {
     _step = reviewStep;
     _returnToReview = false;
     _showErrors = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
-    unawaited(_checkDuplicates());
   }
 
   /// Drops the picked subcategory when the citizen switches to another parent
@@ -604,8 +604,10 @@ class ReportIssueViewModel extends ChangeNotifier {
   void goToStep(int step) {
     _step = step;
     _showErrors = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
-    unawaited(_checkDuplicates());
   }
 
   /// Moves back one step. Returns false at the first step, where the view
@@ -646,6 +648,19 @@ class ReportIssueViewModel extends ChangeNotifier {
     _showErrors = true;
     notifyListeners();
 
+    if (!_skipDuplicateCheck) {
+      final matches = await _findNearbyDuplicates();
+      if (_disposed) return false;
+      if (matches.isNotEmpty) {
+        _submitting = false;
+        _duplicates = matches;
+        _duplicatePopupVisible = true;
+        notifyListeners();
+        return false;
+      }
+      _duplicates = const [];
+    }
+
     ReportOutcome? outcome;
     try {
       outcome = await _service.submit(_snapshot(step: reviewStep));
@@ -669,26 +684,16 @@ class ReportIssueViewModel extends ChangeNotifier {
     return true;
   }
 
-  /// Checks the reports near the pin for a possible duplicate (US-33).
-  ///
-  /// Runs when the wizard reaches the review step. One category, pin and
-  /// description set is checked only once, so moving between steps repeats no
-  /// read or AI call.
-  Future<void> _checkDuplicates() async {
-    if (_step != reviewStep) return;
+  /// Asks the service for open reports near the pin that look like the draft
+  /// (US-33). Called when the citizen taps Send report, before anything is
+  /// filed, so a duplicate shows the popup instead of being submitted.
+  Future<List<NearbyReportMatch>> _findNearbyDuplicates() async {
     final category = _category;
     final lat = _latitude;
     final lon = _longitude;
-    if (category == null || lat == null || lon == null) return;
+    if (category == null || lat == null || lon == null) return const [];
 
     final text = description.text.trim();
-    final key =
-        '${category.key}|${lat.toStringAsFixed(5)}|'
-        '${lon.toStringAsFixed(5)}|$text';
-    if (key == _duplicateCheckKey) return;
-    _duplicateCheckKey = key;
-    _duplicateAlertDismissed = false;
-    final token = ++_duplicateToken;
     _checkingDuplicates = true;
     notifyListeners();
 
@@ -705,16 +710,23 @@ class ReportIssueViewModel extends ChangeNotifier {
     } catch (_) {
       matches = const [];
     }
-    if (_disposed || token != _duplicateToken) return;
     _checkingDuplicates = false;
-    _duplicates = matches;
+    return matches;
+  }
+
+  /// Closes the duplicate popup without choosing an action, so tapping Send
+  /// report again checks once more.
+  void closeDuplicatePopup() {
+    if (!_duplicatePopupVisible) return;
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 
-  /// Hides the duplicate alert so the citizen can file a separate report.
+  /// Hides the duplicate popup and lets the citizen file this as a separate
+  /// report on the next Send tap.
   void dismissDuplicateAlert() {
-    if (_duplicateAlertDismissed) return;
-    _duplicateAlertDismissed = true;
+    _skipDuplicateCheck = true;
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 
@@ -743,7 +755,8 @@ class ReportIssueViewModel extends ChangeNotifier {
     _upvotingReportId = null;
     if (supported) {
       _duplicates = const [];
-      _duplicateAlertDismissed = true;
+      _duplicatePopupVisible = false;
+      _skipDuplicateCheck = false;
       try {
         await _service.clearDraft();
       } catch (_) {
@@ -762,6 +775,9 @@ class ReportIssueViewModel extends ChangeNotifier {
     _locationSource = ReportLocationSource.pin;
     // A new spot means a new place: the label follows the pin again.
     _labelFromSearch = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
     unawaited(_describeSpot(spot.latitude, spot.longitude));
   }
@@ -772,6 +788,9 @@ class ReportIssueViewModel extends ChangeNotifier {
     if (value.isEmpty) return;
     _addressLabel = value;
     _labelFromSearch = true;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 

@@ -347,6 +347,10 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final filed = await vm.submit();
     if (!context.mounted || !mounted) return;
     setState(() => _sending = false);
+    if (vm.showDuplicatePopup) {
+      await _showDuplicatePopup(context, vm, strings);
+      return;
+    }
     if (filed) return;
     _showMessage(
       context,
@@ -356,22 +360,39 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  Future<void> _upvoteDuplicate(
+  Future<void> _showDuplicatePopup(
     BuildContext context,
     ReportIssueViewModel vm,
-    SubmittedReport report,
+    AppStrings strings,
   ) async {
-    if (_sending || vm.submitting || vm.upvotingReportId != null) return;
-    final strings = context.l10n;
-    HapticFeedback.mediumImpact();
-    final supported = await vm.upvoteExisting(report);
-    if (!context.mounted) return;
-    if (!supported) {
-      _showMessage(context, strings.reportDuplicateUpvoteFailed);
+    if (vm.duplicateMatches.isEmpty) {
+      vm.closeDuplicatePopup();
       return;
     }
-    _showMessage(context, strings.reportDuplicateUpvoted);
-    Navigator.of(context).pop(true);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      elevation: 0,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (sheetContext) => NsDuplicateReportAlert(
+        matches: vm.duplicateMatches,
+        strings: strings,
+        onUpvote: (report) => vm.upvoteExisting(report),
+        onSubmitAnyway: vm.dismissDuplicateAlert,
+        onClose: vm.closeDuplicatePopup,
+      ),
+    );
+    if (!context.mounted || !mounted) return;
+    // A swipe-down or outside tap closes the sheet without a callback; reset
+    // the popup state so the next Send tap checks for duplicates again.
+    if (vm.showDuplicatePopup) vm.closeDuplicatePopup();
+    if (action == 'upvoted') {
+      _showMessage(context, strings.reportDuplicateUpvoted);
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override
@@ -908,16 +929,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           subtitle: strings.reportReviewEditHint,
         ),
         const SizedBox(height: 22),
-        if (vm.showDuplicateAlert) ...[
-          NsDuplicateReportAlert(
-            matches: vm.duplicateMatches,
-            strings: strings,
-            upvotingReportId: vm.upvotingReportId,
-            onUpvote: (report) => _upvoteDuplicate(context, vm, report),
-            onSubmitAnyway: vm.dismissDuplicateAlert,
-          ),
-          const SizedBox(height: 14),
-        ],
         WizardGroupedCard(
           radius: 16,
           child: Column(
