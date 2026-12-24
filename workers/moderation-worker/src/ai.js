@@ -22,6 +22,11 @@ const MAX_CANDIDATES = 30;
 const MAX_MATCHES = 5;
 const MIN_MATCH_CONFIDENCE = 0.55;
 const MAX_DESCRIPTION_IN_PROMPT = 300;
+// The citizen wizard checks reports within this many metres by default. The
+// app may send a different radius, capped below so one call stays small.
+const DEFAULT_NEARBY_RADIUS_METERS = 100;
+const MAX_NEARBY_RADIUS_METERS = 500;
+const MAX_NEARBY_CANDIDATE_POOL = 100;
 
 const DEFAULT_PROJECT_ID = "nagar-sathi-23080";
 const GOOGLE_JWKS_URL =
@@ -153,8 +158,44 @@ export async function verifyFirebaseIdToken(
 
 // ─── Prompt and providers ───────────────────────────────────────────────────
 
+function coordinatesOf(value) {
+  const latitude = value?.latitude;
+  const longitude = value?.longitude;
+  if (typeof latitude !== "number" || typeof longitude !== "number") {
+    return null;
+  }
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90) return null;
+  if (longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
+/// Great-circle distance between two points, in metres (haversine formula).
+function distanceMetersBetween(latitude1, longitude1, latitude2, longitude2) {
+  const earthRadiusMeters = 6371000;
+  const radians = (degrees) => (degrees * Math.PI) / 180;
+  const deltaLat = radians(latitude2 - latitude1);
+  const deltaLon = radians(longitude2 - longitude1);
+  const a =
+    Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
+    Math.cos(radians(latitude1)) *
+      Math.cos(radians(latitude2)) *
+      Math.sin(deltaLon / 2) *
+      Math.sin(deltaLon / 2);
+  return 2 * earthRadiusMeters * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function nearbyRadius(body) {
+  const requested = Number(body?.radiusMeters);
+  if (!Number.isFinite(requested) || requested <= 0) {
+    return DEFAULT_NEARBY_RADIUS_METERS;
+  }
+  return Math.min(MAX_NEARBY_RADIUS_METERS, Math.max(1, requested));
+}
+
 function compactEntry(entry) {
   const ward = Number(entry?.ward);
+  const coordinates = coordinatesOf(entry);
   return {
     id: String(entry?.id || "").trim(),
     category: String(entry?.category || "").trim(),
@@ -165,14 +206,21 @@ function compactEntry(entry) {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, MAX_DESCRIPTION_IN_PROMPT),
+    latitude: coordinates ? coordinates.latitude : null,
+    longitude: coordinates ? coordinates.longitude : null,
   };
 }
 
-function buildDuplicatePrompt(target, candidates) {
+function buildDuplicatePrompt(target, candidates, { nearby = false } = {}) {
   return [
     "You are a moderation assistant for NagarSathi, a civic issue reporting app in Nepal.",
     "Compare the TARGET report with each CANDIDATE report and decide which candidates describe the same physical civic issue as the target (same problem at the same place, even if the wording is different).",
     "Be strict: reports about the same category in the same ward are NOT duplicates unless the text clearly points to the same issue. Related but separate issues are not duplicates.",
+    ...(nearby
+      ? [
+          "The candidates share the target category and are within the check radius of the target. Keep only candidates that describe the same physical issue.",
+        ]
+      : []),
     "",
     `TARGET: ${JSON.stringify(target)}`,
     "",
@@ -419,12 +467,30 @@ export function createDuplicateSuggestionHandler({
       return json({ error: "A valid target report is required." }, 400);
     }
 
+    // When the target carries coordinates (the citizen wizard draft), the
+    // worker itself keeps only same-category reports inside the radius. The
+    // staff moderation flow sends no coordinates, so it checks every candidate.
+    const radiusMeters = nearbyRadius(body);
+    const nearbyOnly =
+      target.latitude !== null && target.longitude !== null;
     const candidateById = new Map();
     const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
-    for (const raw of rawCandidates.slice(0, MAX_CANDIDATES)) {
+    for (const raw of rawCandidates.slice(0, MAX_NEARBY_CANDIDATE_POOL)) {
       const entry = compactEntry(raw);
       if (!REPORT_ID.test(entry.id) || entry.id === target.id) continue;
+      if (nearbyOnly) {
+        if (entry.latitude === null || entry.longitude === null) continue;
+        if (target.category && entry.category !== target.category) continue;
+        const distance = distanceMetersBetween(
+          target.latitude,
+          target.longitude,
+          entry.latitude,
+          entry.longitude,
+        );
+        if (distance > radiusMeters) continue;
+      }
       candidateById.set(entry.id, entry);
+      if (candidateById.size >= MAX_CANDIDATES) break;
     }
     const candidates = [...candidateById.values()];
     if (candidates.length === 0) {
@@ -443,7 +509,9 @@ export function createDuplicateSuggestionHandler({
       );
     }
 
-    const prompt = buildDuplicatePrompt(target, candidates);
+    const prompt = buildDuplicatePrompt(target, candidates, {
+      nearby: nearbyOnly,
+    });
     let answer = null;
     let providerName = null;
     for (const provider of providers) {
