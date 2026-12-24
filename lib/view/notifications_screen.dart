@@ -51,6 +51,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _ownsViewModel = widget.viewModel == null;
     _viewModel = widget.viewModel ?? NotificationsViewModel();
     _viewModel.start();
+    unawaited(NotificationStore.instance.load());
   }
 
   @override
@@ -119,7 +120,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ambientGlow: true,
         child: SafeArea(
           child: AnimatedBuilder(
-            animation: Listenable.merge([_viewModel, NotificationStore.instance]),
+            animation: Listenable.merge([
+              _viewModel,
+              NotificationStore.instance,
+            ]),
             builder: (context, _) => Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
@@ -179,29 +183,46 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-
   Future<void> _openLocalNotification(
     BuildContext context,
     AppNotification item,
   ) async {
     await NotificationStore.instance.markRead(item.id);
-    if (item.isUpdate || !context.mounted) return;
+    if (!context.mounted) return;
+    if (item.isUpdate) return;
+    final reportId = item.reportId?.trim() ?? '';
+    if (reportId.isNotEmpty) {
+      final payload = ReportNotificationPayload(
+        type: item.type == AppNotificationType.comment
+            ? reportCommentNotificationType
+            : reportStatusNotificationType,
+        reportId: reportId,
+        title: item.title,
+        body: item.body,
+        notificationId: item.id,
+      );
+      if (ReportNotificationCoordinator.instance.handleTap(payload)) return;
+    }
     Navigator.of(context).pop();
     widget.onOpenReports?.call();
   }
 
-  /// Local device notifications and the server history, newest first.
+  /// Server history and local device notifications, newest first.
   ///
-  /// Earlier builds showed the local bell alone as soon as it had one row,
-  /// which hid every later worker-written history row.
+  /// Rows with the same id are one event: the server row wins because it carries
+  /// the read flag Firestore stores. Local-only rows (such as a submitted
+  /// notice) stay visible beside the server history.
   List<_BellEntry> _mergedEntries() {
-    final entries = <_BellEntry>[
-      for (final item in NotificationStore.instance.items)
-        _BellEntry.local(item),
-      for (final item in _viewModel.notifications) _BellEntry.server(item),
-    ];
+    final entries = <_BellEntry>[];
     final seen = <String>{};
-    entries.retainWhere((entry) => seen.add(entry.id));
+    for (final item in _viewModel.notifications) {
+      if (!seen.add(item.id)) continue;
+      entries.add(_BellEntry.server(item));
+    }
+    for (final item in NotificationStore.instance.items) {
+      if (!seen.add(item.id)) continue;
+      entries.add(_BellEntry.local(item));
+    }
     entries.sort((left, right) {
       final a = left.createdAt;
       final b = right.createdAt;
@@ -604,29 +625,34 @@ class _NotificationTile extends StatelessWidget {
                                 ),
                               if (time.isNotEmpty) const SizedBox(width: 8),
                               Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: unread ? tokens.mint : tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: tokens.border, width: 1),
-                          ),
-                          child: Text(
-                            unread
-                                ? strings.notificationsUnread
-                                : strings.notificationsRead,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: unread
-                                  ? tokens.accentText
-                                  : tokens.muted,
-                            ),
-                          ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: unread
+                                      ? tokens.mint
+                                      : tokens.surfaceSoft,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: tokens.border,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  unread
+                                      ? strings.notificationsUnread
+                                      : strings.notificationsRead,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: unread
+                                        ? tokens.accentText
+                                        : tokens.muted,
+                                  ),
+                                ),
                               ),
                             ],
                           ),

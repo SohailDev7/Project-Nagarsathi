@@ -58,8 +58,6 @@ class NsStatusTimeline extends StatelessWidget {
   }
 }
 
-/// Flat note that explains a ward decision the phases cannot show: a
-/// rejection with its official reason, or a transfer from another ward.
 class _DecisionNote extends StatelessWidget {
   const _DecisionNote({required this.timeline});
 

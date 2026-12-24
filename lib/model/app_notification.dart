@@ -144,6 +144,18 @@ const String reportCommentSupporterNotificationType =
 /// false or abusive. The same row offers the author a dispute action.
 const String reportModerationNotificationType = 'moderation_warning';
 
+// Older push-worker events carry a status slug as the type. They still open a
+// report timeline and use the same report notification pipeline.
+const Map<String, String> _reportTypeAliases = {
+  'report_update': reportStatusNotificationType,
+  'report_resolved': reportStatusNotificationType,
+  'report_accepted': reportStatusNotificationType,
+  'report_rejected': reportStatusNotificationType,
+  'report_submitted': reportStatusNotificationType,
+};
+
+String _canonicalReportType(String raw) => _reportTypeAliases[raw] ?? raw;
+
 const Set<String> _reportNotificationTypes = {
   reportStatusNotificationType,
   reportCommentNotificationType,
@@ -180,6 +192,9 @@ class ReportNotificationPayload {
     this.commentId,
     this.title,
     this.body,
+    this.notificationId,
+    this.status,
+    this.phase,
   });
 
   final String type;
@@ -188,6 +203,12 @@ class ReportNotificationPayload {
   final String? commentId;
   final String? title;
   final String? body;
+
+  /// Server history row id for this event, when the push carries one. The
+  /// phone's local bell uses it so the row merges with server history.
+  final String? notificationId;
+  final String? status;
+  final String? phase;
 
   bool get isComment =>
       type == reportCommentNotificationType ||
@@ -204,7 +225,7 @@ class ReportNotificationPayload {
   }) {
     final rawType = _clean(data['type']);
     if (rawType == null) return null;
-    final type = rawType.toLowerCase();
+    final type = _canonicalReportType(rawType.toLowerCase());
     if (!_reportNotificationTypes.contains(type)) return null;
 
     final reportId = _clean(data['reportId']) ?? '';
@@ -217,6 +238,9 @@ class ReportNotificationPayload {
       commentId: _clean(data['commentId']),
       title: _clean(title),
       body: _clean(body),
+      notificationId: _clean(data['notificationId']),
+      status: _clean(data['status']),
+      phase: _clean(data['phase']),
     );
   }
 
@@ -231,6 +255,9 @@ class ReportNotificationPayload {
         if (commentId != null) 'commentId': commentId,
         if (title != null) 'title': title,
         if (body != null) 'body': body,
+        if (notificationId != null) 'notificationId': notificationId,
+        if (status != null) 'status': status,
+        if (phase != null) 'phase': phase,
       })}';
 
   static ReportNotificationPayload? tryParseLocalPayload(String? payload) {
@@ -265,6 +292,7 @@ class ReportNotification {
     required this.read,
     required this.createdAt,
     this.commentId,
+    this.status,
     this.canDispute = false,
     this.disputeStatus,
     this.moderationReason,
@@ -279,6 +307,9 @@ class ReportNotification {
   final bool read;
   final DateTime? createdAt;
   final String? commentId;
+
+  /// Report status slug carried by the server notification row, when present.
+  final String? status;
 
   /// True when the warning row carries a dispute action for the author.
   final bool canDispute;
@@ -325,10 +356,15 @@ class ReportNotification {
       commentId: commentId,
       title: title.isEmpty ? null : title,
       body: body.isEmpty ? null : body,
+      status: status,
     );
   }
 
-  ReportNotification copyWith({bool? read, String? disputeStatus}) =>
+  ReportNotification copyWith({
+    bool? read,
+    String? disputeStatus,
+    String? status,
+  }) =>
       ReportNotification(
         id: id,
         title: title,
@@ -339,6 +375,7 @@ class ReportNotification {
         read: read ?? this.read,
         createdAt: createdAt,
         commentId: commentId,
+        status: status ?? this.status,
         canDispute: canDispute,
         disputeStatus: disputeStatus ?? this.disputeStatus,
         moderationReason: moderationReason,
@@ -352,7 +389,9 @@ class ReportNotification {
     if (title.isEmpty && body.isEmpty) return null;
 
     final rawReportId = _clean(data['reportId']) ?? '';
-    final rawType = (_clean(data['type']) ?? '').toLowerCase();
+    final rawType = _canonicalReportType(
+      (_clean(data['type']) ?? '').toLowerCase(),
+    );
     final createdAt = _dateTime(data['createdAt']);
 
     return ReportNotification(
@@ -365,6 +404,7 @@ class ReportNotification {
       read: data['read'] == true,
       createdAt: createdAt,
       commentId: _clean(data['commentId']),
+      status: _clean(data['status']),
       canDispute: data['canDispute'] == true,
       disputeStatus: _clean(data['disputeStatus']),
       moderationReason: _clean(data['moderationReason']),

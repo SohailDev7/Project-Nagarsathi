@@ -35,9 +35,11 @@ class UpdateGateViewModel extends ChangeNotifier {
   /// Deferred update & push-notification setup so initial route transitions
   /// never contend with network/storage startup work.
   void start() {
+    // Report and release push listeners must be ready before the first
+    // foreground message can arrive, not after the splash delay.
+    unawaited(_initReleaseNotifications());
     _startupDelay = Timer(const Duration(milliseconds: 900), () {
       if (_disposed) return;
-      unawaited(_initReleaseNotifications());
       unawaited(_runChecks());
     });
 

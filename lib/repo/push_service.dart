@@ -14,20 +14,58 @@ import 'firebase_bootstrap.dart';
 import 'notification_store.dart';
 import 'profile_service.dart';
 import 'release_notification_service.dart';
+import 'report_notification_service.dart';
 
 /// Storage key for the push channel switch, readable from the background
 /// isolate without a Firestore round trip.
 const String pushEnabledKey = 'notif_push_enabled';
 
-/// Event channel used for report notifications.
-const String reportChannelId = 'report_updates';
-const String reportChannelName = 'Report updates';
+/// Event channel used for all app notifications. It matches the channel used by
+/// the FCM workers and by the GitHub release notifications.
+const String reportChannelId = ReleaseNotificationService.channelId;
+const String reportChannelName = ReleaseNotificationService.channelName;
 const String reportChannelDescription =
-    'Report submitted, accepted, rejected, resolved and new comments.';
+    ReleaseNotificationService.channelDescription;
 
 @pragma('vm:entry-point')
 Future<void> nagarSathiBackgroundPush(RemoteMessage message) async {
   await FirebaseBootstrap.initialize();
+
+  // US-27 report notifications. Notification-block messages are displayed by
+  // Android itself while the app is in the background, so only data-only
+  // pushes need a local banner here.
+  final report = ReleaseNotificationService.reportPayloadFromMessage(message);
+  if (report != null) {
+    // Keep the bell in sync even when Android shows the notification block.
+    final added = await ReleaseNotificationService.instance.addReportToBell(
+      report,
+      messageId: message.messageId,
+    );
+    if (!added) return;
+    if (message.notification != null) return;
+    if (!await _pushEnabledInBackground()) return;
+    await ReleaseNotificationService.instance.showLocalReportNotification(
+      report,
+      background: true,
+    );
+    return;
+  }
+
+  // Release notifications for data-only pushes. Notification-block messages
+  // are again displayed by Android natively.
+  if (ReleaseNotificationService.isReleaseMessage(message.data)) {
+    if (message.notification != null) return;
+    final copy = ReleaseNotificationService.copyFromRemoteMessage(message);
+    await ReleaseNotificationService.instance.addToBell(copy);
+    await ReleaseNotificationService.instance.showLocalReleaseNotification(
+      title: copy.title,
+      body: copy.body,
+      version: copy.version,
+      background: true,
+    );
+    return;
+  }
+
   final notification = _notificationFromMessage(message);
   if (notification == null) return;
 
@@ -56,8 +94,18 @@ AppNotification? _notificationFromMessage(RemoteMessage message) {
   if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
     return null;
   }
+  // Release notifications are handled by ReleaseNotificationService so they
+  // cannot show twice when both listeners are active.
+  if (ReleaseNotificationService.isReleaseMessage(message.data)) {
+    return null;
+  }
+  // Messages with a notification block are shown by ReleaseNotificationService
+  // or by Android itself; handling them here too would show a duplicate popup.
+  if (message.notification != null) {
+    return null;
+  }
   final data = message.data;
-  if (data.isEmpty && message.notification == null) return null;
+  if (data.isEmpty) return null;
 
   var type = AppNotificationType.fromKey(data['type'] as String?);
   final looksLikeRelease =
@@ -67,18 +115,14 @@ AppNotification? _notificationFromMessage(RemoteMessage message) {
   if (type == AppNotificationType.general && looksLikeRelease) {
     type = AppNotificationType.update;
   }
-  if (type == AppNotificationType.general && message.notification == null) {
+  if (type == AppNotificationType.general) {
     return null;
   }
   if (looksLikeRelease) {
     final version = (data['version'] ?? data['tag'] ?? '').toString().trim();
     final clean = version.replaceFirst(RegExp(r'^[vV]'), '');
-    final title = (data['title'] ?? message.notification?.title ?? '')
-        .toString()
-        .trim();
-    final body = (data['body'] ?? message.notification?.body ?? '')
-        .toString()
-        .trim();
+    final title = (data['title'] ?? '').toString().trim();
+    final body = (data['body'] ?? '').toString().trim();
 
     return AppNotification(
       id: 'update_${clean.isEmpty ? message.messageId ?? 'release' : clean}',
@@ -102,13 +146,12 @@ AppNotification? _notificationFromMessage(RemoteMessage message) {
 
   final base = AppNotification.fromPushData(
     data,
-    id:
-        (message.messageId ?? '').trim().isNotEmpty
+    id: (message.messageId ?? '').trim().isNotEmpty
         ? message.messageId!.trim()
         : '${type.key}_${data['reportId'] ?? ''}_'
               '${DateTime.now().millisecondsSinceEpoch}',
-    fallbackTitle: message.notification?.title ?? fallbacks.$1,
-    fallbackBody: message.notification?.body ?? fallbacks.$2,
+    fallbackTitle: data['title'] ?? fallbacks.$1,
+    fallbackBody: data['body'] ?? fallbacks.$2,
   );
   return base;
 }
@@ -118,7 +161,7 @@ Future<void> _showLocal(AppNotification notification) async {
     final plugin = FlutterLocalNotificationsPlugin();
     await plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings(notificationIconName),
       ),
     );
     final android = plugin
@@ -131,8 +174,21 @@ Future<void> _showLocal(AppNotification notification) async {
         reportChannelName,
         description: reportChannelDescription,
         importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
       ),
     );
+    final reportId = notification.reportId?.trim() ?? '';
+    final payload = reportId.isEmpty
+        ? (notification.version ?? '')
+        : ReportNotificationPayload(
+            type: notification.type == AppNotificationType.comment
+                ? reportCommentNotificationType
+                : reportStatusNotificationType,
+            reportId: reportId,
+            title: notification.title,
+            body: notification.body,
+          ).toLocalPayload();
     await plugin.show(
       id: notification.createdAt.millisecondsSinceEpoch.remainder(1 << 31),
       title: notification.title,
@@ -144,10 +200,12 @@ Future<void> _showLocal(AppNotification notification) async {
           channelDescription: reportChannelDescription,
           importance: Importance.high,
           priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
+          playSound: true,
+          enableVibration: true,
+          icon: notificationIconName,
         ),
       ),
-      payload: notification.reportId ?? notification.version ?? '',
+      payload: payload,
     );
   } catch (error) {
     debugPrint('Could not show report notification: $error');
@@ -197,7 +255,7 @@ class PushService {
     try {
       await _localNotifications.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(notificationIconName),
         ),
         onDidReceiveNotificationResponse: _handleTap,
       );
@@ -211,10 +269,12 @@ class PushService {
           reportChannelName,
           description: reportChannelDescription,
           importance: Importance.high,
+          playSound: true,
+          enableVibration: true,
         ),
       );
-      await android?.requestNotificationsPermission();
       _localReady = true;
+      await android?.requestNotificationsPermission();
     } catch (error) {
       debugPrint('Local notification channel unavailable: $error');
     }
@@ -245,10 +305,9 @@ class PushService {
   Future<void> _initMessaging() async {
     try {
       final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission();
-      FirebaseMessaging.onBackgroundMessage(nagarSathiBackgroundPush);
-      await registerToken();
 
+      // Register every listener before asking for permission or a token, so a
+      // slow or failed permission call cannot leave the app deaf to pushes.
       await _foregroundSub?.cancel();
       _foregroundSub = FirebaseMessaging.onMessage.listen((message) async {
         final notification = _notificationFromMessage(message);
@@ -261,10 +320,9 @@ class PushService {
       });
 
       await _openedSub?.cancel();
-      _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(_openFromMessage);
-
-      final initial = await messaging.getInitialMessage();
-      if (initial != null) _openFromMessage(initial);
+      _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(
+        _openFromMessage,
+      );
 
       await _tokenSub?.cancel();
       // The replacement API yields a Firebase Installation ID, not the FCM
@@ -273,6 +331,15 @@ class PushService {
       _tokenSub = messaging.onTokenRefresh.listen((token) {
         unawaited(_saveToken(token));
       });
+
+      try {
+        await messaging.requestPermission();
+      } catch (error) {
+        debugPrint('Notification permission request failed: $error');
+      }
+      // The background handler is registered at app start in main.dart, so it
+      // is ready for terminated launches before sign-in.
+      await registerToken();
     } catch (error) {
       debugPrint('FCM unavailable: $error');
     }
@@ -308,6 +375,9 @@ class PushService {
     if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
       return;
     }
+    if (ReleaseNotificationService.isReleaseMessage(message.data)) {
+      return;
+    }
     final type = AppNotificationType.fromKey(message.data['type'] as String?);
     if (type == AppNotificationType.update) {
       _onOpenUpdate?.call();
@@ -319,8 +389,13 @@ class PushService {
   void _handleTap(NotificationResponse response) {
     final payload = response.payload?.trim() ?? '';
     if (payload.isEmpty) return;
-    if (ReportNotificationPayload.tryParseLocalPayload(payload) != null) return;
-    if (RegExp(r'^\d+\.\d+').hasMatch(payload)) {
+    final report = ReportNotificationPayload.tryParseLocalPayload(payload);
+    if (report != null) {
+      ReportNotificationCoordinator.instance.handleTap(report);
+      return;
+    }
+    if (payload.startsWith(ReleaseNotificationService.payloadPrefix) ||
+        RegExp(r'^\d+\.\d+').hasMatch(payload)) {
       _onOpenUpdate?.call();
     } else {
       _onOpenReports?.call();

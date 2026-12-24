@@ -164,6 +164,52 @@ void main() {
     expect(history.markedAll, isTrue);
   });
 
+  testWidgets('a local and server row with the same id merge into one entry', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final id = 'report_status_rep_1_resolved_stamp';
+    NotificationStore.instance.setForTest([
+      AppNotification(
+        id: id,
+        type: AppNotificationType.resolved,
+        title: 'Report NS-MGK31S update',
+        body: 'Your report is now resolved.',
+        createdAt: now,
+        reportId: 'rep_1',
+      ),
+    ]);
+    final history = _FakeHistoryService([
+      ReportNotification(
+        id: id,
+        title: 'Report NS-MGK31S update',
+        body: 'Your report is now resolved.',
+        type: reportStatusNotificationType,
+        reportId: 'rep_1',
+        trackingCode: 'NS-MGK31S',
+        read: false,
+        createdAt: now,
+      ),
+    ]);
+    final viewModel = NotificationsViewModel(
+      service: history,
+      providedUid: 'citizen-1',
+    );
+    addTearDown(viewModel.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: NotificationsScreen(viewModel: viewModel),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(ValueKey('notification-$id')), findsOneWidget);
+    expect(find.byKey(ValueKey('local-notification-$id')), findsNothing);
+    expect(find.text('Your report is now resolved.'), findsOneWidget);
+  });
+
   testWidgets('home bell shows the unread count', (tester) async {
     NotificationStore.instance.setForTest([_note('a'), _note('b')]);
 

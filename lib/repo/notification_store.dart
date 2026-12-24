@@ -57,14 +57,19 @@ class NotificationStore extends ChangeNotifier {
   }
 
   /// Adds one message at the top. A repeated [AppNotification.id] is ignored so
-  /// a foreground and a background delivery cannot duplicate a row.
-  Future<void> add(AppNotification notification, {SharedPreferences? prefs}) async {
+  /// a foreground and a background delivery cannot duplicate a row. Returns
+  /// true only when a new row was added.
+  Future<bool> add(
+    AppNotification notification, {
+    SharedPreferences? prefs,
+  }) async {
     await load(prefs: prefs);
-    if (_items.any((item) => item.id == notification.id)) return;
+    if (_items.any((item) => item.id == notification.id)) return false;
 
     _items = [notification, ..._items].take(maxItems).toList();
     notifyListeners();
     await _persist(prefs: prefs);
+    return true;
   }
 
   Future<void> markRead(String id, {SharedPreferences? prefs}) async {
