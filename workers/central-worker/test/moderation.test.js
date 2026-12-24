@@ -256,6 +256,7 @@ function fixture({
   commitStatus = 200,
   envOverrides = {},
   users = {},
+  mediaFail = false,
 } = {}) {
   const store = new Map();
   for (const [path, entry] of Object.entries(docs)) {
@@ -270,6 +271,7 @@ function fixture({
   const commits = [];
   const emails = [];
   const aiRequests = [];
+  const mediaDeleted = [];
   let updateCounter = 0;
 
   const headers = (init) => {
@@ -349,9 +351,10 @@ function fixture({
         }
         const name = write.update?.name;
         if (!name) continue;
+        const existing = store.get(name);
         store.set(name, {
           name,
-          fields: write.update.fields || {},
+          fields: { ...(existing?.fields || {}), ...(write.update.fields || {}) },
           updateTime: stamp,
         });
       }
@@ -408,6 +411,11 @@ function fixture({
       emails.push({ ...message, viaHandler: true });
       return true;
     },
+    deleteMedia: async (env, urls) => {
+      if (mediaFail) throw new Error("cloudinary-delete-failed");
+      mediaDeleted.push([...urls]);
+      return urls.length;
+    },
     superAdminEmails: new Set(["admin@nagarsathi.app"]),
   });
 
@@ -420,7 +428,7 @@ function fixture({
     ...envOverrides,
   };
 
-  return { ...handlers, env, db, store, commits, emails, aiRequests };
+  return { ...handlers, env, db, store, commits, emails, aiRequests, mediaDeleted };
 }
 
 function request(body, { token = "staff-token" } = {}) {
@@ -995,7 +1003,12 @@ test("an admin can restore a flagged report after a dispute", async () => {
   });
 
   const response = await f.resolveDispute(
-    request({ reportId: "rep_1", decision: "restore", note: "Photo shows a real issue." }),
+    request({
+      reportId: "rep_1",
+      decision: "restore",
+      reason: "valid_report",
+      note: "Photo shows a real issue.",
+    }),
     f.env,
   );
   assert.equal(response.status, 200);
@@ -1029,7 +1042,7 @@ test("upheld flags stay hidden and the author is told the outcome", async () => 
     },
   });
   const response = await f.resolveDispute(
-    request({ reportId: "rep_1", decision: "uphold" }),
+    request({ reportId: "rep_1", decision: "uphold", reason: "still_spam" }),
     f.env,
   );
   assert.equal(response.status, 200);
@@ -1053,9 +1066,330 @@ test("a citizen cannot resolve a dispute", async () => {
     },
   });
   const response = await f.resolveDispute(
-    request({ reportId: "rep_1", decision: "restore" }, { token: "owner-token" }),
+    request({ reportId: "rep_1", decision: "restore", reason: "valid_report" }, { token: "owner-token" }),
     f.env,
   );
   assert.equal(response.status, 403);
   assert.equal(f.commits.length, 0);
+});
+
+// ─── 7-day hold, reminders, auto-delete ─────────────────────────────────────
+
+test("a flag starts a 7-day hold and the notice shows the delete date", async () => {
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        contactEmail: str("owner@example.com"),
+        trackingCode: str("NS-AAAAAA"),
+      }),
+    },
+  });
+  const response = await f.flagReport(
+    request({ reportId: "rep_1", reason: "spam", note: "Junk" }),
+    f.env,
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.holdDays, 7);
+  const holdUntil = Date.parse(payload.holdUntil);
+  assert.equal(holdUntil, NOW + 7 * 24 * 60 * 60 * 1000);
+
+  const reportWrite = writeFor(f.commits[0], "reports/rep_1");
+  assert.equal(Date.parse(reportWrite.update.fields.holdUntil.timestampValue), holdUntil);
+  assert.equal(reportWrite.update.fields.holdReminderSent.booleanValue, false);
+
+  const notificationId = reportWrite.update.fields.moderationNotificationId.stringValue;
+  const notice = writeFor(
+    f.commits[0],
+    `users/owner-1/notifications/${notificationId}`,
+  );
+  assert.match(notice.update.fields.body.stringValue, /deleted on/);
+  assert.match(f.emails[0].text, /deleted on/);
+});
+
+test("the hold sweep reminds at day 6 and deletes at day 7", async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        contactEmail: str("owner@example.com"),
+        trackingCode: str("NS-AAAAAA"),
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        holdUntil: ts(NOW + 12 * 60 * 60 * 1000),
+        holdReminderSent: bool(false),
+      }),
+      "reports/rep_1/comments/c1": {
+        body: str("A comment."),
+        createdAt: ts("2026-12-20T10:00:00.000Z"),
+      },
+      "reports/rep_2": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        holdUntil: ts(NOW - 1000),
+      }),
+      "reports/rep_3": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        disputeStatus: str("pending"),
+        holdUntil: ts(NOW - 1000),
+      }),
+      "reports/rep_4": reportFields({
+        status: str("cancelled"),
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        holdUntil: ts(NOW + DAY * 3),
+      }),
+    },
+  });
+
+  const summary = await f.processHolds(f.env);
+  assert.equal(summary.reminded, 1);
+  assert.equal(summary.deleted, 1);
+  assert.equal(summary.cancelled, 1);
+
+  assert.ok(!f.store.has(DOC_NAME("reports/rep_2")));
+  assert.ok(f.store.has(DOC_NAME("reports/rep_3")));
+  assert.ok(f.store.has(DOC_NAME("reports/rep_1")));
+  assert.ok(f.store.has(DOC_NAME("reports/rep_1/comments/c1")));
+
+  const reminder = f.commits.find((commit) =>
+    commit.writes.some(
+      (write) =>
+        write.update?.name?.includes("/moderation_reminder_rep_1_") ?? false,
+    ),
+  );
+  assert.ok(reminder);
+  const notice = reminder.writes.find((write) =>
+    write.update?.name?.includes("/moderation_reminder_rep_1_"),
+  );
+  assert.equal(notice.update.fields.canDispute.booleanValue, true);
+  assert.match(notice.update.fields.title.stringValue, /deleted in 1 day/);
+  assert.ok(f.emails.some((mail) => /deleted tomorrow/.test(mail.subject)));
+});
+
+test("auto-delete removes Cloudinary media before deleting the report", async () => {
+  const photo = "https://res.cloudinary.com/demo/image/upload/v1/report_rep_1_1.jpg";
+  const voice =
+    "https://res.cloudinary.com/demo/video/upload/v1/report_rep_1_2.mp3";
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        holdUntil: ts(NOW - 1000),
+        photoUrls: strArr([photo]),
+        photoThumbnails: strArr([photo]),
+        voiceNoteUrl: str(voice),
+      }),
+    },
+  });
+
+  const summary = await f.processHolds(f.env);
+  assert.equal(summary.deleted, 1);
+  assert.equal(summary.media, 2);
+  assert.equal(f.mediaDeleted.length, 1);
+  assert.deepEqual(f.mediaDeleted[0].sort(), [photo, voice].sort());
+  assert.ok(!f.store.has(DOC_NAME("reports/rep_1")));
+
+  const audit = f.commits[0].writes.find((write) =>
+    write.update?.name?.includes("/moderation_logs/"),
+  );
+  assert.equal(audit.update.fields.action.stringValue, "auto_delete_report");
+  assert.equal(audit.update.fields.mediaCount.stringValue, "2");
+});
+
+test("auto-delete keeps the report for a retry when media delete fails", async () => {
+  const f = fixture({
+    users: USERS,
+    mediaFail: true,
+    docs: {
+      "reports/rep_1": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        holdUntil: ts(NOW - 1000),
+        photoUrls: strArr([
+          "https://res.cloudinary.com/demo/image/upload/v1/report_rep_1_1.jpg",
+        ]),
+      }),
+    },
+  });
+
+  const summary = await f.processHolds(f.env);
+  assert.equal(summary.deleted, 0);
+  assert.equal(summary.media, 0);
+  assert.ok(f.store.has(DOC_NAME("reports/rep_1")));
+  assert.equal(f.commits.length, 0);
+});
+
+// ─── Dispute rounds, appeal and decision reasons ────────────────────────────
+
+test("a dispute needs a reason and an upheld flag gets one appeal", async () => {
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+        moderationFlaggedAt: ts(NOW - 1000),
+        holdUntil: ts(NOW + 1000),
+        disputeRound: int(0),
+      }),
+      "reports/rep_2": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+      }),
+    },
+  });
+
+  const bad = await f.disputeFlag(
+    request({ reportId: "rep_1", reason: "boring" }, { token: "owner-token" }),
+    f.env,
+  );
+  assert.equal(bad.status, 400);
+
+  const first = await f.disputeFlag(
+    request(
+      { reportId: "rep_1", reason: "wrong_photo", message: "Wrong picture." },
+      { token: "owner-token" },
+    ),
+    f.env,
+  );
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).round, 1);
+  const firstWrite = writeFor(f.commits[0], "reports/rep_1");
+  assert.equal(firstWrite.update.fields.disputeReason.stringValue, "wrong_photo");
+
+  const missingReason = await f.resolveDispute(
+    request({ reportId: "rep_1", decision: "uphold" }),
+    f.env,
+  );
+  assert.equal(missingReason.status, 400);
+
+  const upheld = await f.resolveDispute(
+    request({ reportId: "rep_1", decision: "uphold", reason: "still_spam" }),
+    f.env,
+  );
+  assert.equal(upheld.status, 200);
+  const upheldBody = await upheld.json();
+  assert.equal(upheldBody.appealAvailable, true);
+
+  const appeal = await f.disputeFlag(
+    request({ reportId: "rep_1", reason: "not_spam" }, { token: "owner-token" }),
+    f.env,
+  );
+  assert.equal(appeal.status, 200);
+  const appealBody = await appeal.json();
+  assert.equal(appealBody.appeal, true);
+  assert.equal(appealBody.round, 2);
+
+  await f.resolveDispute(
+    request({ reportId: "rep_1", decision: "uphold", reason: "still_spam" }),
+    f.env,
+  );
+  const thirdBody = f.commits[f.commits.length - 1];
+  const secondUpheld = thirdBody.writes.find(
+    (write) => write.update?.name === DOC_NAME("reports/rep_1"),
+  );
+  assert.equal(secondUpheld.update.fields.appealAvailable.booleanValue, false);
+});
+
+test("an admin cannot resolve a flag that has no pending dispute", async () => {
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        hidden: bool(true),
+        moderationStatus: str("flagged"),
+        moderationReason: str("spam"),
+      }),
+    },
+  });
+  const response = await f.resolveDispute(
+    request({ reportId: "rep_1", decision: "restore", reason: "valid_report" }),
+    f.env,
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "no_dispute");
+});
+
+// ─── Group merge, history and undo restore ──────────────────────────────────
+
+test("a group merge combines many duplicates into one master", async () => {
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({ trackingCode: str("NS-AAAAAA"), upvoteCount: int(1) }),
+      "reports/rep_2": reportFields({ trackingCode: str("NS-BBBBBB"), upvoteCount: int(2) }),
+      "reports/rep_3": reportFields({ trackingCode: str("NS-CCCCCC"), upvoteCount: int(3) }),
+      "reports/rep_4": reportFields({ trackingCode: str("NS-DDDDDD"), upvoteCount: int(4) }),
+    },
+  });
+  const response = await f.mergeGroup(
+    request({
+      primaryReportId: "rep_1",
+      duplicateReportIds: ["rep_2", "rep_3", "rep_4"],
+    }),
+    f.env,
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.ok, true);
+  assert.equal(payload.mergedCount, 3);
+  assert.deepEqual(payload.mergedReportIds, ["rep_2", "rep_3", "rep_4"]);
+  assert.equal(payload.primary.upvoteCount, 10);
+  for (const id of ["rep_2", "rep_3", "rep_4"]) {
+    const doc = f.store.get(DOC_NAME(`reports/${id}`));
+    assert.equal(doc.fields.mergedInto.stringValue, "rep_1");
+  }
+});
+
+test("history lists the log and an undo puts a restored report back on hold", async () => {
+  const f = fixture({
+    users: USERS,
+    docs: {
+      "reports/rep_1": reportFields({
+        trackingCode: str("NS-AAAAAA"),
+        hidden: bool(false),
+        moderationStatus: str("restored"),
+        moderationReason: str("spam"),
+      }),
+      "moderation_logs/mod_1": {
+        action: str("resolve_dispute"),
+        decision: str("restore"),
+        reportId: str("rep_1"),
+        trackingCode: str("NS-AAAAAA"),
+        adminEmail: str("admin@nagarsathi.app"),
+        createdAt: ts("2026-12-21T09:00:00.000Z"),
+      },
+    },
+  });
+
+  const history = await f.moderationHistory(request({}), f.env);
+  assert.equal(history.status, 200);
+  const entries = (await history.json()).entries;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].action, "resolve_dispute");
+  assert.equal(entries[0].decision, "restore");
+
+  const undo = await f.undoRestore(request({ reportId: "rep_1", note: "Restored by mistake." }), f.env);
+  assert.equal(undo.status, 200);
+  const reportWrite = writeFor(f.commits[0], "reports/rep_1");
+  assert.equal(reportWrite.update.fields.hidden.booleanValue, true);
+  assert.equal(reportWrite.update.fields.moderationStatus.stringValue, "flagged");
+  assert.ok(reportWrite.update.fields.holdUntil.timestampValue);
+  const audit = f.commits[0].writes.find((write) =>
+    write.update?.name?.includes("/moderation_logs/"),
+  );
+  assert.equal(audit.update.fields.action.stringValue, "undo_restore");
 });

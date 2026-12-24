@@ -14,7 +14,6 @@ dependencies:
   cupertino_ui: ^1.1.6
   provider: ^6.1.2
   cupertino_icons: ^2.0.0
-  lucide_icons_flutter: ^4.0.5
   shorebird_code_push: ^2.0.7
   http: ^1.6.0
   package_info_plus: ^10.2.2
@@ -46,6 +45,7 @@ dependencies:
   video_player: ^2.14.1
   just_audio: ^0.10.6
   record: ^7.2.0
+  picons: ^3.0.1
 
 dev_dependencies:
   flutter_test:
@@ -60,21 +60,23 @@ flutter:
     - assets/icon/icon.png
     - assets/icon/google_g.png
     - assets/data/official_info.json
+    - assets/images/heritage_ward_banner.jpg
+    - assets/images/heritage_municipality_banner.jpg
   fonts:
     - family: NithyaRanjana
       fonts:
         - asset: assets/fonts/NithyaRanjanaDU-Regular.otf
-    - family: Nunito
+    - family: Geist
       fonts:
-        - asset: assets/fonts/Nunito-400.ttf
+        - asset: assets/fonts/Geist-400.ttf
           weight: 400
-        - asset: assets/fonts/Nunito-600.ttf
+        - asset: assets/fonts/Geist-600.ttf
           weight: 600
-        - asset: assets/fonts/Nunito-700.ttf
+        - asset: assets/fonts/Geist-700.ttf
           weight: 700
-        - asset: assets/fonts/Nunito-800.ttf
+        - asset: assets/fonts/Geist-800.ttf
           weight: 800
-        - asset: assets/fonts/Nunito-900.ttf
+        - asset: assets/fonts/Geist-900.ttf
           weight: 900
 
 # Regenerate Android launcher icons with:

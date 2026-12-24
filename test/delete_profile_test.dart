@@ -114,9 +114,9 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
-    final fonts = FontLoader('Nunito');
+    final fonts = FontLoader('Geist');
     for (final weight in [400, 600, 700, 800, 900]) {
-      fonts.addFont(rootBundle.load('assets/fonts/Nunito-$weight.ttf'));
+      fonts.addFont(rootBundle.load('assets/fonts/Geist-$weight.ttf'));
     }
     await fonts.load();
   });

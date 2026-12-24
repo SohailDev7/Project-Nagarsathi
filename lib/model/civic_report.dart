@@ -589,6 +589,11 @@ class SubmittedReport {
     this.disputeStatus,
     this.disputeMessage,
     this.disputedAt,
+    this.disputeReason,
+    this.disputeRound = 0,
+    this.disputeDecisionReason,
+    this.appealAvailable = false,
+    this.holdUntil,
   });
 
   static const statusReported = 'reported';
@@ -818,6 +823,22 @@ class SubmittedReport {
   /// When the author disputed the flag.
   final DateTime? disputedAt;
 
+  /// Preset reason the author picked when disputing (`not_spam`, `wrong_photo`,
+  /// `already_fixed` or `other`).
+  final String? disputeReason;
+
+  /// 0 before any dispute, 1 for the first dispute, 2 for the one appeal.
+  final int disputeRound;
+
+  /// Preset reason the admin picked when restoring or upholding.
+  final String? disputeDecisionReason;
+
+  /// True when the author may still send one appeal after an upheld flag.
+  final bool appealAvailable;
+
+  /// When the 7-day hold ends and the report is auto-deleted.
+  final DateTime? holdUntil;
+
   /// True when moderation hides this report from the public feed.
   bool get isHiddenFromPublic => hidden || isMerged;
 
@@ -834,6 +855,22 @@ class SubmittedReport {
       (disputeStatus == null ||
           disputeStatus!.trim().isEmpty ||
           disputeStatus == 'none');
+
+  /// True when the report is hidden on a 7-day hold before auto-delete.
+  bool get isOnHold => isFlaggedSpam && !isMerged && holdUntil != null;
+
+  /// Whole days left before auto-delete, rounded up.
+  int holdDaysLeft({DateTime? now}) {
+    final until = holdUntil;
+    if (until == null) return 0;
+    final diff = until.difference(now ?? DateTime.now());
+    if (diff.isNegative) return 0;
+    return (diff.inMinutes / (60 * 24)).ceil();
+  }
+
+  /// True while the author can send one appeal after an upheld flag.
+  bool get canAppealFlag =>
+      isFlaggedSpam && disputeStatus == 'upheld' && appealAvailable;
 
   /// True while the author's dispute waits for an admin decision.
   bool get isDisputePending => disputeStatus == 'pending';

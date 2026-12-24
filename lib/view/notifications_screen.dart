@@ -81,12 +81,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  Future<void> _dispute(ReportNotification notification) async {
-    final ok = await _viewModel.disputeFlag(notification.reportId);
+  Future<void> _dispute(
+    ReportNotification notification, {
+    bool appeal = false,
+  }) async {
+    final choice = await showModalBottomSheet<_DisputeChoice>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: NsColors.of(context).surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _DisputeSheet(appeal: appeal),
+    );
+    if (choice == null || !mounted) return;
+    final ok = await _viewModel.disputeFlag(
+      notification.reportId,
+      reason: choice.reason,
+      message: choice.message,
+    );
     if (!mounted) return;
     _showMessage(
       ok
-          ? 'Dispute sent. An admin will review your report.'
+          ? (appeal
+                ? 'Appeal sent. An admin will review it.'
+                : 'Dispute sent. An admin will review your report.')
           : 'Could not send the dispute. Try again.',
     );
   }
@@ -265,6 +285,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             onTap: () => _openNotification(server),
             onMarkRead: server.read ? null : () => _markOneRead(server),
             onDispute: server.canDisputeNow ? () => _dispute(server) : null,
+            onAppeal: server.canAppealNow
+                ? () => _dispute(server, appeal: true)
+                : null,
           );
         },
       );
@@ -373,6 +396,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           onTap: () => _openNotification(item),
           onMarkRead: item.read ? null : () => _markOneRead(item),
           onDispute: item.canDisputeNow ? () => _dispute(item) : null,
+          onAppeal: item.canAppealNow
+              ? () => _dispute(item, appeal: true)
+              : null,
         );
       },
     );
@@ -449,12 +475,14 @@ class _NotificationTile extends StatelessWidget {
     required this.onTap,
     required this.onMarkRead,
     this.onDispute,
+    this.onAppeal,
   });
 
   final ReportNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onMarkRead;
   final VoidCallback? onDispute;
+  final VoidCallback? onAppeal;
 
   IconData get _icon {
     if (notification.type == reportCommentNotificationType ||
@@ -603,6 +631,25 @@ class _NotificationTile extends StatelessWidget {
                             color: tokens.muted,
                           ),
                         ),
+                      if (notification.canAppealNow && onAppeal != null) ...[
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'notification-appeal-${notification.id}',
+                          ),
+                          onPressed: onAppeal,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tokens.accentText,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(Icons.replay_rounded, size: 15),
+                          label: const Text('Appeal'),
+                        ),
+                      ],
                     ],
                     const SizedBox(height: 8),
                     Row(
@@ -856,6 +903,112 @@ String _timeAgo(DateTime createdAt) {
   if (diff.inDays < 7) return '${diff.inDays} d ago';
   final local = createdAt;
   return '${local.day}/${local.month}/${local.year}';
+}
+
+class _DisputeChoice {
+  const _DisputeChoice({required this.reason, this.message});
+
+  final String reason;
+  final String? message;
+}
+
+/// Preset dispute and appeal reasons plus an optional note.
+class _DisputeSheet extends StatefulWidget {
+  const _DisputeSheet({this.appeal = false});
+
+  final bool appeal;
+
+  @override
+  State<_DisputeSheet> createState() => _DisputeSheetState();
+}
+
+class _DisputeSheetState extends State<_DisputeSheet> {
+  static const _reasons = <(String, String)>[
+    ('not_spam', 'This is not spam'),
+    ('wrong_photo', 'The photo does not match'),
+    ('already_fixed', 'The issue is already fixed'),
+    ('other', 'Another reason'),
+  ];
+
+  final TextEditingController _note = TextEditingController();
+  String _reason = 'not_spam';
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 18 + bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.appeal ? 'Appeal the flag' : 'Dispute the flag',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pick a reason and add a note if you want. An admin will review it.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final entry in _reasons)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: ChoiceChip(
+                  key: Key('dispute-reason-${entry.$1}'),
+                  label: Text(entry.$2),
+                  selected: _reason == entry.$1,
+                  onSelected: (_) => setState(() => _reason = entry.$1),
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('dispute-note-field'),
+              controller: _note,
+              maxLines: 3,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                hintText: 'Add a short note (optional)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('confirm-dispute'),
+              onPressed: () {
+                final note = _note.text.trim();
+                Navigator.of(context).pop(
+                  _DisputeChoice(
+                    reason: _reason,
+                    message: note.isEmpty ? null : note,
+                  ),
+                );
+              },
+              child: Text(widget.appeal ? 'Send appeal' : 'Send dispute'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Opens the notifications list from anywhere.

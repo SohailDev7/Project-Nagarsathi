@@ -294,8 +294,12 @@ class ReportNotification {
     this.commentId,
     this.status,
     this.canDispute = false,
+    this.canAppeal = false,
     this.disputeStatus,
     this.moderationReason,
+    this.disputeReason,
+    this.disputeNote,
+    this.holdUntil,
   });
 
   final String id;
@@ -314,11 +318,23 @@ class ReportNotification {
   /// True when the warning row carries a dispute action for the author.
   final bool canDispute;
 
+  /// True when an upheld flag can still be appealed once.
+  final bool canAppeal;
+
   /// `none`, `pending`, `resolved` or `upheld`.
   final String? disputeStatus;
 
   /// `spam`, `false` or `abusive` when written by moderation.
   final String? moderationReason;
+
+  /// Preset reason picked by the admin (outcome) or the author (dispute).
+  final String? disputeReason;
+
+  /// Optional note the admin wrote with the outcome.
+  final String? disputeNote;
+
+  /// When the 7-day hold ends and the report is auto-deleted.
+  final DateTime? holdUntil;
 
   bool get isUnread => !read;
 
@@ -339,6 +355,10 @@ class ReportNotification {
 
   /// True when an admin upheld the flag after a dispute.
   bool get disputeUpheld => disputeStatus == 'upheld';
+
+  /// True when the author can still send one appeal on this notice.
+  bool get canAppealNow =>
+      isModerationWarning && canAppeal && disputeUpheld;
 
   /// True when this notification can open a report timeline.
   bool get hasReport =>
@@ -377,8 +397,12 @@ class ReportNotification {
         commentId: commentId,
         status: status ?? this.status,
         canDispute: canDispute,
+        canAppeal: canAppeal,
         disputeStatus: disputeStatus ?? this.disputeStatus,
         moderationReason: moderationReason,
+        disputeReason: disputeReason,
+        disputeNote: disputeNote,
+        holdUntil: holdUntil,
       );
 
   /// Reads a stored history row. Rows with no title and no body are dropped.
@@ -406,8 +430,12 @@ class ReportNotification {
       commentId: _clean(data['commentId']),
       status: _clean(data['status']),
       canDispute: data['canDispute'] == true,
+      canAppeal: data['canAppeal'] == true,
       disputeStatus: _clean(data['disputeStatus']),
       moderationReason: _clean(data['moderationReason']),
+      disputeReason: _clean(data['disputeReason']),
+      disputeNote: _clean(data['disputeNote']),
+      holdUntil: _dateTime(data['holdUntil']),
     );
   }
 

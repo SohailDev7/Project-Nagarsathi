@@ -486,7 +486,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               icon: Icons.gavel_rounded,
                               title: 'Report moderation',
                               subtitle:
-                                  'Merge duplicate reports, flag spam and review disputes',
+                                  'Flag with a 7-day hold, merge duplicate groups and review disputes',
                               chevron: true,
                               onTap: _openModeration,
                             ),
