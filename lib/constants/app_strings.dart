@@ -483,6 +483,12 @@ abstract class AppStrings {
   String get reportVideoBadge;
   String get reportMediaFailed;
   String reportMediaCounter(int photos, int maxPhotos, int videos);
+  String get reportEmergencyToggleTitle;
+  String get reportEmergencyToggleSubtitle;
+  String get reportEmergencyCallPrompt;
+  String get reportEmergencyCall100;
+  String get reportEmergencyCategorySubtitle;
+  String get reportEmergencyBadge;
   String get reportQuickTagsTitle;
   String get reportQuickTagsHint;
   String get reportQuickTagsLimit;
@@ -1630,6 +1636,21 @@ class EnglishStrings extends AppStrings {
   String get reportVideoBadge => 'VIDEO';
   @override
   String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String get reportEmergencyToggleTitle => 'Emergency Hazard';
+  @override
+  String get reportEmergencyToggleSubtitle =>
+      'Bypass standard ward queue with urgent rapid-response priority.';
+  @override
+  String get reportEmergencyCallPrompt =>
+      'For life-threatening emergencies, call Police/Fire 100 immediately';
+  @override
+  String get reportEmergencyCall100 => 'Call 100';
+  @override
+  String get reportEmergencyCategorySubtitle =>
+      'Emergency mode is active. Select one of the high-risk hazards below.';
+  @override
+  String get reportEmergencyBadge => 'EMERGENCY';
   @override
   String get reportQuickTagsTitle => 'Quick tags (optional)';
   @override
@@ -3550,6 +3571,21 @@ class NepaliStrings extends AppStrings {
   String get reportVideoBadge => 'भिडियो';
   @override
   String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get reportEmergencyToggleTitle => 'आपतकालीन खतरा';
+  @override
+  String get reportEmergencyToggleSubtitle =>
+      'तत्काल प्रतिक्रियाको लागि सामान्य वडा लाम बाइपास गर्नुहोस्।';
+  @override
+  String get reportEmergencyCallPrompt =>
+      'ज्यादै गम्भीर वा ज्यान जोखिमको आपतकालीन अवस्थामा तुरुन्तै प्रहरी/दमकल १०० मा फोन गर्नुहोस्';
+  @override
+  String get reportEmergencyCall100 => '१०० मा फोन';
+  @override
+  String get reportEmergencyCategorySubtitle =>
+      'आपतकालीन मोड सक्रिय छ। तलको उच्च-जोखिम खतरामध्ये एक छान्नुहोस्।';
+  @override
+  String get reportEmergencyBadge => 'आपतकालीन';
   @override
   String get reportQuickTagsTitle => 'द्रुत ट्यागहरू (ऐच्छिक)';
   @override

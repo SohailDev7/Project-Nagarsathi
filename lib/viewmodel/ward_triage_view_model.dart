@@ -98,10 +98,30 @@ class WardTriageViewModel extends ChangeNotifier {
   bool isCommenting(String reportId) =>
       _commentingReportIds.contains(reportId);
 
+  /// Active emergency hazard submissions that bypass the standard ward queue
+  /// and trigger instant rapid-response alerts (US-37).
+  List<SubmittedReport> get emergencyReports {
+    final items = _allWardReports.where((report) {
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      if (!report.isEmergency) return false;
+      if (report.isCancelled || report.isRejected) return false;
+      if (report.status == SubmittedReport.statusResolved) return false;
+      return true;
+    }).toList();
+    items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
+
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
       if (_wardNumber != null && report.ward != _wardNumber) return false;
       if (report.isCancelled) return false;
+      // Active emergency hazards bypass the standard queue into [emergencyReports].
+      if (report.isEmergency &&
+          !report.isRejected &&
+          report.status != SubmittedReport.statusResolved) {
+        return false;
+      }
       if (!_categoryFilter.matches(report.category)) return false;
       if (_priorityFilter != null && report.priority != _priorityFilter) {
         return false;

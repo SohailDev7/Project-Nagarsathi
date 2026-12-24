@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../viewmodel/report_issue_view_model.dart';
 import '../constants/app_strings.dart';
@@ -603,13 +604,19 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         _StepHeader(
           step: vm.step,
           title: strings.reportSelectCategoryTitle,
-          subtitle: strings.reportSelectCategoryHelp,
+          subtitle: vm.isEmergency
+              ? strings.reportEmergencyCategorySubtitle
+              : strings.reportSelectCategoryHelp,
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
+        _EmergencyHazardCard(vm: vm, strings: strings),
+        const SizedBox(height: 16),
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
-            final categories = CategoryService.instance.active;
+            final categories = vm.isEmergency
+                ? vm.emergencyCategories
+                : CategoryService.instance.active;
             if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -690,7 +697,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           title: strings.reportDetailsLabel,
           subtitle: strings.reportMediaHint,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        _EmergencyHazardCard(vm: vm, strings: strings),
+        const SizedBox(height: 18),
         _MediaDeck(
           media: vm.media,
           onAdd: () => _addMedia(context, vm, strings),
@@ -3306,5 +3315,160 @@ class _CheckRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CheckRingPainter oldDelegate) {
     return oldDelegate.progress != progress || oldDelegate.color != color;
+  }
+}
+
+/// Prominent high-contrast red Emergency Hazard toggle and mandatory 100 prompt
+/// for life-threatening situations (US-37).
+class _EmergencyHazardCard extends StatelessWidget {
+  const _EmergencyHazardCard({required this.vm, required this.strings});
+
+  final ReportIssueViewModel vm;
+  final AppStrings strings;
+
+  static const _red = Color(0xFFDC2626);
+  static const _darkRed = Color(0xFF991B1B);
+
+  Future<void> _dial100() async {
+    final uri = Uri(scheme: 'tel', path: '100');
+    try {
+      await launchUrl(uri);
+    } catch (_) {
+      // Ignore on simulators / test harnesses without a dialer.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = vm.isEmergency;
+    return Container(
+      key: const Key('report-emergency-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: active
+            ? _red.withValues(alpha: 0.14)
+            : _red.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: active ? _red : _red.withValues(alpha: 0.55),
+          width: active ? 2 : 1.25,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: _red,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.reportEmergencyToggleTitle,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        color: _red,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.reportEmergencyToggleSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white70
+                            : _darkRed,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch.adaptive(
+                key: const Key('report-emergency-toggle'),
+                value: active,
+                activeThumbColor: Colors.white,
+                activeTrackColor: _red,
+                onChanged: (value) {
+                  HapticFeedback.mediumImpact();
+                  vm.setEmergency(value);
+                },
+              ),
+            ],
+          ),
+          if (active) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('report-emergency-100-prompt'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: _red,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.phone_in_talk_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.reportEmergencyCallPrompt,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.3,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: const Key('report-emergency-call-100'),
+                    onPressed: _dial100,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: _red,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      strings.reportEmergencyCall100,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

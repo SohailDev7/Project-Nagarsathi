@@ -167,6 +167,7 @@ class ReportService {
       quickTags: draft.quickTags,
       aiSuggestion: draft.aiSuggestion,
       isAnonymous: draft.isAnonymous,
+      isEmergency: draft.isEmergency,
     );
 
     final uid = _currentUid();
@@ -245,12 +246,17 @@ class ReportService {
                 anonymousIdentity: anonymousIdentity,
               ),
             );
-        // Confirmation for the bell; the report is already saved.
+        // Confirmation for the bell; emergency submissions also trigger an
+        // instant rapid-response alert bypassing the standard queue (US-37).
         unawaited(
           const NotificationSender().send(
-            event: 'report_submitted',
+            event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
             reportId: id,
             dedupeKey: 'report_submitted_$id',
+            title: report.isEmergency
+                ? 'EMERGENCY HAZARD: ${category.labelFor(language: 'en')}'
+                : null,
+            body: report.isEmergency ? report.description : null,
           ),
         );
         await clearDraft();
@@ -738,6 +744,7 @@ class ReportService {
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
       quickTags: _stringList(data['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(data['aiSuggestion']),
+      isEmergency: data['isEmergency'] == true,
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -1401,6 +1408,8 @@ class ReportService {
       // sorts by, so it belongs on the document, not only on the device.
       'priority': report.priority.key,
       'quickTags': report.quickTags,
+      if (report.isEmergency) 'isEmergency': true,
+      if (report.isEmergency) 'rapidResponse': true,
       if (report.aiSuggestion != null)
         'aiSuggestion': report.aiSuggestion!.toJson(),
       'status': SubmittedReport.statusReported,

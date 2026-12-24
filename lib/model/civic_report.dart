@@ -217,6 +217,28 @@ enum ReportQuickTag {
             noiseDust,
             recurringIssue,
           ];
+        case 'emergency_live_wire':
+          return const [
+            liveWireSparking,
+            urgentHazard,
+            blockingTraffic,
+            nearSchool,
+          ];
+        case 'emergency_gas_leak':
+          return const [
+            urgentHazard,
+            fireRisk,
+            healthRisk,
+            publicSafetyRisk,
+            nearSchool,
+          ];
+        case 'emergency_collapse':
+          return const [
+            urgentHazard,
+            blockingTraffic,
+            publicSafetyRisk,
+            nearSchool,
+          ];
       }
     }
 
@@ -310,6 +332,7 @@ class ReportDraft {
     ReportPriority? priority,
     this.aiSuggestion,
     this.isAnonymous = false,
+    this.isEmergency = false,
     this.step = 0,
   }) : selectedPriority = priority;
 
@@ -351,6 +374,9 @@ class ReportDraft {
   /// True when the citizen chose to post this report anonymously (US-35).
   final bool isAnonymous;
 
+  /// True when the citizen toggled Emergency Hazard mode (US-37).
+  final bool isEmergency;
+
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
 
@@ -383,13 +409,15 @@ class ReportDraft {
       media.isEmpty &&
       quickTags.isEmpty;
 
-  /// Priority derived from the selected [quickTags], or the selected severity.
-  ReportPriority get priority =>
-      quickTags.any(
-        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
-      )
-      ? ReportPriority.high
-      : (selectedPriority ?? ReportPriority.medium);
+  /// Priority derived from [isEmergency], [quickTags], or the selected severity.
+  ReportPriority get priority {
+    if (isEmergency) return ReportPriority.critical;
+    return quickTags.any(
+          (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+        )
+        ? ReportPriority.high
+        : (selectedPriority ?? ReportPriority.medium);
+  }
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
@@ -414,6 +442,7 @@ class ReportDraft {
     ReportPriority? priority,
     AiSuggestion? aiSuggestion,
     bool? isAnonymous,
+    bool? isEmergency,
     int? step,
   }) {
     return ReportDraft(
@@ -430,6 +459,7 @@ class ReportDraft {
       priority: priority ?? selectedPriority,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       isAnonymous: isAnonymous ?? this.isAnonymous,
+      isEmergency: isEmergency ?? this.isEmergency,
       step: step ?? this.step,
     );
   }
@@ -448,6 +478,7 @@ class ReportDraft {
     'priority': selectedPriority?.key,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'isAnonymous': isAnonymous,
+    'isEmergency': isEmergency,
     'step': step,
   };
 
@@ -512,6 +543,7 @@ class ReportDraft {
           : null,
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       isAnonymous: raw['isAnonymous'] == true,
+      isEmergency: raw['isEmergency'] == true,
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -589,6 +621,7 @@ class SubmittedReport {
     this.disputeStatus,
     this.disputeMessage,
     this.disputedAt,
+    this.isEmergency = false,
   });
 
   static const statusReported = 'reported';
@@ -733,6 +766,9 @@ class SubmittedReport {
 
   /// Triage urgency / severity level for ward officers.
   final ReportPriority priority;
+
+  /// True when submitted via the Emergency Hazard toggle (US-37).
+  final bool isEmergency;
 
   /// Number of citizen upvotes supporting this report.
   final int upvoteCount;
@@ -1020,6 +1056,7 @@ class SubmittedReport {
     int? slaHours,
     DateTime? slaExtendedUntil,
     String? slaExtensionReason,
+    bool? isEmergency,
     bool clearRejection = false,
     bool? hidden,
     String? moderationStatus,
@@ -1101,6 +1138,7 @@ class SubmittedReport {
       disputeStatus: disputeStatus ?? this.disputeStatus,
       disputeMessage: disputeMessage ?? this.disputeMessage,
       disputedAt: disputedAt ?? this.disputedAt,
+      isEmergency: isEmergency ?? this.isEmergency,
     );
   }
 
@@ -1175,6 +1213,7 @@ class SubmittedReport {
     if (disputeStatus != null) 'disputeStatus': disputeStatus,
     if (disputeMessage != null) 'disputeMessage': disputeMessage,
     if (disputedAt != null) 'disputedAt': disputedAt!.toUtc().toIso8601String(),
+    if (isEmergency) 'isEmergency': true,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -1274,6 +1313,7 @@ class SubmittedReport {
       identityTag: raw['identityTag'] is String
           ? raw['identityTag'] as String
           : null,
+      isEmergency: raw['isEmergency'] == true,
       likedBy: _stringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
