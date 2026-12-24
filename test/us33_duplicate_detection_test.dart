@@ -55,6 +55,9 @@ class _FakeReportService extends ReportService {
     required double latitude,
     required double longitude,
     required IssueCategory category,
+    String description = '',
+    int? ward,
+    String? place,
     double radiusMeters = DuplicateReport.radiusMeters,
   }) async => matches;
 
@@ -137,13 +140,13 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('duplicate report finder', () {
-    test('matches an open report within 50 m of the same category', () {
+    test('matches an open report within 100 m of the same category', () {
       final near = _report(id: 'near');
       final head = _report(
         id: 'same-spot',
         latitude: _pinLat + 0.0002, // about 22 m north
       );
-      final far = _report(id: 'far', latitude: _pinLat + 0.0008); // about 89 m
+      final far = _report(id: 'far', latitude: _pinLat + 0.0012); // about 133 m
       final otherCategory = _report(
         id: 'other',
         category: IssueCategory.waste,
@@ -178,13 +181,13 @@ void main() {
       expect(matches.map((m) => m.report.id), ['near', 'same-spot']);
       expect(matches.first.distanceMeters, lessThan(1));
       expect(matches.last.distanceMeters, closeTo(22, 1));
-      expect(DuplicateReport.radiusMeters, 50);
+      expect(DuplicateReport.radiusMeters, 100);
     });
 
-    test('either side of the 50 m line is respected', () {
-      // 0.0004 degrees of latitude is about 44.5 m; 0.0005 is about 55.6 m.
-      final inside = _report(id: 'inside', latitude: _pinLat + 0.0004);
-      final outside = _report(id: 'outside', latitude: _pinLat + 0.0005);
+    test('either side of the 100 m line is respected', () {
+      // 0.0008 degrees of latitude is about 89 m; 0.0010 is about 111 m.
+      final inside = _report(id: 'inside', latitude: _pinLat + 0.0008);
+      final outside = _report(id: 'outside', latitude: _pinLat + 0.0010);
 
       final matches = findNearbyDuplicateReports(
         reports: [inside, outside],
@@ -194,6 +197,22 @@ void main() {
       );
 
       expect(matches.map((m) => m.report.id), ['inside']);
+    });
+
+    test('AI-confirmed ids keep only the matching nearby reports', () {
+      final near = NearbyReportMatch(
+        report: _report(id: 'near'),
+        distanceMeters: 5,
+      );
+      final other = NearbyReportMatch(
+        report: _report(id: 'other'),
+        distanceMeters: 15,
+      );
+
+      final kept = keepConfirmedDuplicates([near, other], {'near'});
+
+      expect(kept.map((m) => m.report.id), ['near']);
+      expect(keepConfirmedDuplicates([near], const {}), isEmpty);
     });
 
     test('distance between two points is in metres', () {
