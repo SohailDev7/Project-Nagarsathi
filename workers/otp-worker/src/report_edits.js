@@ -302,6 +302,51 @@ export function createReportEditHandlers({
     };
   }
 
+  // Deleting a report document leaves its subcollections behind in Firestore.
+  // US-34 upvotes live at `reports/{id}/upvotes/{uid}`, so walk the report's
+  // collection ids and remove every child document as well. Best effort: the
+  // parent is already gone and the caller sees a successful delete.
+  async function deleteReportSubcollections(caller, reportId) {
+    const base = `${FIRESTORE_BASE}/projects/${caller.projectId}/databases/(default)/documents`;
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${caller.accessToken}`,
+    };
+    const reportPath = `reports/${encodeURIComponent(reportId)}`;
+    const idsResponse = await fetchImpl(`${base}/${reportPath}:listCollectionIds`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ pageSize: 100 }),
+    }).catch(() => null);
+    if (!idsResponse || !idsResponse.ok) return;
+    const payload = await idsResponse.json().catch(() => null);
+    for (const collectionId of payload?.collectionIds || []) {
+      let pageToken = "";
+      do {
+        const query = pageToken
+          ? `?pageSize=200&pageToken=${encodeURIComponent(pageToken)}`
+          : "?pageSize=200";
+        const listResponse = await fetchImpl(
+          `${base}/${reportPath}/${encodeURIComponent(collectionId)}${query}`,
+          { headers: { Authorization: `Bearer ${caller.accessToken}` } },
+        ).catch(() => null);
+        if (!listResponse || !listResponse.ok) break;
+        const list = await listResponse.json().catch(() => null);
+        for (const doc of list?.documents || []) {
+          if (!doc?.name) continue;
+          await fetchImpl(
+            `https://firestore.googleapis.com/v1/${doc.name}`,
+            {
+              method: "DELETE",
+              headers: { Authorization: `Bearer ${caller.accessToken}` },
+            },
+          ).catch(() => {});
+        }
+        pageToken = list?.nextPageToken || "";
+      } while (pageToken);
+    }
+  }
+
   async function editReport(request, env) {
     const caller = await callerFor(request, env);
     if (caller.response) return caller.response;
@@ -684,6 +729,14 @@ export function createReportEditHandlers({
         status: response.status,
       });
       return json({ error: "Could not delete the report. Try again." }, 502);
+    }
+
+    try {
+      await deleteReportSubcollections(caller, reportId);
+    } catch (error) {
+      logger.error("Report subcollection cleanup failed.", {
+        code: String(error?.message || error),
+      });
     }
 
     const mediaUrls = [

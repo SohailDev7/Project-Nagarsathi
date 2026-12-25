@@ -291,7 +291,7 @@ export function createCitizenPurge({
       summary.comments += 1;
     }
 
-    // Likes on reports that stay up would otherwise keep counting for a
+    // Votes on reports that stay up would otherwise keep counting for a
     // citizen who no longer exists.
     const liked = await listWhere(env, token, {
       collectionId: "reports",
@@ -300,23 +300,104 @@ export function createCitizenPurge({
       value: uid,
       allDescendants: false,
     });
-    if (liked.length) {
-      await commit(
-        env,
-        token,
-        liked.map((document) => ({
-          transform: {
-            document: document.name,
-            fieldTransforms: [
-              {
-                fieldPath: "likedBy",
-                removeAllFromArray: { values: [{ stringValue: uid }] },
-              },
-            ],
-          },
-        })),
-      );
-      summary.likes = liked.length;
+    const downvoted = await listWhere(env, token, {
+      collectionId: "reports",
+      fieldPath: "downvotedBy",
+      op: "ARRAY_CONTAINS",
+      value: uid,
+      allDescendants: false,
+    });
+    const affected = new Map();
+    for (const document of [...liked, ...downvoted]) {
+      if (document?.name) affected.set(document.name, document);
+    }
+    if (affected.size) {
+      // Remove the citizen from both vote lists, keep both counts in step and
+      // delete the citizen's own `upvotes/{uid}` row (US-34). The rolling
+      // upvote timestamp, if any, is gone within one day by itself, so
+      // velocity cannot stay high.
+      const writes = [];
+      for (const document of affected.values()) {
+        const uniqueUids = (field) => {
+          const raw = document?.fields?.[field]?.arrayValue?.values || [];
+          const seen = new Set();
+          const result = [];
+          for (const entry of raw) {
+            const value = entry?.stringValue;
+            if (typeof value !== "string" || !value || seen.has(value)) {
+              continue;
+            }
+            seen.add(value);
+            result.push(value);
+          }
+          return result;
+        };
+        const arrayField = (values) =>
+          values.length
+            ? {
+                arrayValue: {
+                  values: values.map((value) => ({ stringValue: value })),
+                },
+              }
+            : { arrayValue: {} };
+        const storedCount = (field, fallback) => {
+          const raw = document?.fields?.[field];
+          const value = Number(
+            raw?.integerValue ?? raw?.doubleValue ?? fallback,
+          );
+          return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
+        };
+
+        const uniqueLiked = uniqueUids("likedBy");
+        const uniqueDownvoted = uniqueUids("downvotedBy");
+        const inLiked = uniqueLiked.includes(uid);
+        const inDownvoted = uniqueDownvoted.includes(uid);
+        if (!inLiked && !inDownvoted) continue;
+
+        const fields = {};
+        const fieldPaths = [];
+        if (inLiked) {
+          const remaining = uniqueLiked.filter((value) => value !== uid);
+          // Compute the count explicitly so a legacy report with no stored
+          // upvoteCount never turns into -1, and any legacy count offset stays.
+          const safeStored = storedCount("upvoteCount", uniqueLiked.length);
+          const legacyExtra = Math.max(0, safeStored - uniqueLiked.length);
+          fields.likedBy = arrayField(remaining);
+          fields.upvoteCount = {
+            integerValue: String(remaining.length + legacyExtra),
+          };
+          fieldPaths.push("likedBy", "upvoteCount");
+        }
+        if (inDownvoted) {
+          const remaining = uniqueDownvoted.filter((value) => value !== uid);
+          const safeStored = storedCount(
+            "downvoteCount",
+            uniqueDownvoted.length,
+          );
+          const legacyExtra = Math.max(
+            0,
+            safeStored - uniqueDownvoted.length,
+          );
+          fields.downvotedBy = arrayField(remaining);
+          fields.downvoteCount = {
+            integerValue: String(remaining.length + legacyExtra),
+          };
+          fieldPaths.push("downvotedBy", "downvoteCount");
+        }
+        const write = {
+          update: { name: document.name, fields },
+          updateMask: { fieldPaths },
+        };
+        if (document.updateTime) {
+          write.currentDocument = { updateTime: document.updateTime };
+        }
+        writes.push(write);
+        writes.push({ delete: `${document.name}/upvotes/${uid}` });
+      }
+      if (writes.length) {
+        await commit(env, token, writes);
+        summary.likes = liked.length;
+      }
     }
 
     return summary;

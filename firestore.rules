@@ -185,17 +185,22 @@ service cloud.firestore {
       allow create: if isLiveCitizen(request.auth.uid)
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status == 'reported';
+        && request.resource.data.status == 'reported'
+        // US-34: votes are server-owned; a new report starts with none.
+        && !('likedBy' in request.resource.data)
+        && !('upvoteCount' in request.resource.data)
+        && !('upvoteTimes' in request.resource.data)
+        && !('downvotedBy' in request.resource.data)
+        && !('downvoteCount' in request.resource.data);
       // Author edits and withdrawals go through the trusted backend
       // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
       // re-reads the document and verifies ownership and the ward's
-      // acceptance before writing. Clients may only toggle `likedBy`, while
-      // active ward staff / super admins may advance triage `status`.
-      allow update: if (request.auth != null
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
-          && request.resource.data.likedBy is list
-          && request.resource.data.likedBy.size() <= 20000)
-        || ((isActiveStaff() || isVerifiedSuperAdmin())
+      // acceptance before writing. Votes (US-34) go through the trusted
+      // `/reports/vote` and `/reports/upvote` endpoints so `likedBy`,
+      // `upvoteCount`, `upvoteTimes`, `downvotedBy` and `downvoteCount` stay
+      // in one atomic write; no client writes them here.
+      // Active ward staff / super admins may advance triage `status`.
+      allow update: if ((isActiveStaff() || isVerifiedSuperAdmin())
           && resource.data.status != 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectedBy',
@@ -273,6 +278,15 @@ service cloud.firestore {
       // trusted back end.
       match /timeline/{milestoneId} {
         allow read: if request.auth != null;
+        allow write: if false;
+      }
+
+      // US-34: one vote row per citizen (upvote or downvote in `voteType`).
+      // The collection name is historical. Only the voter may read their own
+      // row; every write comes from a trusted vote endpoint.
+      match /upvotes/{voterUid} {
+        allow get, list: if request.auth != null
+          && request.auth.uid == voterUid;
         allow write: if false;
       }
     }
