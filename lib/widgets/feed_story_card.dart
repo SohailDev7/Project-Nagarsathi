@@ -23,6 +23,9 @@ class FeedStoryCard extends StatefulWidget {
     required this.commentCount,
     required this.onLike,
     required this.onComment,
+    this.downvoted = false,
+    this.downvoteCount = 0,
+    this.onDownvote,
     this.distanceLabel,
   });
 
@@ -36,6 +39,9 @@ class FeedStoryCard extends StatefulWidget {
   final int commentCount;
   final VoidCallback onLike;
   final VoidCallback onComment;
+  final bool downvoted;
+  final int downvoteCount;
+  final VoidCallback? onDownvote;
   final String? distanceLabel;
 
   @override
@@ -144,12 +150,18 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
                 child: _GlassActions(
                   liked: widget.liked,
                   likeCount: widget.likeCount,
+                  downvoted: widget.downvoted,
+                  downvoteCount: widget.downvoteCount,
                   commentCount: widget.commentCount,
                   likeTooltip: widget.liked
-                      ? strings.feedUnlike
-                      : strings.feedLike,
+                      ? strings.feedRemoveUpvote
+                      : strings.feedUpvote,
+                  downvoteTooltip: widget.downvoted
+                      ? strings.feedRemoveDownvote
+                      : strings.feedDownvote,
                   commentTooltip: strings.feedComments,
                   onLike: widget.onLike,
+                  onDownvote: widget.onDownvote,
                   onComment: widget.onComment,
                 ),
               ),
@@ -456,24 +468,32 @@ class _GlassPill extends StatelessWidget {
   }
 }
 
-/// Like and comment, floating over the photo.
+/// Upvote, downvote and comment, floating over the photo.
 class _GlassActions extends StatelessWidget {
   const _GlassActions({
     required this.liked,
     required this.likeCount,
+    required this.downvoted,
+    required this.downvoteCount,
     required this.commentCount,
     required this.likeTooltip,
+    required this.downvoteTooltip,
     required this.commentTooltip,
     required this.onLike,
+    required this.onDownvote,
     required this.onComment,
   });
 
   final bool liked;
   final int likeCount;
+  final bool downvoted;
+  final int downvoteCount;
   final int commentCount;
   final String likeTooltip;
+  final String downvoteTooltip;
   final String commentTooltip;
   final VoidCallback onLike;
+  final VoidCallback? onDownvote;
   final VoidCallback onComment;
 
   @override
@@ -489,13 +509,22 @@ class _GlassActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _GlassAction(
-            icon: liked
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-            color: liked ? const Color(0xFFFF5A5F) : Colors.white,
+            key: const Key('feed-card-upvote'),
+            icon: Icons.arrow_upward_rounded,
+            color: liked ? const Color(0xFF7EE08B) : Colors.white,
             count: likeCount,
             tooltip: likeTooltip,
+            showZeroCount: true,
             onTap: onLike,
+          ),
+          _GlassAction(
+            key: const Key('feed-card-downvote'),
+            icon: Icons.arrow_downward_rounded,
+            color: downvoted ? const Color(0xFFFF8A80) : Colors.white,
+            count: downvoteCount,
+            tooltip: downvoteTooltip,
+            showZeroCount: true,
+            onTap: onDownvote ?? () {},
           ),
           _GlassAction(
             icon: Icons.chat_bubble_outline_rounded,
@@ -512,11 +541,13 @@ class _GlassActions extends StatelessWidget {
 
 class _GlassAction extends StatelessWidget {
   const _GlassAction({
+    super.key,
     required this.icon,
     required this.color,
     required this.count,
     required this.tooltip,
     required this.onTap,
+    this.showZeroCount = false,
   });
 
   final IconData icon;
@@ -524,6 +555,7 @@ class _GlassAction extends StatelessWidget {
   final int count;
   final String tooltip;
   final VoidCallback onTap;
+  final bool showZeroCount;
 
   @override
   Widget build(BuildContext context) {
@@ -541,7 +573,7 @@ class _GlassAction extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icon, size: 18, color: color),
-                if (count > 0) ...[
+                if (count > 0 || showZeroCount) ...[
                   const SizedBox(width: 5),
                   Text(
                     '$count',

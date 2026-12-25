@@ -5,6 +5,7 @@ import '../model/civic_report.dart';
 import '../model/user_profile.dart';
 import '../constants/app_theme.dart';
 import 'ns_primary_button.dart';
+import 'ns_upvote_button.dart';
 import 'ns_user_avatar.dart';
 import 'ns_ward_notice_card.dart';
 import 'feed_shared.dart';
@@ -22,6 +23,10 @@ class FeedDetailSheet extends StatelessWidget {
     required this.onEdit,
     required this.onWithdraw,
     this.onOpenTimeline,
+    this.upvoted = false,
+    this.onUpvote,
+    this.downvoted = false,
+    this.onDownvote,
   });
 
   final SubmittedReport report;
@@ -32,6 +37,10 @@ class FeedDetailSheet extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
   final VoidCallback? onOpenTimeline;
+  final bool upvoted;
+  final VoidCallback? onUpvote;
+  final bool downvoted;
+  final VoidCallback? onDownvote;
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +133,56 @@ class FeedDetailSheet extends StatelessWidget {
                 color: tokens.ink,
               ),
             ),
+            if (onUpvote != null || onDownvote != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (onUpvote != null)
+                    NsUpvoteButton(
+                      key: const Key('feed-detail-upvote'),
+                      count: report.upvoteCount,
+                      upvoted: upvoted,
+                      onTap: onUpvote!,
+                    ),
+                  if (onUpvote != null && onDownvote != null)
+                    const SizedBox(width: 6),
+                  if (onDownvote != null)
+                    NsDownvoteButton(
+                      key: const Key('feed-detail-downvote'),
+                      count: report.downvoteCount,
+                      downvoted: downvoted,
+                      onTap: onDownvote!,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 10,
+                runSpacing: 2,
+                children: [
+                  if (onUpvote != null)
+                    Text(
+                      strings.feedUpvotesCount(report.upvoteCount),
+                      key: const Key('feed-detail-upvote-count'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  if (onDownvote != null)
+                    Text(
+                      strings.feedDownvotesCount(report.downvoteCount),
+                      key: const Key('feed-detail-downvote-count'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                ],
+              ),
+            ],
             if (report.hasWardAcknowledgement ||
                 report.isSlaExtended ||
                 report.progressNotes.isNotEmpty) ...[

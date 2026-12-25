@@ -15,6 +15,7 @@ import '../model/report_progress.dart';
 import 'notification_sender.dart';
 import '../model/report_media.dart';
 import 'cloudinary_service.dart';
+import 'firebase_bootstrap.dart';
 import 'profile_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
@@ -418,19 +419,86 @@ class ReportService {
     );
   }
 
-  /// Sets or clears this citizen's like on a report.
+  /// Sets or clears this citizen's upvote on a report through the trusted
+  /// vote endpoint (US-34). Kept as a wrapper for old callers and tests.
   ///
-  /// [liked] is the state the citizen is leaving: true removes their like.
-  Future<void> setLiked(String reportId, {required bool liked}) async {
+  /// [liked] is the state the citizen is leaving: true removes their upvote.
+  Future<void> setLiked(String reportId, {required bool liked}) {
+    return setVote(
+      reportId,
+      vote: liked ? null : ReportVote.upvote,
+    );
+  }
+
+  /// Sets, switches or clears this citizen's vote on a report through the
+  /// trusted `/reports/vote` endpoint (US-34). Null removes the active vote.
+  Future<void> setVote(String reportId, {required ReportVote? vote}) async {
     final uid = _currentUid();
     if (uid == null) {
-      throw const ReportActionException('Sign in to like a report.');
+      throw const ReportActionException('Sign in to upvote a report.');
     }
-    await _firestore().collection('reports').doc(reportId).update({
-      'likedBy': liked
-          ? FieldValue.arrayRemove([uid])
-          : FieldValue.arrayUnion([uid]),
-    });
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    String? token;
+    try {
+      token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) {
+      throw const ReportActionException('Sign in to upvote a report.');
+    }
+    headers['Authorization'] = 'Bearer $token';
+
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$backendUrl/reports/vote'),
+            headers: headers,
+            body: jsonEncode({
+              'reportId': reportId,
+              'vote': vote?.wire ?? 'none',
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw const ReportActionException(
+        'Could not reach NagarSathi. Check your connection and try again.',
+      );
+    }
+
+    if (response.statusCode == 200) return;
+    var message = 'The vote could not be updated.';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['error'] is String) {
+        final value = (decoded['error'] as String).trim();
+        if (value.isNotEmpty) message = value;
+      }
+    } catch (_) {}
+    throw ReportActionException(message);
+  }
+
+  /// Live feed snapshots for real-time upvote counts and status changes.
+  ///
+  /// Returns null before Firebase starts (and in unit tests), so callers keep
+  /// their one-shot load and need no Firestore connection to work.
+  Stream<List<SubmittedReport>>? watchReports({int limit = 50}) {
+    if (!FirebaseBootstrap.isReady) return null;
+    return _firestore()
+        .collection('reports')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .asyncMap((snapshot) async {
+          final reports = <SubmittedReport>[];
+          for (final doc in snapshot.docs) {
+            final report = _fromDocument(doc.id, doc.data());
+            if (report == null || report.isCancelled) continue;
+            reports.add(report);
+          }
+          return _withAuthorProfiles(reports);
+        });
   }
 
   /// A page of the community feed.
@@ -651,10 +719,20 @@ class ReportService {
       authorAvatarColor: data['authorAvatarColor'] is String
           ? data['authorAvatarColor'] as String
           : null,
-      likedBy: _stringList(data['likedBy']),
+      likedBy: _uniqueStringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
       quickTags: _stringList(data['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(data['aiSuggestion']),
+      upvoteCount: data['upvoteCount'] is num
+          ? (data['upvoteCount'] as num).toInt()
+          : data['upvotes'] is num
+          ? (data['upvotes'] as num).toInt()
+          : _uniqueStringList(data['likedBy']).length,
+      upvoteTimes: _intList(data['upvoteTimes']),
+      downvotedBy: _uniqueStringList(data['downvotedBy']),
+      downvoteCount: data['downvoteCount'] is num
+          ? (data['downvoteCount'] as num).toInt()
+          : _uniqueStringList(data['downvotedBy']).length,
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -719,6 +797,21 @@ class ReportService {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  static List<String> _uniqueStringList(Object? raw) {
+    final seen = <String>{};
+    return [
+      if (raw is List)
+        for (final value in raw)
+          if (value is String && value.isNotEmpty && seen.add(value)) value,
+    ];
+  }
+
+  static List<int> _intList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num && value.isFinite) value.toInt(),
   ];
 
   static List<double> _doubleList(Object? raw) => [

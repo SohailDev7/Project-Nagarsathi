@@ -79,6 +79,25 @@ enum ReportPriority {
   }
 }
 
+/// A citizen's active vote on a report (US-34).
+///
+/// A report can carry both an upvote and a downvote count, but each citizen
+/// has only one active vote. A null vote means no active vote.
+enum ReportVote {
+  upvote('upvote'),
+  downvote('downvote');
+
+  const ReportVote(this.wire);
+
+  final String wire;
+
+  static ReportVote? fromWire(Object? value) {
+    if (value == 'upvote') return ReportVote.upvote;
+    if (value == 'downvote') return ReportVote.downvote;
+    return null;
+  }
+}
+
 /// Preset quick tags citizens can attach to a report (US-23).
 ///
 /// Tags are tailored to the selected problem category/desk via [forCategory]
@@ -552,7 +571,10 @@ class SubmittedReport {
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
     this.aiSuggestion,
-    this.upvoteCount = 0,
+    int upvoteCount = 0,
+    this.upvoteTimes = const [],
+    this.downvotedBy = const [],
+    int downvoteCount = 0,
     this.rejectionReason,
     this.rejectionNote,
     this.rejectedAt,
@@ -570,7 +592,8 @@ class SubmittedReport {
     this.slaHours = 48,
     this.slaExtendedUntil,
     this.slaExtensionReason,
-  });
+  }) : _storedUpvoteCount = upvoteCount < 0 ? 0 : upvoteCount,
+       _storedDownvoteCount = downvoteCount < 0 ? 0 : downvoteCount;
 
   static const statusReported = 'reported';
   static const statusPending = 'pending';
@@ -697,6 +720,12 @@ class SubmittedReport {
   /// can never disagree with the list.
   final List<String> likedBy;
 
+  /// UIDs of the citizens who currently downvote this report.
+  ///
+  /// Downvoters never enter [likedBy], so they never receive US-27 supporter
+  /// notifications. Missing on old reports, which means an empty list.
+  final List<String> downvotedBy;
+
   /// Preset quick tags attached to this report (US-23).
   final List<String> quickTags;
 
@@ -707,11 +736,88 @@ class SubmittedReport {
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
 
+  bool isUpvotedBy(String? uid) => isLikedBy(uid);
+
+  bool isDownvotedBy(String? uid) =>
+      uid != null && downvotedBy.contains(uid);
+
+  /// The active vote for [uid], or null when they have no active vote.
+  ReportVote? voteOf(String? uid) {
+    if (uid == null) return null;
+    if (downvotedBy.contains(uid)) return ReportVote.downvote;
+    if (likedBy.contains(uid)) return ReportVote.upvote;
+    return null;
+  }
+
+  /// Returns the copy with [uid] moved to [vote] (or removed for null) in the
+  /// two client-side vote lists. Both legacy count offsets are preserved.
+  SubmittedReport withVote(String uid, ReportVote? vote) {
+    final nextLikedBy = likedBy.where((value) => value != uid).toList();
+    final nextDownvotedBy = downvotedBy.where((value) => value != uid).toList();
+    if (vote == ReportVote.upvote) nextLikedBy.add(uid);
+    if (vote == ReportVote.downvote) nextDownvotedBy.add(uid);
+    return copyWith(likedBy: nextLikedBy, downvotedBy: nextDownvotedBy);
+  }
+
   /// Triage urgency / severity level for ward officers.
   final ReportPriority priority;
 
+  /// Stored upvote count from Firestore, kept so legacy values that are larger
+  /// than [likedBy] survive the transition to the unified supporters list.
+  final int _storedUpvoteCount;
+
   /// Number of citizen upvotes supporting this report.
-  final int upvoteCount;
+  ///
+  /// Never lower than the number of supporters in [likedBy], and never lower
+  /// than the stored count when a legacy report had anonymous votes.
+  int get upvoteCount =>
+      _storedUpvoteCount > likedBy.length
+      ? _storedUpvoteCount
+      : likedBy.length;
+
+  /// Stored downvote count from Firestore. Kept away from upvote fields so
+  /// downvotes can never reduce [upvoteCount].
+  final int _storedDownvoteCount;
+
+  /// Number of citizen downvotes on this report. Never negative, and never
+  /// lower than the deduplicated [downvotedBy] list.
+  int get downvoteCount =>
+      _storedDownvoteCount > downvotedBy.length
+      ? _storedDownvoteCount
+      : downvotedBy.length;
+
+  /// Epoch milliseconds of upvotes inside the rolling velocity window.
+  final List<int> upvoteTimes;
+
+  /// An upvote younger than this weighs 1.0 in the velocity score.
+  static const upvoteFreshWindow = Duration(hours: 6);
+
+  /// Upvotes older than this leave the rolling window and weigh 0.
+  static const upvoteWindow = Duration(hours: 24);
+
+  /// Weight of an upvote between [upvoteFreshWindow] and [upvoteWindow].
+  static const upvoteHalfWeight = 0.5;
+
+  /// Weighted upvotes at [now]. The value decays with the clock, so it can
+  /// never stay stale after the last vote.
+  double upvoteVelocityAt(DateTime now) {
+    final nowMs = now.millisecondsSinceEpoch;
+    final freshMs = upvoteFreshWindow.inMilliseconds;
+    final windowMs = upvoteWindow.inMilliseconds;
+    var velocity = 0.0;
+    for (final value in upvoteTimes) {
+      final age = nowMs - value < 0 ? 0 : nowMs - value;
+      if (age < freshMs) {
+        velocity += 1;
+      } else if (age < windowMs) {
+        velocity += upvoteHalfWeight;
+      }
+    }
+    return velocity;
+  }
+
+  /// Rolling-window upvote velocity, evaluated at the current time.
+  double get upvoteVelocity => upvoteVelocityAt(DateTime.now());
 
   /// Wire value of the reason the ward rejected this report, when rejected.
   final String? rejectionReason;
@@ -923,6 +1029,9 @@ class SubmittedReport {
     List<String>? quickTags,
     AiSuggestion? aiSuggestion,
     int? upvoteCount,
+    List<int>? upvoteTimes,
+    List<String>? downvotedBy,
+    int? downvoteCount,
     int? ward,
     String? rejectionReason,
     String? rejectionNote,
@@ -943,6 +1052,18 @@ class SubmittedReport {
     String? slaExtensionReason,
     bool clearRejection = false,
   }) {
+    final nextLikedBy = likedBy ?? this.likedBy;
+    final legacyExtra = _storedUpvoteCount > this.likedBy.length
+        ? _storedUpvoteCount - this.likedBy.length
+        : 0;
+    final nextUpvoteCount =
+        upvoteCount ?? (nextLikedBy.length + legacyExtra);
+    final nextDownvotedBy = downvotedBy ?? this.downvotedBy;
+    final legacyDownExtra = _storedDownvoteCount > this.downvotedBy.length
+        ? _storedDownvoteCount - this.downvotedBy.length
+        : 0;
+    final nextDownvoteCount =
+        downvoteCount ?? (nextDownvotedBy.length + legacyDownExtra);
     return SubmittedReport(
       id: id,
       category: category ?? this.category,
@@ -975,11 +1096,14 @@ class SubmittedReport {
       contactPhone: contactPhone ?? this.contactPhone,
       contactEmail: contactEmail ?? this.contactEmail,
       isAnonymous: isAnonymous ?? this.isAnonymous,
-      likedBy: likedBy ?? this.likedBy,
+      likedBy: nextLikedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
-      upvoteCount: upvoteCount ?? this.upvoteCount,
+      upvoteCount: nextUpvoteCount,
+      upvoteTimes: upvoteTimes ?? this.upvoteTimes,
+      downvotedBy: nextDownvotedBy,
+      downvoteCount: nextDownvoteCount,
       rejectionReason: clearRejection
           ? null
           : (rejectionReason ?? this.rejectionReason),
@@ -1044,6 +1168,9 @@ class SubmittedReport {
     'quickTags': quickTags,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
+    'upvoteTimes': upvoteTimes,
+    'downvotedBy': downvotedBy,
+    'downvoteCount': downvoteCount,
     if (rejectionReason != null) 'rejectionReason': rejectionReason,
     if (rejectionNote != null) 'rejectionNote': rejectionNote,
     if (rejectedAt != null) 'rejectedAt': rejectedAt!.toUtc().toIso8601String(),
@@ -1160,7 +1287,7 @@ class SubmittedReport {
         _ => null,
       },
       isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
-      likedBy: _stringList(raw['likedBy']),
+      likedBy: _uniqueStringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
@@ -1168,7 +1295,12 @@ class SubmittedReport {
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num
           ? (raw['upvotes'] as num).toInt()
-          : _stringList(raw['likedBy']).length,
+          : _uniqueStringList(raw['likedBy']).length,
+      upvoteTimes: _intList(raw['upvoteTimes']),
+      downvotedBy: _uniqueStringList(raw['downvotedBy']),
+      downvoteCount: raw['downvoteCount'] is num
+          ? (raw['downvoteCount'] as num).toInt()
+          : _uniqueStringList(raw['downvotedBy']).length,
       rejectionReason:
           raw['rejectionReason'] is String &&
               (raw['rejectionReason'] as String).trim().isNotEmpty
@@ -1229,6 +1361,23 @@ class SubmittedReport {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  /// Supporters are unique, so a duplicate in a legacy document can never
+  /// inflate the upvote count or cause a second notification.
+  static List<String> _uniqueStringList(Object? raw) {
+    final seen = <String>{};
+    return [
+      if (raw is List)
+        for (final value in raw)
+          if (value is String && value.isNotEmpty && seen.add(value)) value,
+    ];
+  }
+
+  static List<int> _intList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num && value.isFinite) value.toInt(),
   ];
 
   static List<double> _doubleList(Object? raw) => [

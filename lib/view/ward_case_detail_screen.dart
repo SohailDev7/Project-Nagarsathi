@@ -1069,6 +1069,7 @@ class _CaseHero extends StatelessWidget {
                     Text(
                       [
                         '${report.upvoteCount} upvotes',
+                        '${report.downvoteCount} downvotes',
                         _filedOn(report.createdAt),
                         if (report.ward != null) 'Ward ${report.ward}',
                       ].join(' · '),

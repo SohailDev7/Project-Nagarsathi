@@ -59,6 +59,7 @@ class FeedViewModel extends ChangeNotifier {
   bool _hasMore = true;
   bool _loadingMore = false;
   bool _disposed = false;
+  StreamSubscription<List<SubmittedReport>>? _liveSubscription;
   final Map<String, CommentPreview> _commentPreviews = {};
 
   List<SubmittedReport> get reports => _reports;
@@ -121,6 +122,48 @@ class FeedViewModel extends ChangeNotifier {
       unawaited(ProfileService.instance.loadProfile());
     }
     unawaited(load());
+    _watchLive();
+  }
+
+  /// Keeps cards live for upvote counts (US-34) and status changes without a
+  /// pull-to-refresh. Returns without a subscription before Firebase starts.
+  void _watchLive() {
+    _liveSubscription?.cancel();
+    _liveSubscription = null;
+    final stream = _service.watchReports(limit: _currentLimit);
+    if (stream == null) return;
+    _liveSubscription = stream.listen(
+      _mergeLive,
+      onError: (_) {},
+    );
+  }
+
+  /// Replaces known reports with their newest Firestore copy and adds reports
+  /// that arrived since the last page load.
+  void _mergeLive(List<SubmittedReport> incoming) {
+    if (_disposed) return;
+    final byId = {for (final report in incoming) report.id: report};
+    final existingIds = _reports.map((r) => r.id).toSet();
+    final merged = <SubmittedReport>[
+      for (final report in _reports) byId[report.id] ?? report,
+    ];
+    final fresh = <SubmittedReport>[
+      for (final report in incoming)
+        if (!existingIds.contains(report.id) && !report.isCancelled) report,
+    ];
+    _reports = [...fresh, ...merged];
+    _hasMore = _hasMore || fresh.isNotEmpty;
+    _notify();
+  }
+
+  @visibleForTesting
+  void applyLiveReports(List<SubmittedReport> incoming) => _mergeLive(incoming);
+
+  SubmittedReport? reportById(String reportId) {
+    for (final report in _reports) {
+      if (report.id == reportId) return report;
+    }
+    return null;
   }
 
   void _onProfileChanged() {
@@ -177,6 +220,7 @@ class FeedViewModel extends ChangeNotifier {
       _loadingMore = false;
       notifyListeners();
       if (newReports.isNotEmpty) _loadPreviews(newReports);
+      _watchLive();
     } catch (_) {
       if (_disposed) return;
       _loadingMore = false;
@@ -418,26 +462,46 @@ class FeedViewModel extends ChangeNotifier {
     return uid != null && report.reporterId == uid;
   }
 
+  /// Old upvote-only entry point, still used by double-tap. Switching from a
+  /// downvote removes the downvote in the optimistic copy; the Worker confirms
+  /// the same move.
   Future<FeedActionStatus> toggleLike(SubmittedReport report) async {
     final uid = _service.currentUserId;
     if (uid == null) return FeedActionStatus.signedOut;
 
-    final currentlyLiked = report.isLikedBy(uid);
-    // Optimistic update.
+    final current = reportById(report.id) ?? report;
+    final currentlyLiked = current.isLikedBy(uid);
     _replaceReport(
-      report.id,
-      currentlyLiked
-          ? report.copyWith(
-              likedBy: report.likedBy.where((u) => u != uid).toList(),
-            )
-          : report.copyWith(likedBy: [...report.likedBy, uid]),
+      current.id,
+      current.withVote(uid, currentlyLiked ? null : ReportVote.upvote),
     );
     try {
-      await _service.setLiked(report.id, liked: currentlyLiked);
+      await _service.setLiked(current.id, liked: currentlyLiked);
       return FeedActionStatus.success;
     } catch (_) {
       // Roll back on failure.
-      _replaceReport(report.id, report);
+      _replaceReport(current.id, current);
+      return FeedActionStatus.failed;
+    }
+  }
+
+  /// Sets, switches or clears this citizen's vote. Tapping the active arrow
+  /// removes it; tapping the other arrow switches it.
+  Future<FeedActionStatus> toggleVote(
+    SubmittedReport report,
+    ReportVote vote,
+  ) async {
+    final uid = _service.currentUserId;
+    if (uid == null) return FeedActionStatus.signedOut;
+
+    final current = reportById(report.id) ?? report;
+    final target = current.voteOf(uid) == vote ? null : vote;
+    _replaceReport(current.id, current.withVote(uid, target));
+    try {
+      await _service.setVote(current.id, vote: target);
+      return FeedActionStatus.success;
+    } catch (_) {
+      _replaceReport(current.id, current);
       return FeedActionStatus.failed;
     }
   }
@@ -498,6 +562,7 @@ class FeedViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _liveSubscription?.cancel();
     ReportService.reportsChanged.removeListener(_onReportsChanged);
     ProfileService.instance.notifier.removeListener(_onProfileChanged);
     super.dispose();
