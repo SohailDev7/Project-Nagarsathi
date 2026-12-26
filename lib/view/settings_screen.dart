@@ -299,13 +299,13 @@ class _SettingsViewState extends State<_SettingsView>
                       NsSettingsGroup(
                         title: 'Reports',
                         footer:
-                            'Adds an AI photo helper to the report screen. It '
-                            'suggests a category, a severity and a short '
-                            'description.',
+                            'Adds Yeti AI photo analysis to the report screen. '
+                            'Once you add a photo, it suggests a category, a '
+                            'severity and a short description.',
                         children: [
                           NsSettingsRow(
                             icon: Icons.auto_awesome_rounded,
-                            title: 'Smart Capture',
+                            title: 'Yeti AI',
                             subtitle: vm.smartCaptureEnabled
                                 ? 'On · Shown in the report screen'
                                 : 'Off',

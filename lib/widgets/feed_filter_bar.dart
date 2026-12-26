@@ -7,8 +7,8 @@ import '../model/municipality.dart';
 import '../repo/category_service.dart';
 import '../constants/app_theme.dart';
 
-/// Area switch plus the narrowing chips. Sits straight on the page, the way
-/// iOS puts a segmented control above a scrolling list.
+/// Area switch plus the narrowing chips. Sits straight on the grouped canvas,
+/// the way iOS puts a segmented control above a scrolling list.
 class FeedFilterBar extends StatelessWidget {
   const FeedFilterBar({
     super.key,
@@ -55,7 +55,7 @@ class FeedFilterBar extends StatelessWidget {
         : '${strings.feedFilterMyWard} $wardNumber';
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -73,7 +73,7 @@ class FeedFilterBar extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -130,7 +130,7 @@ class FeedFilterBar extends StatelessWidget {
   }
 }
 
-/// Three-way area switch with a sliding white thumb.
+/// Three-way area switch with a sliding white thumb on a grouped track.
 class _AreaSegmentedControl extends StatelessWidget {
   const _AreaSegmentedControl({
     required this.selected,
@@ -144,6 +144,7 @@ class _AreaSegmentedControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final options = <(FeedFilter, String)>[
       (FeedFilter.all, strings.feedFilterAll),
       (FeedFilter.kmc, Municipality.kmc.code),
@@ -154,11 +155,11 @@ class _AreaSegmentedControl extends StatelessWidget {
     final baseStyle = DefaultTextStyle.of(context).style;
 
     return Container(
-      height: 36,
-      padding: const EdgeInsets.all(3),
+      height: 44,
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -166,7 +167,9 @@ class _AreaSegmentedControl extends StatelessWidget {
           return Stack(
             children: [
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 220),
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 left: tabWidth * index,
                 top: 0,
@@ -176,6 +179,13 @@ class _AreaSegmentedControl extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: tokens.surface,
                     borderRadius: BorderRadius.circular(9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.shadow.withValues(alpha: 0.08),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -194,9 +204,11 @@ class _AreaSegmentedControl extends StatelessWidget {
                           onTap: () => onSelected(options[i].$1),
                           child: Center(
                             child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 180),
+                              duration: disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
                               style: baseStyle.copyWith(
-                                fontSize: 13,
+                                fontSize: 13.5,
                                 fontWeight: i == index
                                     ? FontWeight.w600
                                     : FontWeight.w500,
@@ -221,7 +233,7 @@ class _AreaSegmentedControl extends StatelessWidget {
   }
 }
 
-/// Capsule chip. Filled with the deep accent when it is on.
+/// Capsule chip with a 44pt hit region. Filled with the deep accent when on.
 class FeedFilterChip extends StatelessWidget {
   const FeedFilterChip({
     super.key,
@@ -241,6 +253,7 @@ class FeedFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final foreground = active ? Colors.white : tokens.heading;
     final accent = active ? Colors.white : tokens.muted;
 
@@ -249,44 +262,54 @@ class FeedFilterChip extends StatelessWidget {
       selected: active,
       label: label,
       child: Material(
-        color: active ? tokens.accentText : tokens.surface,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
           onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 34),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: active ? Colors.transparent : tokens.hairline,
-                width: 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 14, color: accent),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    letterSpacing: -0.1,
-                    color: foreground,
+          child: SizedBox(
+            height: 44,
+            child: Center(
+              child: AnimatedContainer(
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: active ? tokens.accentText : tokens.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: active ? Colors.transparent : tokens.border,
+                    width: 1,
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 2),
-                  Icon(trailing, size: 15, color: accent),
-                ],
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, size: 15, color: accent),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        letterSpacing: -0.1,
+                        color: foreground,
+                      ),
+                    ),
+                    if (trailing != null) ...[
+                      const SizedBox(width: 2),
+                      Icon(trailing, size: 16, color: accent),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -310,13 +333,15 @@ class _ClearFilterButton extends StatelessWidget {
       message: strings.feedClearFilters,
       child: Material(
         color: tokens.surface,
-        shape: const CircleBorder(),
+        shape: CircleBorder(
+          side: BorderSide(color: tokens.border, width: 1),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 36,
-            height: 36,
+            width: 44,
+            height: 44,
             child: Icon(
               Icons.filter_alt_off_rounded,
               size: 18,
@@ -352,70 +377,83 @@ class FeedCollapsedFilterBar extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Material(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(999),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: BorderSide(color: tokens.border, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
           onTap: onExpand,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: tokens.hairline, width: 1),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.tune_rounded, size: 16, color: tokens.muted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.1,
-                      color: tokens.heading,
-                    ),
-                  ),
-                ),
-                if (activeCount > 0) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.accentText,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 4, 0),
+              child: Row(
+                children: [
+                  Icon(Icons.tune_rounded, size: 16, color: tokens.muted),
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: Text(
-                      '$activeCount',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                        color: tokens.heading,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                ],
-                if (hasFilters)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: strings.feedClearFilters,
-                    onPressed: onClear,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 17,
+                  if (activeCount > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.accentText,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$activeCount',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (hasFilters)
+                    IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      tooltip: strings.feedClearFilters,
+                      onPressed: onClear,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 17,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
                       color: tokens.muted,
                     ),
                   ),
-                Icon(Icons.expand_more_rounded, size: 20, color: tokens.muted),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -445,8 +483,9 @@ class FeedSearchField extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
         decoration: BoxDecoration(
           color: tokens.surfaceSoft,
           borderRadius: BorderRadius.circular(12),
@@ -462,6 +501,7 @@ class FeedSearchField extends StatelessWidget {
             color: tokens.ink,
           ),
           decoration: InputDecoration(
+            filled: false,
             hintText: strings.feedSearchHint,
             hintStyle: TextStyle(
               fontSize: 14,
@@ -473,10 +513,18 @@ class FeedSearchField extends StatelessWidget {
               size: 19,
               color: tokens.muted,
             ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 40,
+              minHeight: 44,
+            ),
             suffixIcon: controller.text.isEmpty
                 ? null
                 : IconButton(
                     tooltip: strings.feedSearchClear,
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
                     onPressed: onClear,
                     icon: Icon(
                       Icons.close_rounded,
@@ -487,6 +535,8 @@ class FeedSearchField extends StatelessWidget {
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
           ),
         ),
       ),
@@ -548,7 +598,7 @@ class _CategoryFilterSheetState extends State<CategoryFilterSheet> {
       top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.66,
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -568,7 +618,7 @@ class _CategoryFilterSheetState extends State<CategoryFilterSheet> {
               const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: 4,
                 children: [
                   FeedFilterChip(
                     icon: Icons.grid_view_rounded,
@@ -607,7 +657,7 @@ class _CategoryFilterSheetState extends State<CategoryFilterSheet> {
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 8,
+                  runSpacing: 4,
                   children: [
                     for (final category in subcategories)
                       FeedFilterChip(

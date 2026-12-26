@@ -77,7 +77,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Turns the recorded note into description text.
   final TranscriptionService transcription;
 
-  /// Reads the opt-in Smart Capture preference set on the settings page.
+  /// Reads the opt-in Yeti AI (Smart Capture) preference from Settings.
   final SessionService sessionService;
 
   final TextEditingController description = TextEditingController();
@@ -96,8 +96,8 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _suggestionApplied = false;
   bool _scanUnclear = false;
 
-  /// Off by default; the whole Smart Capture section stays hidden until the
-  /// citizen turns it on in Settings.
+  /// Off by default; the whole Yeti AI section stays hidden until the citizen
+  /// turns it on in Settings.
   bool _smartCaptureEnabled = false;
 
   /// Bumped whenever a scan is replaced or the wizard is cancelled, so a late
@@ -166,7 +166,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// True while the suggestion is what pre-filled the category.
   bool get suggestionApplied => _suggestionApplied;
 
-  /// Whether the Smart Capture section is shown in the wizard.
+  /// Whether the Yeti AI section is shown in the wizard.
   bool get smartCaptureEnabled => _smartCaptureEnabled;
 
   /// True while a photo is being read.
@@ -224,6 +224,21 @@ class ReportIssueViewModel extends ChangeNotifier {
   int get photoCount => ReportMediaPolicy.photoCount(_media);
   bool get hasPhoto => photoCount > 0;
   bool get canAddPhoto => ReportMediaPolicy.canAddPhoto(_media);
+
+  /// The newest attached still photo, skipping voice notes and videos, so
+  /// Yeti AI always reads an actual image.
+  ReportMedia? get latestPhoto {
+    for (var i = _media.length - 1; i >= 0; i--) {
+      final item = _media[i];
+      final bytes = item.bytes;
+      if (item.isPhoto && bytes != null && bytes.isNotEmpty) return item;
+    }
+    return null;
+  }
+
+  /// True when Yeti AI has a photo it can analyze right now.
+  bool get canAnalyzePhoto =>
+      _smartCaptureEnabled && !_scanning && latestPhoto != null;
 
   ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
   bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
@@ -525,12 +540,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Picks one photo, attaches it to the report and asks the classifier for a
+  /// Picks one photo, attaches it to the report and asks Yeti AI for a
   /// category and severity, so the photo chosen here is the report's photo and
   /// the citizen never has to pick it again.
   ///
-  /// Returns the pick status; the suggestion arrives later through [suggestion]
-  /// and never blocks the wizard.
+  /// Kept for compatibility; the wizard now adds photos through the regular
+  /// attachment flow and calls [scanAttachedPhoto] explicitly when ready.
   Future<MediaPickStatus> scanPhoto(ImageSource source) async {
     if (!_smartCaptureEnabled) return MediaPickStatus.failed;
     if (!canAddPhoto) return MediaPickStatus.photoLimit;
@@ -539,21 +554,30 @@ class ReportIssueViewModel extends ChangeNotifier {
     final status = await pickPhotos(source);
     if (_disposed || status != MediaPickStatus.added) return status;
 
-    final photo = _media.isEmpty ? null : _media.last;
-    final bytes = photo?.bytes;
+    final bytes = latestPhoto?.bytes;
     if (bytes == null || bytes.isEmpty) return status;
 
     unawaited(_classify(bytes));
     return status;
   }
 
-  /// Reads the photo already attached to the report, for the citizen who took
-  /// the picture first and only then asked for a suggestion.
+  /// Reads the latest attached photo, for the citizen who added the picture
+  /// first and then tapped "Analyze with Yeti AI".
   void scanAttachedPhoto() {
     if (!_smartCaptureEnabled || _scanning) return;
-    final bytes = _media.isEmpty ? null : _media.last.bytes;
+    final bytes = latestPhoto?.bytes;
     if (bytes == null || bytes.isEmpty) return;
     unawaited(_classify(bytes));
+  }
+
+  /// Drops any pending or finished analysis so a fresh photo never inherits an
+  /// old suggestion.
+  void _resetAnalysis() {
+    _scanToken += 1;
+    _scanning = false;
+    _suggestion = null;
+    _suggestionApplied = false;
+    _scanUnclear = false;
   }
 
   Future<void> _classify(Uint8List bytes) async {
@@ -562,10 +586,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     _scanUnclear = false;
     notifyListeners();
 
-    final catalogue = [
-      for (final category in CategoryService.instance.catalog.value)
-        if (category.active) category,
-    ];
+    final catalogue = _isEmergency
+        ? emergencyCategories
+        : [
+            for (final category in CategoryService.instance.catalog.value)
+              if (category.active) category,
+          ];
 
     // Build location hint from address label and ward
     String? locationHint;
@@ -912,6 +938,7 @@ class ReportIssueViewModel extends ChangeNotifier {
 
       _media = [..._media, ...added];
       _showErrors = false;
+      _resetAnalysis();
       notifyListeners();
 
       if (skipped) return MediaPickStatus.photoTooLarge;
@@ -930,6 +957,10 @@ class ReportIssueViewModel extends ChangeNotifier {
       _removeTranscriptText();
       _voiceError = null;
       _transcribing = false;
+    }
+    if (removed.isPhoto) {
+      // A suggestion about a picture that is no longer attached is stale.
+      _resetAnalysis();
     }
     notifyListeners();
   }

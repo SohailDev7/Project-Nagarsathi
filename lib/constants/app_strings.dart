@@ -511,6 +511,10 @@ abstract class AppStrings {
   String get reportSmartCaptureScanPhoto;
   String get reportSmartCaptureOverride;
   String get reportSmartCaptureUnclear;
+  String get reportYetiNeedsPhoto;
+  String get reportYetiStatusReading;
+  String get reportYetiStatusMatching;
+  String get reportYetiStatusSummarizing;
   String reportSmartCaptureSuggestion(String category, int confidence);
   String reportSmartCaptureReviewTag(int confidence);
   String get reportCategoryOther;
@@ -1420,13 +1424,11 @@ class EnglishStrings extends AppStrings {
   @override
   String get municipalityInfoSubtitle => 'Mayor, office & all wards';
   @override
-  String get officialInfoLoadFailed =>
-      'Could not load official information.';
+  String get officialInfoLoadFailed => 'Could not load official information.';
   @override
   String get officialInfoSaved => 'Saved';
   @override
-  String get officialInfoSaveFailed =>
-      'Could not save. Check your connection.';
+  String get officialInfoSaveFailed => 'Could not save. Check your connection.';
   @override
   String get officialInfoEditor => 'Ward & municipality info';
   @override
@@ -1713,31 +1715,40 @@ class EnglishStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'Pick the closest match. It decides which ward desk handles it.';
   @override
-  String get reportSmartCaptureTitle => 'Auto-fill from a photo';
+  String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
-      'Start with a clear photo and AI will suggest the category and severity.';
+      'Analyze the photo for category and severity.';
   @override
   String get reportSmartCapturePrivacy =>
-      'The photo goes to our AI service only to suggest a category.';
+      'Sent securely to Yeti AI only to suggest details.';
   @override
-  String get reportSmartCaptureScanning => 'Reading your photo…';
+  String get reportSmartCaptureScanning => 'Yeti AI is analyzing your photo…';
   @override
   String get reportSmartCaptureSeverity => 'Severity';
   @override
-  String get reportSmartCaptureScanPhoto => 'Read the photo I added';
+  String get reportSmartCaptureScanPhoto => 'Analyze with Yeti AI';
   @override
   String get reportSmartCaptureOverride =>
-      'Not right? Pick a different category instead.';
+      'Not quite right? Pick a different category or severity.';
   @override
   String get reportSmartCaptureUnclear =>
-      "Couldn't read this photo. Choose the category yourself.";
+      "Yeti AI couldn't read this photo clearly. Choose the category yourself.";
+  @override
+  String get reportYetiNeedsPhoto =>
+      'Add a photo above, then analyze it with Yeti AI.';
+  @override
+  String get reportYetiStatusReading => 'Reading the photo…';
+  @override
+  String get reportYetiStatusMatching => 'Matching the category…';
+  @override
+  String get reportYetiStatusSummarizing => 'Writing a short summary…';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
-      'AI suggests $category · $confidence% confident';
+      'Yeti AI suggests $category · $confidence% confident';
   @override
   String reportSmartCaptureReviewTag(int confidence) =>
-      'AI suggested · $confidence%';
+      'Suggested by Yeti AI · $confidence%';
   @override
   String get reportCategoryOther => 'Something else';
   @override
@@ -1772,8 +1783,7 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportChooseVideo => 'Choose a video';
   @override
-  String get reportMediaHint =>
-      'Up to 5 photos and one video of 15 seconds or less. Large photos are compressed for you.';
+  String get reportMediaHint => 'Up to 5 photos and one 15s video.';
   @override
   String get reportMediaMissing =>
       'Add at least one photo of the problem to continue.';
@@ -1792,7 +1802,7 @@ class EnglishStrings extends AppStrings {
   String get reportEmergencyToggleTitle => 'Emergency Hazard';
   @override
   String get reportEmergencyToggleSubtitle =>
-      'Bypass standard ward queue with urgent rapid-response priority.';
+      'Skip the queue for urgent hazards.';
   @override
   String get reportEmergencyCallPrompt =>
       'For life-threatening emergencies, call Police/Fire 100 immediately';
@@ -3462,8 +3472,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get wardReports => 'वडा रिपोर्ट';
   @override
-  String get yourWardMunicipality =>
-      'तपाईंको वडा, तपाईंको नगरपालिका';
+  String get yourWardMunicipality => 'तपाईंको वडा, तपाईंको नगरपालिका';
   @override
   String get yourWardInfo => 'तपाईंको वडा';
   @override
@@ -3774,30 +3783,41 @@ class NepaliStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
   @override
-  String get reportSmartCaptureTitle => 'फोटोबाट स्वतः भर्नुहोस्';
+  String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
-      'पहिले स्पष्ट फोटो खिच्नुहोस्, AI ले वर्ग र गम्भीरता सुझाव दिन्छ।';
+      'फोटो विश्लेषण गरी वर्ग र गम्भीरता सुझाव पाउनुहोस्।';
   @override
   String get reportSmartCapturePrivacy =>
-      'फोटो वर्ग सुझावका लागि मात्र हाम्रो AI सेवामा पठाइन्छ।';
+      'विवरण सुझावका लागि मात्र Yeti AI मा सुरक्षित पठाइन्छ।';
   @override
-  String get reportSmartCaptureScanning => 'तपाईंको फोटो पढ्दैछ…';
+  String get reportSmartCaptureScanning =>
+      'Yeti AI ले तपाईंको फोटो विश्लेषण गर्दैछ…';
   @override
   String get reportSmartCaptureSeverity => 'गम्भीरता';
   @override
-  String get reportSmartCaptureScanPhoto => 'मैले थपेको फोटो पढ्नुहोस्';
+  String get reportSmartCaptureScanPhoto => 'Yeti AI ले विश्लेषण गर्नुहोस्';
   @override
-  String get reportSmartCaptureOverride => 'मिलेन? अर्को वर्ग छान्नुहोस्।';
+  String get reportSmartCaptureOverride =>
+      'मिलेन? अर्को वर्ग वा गम्भीरता छान्नुहोस्।';
   @override
   String get reportSmartCaptureUnclear =>
-      'यो फोटो पढ्न सकिएन। वर्ग आफैं छान्नुहोस्।';
+      'Yeti AI ले यो फोटो स्पष्ट पढ्न सकेन। वर्ग आफैं छान्नुहोस्।';
+  @override
+  String get reportYetiNeedsPhoto =>
+      'माथि फोटो थप्नुहोस्, त्यसपछि Yeti AI ले विश्लेषण गर्नेछ।';
+  @override
+  String get reportYetiStatusReading => 'फोटो पढ्दैछ…';
+  @override
+  String get reportYetiStatusMatching => 'वर्ग मिलाउँदैछ…';
+  @override
+  String get reportYetiStatusSummarizing => 'छोटो विवरण लेख्दैछ…';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
-      'AI सुझाव: $category · $confidence% विश्वास';
+      'Yeti AI सुझाव: $category · $confidence% विश्वास';
   @override
   String reportSmartCaptureReviewTag(int confidence) =>
-      'AI सुझाव · $confidence%';
+      'Yeti AI सुझाव · $confidence%';
   @override
   String get reportCategoryOther => 'अन्य';
   @override
@@ -3833,8 +3853,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportChooseVideo => 'भिडियो छान्नुहोस्';
   @override
-  String get reportMediaHint =>
-      '५ वटासम्म फोटो र १५ सेकेन्डसम्मको एक भिडियो। ठूला फोटो स्वतः सानो गरिन्छ।';
+  String get reportMediaHint => '५ वटासम्म फोटो र १५ सेकेन्डको एउटा भिडियो।';
   @override
   String get reportMediaMissing =>
       'अगाडि बढ्न समस्याको कम्तीमा एक फोटो थप्नुहोस्।';
@@ -3853,7 +3872,7 @@ class NepaliStrings extends AppStrings {
   String get reportEmergencyToggleTitle => 'आपतकालीन खतरा';
   @override
   String get reportEmergencyToggleSubtitle =>
-      'तत्काल प्रतिक्रियाको लागि सामान्य वडा लाम बाइपास गर्नुहोस्।';
+      'आपतकालीन अवस्थामा लाम नबसी शीघ्र सेवा।';
   @override
   String get reportEmergencyCallPrompt =>
       'ज्यादै गम्भीर वा ज्यान जोखिमको आपतकालीन अवस्थामा तुरुन्तै प्रहरी/दमकल १०० मा फोन गर्नुहोस्';
@@ -4214,8 +4233,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get postAnonymously => 'गुमनाम रूपमा पोस्ट गर्नुहोस्';
   @override
-  String get postAnonymouslyHint =>
-      'तपाईंको नाम, फोन नम्बर र इमेल लुकाइन्छ।';
+  String get postAnonymouslyHint => 'तपाईंको नाम, फोन नम्बर र इमेल लुकाइन्छ।';
   @override
   String get feedLoadFailed =>
       'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
@@ -4504,8 +4522,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get notificationsRead => 'पढिएको';
   @override
-  String get notificationsNoReport =>
-      'यो सूचना कुनै रिपोर्टसँग जोडिएको छैन।';
+  String get notificationsNoReport => 'यो सूचना कुनै रिपोर्टसँग जोडिएको छैन।';
   @override
   String get shareTimelineUnavailable =>
       'सार्वजनिक समयरेखा लिंक अझै उपलब्ध छैन।';

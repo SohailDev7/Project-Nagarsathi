@@ -131,27 +131,34 @@ class _NsVoteArrow extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTap();
             },
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 7 : 10,
-                vertical: compact ? 5 : 8,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: compact ? 0 : 44,
+                minHeight: compact ? 0 : 44,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: iconSize, color: foreground),
-                  const SizedBox(width: 5),
-                  Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: compact ? 11.5 : 13,
-                      fontWeight: FontWeight.w700,
-                      color: denseGlass
-                          ? Colors.white
-                          : (active ? activeColor : tokens.heading),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 7 : 10,
+                  vertical: compact ? 5 : 0,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: iconSize, color: foreground),
+                    const SizedBox(width: 5),
+                    Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: compact ? 11.5 : 13,
+                        fontWeight: FontWeight.w700,
+                        color: denseGlass
+                            ? Colors.white
+                            : (active ? activeColor : tokens.heading),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
