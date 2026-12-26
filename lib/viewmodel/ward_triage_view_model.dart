@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -21,6 +22,14 @@ enum WardTriageSort {
 
   final String label;
 }
+
+/// US-34 priority score: category urgency first, then the total upvotes, then
+/// the rolling upvote velocity (max 50 weighted upvotes, double weight).
+/// Velocity is computed from timestamps at [now], so it decays by itself.
+double wardPriorityScore(SubmittedReport report, DateTime now) =>
+    report.priority.rank * 100 +
+    math.min(report.upvoteCount, 100) +
+    math.min(report.upvoteVelocityAt(now), 50) * 2;
 
 enum WardCategoryFilter {
   all('All'),
@@ -109,19 +118,25 @@ class WardTriageViewModel extends ChangeNotifier {
       return true;
     }).toList();
 
+    final now = DateTime.now();
     items.sort((a, b) {
       switch (_sort) {
         case WardTriageSort.mostRecent:
           return b.createdAt.compareTo(a.createdAt);
         case WardTriageSort.priority:
-          final byPriority = b.priority.rank.compareTo(a.priority.rank);
-          if (byPriority != 0) return byPriority;
-          final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
-          if (byUpvotes != 0) return byUpvotes;
+          final byScore = wardPriorityScore(
+            b,
+            now,
+          ).compareTo(wardPriorityScore(a, now));
+          if (byScore != 0) return byScore;
           return b.createdAt.compareTo(a.createdAt);
         case WardTriageSort.upvotes:
           final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
           if (byUpvotes != 0) return byUpvotes;
+          final byVelocity = b
+              .upvoteVelocityAt(now)
+              .compareTo(a.upvoteVelocityAt(now));
+          if (byVelocity != 0) return byVelocity;
           final byPriority = b.priority.rank.compareTo(a.priority.rank);
           if (byPriority != 0) return byPriority;
           return b.createdAt.compareTo(a.createdAt);

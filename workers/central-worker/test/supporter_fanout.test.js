@@ -400,6 +400,37 @@ function sendsFor(f, token) {
   return f.sends.filter((message) => message.token === token);
 }
 
+test("downvoters never receive US-27 supporter notifications", async () => {
+  const f = fixture({
+    report: reportFields({
+      likedBy: likedBy(["sup_a"]),
+      downvotedBy: likedBy(["sup_b"]),
+      downvoteCount: int(1),
+    }),
+    users: {
+      sup_a: { devices: ["tok-a1"] },
+      sup_b: { devices: ["tok-b1"] },
+    },
+  });
+
+  const response = await f.updateStatus(postRequest("/reports/status", approve), {});
+  assert.equal(response.status, 200);
+  const fanout = f.jobFields("report_status_rep_1_under_review_mxn2ne80_fanout");
+  assert.equal(fanout.totalSupporters.integerValue, "1");
+  assert.equal(fanout.cursor.integerValue, "1");
+  assert.deepEqual(f.outboxIds(), [
+    "report_status_rep_1_under_review_mxn2ne80",
+    "report_status_rep_1_under_review_mxn2ne80_fanout",
+    "report_status_rep_1_under_review_mxn2ne80_fanout_s_0",
+  ]);
+
+  await f.sweep();
+  assert.equal(sendsFor(f, "tok-a1").length, 1);
+  assert.equal(sendsFor(f, "tok-b1").length, 0);
+  assert.equal(f.historyIds("sup_a").length, 1);
+  assert.deepEqual(f.historyIds("sup_b"), []);
+});
+
 test("a status change notifies every supporter once and the owner only once", async () => {
   const f = fixture({
     report: reportFields({

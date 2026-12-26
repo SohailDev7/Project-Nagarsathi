@@ -370,6 +370,16 @@ abstract class AppStrings {
   String get feedUnlike;
   String get feedLikeFailed;
   String feedLikesCount(int count);
+
+  // ── US-34 upvotes ────────────────────────────────────────────────────────
+  String get feedUpvote;
+  String get feedRemoveUpvote;
+  String get feedUpvoteFailed;
+  String feedUpvotesCount(int count);
+  String get feedDownvote;
+  String get feedRemoveDownvote;
+  String get feedVoteFailed;
+  String feedDownvotesCount(int count);
   String get feedComments;
   String get feedComment;
   String get feedCommentHint;
@@ -2148,6 +2158,24 @@ class EnglishStrings extends AppStrings {
   String get feedLikeFailed => "Couldn't update that like. Try again.";
   @override
   String feedLikesCount(int count) => count == 1 ? '1 like' : '$count likes';
+  @override
+  String get feedUpvote => 'Upvote';
+  @override
+  String get feedRemoveUpvote => 'Remove upvote';
+  @override
+  String get feedUpvoteFailed => "Couldn't update that upvote. Try again.";
+  @override
+  String feedUpvotesCount(int count) =>
+      count == 1 ? '1 upvote' : '$count upvotes';
+  @override
+  String get feedDownvote => 'Downvote';
+  @override
+  String get feedRemoveDownvote => 'Remove downvote';
+  @override
+  String get feedVoteFailed => "Couldn't update that vote. Try again.";
+  @override
+  String feedDownvotesCount(int count) =>
+      count == 1 ? '1 downvote' : '$count downvotes';
   @override
   String get feedComments => 'Comments';
   @override
@@ -4175,6 +4203,26 @@ class NepaliStrings extends AppStrings {
   @override
   String feedLikesCount(int count) =>
       '${AppLocale.ne.formatDigits(count)} मन पर्यो';
+  @override
+  String get feedUpvote => 'मत दिनुहोस्';
+  @override
+  String get feedRemoveUpvote => 'मत फिर्ता लिनुहोस्';
+  @override
+  String get feedUpvoteFailed =>
+      'मत अद्यावधिक गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String feedUpvotesCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} मत';
+  @override
+  String get feedDownvote => 'विपक्षमा मत दिनुहोस्';
+  @override
+  String get feedRemoveDownvote => 'विपक्ष मत फिर्ता लिनुहोस्';
+  @override
+  String get feedVoteFailed =>
+      'मत अद्यावधिक गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String feedDownvotesCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} डाउनभोट';
   @override
   String get feedComments => 'टिप्पणीहरू';
   @override

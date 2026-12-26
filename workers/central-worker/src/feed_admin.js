@@ -79,19 +79,26 @@ async function deleteReportSubcollections(env, accessToken, reportId) {
   if (!idsResponse || !idsResponse.ok) return;
   const payload = await idsResponse.json().catch(() => null);
   for (const collectionId of payload?.collectionIds || []) {
-    const listResponse = await fetch(
-      `${base}/reports/${encodeURIComponent(reportId)}/${encodeURIComponent(collectionId)}?pageSize=200`,
-      { headers: { Authorization: `Bearer ${accessToken}` } },
-    ).catch(() => null);
-    if (!listResponse || !listResponse.ok) continue;
-    const list = await listResponse.json().catch(() => null);
-    for (const doc of list?.documents || []) {
-      if (!doc?.name) continue;
-      await fetch(`https://firestore.googleapis.com/v1/${doc.name}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }).catch(() => {});
-    }
+    let pageToken = "";
+    do {
+      const query = pageToken
+        ? `?pageSize=200&pageToken=${encodeURIComponent(pageToken)}`
+        : "?pageSize=200";
+      const listResponse = await fetch(
+        `${base}/reports/${encodeURIComponent(reportId)}/${encodeURIComponent(collectionId)}${query}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      ).catch(() => null);
+      if (!listResponse || !listResponse.ok) break;
+      const list = await listResponse.json().catch(() => null);
+      for (const doc of list?.documents || []) {
+        if (!doc?.name) continue;
+        await fetch(`https://firestore.googleapis.com/v1/${doc.name}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }).catch(() => {});
+      }
+      pageToken = list?.nextPageToken || "";
+    } while (pageToken);
   }
 }
 

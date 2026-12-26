@@ -21,6 +21,7 @@ function harness({
   queries = {},
   allReports = [],
   liked = [],
+  downvoted = [],
   handles = [],
   liveAccounts = [],
   lookupFails = false,
@@ -53,7 +54,9 @@ function harness({
       if (!filter) return json(allReports.map((document) => ({ document })));
       const key = `${from.collectionId}:${filter.field.fieldPath}`;
       if (filter.op === "ARRAY_CONTAINS") {
-        return json(liked.map((document) => ({ document })));
+        const rows =
+          filter.field.fieldPath === "downvotedBy" ? downvoted : liked;
+        return json(rows.map((document) => ({ document })));
       }
       const documents = queries[key] || [];
       return json(documents.map((document) => ({ document })));
@@ -173,10 +176,23 @@ test("purges a citizen's reports, media, handles, profile and sign-in account", 
 
   // The like is removed in place, not by deleting the other citizen's report.
   assert.equal(calls.commits.length, 1);
-  const transform = calls.commits[0].writes[0].transform;
+  const likeWrite = calls.commits[0].writes[0].update;
   assert.equal(
-    transform.fieldTransforms[0].removeAllFromArray.values[0].stringValue,
-    "citizen-1",
+    likeWrite.fields.likedBy.arrayValue.values?.length ?? 0,
+    0,
+  );
+  // A legacy report with no stored count gets an explicit count of 0, not -1.
+  assert.equal(likeWrite.fields.upvoteCount.integerValue, "0");
+  assert.deepEqual(calls.commits[0].writes[0].updateMask.fieldPaths, [
+    "likedBy",
+    "upvoteCount",
+  ]);
+  assert.equal(
+    calls.commits[0].writes.some(
+      (write) =>
+        write.delete === `${DOC_BASE}/reports/r3/upvotes/citizen-1`,
+    ),
+    true,
   );
 
   // The deletion marker keeps a still-valid token from recreating the profile.
@@ -208,6 +224,185 @@ test("sweeps only authors without a sign-in account", async () => {
   assert.equal(calls.authDeletes, 0);
   assert.ok(calls.deleted.some((url) => url.endsWith("/documents/reports/r1")));
   assert.ok(!calls.deleted.some((url) => url.endsWith("/documents/reports/r2")));
+});
+
+test("purge removes the citizen's upvote row and decrements upvoteCount", async () => {
+  const { purge, calls } = harness({
+    liked: [
+      {
+        name: `${DOC_BASE}/reports/r3`,
+        fields: {
+          likedBy: {
+            arrayValue: {
+              values: [
+                { stringValue: "citizen-1" },
+                { stringValue: "other" },
+              ],
+            },
+          },
+          upvoteCount: { integerValue: "2" },
+          upvoteTimes: {
+            arrayValue: { values: [{ integerValue: String(NOW) }] },
+          },
+        },
+      },
+    ],
+  });
+
+  const result = await purge.purgeCitizenAccount({}, "citizen-1");
+  assert.equal(result.likes, 1);
+
+  const writes = calls.commits[0].writes;
+  const update = writes[0].update;
+  assert.deepEqual(
+    update.fields.likedBy.arrayValue.values.map((entry) => entry.stringValue),
+    ["other"],
+  );
+  assert.equal(update.fields.upvoteCount.integerValue, "1");
+  assert.equal(
+    writes.some(
+      (write) =>
+        write.delete === `${DOC_BASE}/reports/r3/upvotes/citizen-1`,
+    ),
+    true,
+  );
+});
+
+test("purge keeps a legacy upvoteCount offset larger than likedBy", async () => {
+  const { purge, calls } = harness({
+    liked: [
+      {
+        name: `${DOC_BASE}/reports/r3`,
+        updateTime: "2026-01-01T11:00:00.000Z",
+        fields: {
+          likedBy: {
+            arrayValue: {
+              values: [
+                { stringValue: "citizen-1" },
+                { stringValue: "other" },
+              ],
+            },
+          },
+          upvoteCount: { integerValue: "5" },
+        },
+      },
+    ],
+  });
+  await purge.purgeCitizenAccount({}, "citizen-1");
+  const write = calls.commits[0].writes[0];
+  // One remaining supporter plus the legacy offset of three.
+  assert.equal(write.update.fields.upvoteCount.integerValue, "4");
+  assert.deepEqual(write.currentDocument, {
+    updateTime: "2026-01-01T11:00:00.000Z",
+  });
+});
+
+test("purge removes a downvote without touching upvote fields", async () => {
+  const { purge, calls } = harness({
+    downvoted: [
+      {
+        name: `${DOC_BASE}/reports/r4`,
+        updateTime: "2026-01-01T11:00:00.000Z",
+        fields: {
+          likedBy: {
+            arrayValue: { values: [{ stringValue: "other-up" }] },
+          },
+          upvoteCount: { integerValue: "4" },
+          upvoteTimes: {
+            arrayValue: { values: [{ integerValue: String(NOW) }] },
+          },
+          downvotedBy: {
+            arrayValue: {
+              values: [
+                { stringValue: "citizen-1" },
+                { stringValue: "other-down" },
+              ],
+            },
+          },
+          downvoteCount: { integerValue: "2" },
+        },
+      },
+    ],
+  });
+  await purge.purgeCitizenAccount({}, "citizen-1");
+  const writes = calls.commits[0].writes;
+  const update = writes[0].update;
+  assert.deepEqual(
+    update.fields.downvotedBy.arrayValue.values.map(
+      (entry) => entry.stringValue,
+    ),
+    ["other-down"],
+  );
+  assert.equal(update.fields.downvoteCount.integerValue, "1");
+  assert.equal(update.fields.likedBy, undefined);
+  assert.equal(update.fields.upvoteCount, undefined);
+  assert.deepEqual(writes[0].updateMask.fieldPaths, [
+    "downvotedBy",
+    "downvoteCount",
+  ]);
+  assert.equal(
+    writes.some(
+      (write) =>
+        write.delete === `${DOC_BASE}/reports/r4/upvotes/citizen-1`,
+    ),
+    true,
+  );
+});
+
+test("purge repairs overlapping upvote and downvote entries in one report write", async () => {
+  const report = {
+    name: `${DOC_BASE}/reports/r5`,
+    updateTime: "2026-01-01T11:00:00.000Z",
+    fields: {
+      likedBy: {
+        arrayValue: {
+          values: [
+            { stringValue: "citizen-1" },
+            { stringValue: "other-up" },
+          ],
+        },
+      },
+      upvoteCount: { integerValue: "5" },
+      downvotedBy: {
+        arrayValue: {
+          values: [
+            { stringValue: "citizen-1" },
+            { stringValue: "other-down" },
+          ],
+        },
+      },
+      downvoteCount: { integerValue: "2" },
+    },
+  };
+  const { purge, calls } = harness({ liked: [report], downvoted: [report] });
+  await purge.purgeCitizenAccount({}, "citizen-1");
+  const writes = calls.commits[0].writes;
+  // One report update and one vote-row delete, even though both lists matched.
+  assert.equal(writes.length, 2);
+  const update = writes[0].update;
+  assert.deepEqual(
+    update.fields.likedBy.arrayValue.values.map((entry) => entry.stringValue),
+    ["other-up"],
+  );
+  // Two remaining supporters plus the legacy offset of three.
+  assert.equal(update.fields.upvoteCount.integerValue, "4");
+  assert.deepEqual(
+    update.fields.downvotedBy.arrayValue.values.map(
+      (entry) => entry.stringValue,
+    ),
+    ["other-down"],
+  );
+  assert.equal(update.fields.downvoteCount.integerValue, "1");
+  assert.deepEqual(writes[0].updateMask.fieldPaths, [
+    "likedBy",
+    "upvoteCount",
+    "downvotedBy",
+    "downvoteCount",
+  ]);
+  assert.equal(
+    writes.filter((write) => write.delete).length,
+    1,
+  );
 });
 
 test("never purges anything when the account lookup fails", async () => {

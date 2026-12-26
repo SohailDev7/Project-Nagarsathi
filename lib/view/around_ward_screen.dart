@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +13,7 @@ import '../widgets/ns_chip.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_upvote_button.dart';
 import 'report_timeline_screen.dart';
 
 /// Which slice of the ward reports the screen shows.
@@ -55,11 +58,77 @@ class _AroundWardScreenState extends State<AroundWardScreen> {
   String? _error;
   bool _loading = true;
   _WardFilter _filter = _WardFilter.all;
+  StreamSubscription<List<SubmittedReport>>? _liveSubscription;
+
+  ReportService get _service =>
+      widget.reportService ?? ReportService.instance;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _subscribeLive();
+  }
+
+  @override
+  void dispose() {
+    _liveSubscription?.cancel();
+    super.dispose();
+  }
+
+  /// Live report snapshots keep ward cards and upvote counts current (US-34).
+  void _subscribeLive() {
+    _liveSubscription?.cancel();
+    _liveSubscription = _service
+        .watchReports(limit: _maxReports)
+        ?.listen(_mergeLive, onError: (_) {});
+  }
+
+  void _mergeLive(List<SubmittedReport> incoming) {
+    if (!mounted) return;
+    final byId = {for (final report in incoming) report.id: report};
+    final existingIds = _reports.map((report) => report.id).toSet();
+    final merged = <SubmittedReport>[
+      for (final report in _reports) byId[report.id] ?? report,
+      for (final report in incoming)
+        if (report.ward == widget.ward &&
+            report.status != SubmittedReport.statusCancelled &&
+            !existingIds.contains(report.id))
+          report,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    setState(() => _reports = merged);
+  }
+
+  void _replaceReport(SubmittedReport updated) {
+    final index = _reports.indexWhere((report) => report.id == updated.id);
+    if (index < 0 || !mounted) return;
+    setState(() {
+      _reports = [..._reports]..[index] = updated;
+    });
+  }
+
+  Future<void> _toggleVote(SubmittedReport report, ReportVote vote) async {
+    final uid = _service.currentUserId;
+    if (uid == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.feedVoteFailed)),
+        );
+      }
+      return;
+    }
+    final target = report.voteOf(uid) == vote ? null : vote;
+    _replaceReport(report.withVote(uid, target));
+    try {
+      await _service.setVote(report.id, vote: target);
+    } catch (_) {
+      _replaceReport(report);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.feedVoteFailed)),
+        );
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -79,8 +148,7 @@ class _AroundWardScreenState extends State<AroundWardScreen> {
     });
 
     try {
-      final all = await (widget.reportService ?? ReportService.instance)
-          .allReports(limit: _maxReports);
+      final all = await _service.allReports(limit: _maxReports);
       final mine =
           all
               .where(
@@ -231,6 +299,14 @@ class _AroundWardScreenState extends State<AroundWardScreen> {
                             key: Key('around-ward-report-${report.id}'),
                             report: report,
                             commentCount: _commentCounts[report.id] ?? 0,
+                            upvoted: report.isUpvotedBy(_service.currentUserId),
+                            downvoted: report.isDownvotedBy(
+                              _service.currentUserId,
+                            ),
+                            onUpvote: () =>
+                                _toggleVote(report, ReportVote.upvote),
+                            onDownvote: () =>
+                                _toggleVote(report, ReportVote.downvote),
                             onTap: () => _openReport(report),
                           ),
                           const SizedBox(height: 10),
@@ -549,11 +625,19 @@ class _ReportCard extends StatelessWidget {
     super.key,
     required this.report,
     required this.commentCount,
+    required this.upvoted,
+    required this.downvoted,
+    required this.onUpvote,
+    required this.onDownvote,
     required this.onTap,
   });
 
   final SubmittedReport report;
   final int commentCount;
+  final bool upvoted;
+  final bool downvoted;
+  final VoidCallback onUpvote;
+  final VoidCallback onDownvote;
   final VoidCallback onTap;
 
   @override
@@ -636,6 +720,22 @@ class _ReportCard extends StatelessWidget {
                         NsChip(
                           label: statusLabel,
                           tone: statusTone,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 4),
+                        NsUpvoteButton(
+                          key: Key('around-ward-upvote-${report.id}'),
+                          count: report.upvoteCount,
+                          upvoted: upvoted,
+                          onTap: onUpvote,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 2),
+                        NsDownvoteButton(
+                          key: Key('around-ward-downvote-${report.id}'),
+                          count: report.downvoteCount,
+                          downvoted: downvoted,
+                          onTap: onDownvote,
                           compact: true,
                         ),
                         if (commentCount > 0) ...[

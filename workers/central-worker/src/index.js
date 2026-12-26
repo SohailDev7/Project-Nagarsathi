@@ -37,6 +37,7 @@ import { createIssueClassifyHandlers } from "./ai_classify.js";
 import { createReportEditHandlers } from "./report_edits.js";
 import { createAnonymousIdentityHandlers } from "./anonymous_identity.js";
 import { createReportStatusHandlers } from "./report_status.js";
+import { createReportUpvoteHandlers } from "./report_upvotes.js";
 import { createMediaCleanupHandlers } from "./media_cleanup.js";
 import { createFeedAdminHandlers } from "./feed_admin.js";
 import { createModerationHandlers } from "./moderation.js";
@@ -2369,6 +2370,12 @@ const reportEdits = createReportEditHandlers({
   destroyMedia: (env, urls) => destroyCloudinaryUrls(env, urls),
 });
 
+const reportUpvotes = createReportUpvoteHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  logger: console,
+});
+
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
 // US-35: encrypts the identity behind an anonymous report or comment, and
@@ -3012,6 +3019,13 @@ export default {
     }
     if (url.pathname === "/reports/comments") {
       return reportStatus.addComment(request, env);
+    }
+    if (url.pathname === "/reports/upvote") {
+      // Old app builds still send the upvote-only body.
+      return reportUpvotes.toggleUpvote(request, env);
+    }
+    if (url.pathname === "/reports/vote") {
+      return reportUpvotes.castVote(request, env);
     }
     if (
       url.pathname === "/email-preferences" ||

@@ -78,6 +78,7 @@ class MapViewModel extends ChangeNotifier {
   bool _following = false;
   bool _legendDismissed = false;
   bool _disposed = false;
+  StreamSubscription<List<SubmittedReport>>? _liveSubscription;
 
   String? get savedMunicipality => _savedMunicipality;
   int? get savedWard => _savedWard;
@@ -109,6 +110,110 @@ class MapViewModel extends ChangeNotifier {
     unawaited(loadFix());
     unawaited(loadReports());
     unawaited(loadCommunityReports());
+    _watchLive();
+  }
+
+  String? get currentUserId => _reportService.currentUserId;
+
+  SubmittedReport? reportById(String reportId) {
+    for (final report in _communityReports) {
+      if (report.id == reportId) return report;
+    }
+    for (final report in _reports) {
+      if (report.id == reportId) return report;
+    }
+    return null;
+  }
+
+  /// Live report snapshots keep map cards and upvote counts current (US-34).
+  void _watchLive() {
+    _liveSubscription?.cancel();
+    _liveSubscription = null;
+    final stream = _reportService.watchReports(limit: heatLimit);
+    if (stream == null) return;
+    _liveSubscription = stream.listen(
+      _mergeLive,
+      onError: (_) {},
+    );
+  }
+
+  void _mergeLive(List<SubmittedReport> incoming) {
+    if (_disposed) return;
+    final byId = {for (final report in incoming) report.id: report};
+    List<SubmittedReport> merge(List<SubmittedReport> current) {
+      final seen = <String>{};
+      final next = <SubmittedReport>[];
+      for (final report in current) {
+        final value = byId[report.id] ?? report;
+        if (value.hasLocation && !value.isCancelled && seen.add(value.id)) {
+          next.add(value);
+        }
+      }
+      for (final report in incoming) {
+        if (!report.hasLocation || report.isCancelled) continue;
+        if (seen.add(report.id)) next.add(report);
+      }
+      return next;
+    }
+
+    _communityReports = merge(_communityReports);
+    _reports = merge(_reports);
+    _recountWards();
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void applyLiveReports(List<SubmittedReport> incoming) => _mergeLive(incoming);
+
+  /// Old upvote-only entry point kept for compatibility and old tests.
+  Future<bool> toggleUpvote(SubmittedReport report) async {
+    final uid = currentUserId;
+    if (uid == null) return false;
+    final current = reportById(report.id) ?? report;
+    final wasUpvoted = current.isLikedBy(uid);
+    _replaceReport(
+      current.withVote(uid, wasUpvoted ? null : ReportVote.upvote),
+    );
+    try {
+      await _reportService.setLiked(current.id, liked: wasUpvoted);
+      return true;
+    } catch (_) {
+      _replaceReport(current);
+      return false;
+    }
+  }
+
+  /// Sets, switches or clears this citizen's vote on a map card (US-34).
+  Future<bool> toggleVote(SubmittedReport report, ReportVote vote) async {
+    final uid = currentUserId;
+    if (uid == null) return false;
+    final current = reportById(report.id) ?? report;
+    final target = current.voteOf(uid) == vote ? null : vote;
+    _replaceReport(current.withVote(uid, target));
+    try {
+      await _reportService.setVote(current.id, vote: target);
+      return true;
+    } catch (_) {
+      _replaceReport(current);
+      return false;
+    }
+  }
+
+  void _replaceReport(SubmittedReport updated) {
+    bool replaceIn(List<SubmittedReport> source) {
+      final index = source.indexWhere((r) => r.id == updated.id);
+      if (index < 0) return false;
+      source[index] = updated;
+      return true;
+    }
+
+    var changed = false;
+    if (replaceIn(_communityReports)) changed = true;
+    if (replaceIn(_reports)) changed = true;
+    if (changed) {
+      _recountWards();
+      notifyListeners();
+    }
   }
 
   /// Reads the saved ward and every municipality's activated boundaries.
@@ -445,6 +550,7 @@ class MapViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _liveSubscription?.cancel();
     onFitRequested = null;
     super.dispose();
   }

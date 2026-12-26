@@ -310,8 +310,23 @@ class _FeedViewState extends State<_FeedView> {
     HapticFeedback.selectionClick();
     final status = await vm.toggleLike(report);
     if (!mounted) return;
-    if (status == FeedActionStatus.signedOut) {
-      _showMessage(context.l10n.feedCommentFailed);
+    if (status == FeedActionStatus.signedOut ||
+        status == FeedActionStatus.failed) {
+      _showMessage(context.l10n.feedUpvoteFailed);
+    }
+  }
+
+  Future<void> _toggleVote(
+    FeedViewModel vm,
+    SubmittedReport report,
+    ReportVote vote,
+  ) async {
+    HapticFeedback.selectionClick();
+    final status = await vm.toggleVote(report, vote);
+    if (!mounted) return;
+    if (status == FeedActionStatus.signedOut ||
+        status == FeedActionStatus.failed) {
+      _showMessage(context.l10n.feedVoteFailed);
     }
   }
 
@@ -367,7 +382,6 @@ class _FeedViewState extends State<_FeedView> {
     // re-read the report before the sheet decides what to offer.
     final fresh = await vm.reportService.fetchReport(report.id) ?? report;
     if (!mounted) return;
-    final mine = vm.isMine(fresh);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -376,34 +390,48 @@ class _FeedViewState extends State<_FeedView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (sheetContext) => FeedDetailSheet(
-        report: fresh,
-        isMine: mine,
-        liveProfile: mine ? liveProfile : null,
-        busy: vm.busyReportId == fresh.id,
-        onOpenPhoto: (index) {
-          Navigator.of(sheetContext).pop();
-          _openLightbox(fresh.photoUrls, index);
-        },
-        onEdit: () {
-          Navigator.of(sheetContext).pop();
-          _editReport(vm, fresh);
-        },
-        onWithdraw: () {
-          Navigator.of(sheetContext).pop();
-          _withdrawReport(vm, fresh);
-        },
-        onOpenTimeline: () {
-          Navigator.of(sheetContext).pop();
-          Navigator.of(context).push(
-            NsPageRoute<void>(
-              builder: (_) => ReportTimelineScreen(
-                reportId: fresh.id,
-                initialTitle: fresh.description,
-                initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
-                initialTrackingCode: fresh.trackingCode,
-              ),
-            ),
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: vm,
+        builder: (_, _) {
+          final live = vm.reportById(fresh.id) ?? fresh;
+          final mine = vm.isMine(live);
+          return FeedDetailSheet(
+            report: live,
+            isMine: mine,
+            liveProfile: mine ? liveProfile : null,
+            busy: vm.busyReportId == live.id,
+            upvoted: live.isUpvotedBy(vm.currentUserId),
+            downvoted: live.isDownvotedBy(vm.currentUserId),
+            onUpvote: () => _toggleLike(vm, live),
+            onDownvote: () =>
+                _toggleVote(vm, live, ReportVote.downvote),
+            onOpenPhoto: (index) {
+              Navigator.of(sheetContext).pop();
+              _openLightbox(live.photoUrls, index);
+            },
+            onEdit: () {
+              Navigator.of(sheetContext).pop();
+              _editReport(vm, live);
+            },
+            onWithdraw: () {
+              Navigator.of(sheetContext).pop();
+              _withdrawReport(vm, live);
+            },
+            onOpenTimeline: () {
+              Navigator.of(sheetContext).pop();
+              Navigator.of(context).push(
+                NsPageRoute<void>(
+                  builder: (_) => ReportTimelineScreen(
+                    reportId: live.id,
+                    initialTitle: live.description,
+                    initialWard: live.ward == null
+                        ? null
+                        : 'Ward ${live.ward}',
+                    initialTrackingCode: live.trackingCode,
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -629,11 +657,20 @@ class _FeedViewState extends State<_FeedView> {
                                       strings,
                                     ),
                                     liked: report.isLikedBy(vm.currentUserId),
-                                    likeCount: report.likeCount,
+                                    likeCount: report.upvoteCount,
+                                    downvoted: report.isDownvotedBy(
+                                      vm.currentUserId,
+                                    ),
+                                    downvoteCount: report.downvoteCount,
                                     commentCount: vm
                                         .previewFor(report.id)
                                         .count,
                                     onLike: () => _toggleLike(vm, report),
+                                    onDownvote: () => _toggleVote(
+                                      vm,
+                                      report,
+                                      ReportVote.downvote,
+                                    ),
                                     onComment: () =>
                                         _openComments(vm, report, profile),
                                   ),

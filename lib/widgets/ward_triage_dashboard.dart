@@ -336,13 +336,28 @@ class _TriageReportCard extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          Icons.thumb_up_alt_rounded,
+                          Icons.arrow_upward_rounded,
                           size: 13.5,
                           color: tokens.muted,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '${report.upvoteCount}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.heading,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 13.5,
+                          color: tokens.muted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${report.downvoteCount}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,

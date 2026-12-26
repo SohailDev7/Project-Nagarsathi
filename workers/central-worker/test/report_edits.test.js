@@ -457,3 +457,88 @@ test("a missing report answers not found on delete", async () => {
   assert.equal(response.status, 404);
   assert.equal(f.commits.length, 0);
 });
+
+test("deleting a report removes its upvote and other subcollections", async () => {
+  const commits = [];
+  const deleted = [];
+  const base = "https://firestore.googleapis.com/v1/projects/project/databases/(default)/documents";
+  const handlers = createReportEditHandlers({
+    projectId: () => "project",
+    accessToken: async () => "access-token",
+    fetch: (url, init = {}) => {
+      const method = init.method || "GET";
+      if (url.includes("accounts:lookup")) {
+        return Promise.resolve(
+          Response.json({ users: [{ localId: "citizen-1" }] }),
+        );
+      }
+      if (url.includes(":commit")) {
+        commits.push(JSON.parse(init.body));
+        return Promise.resolve(
+          Response.json({ writeResults: [{ updateTime: COMMITTED_AT }] }),
+        );
+      }
+      if (url.includes(":listCollectionIds")) {
+        return Promise.resolve(
+          Response.json({ collectionIds: ["upvotes", "comments"] }),
+        );
+      }
+      if (url.includes("/upvotes?")) {
+        return Promise.resolve(
+          Response.json({
+            documents: [
+              {
+                name: "projects/project/databases/(default)/documents/reports/rep_1/upvotes/citizen-1",
+              },
+            ],
+          }),
+        );
+      }
+      if (url.includes("/comments?")) {
+        return Promise.resolve(
+          Response.json({
+            documents: [
+              {
+                name: "projects/project/databases/(default)/documents/reports/rep_1/comments/c1",
+              },
+            ],
+          }),
+        );
+      }
+      if (method === "DELETE") {
+        deleted.push(url);
+        return Promise.resolve(Response.json({}));
+      }
+      if (url.includes("/documents/reports/")) {
+        return Promise.resolve(
+          Response.json({
+            name: "projects/project/databases/(default)/documents/reports/rep_1",
+            fields: reportFields(),
+            updateTime: "2026-11-30T09:00:00.000Z",
+          }),
+        );
+      }
+      return Promise.resolve(new Response("", { status: 404 }));
+    },
+    now: () => NOW,
+    logger: { error() {} },
+  });
+
+  const response = await handlers.deleteReport(
+    request("/reports/delete", { reportId: "rep_1" }),
+    {},
+  );
+  assert.equal(response.status, 200);
+  assert.equal(commits.length, 1);
+  assert.ok(
+    deleted.some((url) => url.endsWith("/reports/rep_1/upvotes/citizen-1")),
+  );
+  assert.ok(deleted.some((url) => url.endsWith("/reports/rep_1/comments/c1")));
+  assert.ok(urlIncludes(commits[0], "/reports/rep_1"));
+});
+
+function urlIncludes(commit, value) {
+  return commit.writes.some((write) =>
+    String(write.delete || write.update?.name || "").includes(value),
+  );
+}
