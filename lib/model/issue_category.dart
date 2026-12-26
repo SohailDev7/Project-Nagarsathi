@@ -206,12 +206,18 @@ class IssueCategory {
     for (final category in builtIns) {
       if (category.key == value) return category;
     }
+    for (final category in emergencyHazards) {
+      if (category.key == value) return category;
+    }
     return null;
   }
 
   /// The parent group that owns a key; unknown keys fall back to `general`.
   static String deskOf(String key) {
     for (final category in builtIns) {
+      if (category.key == key) return category.desk;
+    }
+    for (final category in emergencyHazards) {
       if (category.key == key) return category.desk;
     }
     return 'general';
@@ -672,6 +678,50 @@ class IssueCategory {
     illegalConstruction,
     burningWaste,
   ];
+
+  // ── US-37: Restricted emergency-only hazard categories ────────────────────
+
+  static const emergencyLiveWire = IssueCategory(
+    key: 'emergency_live_wire',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.lightbulb,
+    enLabel: 'Live Wires',
+    neLabel: 'खुला बिजुली तार',
+    builtIn: true,
+    order: 1,
+  );
+
+  static const emergencyGasLeak = IssueCategory(
+    key: 'emergency_gas_leak',
+    desk: 'general',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Gas Leaks',
+    neLabel: 'ग्यास चुहावट',
+    builtIn: true,
+    order: 2,
+  );
+
+  static const emergencyCollapse = IssueCategory(
+    key: 'emergency_collapse',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.construction,
+    enLabel: 'Collapses',
+    neLabel: 'संरचना भत्किएको',
+    builtIn: true,
+    order: 3,
+  );
+
+  /// Strictly restricted list of high-risk hazards shown when Emergency Hazard
+  /// mode is enabled (US-37).
+  static const emergencyHazards = <IssueCategory>[
+    emergencyLiveWire,
+    emergencyGasLeak,
+    emergencyCollapse,
+  ];
+
+  /// True when [key] belongs to the restricted [emergencyHazards] list.
+  static bool isEmergencyKey(String? key) =>
+      emergencyHazards.any((c) => c.key == key);
 
   @override
   bool operator ==(Object other) =>

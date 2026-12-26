@@ -91,6 +91,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<String> _quickTags = const [];
   AiSuggestion? _suggestion;
   ReportPriority? _priority;
+  bool _isEmergency = false;
   bool _scanning = false;
   bool _suggestionApplied = false;
   bool _scanUnclear = false;
@@ -151,6 +152,12 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<ReportQuickTag> get availableQuickTags =>
       ReportQuickTag.forCategory(_category);
 
+  /// True when the Emergency Hazard toggle is enabled (US-37).
+  bool get isEmergency => _isEmergency;
+
+  /// Restricted emergency category list when [isEmergency] is enabled (US-37).
+  List<IssueCategory> get emergencyCategories => IssueCategory.emergencyHazards;
+
   int get step => _step;
 
   /// The classifier's last answer, shown until the wizard closes.
@@ -169,14 +176,15 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// stands (US-24's fallback).
   bool get scanUnclear => _scanUnclear;
 
-  /// Severity the report will carry; null until a suggestion or the citizen
-  /// sets one, which the service files as `medium`.
-  ReportPriority get priority =>
-      _quickTags.any(
-        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
-      )
-      ? ReportPriority.high
-      : (_priority ?? ReportPriority.medium);
+  /// Severity the report will carry; Emergency Hazard forces [ReportPriority.critical].
+  ReportPriority get priority {
+    if (_isEmergency) return ReportPriority.critical;
+    return _quickTags.any(
+          (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+        )
+        ? ReportPriority.high
+        : (_priority ?? ReportPriority.medium);
+  }
 
   /// Ward the wizard was opened with, kept for the success panel.
   int? get requestedWard => ward;
@@ -290,7 +298,8 @@ class ReportIssueViewModel extends ChangeNotifier {
       _category != null ||
       description.text.trim().isNotEmpty ||
       _media.isNotEmpty ||
-      _quickTags.isNotEmpty;
+      _quickTags.isNotEmpty ||
+      _isEmergency;
 
   /// Throws away everything entered and leaves the wizard empty, then drops
   /// the stored draft so nothing survives the cancelled form.
@@ -305,6 +314,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _scanning = false;
     _scanUnclear = false;
     _priority = null;
+    _isEmergency = false;
     _step = 0;
     _ward = ward;
     _municipality = municipality;
@@ -349,6 +359,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       _media = List<ReportMedia>.of(draft.media);
       _quickTags = List<String>.of(draft.quickTags);
       _priority = draft.selectedPriority;
+      _isEmergency = draft.isEmergency;
       _suggestion = draft.aiSuggestion;
       _anonymous = draft.isAnonymous;
       _suggestionApplied =
@@ -409,6 +420,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     priority: _priority,
     aiSuggestion: _suggestion,
     isAnonymous: _anonymous,
+    isEmergency: _isEmergency,
     step: step ?? _step,
   );
 
@@ -416,6 +428,28 @@ class ReportIssueViewModel extends ChangeNotifier {
   void setPostAnonymously(bool value) {
     if (_anonymous == value) return;
     _anonymous = value;
+    notifyListeners();
+  }
+
+  /// Toggles Emergency Hazard mode (US-37).
+  ///
+  /// Restricts the category selection strictly to [IssueCategory.emergencyHazards]
+  /// when enabled, clearing any incompatible category.
+  void setEmergency(bool value) {
+    if (_isEmergency == value) return;
+    _isEmergency = value;
+    if (_isEmergency) {
+      if (_category != null && !IssueCategory.isEmergencyKey(_category!.key)) {
+        _category = null;
+        _quickTags = const [];
+      }
+      _suggestionApplied = false;
+    } else {
+      if (_category != null && IssueCategory.isEmergencyKey(_category!.key)) {
+        _category = null;
+        _quickTags = const [];
+      }
+    }
     notifyListeners();
   }
 
