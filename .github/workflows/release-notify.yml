@@ -8,29 +8,40 @@ jobs:
   notify-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Notify Firebase Release Webhook
+      - name: Broadcast release to the push worker
         env:
           RELEASE_WEBHOOK_URL: ${{ secrets.FIREBASE_RELEASE_WEBHOOK_URL }}
-          RELEASE_WEBHOOK_SECRET: ${{ secrets.GITHUB_RELEASE_WEBHOOK_SECRET }}
+          RELEASE_WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ACTION: ${{ github.event.action }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          RELEASE_HTML_URL: ${{ github.event.release.html_url }}
+          RELEASE_DRAFT: ${{ github.event.release.draft }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           if [ -z "$RELEASE_WEBHOOK_URL" ]; then
-            echo "FIREBASE_RELEASE_WEBHOOK_URL secret is not configured; relying on scheduled poller."
+            echo "FIREBASE_RELEASE_WEBHOOK_URL secret is not configured; app update notification skipped."
             exit 0
           fi
 
-          PAYLOAD=$(cat <<EOF
-          {"repository":"${{ github.repository }}","tag_name":"${{ github.event.release.tag_name }}","action":"${{ github.event.action }}"}
-          EOF
-          )
+          PAYLOAD=$(jq -n \
+            --arg repository "$REPOSITORY" \
+            --arg tag_name "$RELEASE_TAG" \
+            --arg action "$RELEASE_ACTION" \
+            --arg body "$RELEASE_BODY" \
+            --arg html_url "$RELEASE_HTML_URL" \
+            --argjson draft "${RELEASE_DRAFT:-false}" \
+            --argjson prerelease "${RELEASE_PRERELEASE:-false}" \
+            '{repository:$repository, tag_name:$tag_name, action:$action, body:$body, html_url:$html_url, draft:$draft, prerelease:$prerelease}')
 
           if [ -n "$RELEASE_WEBHOOK_SECRET" ]; then
-            SIG=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* /sha256=/')
+            SIG="sha256=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* //')"
             curl -fsS -X POST "$RELEASE_WEBHOOK_URL" \
               -H "Content-Type: application/json" \
               -H "X-Hub-Signature-256: $SIG" \
               -d "$PAYLOAD"
           else
-            curl -fsS -X POST "$RELEASE_WEBHOOK_URL" \
-              -H "Content-Type: application/json" \
-              -d "$PAYLOAD"
+            echo "RELEASE_WEBHOOK_SECRET secret is not configured; the push worker will reject unsigned requests."
+            exit 1
           fi
