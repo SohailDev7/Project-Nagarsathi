@@ -18,6 +18,11 @@ class _FakeWardTriageService extends WardTriageService {
   }) async {
     updates.add((reportId: reportId, status: status));
   }
+
+  @override
+  Future<void> acceptReport({required String reportId}) async {
+    updates.add((reportId: reportId, status: SubmittedReport.statusAccepted));
+  }
 }
 
 SubmittedReport _makeReport({
@@ -267,7 +272,7 @@ void main() {
       expect(find.byKey(const Key('triage-unread-badge')), findsNothing);
     });
 
-    testWidgets('approving a submitted report moves status to under_review', (
+    testWidgets('approving a submitted report moves status to under review', (
       tester,
     ) async {
       final fakeService = _FakeWardTriageService();

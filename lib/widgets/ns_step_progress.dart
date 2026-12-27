@@ -29,9 +29,7 @@ class NsStepProgress extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surfaceSoft,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: tokens.border, width: 2),
           ),
-          padding: const EdgeInsets.all(2),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: TweenAnimationBuilder<double>(
@@ -52,24 +50,8 @@ class NsStepProgress extends StatelessWidget {
                         heightFactor: 1,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [scheme.primary, tokens.accentBright],
-                            ),
+                            color: scheme.primary,
                             borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.9),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                       ),

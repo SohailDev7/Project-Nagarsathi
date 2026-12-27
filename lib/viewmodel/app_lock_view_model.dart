@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../repo/account_switcher_service.dart';
 import '../repo/auth_service.dart';
 import '../repo/biometric_service.dart';
 import '../repo/session_service.dart';
@@ -90,6 +91,7 @@ class AppLockViewModel extends ChangeNotifier {
 
     await sessionService.saveRememberMe(false);
     await sessionService.saveAppLock(false);
+    await AccountSwitcherService.instance.clearAll();
 
     if (isStaff) {
       await StaffAuthService.signOut();

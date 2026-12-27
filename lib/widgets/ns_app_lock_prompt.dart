@@ -106,16 +106,16 @@ class _OfferDetails extends StatelessWidget {
       if (availability.hasFace)
         const _MethodPill(icon: Icons.face_rounded, label: 'Face scan'),
       if (availability.hasFingerprint)
-        const _MethodPill(icon: Icons.fingerprint_rounded, label: 'Fingerprint'),
+        const _MethodPill(
+          icon: Icons.fingerprint_rounded,
+          label: 'Fingerprint',
+        ),
       if (availability.hasIris)
         const _MethodPill(icon: Icons.remove_red_eye_rounded, label: 'Iris'),
       if (availability.hasGenericBiometric)
         const _MethodPill(icon: Icons.security_rounded, label: 'Biometric'),
       if (availability.deviceSupported)
-        const _MethodPill(
-          icon: Icons.pin_rounded,
-          label: 'Screen lock PIN',
-        ),
+        const _MethodPill(icon: Icons.pin_rounded, label: 'Screen lock PIN'),
     ];
   }
 }

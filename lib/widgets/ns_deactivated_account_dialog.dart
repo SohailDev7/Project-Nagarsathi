@@ -100,7 +100,7 @@ class _DeactivatedAccountDialogView extends StatelessWidget {
               style: TextStyle(
                 fontSize: 21,
                 height: 1.2,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: tokens.heading,
               ),
             ),

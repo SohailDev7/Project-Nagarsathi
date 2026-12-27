@@ -13,7 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../view/firebase_options.dart';
 import '../constants/language_controller.dart';
 import '../model/citizen_location.dart';
+import '../model/saved_account.dart';
+import 'account_switcher_service.dart';
 import 'firebase_bootstrap.dart';
+import 'push_token_service.dart';
 import 'session_service.dart';
 
 enum CitizenDeletionMethod { password, sms, google, facebook }
@@ -104,15 +107,15 @@ class AuthService {
   static bool get isConfigured => FirebaseBootstrap.isReady;
 
   static const _users = 'users';
-  static const _otpWorkerUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+  static const _centralWorkerUrl = String.fromEnvironment(
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
   );
   static const _pendingEmailLinkKey = 'pending_email_sign_in_link_email';
   static const _emailLinkContinueUrl =
       'https://nagar-sathi-23080.firebaseapp.com/finishSignIn';
 
-  /// Calls one of the OTP worker endpoints and returns its JSON payload.
+  /// Calls one of the central worker endpoints and returns its JSON payload.
   ///
   /// The worker answers with a plain `{"error": "..."}` body on failure, which
   /// is surfaced as an [AuthFailure] so screens can show it directly.
@@ -123,7 +126,7 @@ class AuthService {
     try {
       final response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl$path'),
+            Uri.parse('$_centralWorkerUrl$path'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
@@ -252,6 +255,7 @@ class AuthService {
         await _touchProfile(user, provider: 'email-link');
       }
       await preferences.remove(_pendingEmailLinkKey);
+      _registerPushAfterSignIn();
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(friendlyMessage(error));
     }
@@ -269,18 +273,18 @@ class AuthService {
 
   /// The public page shared from a citizen's profile.
   static String profileLink(String username) =>
-      '$_otpWorkerUrl/u/${username.trim().toLowerCase()}';
+      '$_centralWorkerUrl/u/${username.trim().toLowerCase()}';
 
   /// The public status timeline page of one report.
   ///
   /// Anyone who has this link can read the approved public timeline, so the
   /// app shares it only for a report the citizen can already see.
   static String reportTimelineLink(String reportId) =>
-      '$_otpWorkerUrl/r/${reportId.trim()}';
+      '$_centralWorkerUrl/r/${reportId.trim()}';
 
   /// Asks the worker to stamp `emailVerified` on the signed-in account.
   ///
-  /// Only called after the OTP worker verified a code for that address, so the
+  /// Only called after the central worker verified a code for that address, so the
   /// account really owns the email. Reloads the Firebase user so
   /// [User.emailVerified] reflects the new flag.
   Future<bool> markEmailVerified() async {
@@ -293,7 +297,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/mark-email-verified'),
+            Uri.parse('$_centralWorkerUrl/mark-email-verified'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)
@@ -371,6 +375,7 @@ class AuthService {
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
           await _markVerifiedQuietly();
         }
+        _registerPushAfterSignIn();
         return;
       } on FirebaseAuthException catch (error) {
         throw AuthFailure(friendlyMessage(error));
@@ -392,6 +397,7 @@ class AuthService {
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
           await _markVerifiedQuietly();
         }
+        _registerPushAfterSignIn();
         return;
       } on FirebaseAuthException catch (e) {
         if (e.code != 'user-not-found' &&
@@ -422,6 +428,7 @@ class AuthService {
           ).timeout(const Duration(seconds: 3), onTimeout: () {});
           await _markVerifiedQuietly();
         }
+        _registerPushAfterSignIn();
         return;
       } on FirebaseAuthException catch (e) {
         if (e.code == 'email-already-in-use') {
@@ -513,6 +520,15 @@ class AuthService {
       await FacebookAuth.instance.logOut();
     } catch (_) {
       // Facebook may not have been used on this device.
+    }
+    // US-27: stop the old session's token listener first, then forget this
+    // device's token, so the next account on this phone does not receive the
+    // previous citizen's notifications and a late rotation writes nothing.
+    await PushTokenService.instance.stop();
+    try {
+      await PushTokenService.instance.unregister();
+    } catch (_) {
+      // A missing token row must never block a sign-out.
     }
     try {
       await _auth.signOut();
@@ -767,7 +783,7 @@ class AuthService {
     }
   }
 
-  /// Asks the OTP worker to delete the profile. The worker holds the Firebase
+  /// Asks the central worker to delete the profile. The worker holds the Firebase
   /// service account and derives the account from the ID token, so the app
   /// never sends a user id or an email.
   Future<Map<String, dynamic>> _deleteViaWorker(
@@ -779,7 +795,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/delete-citizen-profile'),
+            Uri.parse('$_centralWorkerUrl/delete-citizen-profile'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)
@@ -894,7 +910,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('$_otpWorkerUrl/cancel-citizen-deletion'),
+            Uri.parse('$_centralWorkerUrl/cancel-citizen-deletion'),
             headers: {
               'Content-Type': 'application/json',
               if (token != null && token.isNotEmpty)
@@ -1037,6 +1053,12 @@ class AuthService {
       }
 
       await user.updateDisplayName(cleanName);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('cached_display_name', cleanName);
+        await prefs.setString('cached_email', cleanEmail);
+        await prefs.setString('cached_profile_uid', user.uid);
+      } catch (_) {}
 
       // The account itself is already usable; a failed profile write should
       // not block sign-in, so it is best-effort.
@@ -1054,8 +1076,41 @@ class AuthService {
       } catch (_) {
         // Profile can be backfilled on the next successful sign-in.
       }
+      await _rememberPasswordSession(
+        email: cleanEmail,
+        password: password,
+        role: AccountRole.citizen,
+        fallbackName: cleanName,
+        limitMessage:
+            'You already have 2 citizen accounts on this device. '
+            'Remove one before adding another.',
+      );
+    } on AuthFailure {
+      rethrow;
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(friendlyMessage(error));
+    }
+  }
+
+  /// Saves the account for instant switching after a password sign-in, and
+  /// enforces the per-role limit while adding another account from the switcher.
+  Future<void> _rememberPasswordSession({
+    required String email,
+    required String password,
+    required AccountRole role,
+    String? fallbackName,
+    required String limitMessage,
+  }) async {
+    final service = AccountSwitcherService.instance;
+    final result = await service.capturePasswordAccount(
+      email: email,
+      password: password,
+      role: role,
+      fallbackName: fallbackName,
+    );
+    if (result.limitReached && service.addingAccount) {
+      await signOut();
+      throw AuthFailure(limitMessage);
     }
   }
 
@@ -1113,12 +1168,18 @@ class AuthService {
 
     var claimedHandle = false;
     var saved = false;
+    var oldKeyToRelease = '';
     try {
       // The rules only accept a profile whose `usernameLower` already has a
       // reservation owned by this citizen, and a transaction cannot see the
       // documents it writes. So the handle is claimed first, on its own, and
       // released again if the profile write does not go through.
-      claimedHandle = await _claimUsername(db, usernameRef, user.uid, cleanUsername);
+      claimedHandle = await _claimUsername(
+        db,
+        usernameRef,
+        user.uid,
+        cleanUsername,
+      );
 
       await db.runTransaction((transaction) async {
         final profileSnapshot = await transaction.get(userRef);
@@ -1126,6 +1187,7 @@ class AuthService {
         final previousKey =
             (existing?['usernameLower'] as String?)?.trim().toLowerCase() ?? '';
         final renaming = previousKey.isNotEmpty && previousKey != usernameKey;
+        if (renaming) oldKeyToRelease = previousKey;
 
         // A rename is allowed once every seven days. Not having a username yet
         // (first-time setup) never starts a cooldown.
@@ -1139,16 +1201,6 @@ class AuthService {
           }
         }
 
-        if (renaming) {
-          // Release the old handle so another citizen can claim it. The delete
-          // rule reads the stored owner, so only an existing reservation may be
-          // removed.
-          final oldHandleRef = db.collection('usernames').doc(previousKey);
-          final oldHandle = await transaction.get(oldHandleRef);
-          if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
-            transaction.delete(oldHandleRef);
-          }
-        }
         transaction.set(userRef, {
           'uid': user.uid,
           'name': cleanName,
@@ -1182,6 +1234,21 @@ class AuthService {
         } catch (_) {
           // A leftover reservation is invisible until the citizen retries.
         }
+      }
+    }
+
+    // Release the old handle after the rename has committed, so another
+    // citizen can claim it. Kept outside the transaction so the delete rule
+    // always sees the stored owner.
+    if (oldKeyToRelease.isNotEmpty && oldKeyToRelease != usernameKey) {
+      try {
+        final oldHandleRef = db.collection('usernames').doc(oldKeyToRelease);
+        final oldHandle = await oldHandleRef.get();
+        if (oldHandle.exists && oldHandle.data()?['uid'] == user.uid) {
+          await oldHandleRef.delete();
+        }
+      } catch (_) {
+        // Best effort; the new handle is already saved.
       }
     }
 
@@ -1273,7 +1340,19 @@ class AuthService {
           user,
           provider: 'password',
         ).timeout(const Duration(seconds: 3), onTimeout: () {});
+        await _rememberPasswordSession(
+          email: email,
+          password: password,
+          role: AccountRole.citizen,
+          fallbackName: user.displayName,
+          limitMessage:
+              'You already have 2 citizen accounts on this device. '
+              'Remove one before adding another.',
+        );
       }
+      _registerPushAfterSignIn();
+    } on AuthFailure {
+      rethrow;
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(friendlyMessage(error));
     } on FirebaseException catch (_) {
@@ -1332,6 +1411,7 @@ class AuthService {
       if (user != null) {
         await _touchProfile(user, provider: 'google.com');
       }
+      _registerPushAfterSignIn();
       return true;
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(friendlyMessage(error));
@@ -1415,11 +1495,11 @@ class AuthService {
     String? name,
     String? email,
   }) async {
+    final resolvedName = name ?? user.displayName ?? '';
+    final resolvedEmail = email ?? user.email ?? '';
     try {
       final doc = FirebaseFirestore.instance.collection(_users).doc(user.uid);
       final snapshot = await doc.get();
-      final resolvedName = name ?? user.displayName ?? '';
-      final resolvedEmail = email ?? user.email ?? '';
       if (snapshot.exists) {
         await doc.update({
           'uid': user.uid,
@@ -1444,6 +1524,22 @@ class AuthService {
     } catch (_) {
       // Never fail sign-in because of the profile mirror.
     }
+    // Keep the cached header name and email in step with the account that just
+    // signed in, so a new or switched account never shows the previous name.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (resolvedName.trim().isNotEmpty) {
+        await prefs.setString('cached_display_name', resolvedName.trim());
+      } else {
+        await prefs.remove('cached_display_name');
+      }
+      if (resolvedEmail.trim().isNotEmpty) {
+        await prefs.setString('cached_email', resolvedEmail.trim());
+      } else {
+        await prefs.remove('cached_email');
+      }
+      await prefs.setString('cached_profile_uid', user.uid);
+    } catch (_) {}
   }
 
   // ─── Facebook sign-in ────────────────────────────────────────────────────
@@ -1551,6 +1647,7 @@ class AuthService {
           email: resolvedEmail.isNotEmpty ? resolvedEmail : null,
         );
       }
+      _registerPushAfterSignIn();
 
       return {
         'name': resolvedName.isNotEmpty ? resolvedName : null,
@@ -1564,6 +1661,15 @@ class AuthService {
       if (kDebugMode) debugPrint('signInWithFacebook error: $e');
       throw AuthFailure('Facebook error: $e');
     }
+  }
+
+  /// US-27: registers this device for the citizen who just signed in.
+  ///
+  /// Called only from citizen sign-in paths. Staff sign-in calls
+  /// [PushTokenService.startForSignedInUser] with `isStaff: true` instead, so a
+  /// ward phone never stores a citizen token.
+  static void _registerPushAfterSignIn() {
+    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: false));
   }
 
   static bool _looksLikeEmail(String value) =>

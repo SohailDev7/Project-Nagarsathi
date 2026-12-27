@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../viewmodel/report_issue_view_model.dart';
 import '../constants/app_strings.dart';
@@ -15,6 +16,7 @@ import '../repo/category_service.dart';
 import '../repo/location_service.dart';
 import '../repo/report_service.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_duplicate_report_alert.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_process_splash.dart';
@@ -23,7 +25,7 @@ import '../widgets/report_wizard_palette.dart';
 
 /// Guided report wizard with a clean, Apple-inspired hybrid civic design.
 ///
-/// Four focused steps — Category, Details & Media, Location, and Review — sit
+/// Four focused steps — Location, Details & Media, Category, and Review — sit
 /// on an iOS-grouped canvas with hairline dividers, frosted glass chrome,
 /// smooth spring transitions, and a flat pill CTA bar.
 ///
@@ -81,18 +83,7 @@ class ReportIssueScreen extends StatelessWidget {
 }
 
 /// One row of the iOS-style attachment sheet.
-enum _MediaAction { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
-
-/// The desk a category routes to, in words a citizen understands.
-String _deskLine(String desk) => switch (desk) {
-  'roads' => 'Roads & pavements',
-  'sanitation' => 'Waste & cleanliness',
-  'electricity' => 'Street lighting',
-  'water' => 'Water supply',
-  'drainage' => 'Drainage & sewers',
-  'parks' => 'Parks & greenery',
-  _ => 'Ward office',
-};
+enum _MediaAction { cameraPhoto, galleryPhotos }
 
 class _ReportIssueView extends StatefulWidget {
   const _ReportIssueView();
@@ -108,21 +99,13 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
   int _lastStep = 0;
   bool _forward = true;
 
-  /// Parent group open on the category step. One group opens at a time.
-  String? _openDesk;
-
-  /// True once the citizen opened or closed a group, so the picked
-  /// subcategory no longer decides which group starts open.
-  bool _accordionTouched = false;
-
   Future<void> _addMedia(
     BuildContext context,
     ReportIssueViewModel vm,
     AppStrings strings,
   ) async {
     final canAddPhoto = vm.canAddPhoto;
-    final canAddVideo = vm.canAddVideo;
-    if (!canAddPhoto && !canAddVideo) {
+    if (!canAddPhoto) {
       _showMessage(context, strings.reportPhotoLimit);
       return;
     }
@@ -148,18 +131,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               label: strings.reportChoosePhotos,
             ),
           ],
-          if (canAddVideo) ...[
-            (
-              action: _MediaAction.cameraVideo,
-              icon: Icons.videocam_outlined,
-              label: strings.reportRecordVideo,
-            ),
-            (
-              action: _MediaAction.galleryVideo,
-              icon: Icons.video_library_outlined,
-              label: strings.reportChooseVideo,
-            ),
-          ],
         ];
 
         return SafeArea(
@@ -170,27 +141,36 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 WizardGroupedCard(
-                  radius: 16,
-                  color: p.surfaceElevated,
+                  radius: 26,
+                  color: p.surface,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
                         child: Column(
                           children: [
+                            Container(
+                              width: 36,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: p.muted.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
                             Text(
                               strings.reportAddMedia,
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 13.5,
+                                fontSize: 17,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: -0.1,
+                                letterSpacing: -0.35,
                                 color: p.heading,
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 4),
                             Text(
                               strings.reportMediaCounter(
                                 vm.photoCount,
@@ -199,7 +179,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                               ),
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w500,
                                 color: p.muted,
                               ),
@@ -211,6 +191,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                         Divider(
                           height: 0.75,
                           thickness: 0.75,
+                          indent: 72,
                           color: p.hairline,
                         ),
                         _ActionSheetRow(
@@ -223,22 +204,26 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 WizardGroupedCard(
-                  radius: 16,
+                  radius: 22,
                   color: p.surface,
-                  child: InkWell(
-                    onTap: () => Navigator.of(sheetContext).pop(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      child: Text(
-                        strings.cancel,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                          color: p.accent,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => Navigator.of(sheetContext).pop(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 17),
+                        child: Text(
+                          strings.cancel,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.25,
+                            color: p.accent,
+                          ),
                         ),
                       ),
                     ),
@@ -252,14 +237,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
     if (action == null || !context.mounted) return;
 
-    final isVideo =
-        action == _MediaAction.cameraVideo ||
-        action == _MediaAction.galleryVideo;
     final status = await switch (action) {
       _MediaAction.cameraPhoto => vm.pickPhotos(ImageSource.camera),
       _MediaAction.galleryPhotos => vm.pickPhotos(ImageSource.gallery),
-      _MediaAction.cameraVideo => vm.pickVideo(ImageSource.camera),
-      _MediaAction.galleryVideo => vm.pickVideo(ImageSource.gallery),
     };
     if (!context.mounted) return;
 
@@ -270,13 +250,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         _showMessage(context, strings.reportPhotoLimit);
       case MediaPickStatus.photoTooLarge:
         _showMessage(context, strings.reportPhotoTooLarge);
-      case MediaPickStatus.videoTooLarge:
-        _showMessage(context, strings.reportVideoTooLarge);
       case MediaPickStatus.failed:
-        _showMessage(
-          context,
-          isVideo ? strings.reportMediaFailed : strings.reportPhotoFailed,
-        );
+        _showMessage(context, strings.reportPhotoFailed);
     }
   }
 
@@ -376,6 +351,10 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final filed = await vm.submit();
     if (!context.mounted || !mounted) return;
     setState(() => _sending = false);
+    if (vm.showDuplicatePopup) {
+      await _showDuplicatePopup(context, vm, strings);
+      return;
+    }
     if (filed) return;
     _showMessage(
       context,
@@ -383,6 +362,41 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
           ? strings.reportAccountRemoved
           : strings.reportSubmitFailed,
     );
+  }
+
+  Future<void> _showDuplicatePopup(
+    BuildContext context,
+    ReportIssueViewModel vm,
+    AppStrings strings,
+  ) async {
+    if (vm.duplicateMatches.isEmpty) {
+      vm.closeDuplicatePopup();
+      return;
+    }
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      elevation: 0,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (sheetContext) => NsDuplicateReportAlert(
+        matches: vm.duplicateMatches,
+        strings: strings,
+        onUpvote: (report) => vm.upvoteExisting(report),
+        onSubmitAnyway: vm.dismissDuplicateAlert,
+        onClose: vm.closeDuplicatePopup,
+      ),
+    );
+    if (!context.mounted || !mounted) return;
+    // A swipe-down or outside tap closes the sheet without a callback; reset
+    // the popup state so the next Send tap checks for duplicates again.
+    if (vm.showDuplicatePopup) vm.closeDuplicatePopup();
+    if (action == 'upvoted') {
+      _showMessage(context, strings.reportDuplicateUpvoted);
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override
@@ -406,7 +420,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             child: Column(
               children: [
                 _buildTopBar(context, strings, vm, p),
-                if (!done && vm.loaded) _ThinProgressBar(step: vm.step),
                 Expanded(child: _buildStage(context, strings, vm, p)),
                 if (!done && vm.loaded) _buildCta(context, strings, vm, p),
               ],
@@ -436,17 +449,11 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
   ) {
     final done = vm.outcome != null;
     final canGoBack = !done && vm.step > 0;
-    final navStepTitle = switch (vm.step) {
-      0 => strings.reportStepLocation,
-      1 => strings.reportStepCategory,
-      2 => strings.reportStepDetails,
-      _ => strings.reportStepReview,
-    };
 
     return SizedBox(
-      height: 50,
+      height: 52,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [
             Expanded(
@@ -460,59 +467,50 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                             : () => _goBack(context, vm),
                         icon: Icon(
                           Icons.arrow_back_ios_new_rounded,
-                          size: 16,
+                          size: 13,
                           color: p.accent,
                         ),
                         label: Text(
                           strings.back,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 15.5,
                             fontWeight: FontWeight.w600,
                             letterSpacing: -0.2,
                             color: p.accent,
                           ),
                         ),
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(44, 44),
+                          tapTargetSize: MaterialTapTargetSize.padded,
                         ),
                       )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const NsLogo(size: 20, depth: 0),
-                          const SizedBox(width: 7),
-                          Text(
-                            'NagarSathi',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                              color: p.muted,
+                    : Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const NsLogo(size: 22, depth: 0),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'NagarSathi',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.25,
+                                  color: p.heading,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
               ),
             ),
-            if (!done && vm.loaded)
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: Text(
-                  navStepTitle,
-                  key: ValueKey(navStepTitle),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: p.heading,
-                  ),
-                ),
-              ),
+            if (!done && vm.loaded) _StepDots(step: vm.step),
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
@@ -550,7 +548,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     if (vm.outcome != null) {
       return SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(22, 16, 22, 32),
+        padding: const EdgeInsets.fromLTRB(22, 12, 22, 36),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
@@ -564,7 +562,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
       );
     }
 
-    // New workflow: Step 0 is Location
+    // Step 0 is the location picker.
     if (vm.step == 0) {
       return _buildLocationStage(context, strings, vm, p);
     }
@@ -573,7 +571,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
@@ -600,8 +598,8 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             child: KeyedSubtree(
               key: ValueKey(vm.step),
               child: switch (vm.step) {
-                1 => _buildCategoryChapter(context, strings, vm, p),
-                2 => _buildDetailsChapter(context, strings, vm, p),
+                1 => _buildDetailsChapter(context, strings, vm, p),
+                2 => _buildCategoryChapter(context, strings, vm, p),
                 _ => _buildReviewChapter(context, strings, vm, p),
               },
             ),
@@ -611,7 +609,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 1: category (new workflow; was step 0) ───────────────────────────
+  // ── Step 2: category (the last step before the review) ────────────────────
 
   Widget _buildCategoryChapter(
     BuildContext context,
@@ -620,20 +618,19 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     ReportWizardPalette p,
   ) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StepHeader(
-          step: vm.step,
-          title: strings.reportSelectCategoryTitle,
-          subtitle: strings.reportSelectCategoryHelp,
-        ),
-        const SizedBox(height: 22),
+        _ScreenHeader(title: strings.reportSelectCategoryTitle),
+        const SizedBox(height: 14),
+        _EmergencyHazardCard(vm: vm, strings: strings),
+        const SizedBox(height: 14),
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
-            final service = CategoryService.instance;
-            final parents = service.activeParents;
-            if (parents.isEmpty) {
+            final categories = vm.isEmergency
+                ? vm.emergencyCategories
+                : CategoryService.instance.active;
+            if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
@@ -646,42 +643,74 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 ),
               );
             }
-            final pickedDesk = vm.category?.desk;
-            // Before the citizen touches the list, the group of the already
-            // picked subcategory (a restored draft or an AI suggestion) is
-            // the one open. After that, the taps decide.
-            final openDesk = _accordionTouched
-                ? (_openDesk != null && parents.contains(_openDesk)
-                      ? _openDesk
-                      : null)
-                : (pickedDesk != null && parents.contains(pickedDesk)
-                      ? pickedDesk
-                      : null);
+            // Two-column tile grid, like the iOS App Library.
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final desk in parents) ...[
-                  _AccordionGroup(
-                    desk: desk,
-                    label: strings.languageCode == 'ne'
-                        ? issueCategoryDeskLabelNepali(desk)
-                        : issueCategoryDeskLabel(desk),
-                    open: desk == openDesk,
-                    categories: service.activeForDesk(desk),
-                    selectedKey: vm.category?.key,
-                    onToggle: () {
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        _accordionTouched = true;
-                        _openDesk = desk == openDesk ? null : desk;
-                      });
-                    },
-                    onSelected: (category) {
-                      HapticFeedback.selectionClick();
-                      vm.selectCategory(category);
-                    },
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 10.0;
+                    final tileWidth = (constraints.maxWidth - gap) / 2;
+                    final rows = <Widget>[];
+                    for (var i = 0; i < categories.length; i += 2) {
+                      final first = categories[i];
+                      final second = i + 1 < categories.length
+                          ? categories[i + 1]
+                          : null;
+                      rows.add(
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: tileWidth,
+                              child: _CategoryTile(
+                                key: Key('report-category-${first.key}'),
+                                category: first,
+                                label: first.label(strings),
+                                selected: vm.category?.key == first.key,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  vm.selectCategory(first);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: gap),
+                            if (second != null)
+                              SizedBox(
+                                width: tileWidth,
+                                child: _CategoryTile(
+                                  key: Key('report-category-${second.key}'),
+                                  category: second,
+                                  label: second.label(strings),
+                                  selected: vm.category?.key == second.key,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    vm.selectCategory(second);
+                                  },
+                                ),
+                              )
+                            else
+                              SizedBox(width: tileWidth),
+                          ],
+                        ),
+                      );
+                      if (i + 2 < categories.length) {
+                        rows.add(const SizedBox(height: gap));
+                      }
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rows,
+                    );
+                  },
+                ),
+                if (vm.category != null) ...[
+                  const SizedBox(height: 14),
+                  WizardGroupedCard(
+                    radius: 24,
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                    child: _QuickTagsSection(vm: vm, strings: strings),
                   ),
-                  const SizedBox(height: 10),
                 ],
               ],
             );
@@ -691,7 +720,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     );
   }
 
-  // ── Step 2: camera + voice + write-up (new workflow; was step 1) ──────────
+  // ── Step 1: camera + voice + write-up ────────────────────────────────────
 
   Widget _buildDetailsChapter(
     BuildContext context,
@@ -706,45 +735,55 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         (vm.showErrors || vm.description.text.trim().isNotEmpty);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StepHeader(
-          step: vm.step,
-          title: strings.reportDetailsLabel,
-          subtitle: strings.reportMediaHint,
-        ),
-        const SizedBox(height: 24),
-        _MediaDeck(
-          media: vm.media,
-          onAdd: () => _addMedia(context, vm, strings),
-          onRemove: vm.removeMediaAt,
-          sectionLabel: strings.reportMediaLabel,
-          addLabel: strings.reportAddPhoto,
-          hint: strings.reportPhotoHint,
-          videoBadge: strings.reportVideoBadge,
-          counterLabel: strings.reportMediaCounter(
-            vm.photoCount,
-            ReportMediaPolicy.maxPhotos,
-            ReportMediaPolicy.videoCount(vm.media),
+        _ScreenHeader(title: strings.reportDetailsLabel, compact: true),
+        const SizedBox(height: 12),
+        _EmergencyHazardCard(vm: vm, strings: strings),
+        const SizedBox(height: 12),
+        // Photos, video and Yeti AI share one grouped card so the form stays
+        // tight and the voice note + description stay above the fold.
+        WizardGroupedCard(
+          radius: 26,
+          padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _MediaDeck(
+                media: vm.media,
+                onAdd: () => _addMedia(context, vm, strings),
+                onRemove: vm.removeMediaAt,
+                sectionLabel: strings.reportMediaLabel,
+                addLabel: strings.reportAddPhoto,
+                videoBadge: strings.reportVideoBadge,
+                counterLabel: strings.reportMediaCounter(
+                  vm.photoCount,
+                  ReportMediaPolicy.maxPhotos,
+                  ReportMediaPolicy.videoCount(vm.media),
+                ),
+                errorLabel: photoMissing && vm.showErrors
+                    ? strings.reportMediaMissing
+                    : null,
+              ),
+              // Shown only when the citizen turned Yeti AI on in Settings.
+              if (vm.smartCaptureEnabled) ...[
+                const SizedBox(height: 11),
+                Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+                const SizedBox(height: 10),
+                _YetiAnalysisCard(strings: strings, vm: vm),
+              ],
+            ],
           ),
-          errorLabel: photoMissing && vm.showErrors
-              ? strings.reportMediaMissing
-              : null,
         ),
-        const SizedBox(height: 14),
-        // Shown only when the citizen turned Smart Capture on in Settings.
-        if (vm.smartCaptureEnabled) ...[
-          _SmartCaptureBanner(strings: strings, vm: vm),
-          const SizedBox(height: 20),
-        ],
+        const SizedBox(height: 12),
         _VoiceNotePill(vm: vm, strings: strings),
-        const SizedBox(height: 24),
+        const SizedBox(height: 14),
         Text(
           strings.reportReviewDescription,
           style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.1,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.2,
             color: p.muted,
           ),
         ),
@@ -752,47 +791,37 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
         TextField(
           key: const Key('report-description'),
           controller: vm.description,
-          maxLength: ReportDraft.maxDescriptionLength,
+          inputFormatters: [
+            LengthLimitingTextInputFormatter(ReportDraft.maxDescriptionLength),
+          ],
           maxLines: 6,
-          minLines: 4,
+          minLines: 3,
           textCapitalization: TextCapitalization.sentences,
           style: TextStyle(
-            fontSize: 15,
-            height: 1.48,
+            fontSize: 15.5,
+            height: 1.45,
             fontWeight: FontWeight.w500,
             color: p.ink,
           ),
           decoration: InputDecoration(
-            hintText: strings.reportDetailsHint,
-            hintStyle: TextStyle(
-              fontSize: 14.5,
-              height: 1.45,
-              fontWeight: FontWeight.w400,
-              color: p.muted.withValues(alpha: 0.78),
-            ),
             filled: true,
             fillColor: p.surface,
-            contentPadding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
+            contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(22),
               borderSide: BorderSide(color: p.hairline, width: 0.75),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: BorderSide(color: p.accent, width: 1.6),
+              borderRadius: BorderRadius.circular(22),
+              borderSide: BorderSide(color: p.accent, width: 1.5),
             ),
             errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(22),
               borderSide: BorderSide(color: p.destructive, width: 1.0),
             ),
             focusedErrorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: BorderSide(color: p.destructive, width: 1.6),
-            ),
-            counterStyle: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: p.muted,
+              borderRadius: BorderRadius.circular(22),
+              borderSide: BorderSide(color: p.destructive, width: 1.5),
             ),
             errorStyle: TextStyle(
               fontSize: 12,
@@ -804,17 +833,6 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 : null,
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          strings.reportMandatoryHint,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: p.muted,
-          ),
-        ),
-        const SizedBox(height: 22),
-        _QuickTagsSection(vm: vm, strings: strings),
       ],
     );
   }
@@ -827,7 +845,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     ReportWizardPalette p,
   ) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
@@ -836,17 +854,28 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _StepHeader(
-                  step: vm.step,
+                child: _ScreenHeader(
                   title: strings.reportStepLocation,
-                  subtitle: strings.reportLocationPickerHelp,
                   compact: true,
                 ),
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: p.hairline, width: 0.75),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: p.isDark ? 0 : 0.06,
+                        ),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -906,16 +935,13 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final deskColor = p.deskTint(category.desk);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StepHeader(
-          step: vm.step,
-          title: strings.reportReviewTitle,
-          subtitle: strings.reportReviewEditHint,
-        ),
-        const SizedBox(height: 22),
+        _ScreenHeader(title: strings.reportReviewTitle),
+        const SizedBox(height: 14),
+        // One calm receipt-style card holds every report section.
         WizardGroupedCard(
-          radius: 16,
+          radius: 26,
           child: Column(
             children: [
               _ReviewRow(
@@ -924,7 +950,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 label: strings.reportStepCategory,
                 editKey: const Key('report-edit-category'),
                 editLabel: strings.reportEdit,
-                onEdit: () => vm.startEdit(0),
+                onEdit: () => vm.startEdit(2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -932,9 +958,9 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                       category.label(strings),
                       key: const Key('report-review-category'),
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
+                        letterSpacing: -0.3,
                         color: p.heading,
                       ),
                     ),
@@ -952,23 +978,48 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                     if (vm.smartCaptureEnabled &&
                         vm.suggestionApplied &&
                         vm.suggestion != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        strings.reportSmartCaptureReviewTag(
-                          vm.suggestion!.confidencePercent,
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
                         ),
-                        key: const Key('report-review-ai'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.accent,
+                        decoration: BoxDecoration(
+                          color: p.yetiCyan.withValues(
+                            alpha: p.isDark ? 0.14 : 0.08,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 12,
+                              color: p.yetiInk,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                strings.reportSmartCaptureReviewTag(
+                                  vm.suggestion!.confidencePercent,
+                                ),
+                                key: const Key('report-review-ai'),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.yetiInk,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+              const _ReviewDivider(),
               _ReviewRow(
                 leadingIcon: Icons.photo_library_outlined,
                 leadingTint: p.accent,
@@ -1000,14 +1051,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        WizardGroupedCard(
-          radius: 16,
-          child: Column(
-            children: [
+              const _ReviewDivider(),
               _ReviewRow(
                 leadingIcon: Icons.notes_rounded,
                 leadingTint: p.accent,
@@ -1020,14 +1064,14 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                   key: const Key('report-review-description'),
                   style: TextStyle(
                     fontSize: 14.5,
-                    height: 1.48,
+                    height: 1.45,
                     fontWeight: FontWeight.w500,
                     color: p.ink,
                   ),
                 ),
               ),
               if (vm.voiceNote != null) ...[
-                Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+                const _ReviewDivider(),
                 _ReviewRow(
                   leadingIcon: Icons.graphic_eq_rounded,
                   leadingTint: p.accent,
@@ -1048,85 +1092,111 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                   ),
                 ),
               ],
-              if (vm.quickTags.isNotEmpty) ...[
-                Divider(height: 0.75, thickness: 0.75, color: p.hairline),
-                _ReviewRow(
-                  leadingIcon: Icons.sell_outlined,
-                  leadingTint: p.accent,
-                  label: strings.reportQuickTagsTitle,
-                  editKey: const Key('report-edit-quick-tags'),
-                  editLabel: strings.reportEdit,
-                  onEdit: () => vm.startEdit(1),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final tag in vm.quickTags)
-                        _ReviewPill(
-                          label: tag,
-                          urgent:
-                              ReportQuickTag.fromValue(tag)
-                                  ?.flagsHighPriority ??
-                              false,
+              const _ReviewDivider(),
+              _ReviewRow(
+                leadingIcon: Icons.place_outlined,
+                leadingTint: p.accent,
+                label: strings.reportReviewLocation,
+                editKey: const Key('report-edit-location'),
+                editLabel: strings.reportEdit,
+                onEdit: () => vm.startEdit(0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      wardLabel,
+                      key: const Key('report-review-location'),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.25,
+                        color: p.heading,
+                      ),
+                    ),
+                    if (municipality.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        municipality,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: p.muted,
                         ),
-                      if (vm.priority == ReportPriority.high)
-                        _ReviewPill(label: vm.priority.label, urgent: true),
+                      ),
                     ],
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      locationLine.isEmpty
+                          ? strings.reportReviewNoAddress
+                          : locationLine,
+                      key: const Key('report-review-address'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: locationLine.isEmpty ? p.muted : p.ink,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ],
           ),
         ),
         const SizedBox(height: 14),
         WizardGroupedCard(
-          radius: 16,
-          child: _ReviewRow(
-            leadingIcon: Icons.place_outlined,
-            leadingTint: p.accent,
-            label: strings.reportReviewLocation,
-            editKey: const Key('report-edit-location'),
-            editLabel: strings.reportEdit,
-            onEdit: () => vm.startEdit(2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  wardLabel,
-                  key: const Key('report-review-location'),
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: p.heading,
-                  ),
-                ),
-                if (municipality.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    municipality,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: p.muted,
+          radius: 24,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: _QuickTagsSection(vm: vm, strings: strings),
+              ),
+              Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: vm.submitting
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          vm.setPostAnonymously(!vm.postAnonymously);
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.visibility_off_rounded,
+                          size: 19,
+                          color: p.accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            strings.postAnonymously,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.2,
+                              color: p.heading,
+                            ),
+                          ),
+                        ),
+                        Switch.adaptive(
+                          key: const Key('report-anonymous-toggle'),
+                          value: vm.postAnonymously,
+                          onChanged: vm.submitting
+                              ? null
+                              : vm.setPostAnonymously,
+                        ),
+                      ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  locationLine.isEmpty
-                      ? strings.reportReviewNoAddress
-                      : locationLine,
-                  key: const Key('report-review-address'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    fontWeight: FontWeight.w500,
-                    color: locationLine.isEmpty ? p.muted : p.ink,
-                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -1150,14 +1220,25 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     final onReview = vm.step == ReportIssueViewModel.reviewStep;
     final canAct = vm.canContinue && !vm.submitting;
 
-    return WizardFrostedSurface(
-      border: Border(top: BorderSide(color: p.hairline, width: 0.75)),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: [
+                BoxShadow(
+                  color: canAct
+                      ? p.accentButton.withValues(alpha: p.isDark ? 0.36 : 0.24)
+                      : Colors.black.withValues(alpha: p.isDark ? 0.24 : 0.06),
+                  blurRadius: canAct ? 22 : 12,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
             child: NsPrimaryButton(
               key: onReview
                   ? const Key('report-submit')
@@ -1168,7 +1249,7 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                         ? strings.reportBackToReview
                         : strings.reportNext),
               icon: onReview ? Icons.arrow_upward_rounded : null,
-              height: 54,
+              height: 56,
               applePill: true,
               color: p.accentButton,
               foregroundColor: Colors.white,
@@ -1204,16 +1285,23 @@ class _CircleChromeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
-    final button = Material(
-      color: p.surfaceSecondary,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: Icon(icon, size: 18, color: p.muted),
+    final enabled = onTap != null;
+    final button = SizedBox(
+      width: 44,
+      height: 44,
+      child: Center(
+        child: Material(
+          color: p.surfaceSecondary,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(icon, size: 18, color: enabled ? p.ink : p.muted),
+            ),
+          ),
         ),
       ),
     );
@@ -1240,18 +1328,27 @@ class _ActionSheetRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
         child: Row(
           children: [
-            Icon(icon, size: 21, color: p.accent),
+            Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.accentSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 20, color: p.accent),
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 16.5,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
+                  letterSpacing: -0.25,
                   color: p.heading,
                 ),
               ),
@@ -1263,267 +1360,81 @@ class _ActionSheetRow extends StatelessWidget {
   }
 }
 
-/// Thin, continuous animated progress bar sitting just below the nav bar.
-class _ThinProgressBar extends StatelessWidget {
-  const _ThinProgressBar({required this.step});
+/// Minimal Apple-style pagination dots living inside the navigation bar.
+class _StepDots extends StatelessWidget {
+  const _StepDots({required this.step});
 
   final int step;
 
   @override
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
-    final progress = ((step + 1) / 4).clamp(0.25, 1.0);
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: SizedBox(
-              height: 3,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: p.hairline),
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: progress),
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, value, _) {
-                      return FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: value,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: p.accent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 4; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          AnimatedContainer(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            width: i == step ? 20 : 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: i == step
+                  ? p.accent
+                  : i < step
+                  ? p.accent.withValues(alpha: 0.32)
+                  : p.hairline,
+              borderRadius: BorderRadius.circular(999),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Clean Apple-style step header: quiet eyebrow, crisp large title, 1-line subtitle.
-class _StepHeader extends StatelessWidget {
-  const _StepHeader({
-    required this.step,
-    required this.title,
-    required this.subtitle,
-    this.compact = false,
-  });
-
-  final int step;
-  final String title;
-  final String subtitle;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = ReportWizardPalette.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.l10n.reportStepOf(step + 1),
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.1,
-            color: p.accent,
-          ),
-        ),
-        SizedBox(height: compact ? 4 : 6),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: compact ? 24 : 28,
-            height: 1.15,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.7,
-            color: p.heading,
-          ),
-        ),
-        SizedBox(height: compact ? 4 : 6),
-        Text(
-          subtitle,
-          maxLines: compact ? 2 : 3,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: compact ? 13.5 : 14.5,
-            height: 1.4,
-            fontWeight: FontWeight.w500,
-            color: p.muted,
-          ),
-        ),
+        ],
       ],
     );
   }
 }
 
-/// One parent group on the category step, opened and closed like an
-/// accordion. The header shows a plus when closed and a minus when open.
-class _AccordionGroup extends StatelessWidget {
-  const _AccordionGroup({
-    required this.desk,
-    required this.label,
-    required this.open,
-    required this.categories,
-    required this.selectedKey,
-    required this.onToggle,
-    required this.onSelected,
-  });
+/// Large iOS-style screen title. Progress lives in the navigation bar dots.
+class _ScreenHeader extends StatelessWidget {
+  const _ScreenHeader({required this.title, this.compact = false});
 
-  final String desk;
-  final String label;
-  final bool open;
-  final List<IssueCategory> categories;
-  final String? selectedKey;
-  final VoidCallback onToggle;
-  final ValueChanged<IssueCategory> onSelected;
+  final String title;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final strings = context.l10n;
     final p = ReportWizardPalette.of(context);
-    final tint = p.deskTint(desk);
-
-    IssueCategory? selected;
-    for (final category in categories) {
-      if (category.key == selectedKey) {
-        selected = category;
-        break;
-      }
-    }
-
-    final subtitle = !open && selected != null
-        ? selected.label(strings)
-        : '${categories.length} ${strings.categorySubcategories.toLowerCase()}';
-
-    return WizardGroupedCard(
-      radius: 16,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WizardPressable(
-            key: Key('report-parent-$desk'),
-            onTap: onToggle,
-            scale: 0.99,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tint.withValues(alpha: p.isDark ? 0.20 : 0.10),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(
-                      issueCategoryDeskIcon(desk),
-                      size: 19,
-                      color: tint,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.2,
-                            color: p.heading,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: !open && selected != null
-                                ? p.accent
-                                : p.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    open ? Icons.remove_rounded : Icons.add_rounded,
-                    size: 22,
-                    color: p.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (open) ...[
-            for (var i = 0; i < categories.length; i++) ...[
-              Padding(
-                padding: const EdgeInsets.only(left: 64),
-                child: Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: p.hairline,
-                ),
-              ),
-              _CategoryRow(
-                key: Key('report-category-${categories[i].key}'),
-                category: categories[i],
-                label: categories[i].label(strings),
-                deskLine: _deskLine(categories[i].desk),
-                selected: categories[i].key == selectedKey,
-                onTap: () => onSelected(categories[i]),
-              ),
-            ],
-            const SizedBox(height: 4),
-          ],
-        ],
+    return Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: compact ? 28 : 32,
+          height: 1.12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: compact ? -0.9 : -1.1,
+          color: p.heading,
+        ),
       ),
     );
   }
 }
 
-/// Clean iOS grouped category row with 10%-tinted icon squircle and radio checkmark.
-class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({
+/// Apple App Library-style category tile with tinted icon and selection ring.
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({
     super.key,
     required this.category,
     required this.label,
-    required this.deskLine,
     required this.selected,
     required this.onTap,
   });
 
   final IssueCategory category;
   final String label;
-  final String deskLine;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1531,329 +1442,642 @@ class _CategoryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
     final tint = p.deskTint(category.desk);
-
-    return WizardPressable(
-      onTap: onTap,
-      scale: 0.988,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: p.isDark ? 0.12 : 0.055)
-              : Colors.transparent,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tint.withValues(alpha: p.isDark ? 0.20 : 0.10),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Icon(category.icon, size: 20, color: tint),
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: WizardPressable(
+        onTap: onTap,
+        borderRadius: 22,
+        scale: 0.97,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: selected
+                ? Color.alphaBlend(
+                    p.accent.withValues(alpha: p.isDark ? 0.14 : 0.06),
+                    p.surface,
+                  )
+                : p.surface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: selected ? p.accent : p.hairline,
+              width: selected ? 1.4 : 0.75,
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: p.isDark ? 0 : (selected ? 0.06 : 0.03),
+                ),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      height: 1.22,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.2,
-                      color: p.heading,
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                      borderRadius: BorderRadius.circular(12),
                     ),
+                    child: Icon(category.icon, size: 19, color: tint),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    deskLine,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: p.muted,
+                  const Spacer(),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected ? p.accentButton : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? p.accentButton : p.hairline,
+                        width: selected ? 0 : 1.3,
+                      ),
                     ),
+                    child: selected
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          )
+                        : null,
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 10),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              width: 22,
-              height: 22,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? p.accentButton : Colors.transparent,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected ? p.accentButton : p.hairline,
-                  width: selected ? 0 : 1.5,
+              const SizedBox(height: 12),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: p.heading,
                 ),
               ),
-              child: selected
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 14,
-                      color: Colors.white,
-                    )
-                  : null,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Compact inline AI Smart Scan banner placed neatly below the media strip.
-class _SmartCaptureBanner extends StatelessWidget {
-  const _SmartCaptureBanner({required this.strings, required this.vm});
+/// Yeti AI card: analyzes the latest attached photo on demand.
+///
+/// Deliberately has no camera or gallery actions — adding photos belongs to
+/// the attachment deck above — so the only action here is "Analyze with
+/// Yeti AI".
+class _YetiAnalysisCard extends StatefulWidget {
+  const _YetiAnalysisCard({required this.strings, required this.vm});
 
   final AppStrings strings;
   final ReportIssueViewModel vm;
 
   @override
+  State<_YetiAnalysisCard> createState() => _YetiAnalysisCardState();
+}
+
+class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
+  static const _statusInterval = Duration(milliseconds: 1500);
+
+  Timer? _statusTimer;
+  int _statusIndex = 0;
+  bool _wasScanning = false;
+  bool? _reduceMotion;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasScanning = widget.vm.scanning;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (_reduceMotion != reduce) {
+      _reduceMotion = reduce;
+      _syncTicker();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _YetiAnalysisCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final scanning = widget.vm.scanning;
+    if (scanning != _wasScanning) {
+      _wasScanning = scanning;
+      if (scanning) {
+        _statusIndex = 0;
+        _syncTicker();
+      } else {
+        _stopTicker();
+        unawaited(HapticFeedback.lightImpact());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopTicker();
+    super.dispose();
+  }
+
+  void _syncTicker() {
+    if (widget.vm.scanning && !(_reduceMotion ?? false)) {
+      _statusTimer ??= Timer.periodic(_statusInterval, (_) {
+        if (!mounted) return;
+        setState(() => _statusIndex = (_statusIndex + 1) % 3);
+      });
+    } else {
+      _stopTicker();
+    }
+  }
+
+  void _stopTicker() {
+    _statusTimer?.cancel();
+    _statusTimer = null;
+  }
+
+  void _analyze() {
+    if (!widget.vm.canAnalyzePhoto) return;
+    HapticFeedback.selectionClick();
+    widget.vm.scanAttachedPhoto();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
+    final strings = widget.strings;
+    final vm = widget.vm;
     final suggestion = vm.suggestion;
-    final applied = vm.suggestionApplied && suggestion != null;
+    final applied = vm.suggestionApplied && suggestion != null && !vm.scanning;
     final label = vm.category?.label(strings) ?? '';
+    final statuses = [
+      strings.reportYetiStatusReading,
+      strings.reportYetiStatusMatching,
+      strings.reportYetiStatusSummarizing,
+    ];
+    final statusText = statuses[_statusIndex % statuses.length];
 
-    return WizardGroupedCard(
+    return Column(
       key: const Key('report-smart-capture'),
-      radius: 14,
-      color: applied ? Color.alphaBlend(p.accentSoft, p.surface) : p.surface,
-      borderColor: applied ? p.accent.withValues(alpha: 0.35) : p.hairline,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const _YetiMark(size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                strings.reportSmartCaptureTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: p.heading,
+                ),
+              ),
+            ),
+            if (applied)
+              Icon(Icons.check_circle_rounded, size: 18, color: p.accent),
+          ],
+        ),
+        if (vm.scanning) ...[
+          const SizedBox(height: 6),
           Row(
+            key: const Key('report-ai-scanning'),
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 16, color: p.accent),
-              const SizedBox(width: 8),
+              const _YetiPulseOrb(size: 38),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  strings.reportSmartCaptureTitle,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.1,
-                    color: p.heading,
+                child: AnimatedSwitcher(
+                  duration: (_reduceMotion ?? false)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 260),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: Text(
+                    statusText,
+                    key: ValueKey(statusText),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.25,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: p.heading,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
+        ] else if (applied) ...[
           const SizedBox(height: 6),
-          if (vm.scanning)
-            Row(
-              key: const Key('report-ai-scanning'),
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: p.accent,
+          Text(
+            strings.reportSmartCaptureSuggestion(
+              label,
+              suggestion.confidencePercent,
+            ),
+            key: const Key('report-ai-suggestion'),
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+              color: p.heading,
+            ),
+          ),
+          const SizedBox(height: 5),
+          _YetiConfidenceBar(confidence: suggestion.confidencePercent),
+          const SizedBox(height: 8),
+          Text(
+            strings.reportSmartCaptureSeverity,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              color: p.muted,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final priority in ReportPriority.values)
+                _AppleSelectablePill(
+                  key: Key('report-ai-priority-${priority.key}'),
+                  label: priority.label,
+                  selected: vm.priority == priority,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    vm.setPriority(priority);
+                  },
+                ),
+            ],
+          ),
+        ] else ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (vm.scanUnclear) ...[
+                Expanded(
+                  child: Text(
+                    strings.reportSmartCaptureUnclear,
+                    key: const Key('report-ai-unclear'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                      color: p.heading,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    strings.reportSmartCaptureScanning,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: p.ink,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          else if (applied)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  strings.reportSmartCaptureSuggestion(
-                    label,
-                    suggestion.confidencePercent,
-                  ),
-                  key: const Key('report-ai-suggestion'),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: p.heading,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  strings.reportSmartCaptureSeverity,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.muted,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final priority in ReportPriority.values)
-                      _AppleSelectablePill(
-                        key: Key('report-ai-priority-${priority.key}'),
-                        label: priority.label,
-                        selected: vm.priority == priority,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          vm.setPriority(priority);
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  strings.reportSmartCaptureOverride,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.3,
-                    fontWeight: FontWeight.w500,
-                    color: p.muted,
-                  ),
-                ),
-              ],
-            )
-          else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  vm.scanUnclear
-                      ? strings.reportSmartCaptureUnclear
-                      : strings.reportSmartCaptureHelp,
-                  key: vm.scanUnclear ? const Key('report-ai-unclear') : null,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w500,
-                    color: vm.scanUnclear ? p.heading : p.muted,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (vm.hasPhoto)
-                      _ScanAction(
-                        key: const Key('report-scan-attached'),
-                        icon: Icons.auto_awesome_rounded,
-                        label: strings.reportSmartCaptureScanPhoto,
-                        emphasized: true,
-                        onTap: vm.scanAttachedPhoto,
-                      ),
-                    _ScanAction(
-                      key: const Key('report-scan-camera'),
-                      icon: Icons.photo_camera_outlined,
-                      label: strings.reportPhotoCamera,
-                      onTap: vm.canAddPhoto
-                          ? () => vm.scanPhoto(ImageSource.camera)
-                          : null,
-                    ),
-                    _ScanAction(
-                      key: const Key('report-scan-gallery'),
-                      icon: Icons.photo_library_outlined,
-                      label: strings.reportPhotoGallery,
-                      onTap: vm.canAddPhoto
-                          ? () => vm.scanPhoto(ImageSource.gallery)
-                          : null,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  strings.reportSmartCapturePrivacy,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.3,
-                    fontWeight: FontWeight.w500,
-                    color: p.muted,
-                  ),
-                ),
-              ],
-            ),
+              ] else
+                const Spacer(),
+              _YetiAnalyzeButton(
+                key: const Key('report-scan-attached'),
+                label: strings.reportSmartCaptureScanPhoto,
+                enabled: vm.canAnalyzePhoto,
+                onTap: _analyze,
+              ),
+            ],
+          ),
         ],
+      ],
+    );
+  }
+}
+
+/// Yeti AI brand mark: glacier cyan → indigo squircle with a sparkle.
+class _YetiMark extends StatelessWidget {
+  const _YetiMark({this.size = 40});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: p.yetiGradient,
+        borderRadius: BorderRadius.circular(size * 0.31),
+        boxShadow: [
+          BoxShadow(
+            color: p.yetiIndigo.withValues(alpha: p.isDark ? 0.38 : 0.22),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Icon(
+        Icons.auto_awesome_rounded,
+        size: size * 0.50,
+        color: Colors.white,
       ),
     );
   }
 }
 
-class _ScanAction extends StatelessWidget {
-  const _ScanAction({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.emphasized = false,
-  });
+/// Confidence meter using the Yeti gradient.
+class _YetiConfidenceBar extends StatelessWidget {
+  const _YetiConfidenceBar({required this.confidence});
 
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool emphasized;
+  final int confidence;
 
   @override
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
-    final enabled = onTap != null;
-    final fg = !enabled
-        ? p.muted
-        : emphasized
-        ? Colors.white
-        : p.accent;
-    final bg = !enabled
-        ? p.surfaceSecondary
-        : emphasized
-        ? p.accentButton
-        : p.accentSoft;
-
-    return Material(
-      color: bg,
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final target = confidence.clamp(0, 100) / 100.0;
+    return ClipRRect(
       borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: fg),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
+      child: SizedBox(
+        height: 5,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return Stack(
+              children: [
+                Positioned.fill(child: ColoredBox(color: p.surfaceSecondary)),
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: target),
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 520),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) {
+                    return Container(
+                      width: constraints.maxWidth * value,
+                      decoration: BoxDecoration(
+                        gradient: p.yetiGradient,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Breathing Yeti orb with soft pulse rings while a photo is analyzed.
+class _YetiPulseOrb extends StatefulWidget {
+  const _YetiPulseOrb({this.size = 58});
+
+  final double size;
+
+  @override
+  State<_YetiPulseOrb> createState() => _YetiPulseOrbState();
+}
+
+class _YetiPulseOrbState extends State<_YetiPulseOrb>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1900),
+  );
+  bool _running = false;
+  bool? _reduceMotion;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (_reduceMotion == reduce) return;
+    _reduceMotion = reduce;
+    if (reduce) {
+      _running = false;
+      _controller.stop();
+      _controller.value = 0;
+    } else if (!_running) {
+      _running = true;
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    final reduce = _reduceMotion ?? false;
+    return RepaintBoundary(
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, child) {
+            return CustomPaint(
+              painter: _YetiOrbPainter(
+                palette: p,
+                progress: reduce ? 0 : _controller.value,
+                reduceMotion: reduce,
+              ),
+              child: child,
+            );
+          },
+          child: Center(
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              size: widget.size * 0.28,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _YetiOrbPainter extends CustomPainter {
+  const _YetiOrbPainter({
+    required this.palette,
+    required this.progress,
+    required this.reduceMotion,
+  });
+
+  final ReportWizardPalette palette;
+  final double progress;
+  final bool reduceMotion;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.shortestSide / 2;
+    final breath = reduceMotion
+        ? 0.5
+        : 0.5 - 0.5 * math.cos(progress * 2 * math.pi);
+
+    // Soft outer glow.
+    final glowRadius = radius * (0.86 + 0.10 * breath);
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          palette.yetiCyan.withValues(alpha: 0.34),
+          palette.yetiIndigo.withValues(alpha: 0.10),
+          palette.yetiIndigo.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: glowRadius));
+    canvas.drawCircle(center, glowRadius, glowPaint);
+
+    // Expanding pulse rings.
+    if (!reduceMotion) {
+      for (var i = 0; i < 2; i++) {
+        final phase = (progress + i * 0.5) % 1.0;
+        final ringRadius = radius * (0.42 + phase * 0.55);
+        final alpha = (1 - phase) * 0.42;
+        final ringPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = Color.lerp(
+            palette.yetiCyan,
+            palette.yetiIndigo,
+            phase,
+          )!.withValues(alpha: alpha);
+        canvas.drawCircle(center, ringRadius, ringPaint);
+      }
+    } else {
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = palette.yetiCyan.withValues(alpha: 0.32);
+      canvas.drawCircle(center, radius * 0.68, ringPaint);
+    }
+
+    // Breathing core.
+    final coreRadius = radius * (0.38 + 0.045 * breath);
+    final coreRect = Rect.fromCircle(center: center, radius: coreRadius);
+    final corePaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [palette.yetiCyan, palette.yetiIndigo],
+      ).createShader(coreRect);
+    canvas.drawCircle(center, coreRadius, corePaint);
+
+    // Glossy highlight.
+    final highlightPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.32);
+    canvas.drawCircle(
+      Offset(center.dx - coreRadius * 0.28, center.dy - coreRadius * 0.34),
+      coreRadius * 0.30,
+      highlightPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _YetiOrbPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.reduceMotion != reduceMotion ||
+        oldDelegate.palette != palette;
+  }
+}
+
+/// The single Yeti AI action: analyze the latest attached photo on demand.
+class _YetiAnalyzeButton extends StatelessWidget {
+  const _YetiAnalyzeButton({
+    super.key,
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    final radius = BorderRadius.circular(999);
+    final fg = enabled ? Colors.white : p.muted;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: enabled
+              ? [
+                  BoxShadow(
+                    color: p.yetiIndigo.withValues(
+                      alpha: p.isDark ? 0.40 : 0.24,
+                    ),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: enabled ? p.yetiGradient : null,
+              color: enabled ? null : p.surfaceSecondary,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: enabled ? onTap : null,
+                child: SizedBox(
+                  height: 34,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome_rounded, size: 14, color: fg),
+                        const SizedBox(width: 5),
+                        Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.1,
+                            color: fg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1883,7 +2107,7 @@ class _QuickTagsSection extends StatelessWidget {
                 strings.reportQuickTagsTitle,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.1,
                   color: p.muted,
                 ),
@@ -1901,51 +2125,47 @@ class _QuickTagsSection extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          strings.reportQuickTagsHint,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: p.muted,
-          ),
-        ),
         const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              for (var i = 0; i < ReportQuickTag.values.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Builder(
-                  builder: (context) {
-                    final tag = ReportQuickTag.values[i];
-                    final isSelected = selected.contains(tag.label);
-                    return _AppleSelectablePill(
-                      key: Key('report-quick-tag-${tag.key}'),
-                      label: tag.label,
-                      selected: isSelected,
-                      urgent: tag.flagsHighPriority,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        final ok = vm.toggleQuickTag(tag.label);
-                        if (!ok) {
-                          ScaffoldMessenger.of(context)
-                            ..hideCurrentSnackBar()
-                            ..showSnackBar(
-                              SnackBar(
-                                content: Text(strings.reportQuickTagsLimit),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                        }
+          child: Builder(
+            builder: (context) {
+              final available = vm.availableQuickTags;
+              return Row(
+                children: [
+                  for (var i = 0; i < available.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Builder(
+                      builder: (context) {
+                        final tag = available[i];
+                        final isSelected = selected.contains(tag.label);
+                        return _AppleSelectablePill(
+                          key: Key('report-quick-tag-${tag.key}'),
+                          label: tag.label,
+                          selected: isSelected,
+                          urgent: tag.flagsHighPriority,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            final ok = vm.toggleQuickTag(tag.label);
+                            if (!ok) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(strings.reportQuickTagsLimit),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                            }
+                          },
+                        );
                       },
-                    );
-                  },
-                ),
-              ],
-            ],
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
         if (vm.priority == ReportPriority.high) ...[
@@ -2012,7 +2232,7 @@ class _AppleSelectablePill extends StatelessWidget {
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
@@ -2030,7 +2250,7 @@ class _AppleSelectablePill extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected ? activeColor : p.ink,
                   ),
@@ -2058,13 +2278,9 @@ class _VoiceNotePill extends StatelessWidget {
     final recording = vm.recording;
     final error = _errorLabel(vm.voiceError);
 
-    final subtitle = recording
-        ? strings.reportVoiceNoteTapStop
-        : vm.transcribing
+    final subtitle = vm.transcribing
         ? strings.reportVoiceNoteTranscribing
-        : note == null
-        ? strings.reportVoiceNoteHint
-        : strings.reportVoiceNoteReady;
+        : null;
 
     final title = recording
         ? 'REC ${strings.reportVoiceNoteDuration(vm.recordSeconds)}'
@@ -2075,7 +2291,7 @@ class _VoiceNotePill extends StatelessWidget {
 
     return WizardGroupedCard(
       key: const Key('report-voice-note'),
-      radius: 16,
+      radius: 24,
       borderColor: recording
           ? p.destructive.withValues(alpha: 0.45)
           : p.hairline,
@@ -2083,7 +2299,7 @@ class _VoiceNotePill extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Row(
               children: [
                 if (recording)
@@ -2139,25 +2355,27 @@ class _VoiceNotePill extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: recording ? 0.2 : -0.2,
+                                letterSpacing: recording ? 0.2 : -0.25,
                                 color: recording ? p.destructive : p.heading,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.32,
-                          fontWeight: FontWeight.w500,
-                          color: p.muted,
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.3,
+                            fontWeight: FontWeight.w500,
+                            color: p.muted,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -2297,7 +2515,7 @@ class _LanguageSegmentedToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
     return Container(
-      padding: const EdgeInsets.all(2.5),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: p.surfaceSecondary,
         borderRadius: BorderRadius.circular(999),
@@ -2350,7 +2568,7 @@ class _SegmentOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? p.surface : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
@@ -2358,7 +2576,7 @@ class _SegmentOption extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected
                   ? p.heading
@@ -2464,7 +2682,8 @@ class _VoiceActionButton extends StatelessWidget {
   }
 }
 
-/// Clean horizontal media strip with squircle thumbnails and a dashed "+ Add" tile.
+/// Quiet horizontal media strip with soft squircle thumbnails and a filled
+/// "+ Add" tile.
 class _MediaDeck extends StatelessWidget {
   const _MediaDeck({
     required this.media,
@@ -2472,7 +2691,6 @@ class _MediaDeck extends StatelessWidget {
     required this.onRemove,
     required this.sectionLabel,
     required this.addLabel,
-    required this.hint,
     required this.videoBadge,
     required this.counterLabel,
     required this.errorLabel,
@@ -2483,7 +2701,6 @@ class _MediaDeck extends StatelessWidget {
   final ValueChanged<int> onRemove;
   final String sectionLabel;
   final String addLabel;
-  final String hint;
   final String videoBadge;
   final String counterLabel;
   final String? errorLabel;
@@ -2505,9 +2722,9 @@ class _MediaDeck extends StatelessWidget {
               child: Text(
                 sectionLabel,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.1,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
                   color: p.muted,
                 ),
               ),
@@ -2516,19 +2733,19 @@ class _MediaDeck extends StatelessWidget {
               error ?? counterLabel,
               key: const Key('report-media-counter'),
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: error == null ? FontWeight.w500 : FontWeight.w600,
                 color: error == null ? p.muted : p.destructive,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         if (media.isEmpty)
-          _EmptyCaptureCard(label: addLabel, hint: hint, onTap: onAdd)
+          _EmptyCaptureCard(label: addLabel, onTap: onAdd)
         else
           SizedBox(
-            height: 92,
+            height: 84,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
@@ -2558,14 +2775,9 @@ class _MediaDeck extends StatelessWidget {
 }
 
 class _EmptyCaptureCard extends StatelessWidget {
-  const _EmptyCaptureCard({
-    required this.label,
-    required this.hint,
-    required this.onTap,
-  });
+  const _EmptyCaptureCard({required this.label, required this.onTap});
 
   final String label;
-  final String hint;
   final VoidCallback onTap;
 
   @override
@@ -2573,67 +2785,52 @@ class _EmptyCaptureCard extends StatelessWidget {
     final p = ReportWizardPalette.of(context);
     return WizardPressable(
       onTap: onTap,
+      borderRadius: 18,
       child: Material(
-        color: p.surface,
+        color: p.surfaceSecondary,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           key: const Key('report-photo'),
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
-          child: CustomPaint(
-            painter: DashedRRectPainter(
-              color: p.accent.withValues(alpha: 0.35),
-              radius: 18,
-              strokeWidth: 1.2,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: p.accentSoft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.add_a_photo_outlined,
-                      size: 23,
-                      color: p.accent,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 10, 12, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.accentSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(
+                    Icons.add_a_photo_outlined,
+                    size: 17,
+                    color: p.accent,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      color: p.heading,
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                            color: p.heading,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          hint,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.35,
-                            fontWeight: FontWeight.w500,
-                            color: p.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: p.muted.withValues(alpha: 0.7),
+                ),
+              ],
             ),
           ),
         ),
@@ -2662,17 +2859,17 @@ class _MediaThumb extends StatelessWidget {
     final bytes = media.bytes;
 
     return SizedBox(
-      width: 92,
-      height: 92,
+      width: 84,
+      height: 84,
       child: Stack(
         children: [
           Positioned.fill(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: p.surfaceSecondary,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: p.hairline, width: 0.75),
                 ),
                 child: media.isVideo || bytes == null
@@ -2684,10 +2881,10 @@ class _MediaThumb extends StatelessWidget {
                           children: [
                             Icon(
                               Icons.play_circle_fill_rounded,
-                              size: 28,
+                              size: 26,
                               color: p.heading,
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 2),
                             Text(
                               videoBadge,
                               style: TextStyle(
@@ -2705,16 +2902,16 @@ class _MediaThumb extends StatelessWidget {
                         key: index == 0
                             ? const Key('report-photo-preview')
                             : null,
-                        width: 92,
-                        height: 92,
+                        width: 84,
+                        height: 84,
                         fit: BoxFit.cover,
                       ),
               ),
             ),
           ),
           Positioned(
-            top: 5,
-            right: 5,
+            top: 0,
+            right: 0,
             child: _RemoveButton(
               key: Key('report-media-remove-$index'),
               onTap: onRemove,
@@ -2733,15 +2930,29 @@ class _RemoveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.62),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.all(4),
-          child: Icon(Icons.close_rounded, size: 13, color: Colors.white),
+    return SizedBox(
+      width: 36,
+      height: 36,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Center(
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.62),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.close_rounded,
+                size: 13,
+                color: Colors.white,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -2759,38 +2970,43 @@ class _AddTile extends StatelessWidget {
     final p = ReportWizardPalette.of(context);
 
     return Material(
-      color: p.surface,
-      borderRadius: BorderRadius.circular(16),
+      color: p.surfaceSecondary,
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         key: const Key('report-photo'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: CustomPaint(
-          painter: DashedRRectPainter(
-            color: p.accent.withValues(alpha: 0.4),
-            radius: 16,
-            strokeWidth: 1.2,
-          ),
-          child: SizedBox(
-            width: 92,
-            height: 92,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.add_rounded, size: 24, color: p.accent),
-                const SizedBox(height: 2),
-                Text(
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: 84,
+          height: 84,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: p.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.add_rounded, size: 19, color: p.accent),
+              ),
+              const SizedBox(height: 5),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: p.accent,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -2798,7 +3014,7 @@ class _AddTile extends StatelessWidget {
   }
 }
 
-/// Sleek frosted inset card displaying the resolved ward and address over the map.
+/// Frosted floating card displaying the resolved ward and address over the map.
 class _LocationSheet extends StatelessWidget {
   const _LocationSheet({
     required this.strings,
@@ -2819,24 +3035,25 @@ class _LocationSheet extends StatelessWidget {
     final p = ReportWizardPalette.of(context);
 
     return WizardFrostedSurface(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(24),
       border: Border.all(color: p.hairline, width: 0.75),
+      sigma: 24,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 38,
+              height: 38,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: p.accentSoft,
-                borderRadius: BorderRadius.circular(10),
+                shape: BoxShape.circle,
               ),
               child: Icon(Icons.place_rounded, size: 19, color: p.accent),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2852,47 +3069,67 @@ class _LocationSheet extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
+                            letterSpacing: -0.25,
                             color: p.heading,
                           ),
                         ),
                       ),
-                      if (coordinates != null)
-                        Text(
-                          coordinates!,
-                          key: const Key('report-coordinates'),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            color: p.muted,
+                      if (coordinates != null) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.surfaceSecondary.withValues(
+                                alpha: p.isDark ? 0.75 : 0.9,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              coordinates!,
+                              key: const Key('report-coordinates'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.muted,
+                              ),
+                            ),
                           ),
                         ),
+                      ],
                     ],
                   ),
-                  if (municipality.isNotEmpty)
+                  if (municipality.isNotEmpty) ...[
+                    const SizedBox(height: 1),
                     Text(
                       municipality,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w500,
                         color: p.muted,
                       ),
                     ),
-                  const SizedBox(height: 2),
+                  ],
+                  const SizedBox(height: 4),
                   Text(
                     address.isNotEmpty
                         ? address
-                        : strings.reportLocationPickerHelp,
+                        : strings.reportReviewNoAddress,
                     key: const Key('report-location-address'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.35,
+                      fontSize: 13,
+                      height: 1.38,
                       fontWeight: FontWeight.w500,
                       color: address.isNotEmpty ? p.ink : p.muted,
                     ),
@@ -2907,7 +3144,24 @@ class _LocationSheet extends StatelessWidget {
   }
 }
 
-/// Clean iOS grouped summary row with a subtle "Edit" text link.
+/// Hairline divider inset to align with review content.
+class _ReviewDivider extends StatelessWidget {
+  const _ReviewDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Divider(
+      height: 0.75,
+      thickness: 0.75,
+      indent: 51,
+      endIndent: 16,
+      color: p.hairline,
+    );
+  }
+}
+
+/// Receipt-style summary row: inset label header, edit link, and aligned content.
 class _ReviewRow extends StatelessWidget {
   const _ReviewRow({
     required this.leadingIcon,
@@ -2931,23 +3185,23 @@ class _ReviewRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 13, 12, 14),
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                width: 26,
-                height: 26,
+                width: 28,
+                height: 28,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: leadingTint.withValues(alpha: p.isDark ? 0.22 : 0.12),
-                  borderRadius: BorderRadius.circular(7),
+                  color: leadingTint.withValues(alpha: p.isDark ? 0.22 : 0.11),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 child: Icon(leadingIcon, size: 15, color: leadingTint),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   label,
@@ -2956,6 +3210,7 @@ class _ReviewRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
+                    letterSpacing: 0.1,
                     color: p.muted,
                   ),
                 ),
@@ -2967,11 +3222,8 @@ class _ReviewRow extends StatelessWidget {
                   onEdit();
                 },
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(44, 36),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
@@ -2985,35 +3237,12 @@ class _ReviewRow extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          child,
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 35, right: 8),
+            child: child,
+          ),
         ],
-      ),
-    );
-  }
-}
-
-class _ReviewPill extends StatelessWidget {
-  const _ReviewPill({required this.label, this.urgent = false});
-
-  final String label;
-  final bool urgent;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = ReportWizardPalette.of(context);
-    final fg = urgent ? p.warning : p.ink;
-    final bg = urgent ? p.warning.withValues(alpha: 0.14) : p.surfaceSecondary;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
@@ -3034,19 +3263,24 @@ class _ReviewMediaStrip extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 68,
+      height: 76,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         child: Row(
           children: [
             for (var index = 0; index < media.length; index++) ...[
-              if (index > 0) const SizedBox(width: 8),
+              if (index > 0) const SizedBox(width: 10),
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 68,
-                  height: 68,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 76,
+                  height: 76,
+                  decoration: BoxDecoration(
+                    color: p.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: p.hairline, width: 0.75),
+                  ),
                   child: media[index].isVideo || media[index].bytes == null
                       ? Container(
                           key: Key('report-review-video-$index'),
@@ -3056,14 +3290,14 @@ class _ReviewMediaStrip extends StatelessWidget {
                             children: [
                               Icon(
                                 Icons.play_circle_fill_rounded,
-                                size: 24,
+                                size: 26,
                                 color: p.heading,
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 videoBadge,
                                 style: TextStyle(
-                                  fontSize: 8.5,
+                                  fontSize: 9,
                                   fontWeight: FontWeight.w700,
                                   color: p.muted,
                                 ),
@@ -3076,8 +3310,8 @@ class _ReviewMediaStrip extends StatelessWidget {
                           key: index == 0
                               ? const Key('report-review-photo')
                               : null,
-                          width: 68,
-                          height: 68,
+                          width: 76,
+                          height: 76,
                           fit: BoxFit.cover,
                         ),
                 ),
@@ -3101,14 +3335,17 @@ class _PrivacyNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
     return WizardGroupedCard(
-      radius: 14,
+      radius: 20,
       color: p.surface,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 17, color: p.accent),
-          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.lock_outline_rounded, size: 15, color: p.accent),
+          ),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3116,8 +3353,9 @@ class _PrivacyNote extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -0.05,
                     color: p.heading,
                   ),
                 ),
@@ -3125,8 +3363,8 @@ class _PrivacyNote extends StatelessWidget {
                 Text(
                   note,
                   style: TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
+                    fontSize: 11.5,
+                    height: 1.4,
                     fontWeight: FontWeight.w500,
                     color: p.muted,
                   ),
@@ -3162,20 +3400,20 @@ class _TrackingCard extends StatelessWidget {
 
     return WizardGroupedCard(
       key: const Key('report-tracking-card'),
-      radius: 16,
-      padding: const EdgeInsets.all(16),
+      radius: 20,
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 12.5,
               fontWeight: FontWeight.w600,
               color: p.muted,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -3183,9 +3421,9 @@ class _TrackingCard extends StatelessWidget {
                   code,
                   key: const Key('report-tracking-id'),
                   style: TextStyle(
-                    fontSize: 24,
+                    fontSize: 26,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
+                    letterSpacing: 1.6,
                     color: p.heading,
                   ),
                 ),
@@ -3200,18 +3438,18 @@ class _TrackingCard extends StatelessWidget {
                   onTap: onCopy,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 8,
+                      horizontal: 14,
+                      vertical: 9,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.copy_rounded, size: 14, color: p.accent),
-                        const SizedBox(width: 5),
+                        Icon(Icons.copy_rounded, size: 15, color: p.accent),
+                        const SizedBox(width: 6),
                         Text(
                           copyLabel,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: p.accent,
                           ),
@@ -3223,12 +3461,12 @@ class _TrackingCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             hint,
             style: TextStyle(
-              fontSize: 12,
-              height: 1.4,
+              fontSize: 12.5,
+              height: 1.42,
               fontWeight: FontWeight.w500,
               color: p.muted,
             ),
@@ -3316,11 +3554,11 @@ class _SuccessPanelState extends State<_SuccessPanel>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Center(
           child: SizedBox(
-            width: 82,
-            height: 82,
+            width: 88,
+            height: 88,
             child: AnimatedBuilder(
               animation: _controller,
               builder: (context, child) {
@@ -3338,7 +3576,7 @@ class _SuccessPanelState extends State<_SuccessPanel>
                   scale: _checkScale,
                   child: Icon(
                     queued ? Icons.cloud_off_rounded : Icons.check_rounded,
-                    size: 36,
+                    size: 38,
                     color: ringColor,
                   ),
                 ),
@@ -3346,14 +3584,14 @@ class _SuccessPanelState extends State<_SuccessPanel>
             ),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         Text(
           queued ? strings.reportQueuedTitle : strings.reportSubmittedTitle,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 26,
+            fontSize: 27,
             fontWeight: FontWeight.w700,
-            letterSpacing: -0.6,
+            letterSpacing: -0.7,
             color: p.heading,
           ),
         ),
@@ -3366,13 +3604,13 @@ class _SuccessPanelState extends State<_SuccessPanel>
               : strings.reportSubmittedBody(strings.wardLabel('$ward')),
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             height: 1.45,
             fontWeight: FontWeight.w500,
             color: p.muted,
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 26),
         _TrackingCard(
           code: report.trackingCode,
           label: strings.reportTrackingLabel,
@@ -3380,29 +3618,30 @@ class _SuccessPanelState extends State<_SuccessPanel>
           copyLabel: strings.reportTrackingCopy,
           onCopy: () => _copyTrackingCode(report.trackingCode),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         WizardGroupedCard(
-          radius: 16,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          radius: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 36,
+                height: 36,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: p.accentSoft,
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(report.category.icon, size: 17, color: p.accent),
+                child: Icon(report.category.icon, size: 18, color: p.accent),
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   report.category.label(strings),
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
+                    letterSpacing: -0.15,
                     color: p.heading,
                   ),
                 ),
@@ -3416,7 +3655,7 @@ class _SuccessPanelState extends State<_SuccessPanel>
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         _PrivacyNote(
           key: const Key('report-success-privacy'),
           title: strings.reportReviewPrivacyTitle,
@@ -3426,7 +3665,7 @@ class _SuccessPanelState extends State<_SuccessPanel>
         NsPrimaryButton(
           key: const Key('report-done'),
           label: strings.reportDone,
-          height: 54,
+          height: 56,
           applePill: true,
           color: p.accentButton,
           foregroundColor: Colors.white,
@@ -3476,5 +3715,151 @@ class _CheckRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CheckRingPainter oldDelegate) {
     return oldDelegate.progress != progress || oldDelegate.color != color;
+  }
+}
+
+/// Prominent high-contrast red Emergency Hazard toggle and mandatory 100 prompt
+/// for life-threatening situations (US-37).
+class _EmergencyHazardCard extends StatelessWidget {
+  const _EmergencyHazardCard({required this.vm, required this.strings});
+
+  final ReportIssueViewModel vm;
+  final AppStrings strings;
+
+  static const _red = Color(0xFFDC2626);
+
+  Future<void> _dial100() async {
+    final uri = Uri(scheme: 'tel', path: '100');
+    try {
+      await launchUrl(uri);
+    } catch (_) {
+      // Ignore on simulators / test harnesses without a dialer.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = vm.isEmergency;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      key: const Key('report-emergency-card'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: active
+            ? _red.withValues(alpha: dark ? 0.20 : 0.10)
+            : (dark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : _red.withValues(alpha: 0.05)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: active ? _red : _red.withValues(alpha: dark ? 0.50 : 0.36),
+          width: active ? 1.4 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _red,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Colors.white,
+                  size: 17,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  strings.reportEmergencyToggleTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: _red,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Switch.adaptive(
+                key: const Key('report-emergency-toggle'),
+                value: active,
+                activeThumbColor: Colors.white,
+                activeTrackColor: _red,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: (value) {
+                  HapticFeedback.mediumImpact();
+                  vm.setEmergency(value);
+                },
+              ),
+            ],
+          ),
+          if (active) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('report-emergency-100-prompt'),
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+              decoration: BoxDecoration(
+                color: _red,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.phone_in_talk_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.reportEmergencyCallPrompt,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: const Key('report-emergency-call-100'),
+                    onPressed: _dial100,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: _red,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(44, 32),
+                      shape: const StadiumBorder(),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      strings.reportEmergencyCall100,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

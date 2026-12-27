@@ -68,33 +68,31 @@ class _ForgotPasswordView extends StatelessWidget {
   }
 
   Widget _buildTopBar(BuildContext context, ForgotPasswordViewModel vm) {
+    final tokens = NsColors.of(context);
     return Row(
       children: [
-        NsBackButton(
-          onPressed: () => Navigator.of(context).pop(),
-          onDarkHeader: true,
-        ),
-        const SizedBox(width: 10),
-        const NsLogo(size: 30, depth: 0),
+        NsBackButton(onPressed: () => Navigator.of(context).pop()),
+        const SizedBox(width: 6),
+        const NsLogo(size: 28, depth: 0),
         const SizedBox(width: 8),
-        const Expanded(
+        Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               'NagarSathi',
               style: TextStyle(
-                fontSize: 16,
-                height: 1.05,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: -0.5,
+                fontSize: 18,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+                color: tokens.heading,
+                letterSpacing: -0.3,
               ),
             ),
           ),
         ),
         const SizedBox(width: 8),
-        const NsAuthPreferencePills(onDarkHeader: true),
+        const NsAuthPreferencePills(),
       ],
     );
   }
@@ -147,11 +145,11 @@ class _ForgotPasswordView extends StatelessWidget {
         Text(
           'Forgot password?',
           style: TextStyle(
-            fontSize: 25,
-            height: 1.1,
-            fontWeight: FontWeight.w900,
+            fontSize: 30,
+            height: 1.15,
+            fontWeight: FontWeight.w700,
             color: tokens.heading,
-            letterSpacing: -0.7,
+            letterSpacing: -0.4,
           ),
         ),
         const SizedBox(height: 16),
@@ -160,57 +158,65 @@ class _ForgotPasswordView extends StatelessWidget {
           child: AutofillGroup(
             child: Form(
               key: vm.formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  NsTextField(
-                    controller: vm.identifierController,
-                    label: 'Email or phone',
-                    hint: 'you@example.com or 98XXXXXXXX',
-                    icon: vm.kind == IdentifierKind.phone
-                        ? Icons.phone_iphone_rounded
-                        : Icons.alternate_email_rounded,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.done,
-                    validator: Validators.identifier,
-                    autocorrect: false,
-                    autofillHints: const [AutofillHints.username],
-                    onChanged: vm.onChanged,
-                    onFocusChange: vm.setFocused,
-                    onFieldSubmitted: (_) => vm.sendInstructions(),
-                    labelTrailing: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      child: vm.kind == IdentifierKind.email
-                          ? const NsChip(
-                              key: ValueKey('email'),
-                              label: 'EMAIL',
-                              icon: Icons.mail_rounded,
-                              compact: true,
-                            )
-                          : vm.kind == IdentifierKind.phone
-                          ? const NsChip(
-                              key: ValueKey('phone'),
-                              label: 'PHONE',
-                              icon: Icons.smartphone_rounded,
-                              tone: NsChipTone.sky,
-                              compact: true,
-                            )
-                          : const SizedBox.shrink(key: ValueKey('empty')),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: tokens.border, width: 1),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    NsTextField(
+                      controller: vm.identifierController,
+                      label: 'Email or phone',
+                      hint: 'you@example.com or 98XXXXXXXX',
+                      icon: vm.kind == IdentifierKind.phone
+                          ? Icons.phone_iphone_rounded
+                          : Icons.alternate_email_rounded,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.done,
+                      validator: Validators.identifier,
+                      autocorrect: false,
+                      autofillHints: const [AutofillHints.username],
+                      onChanged: vm.onChanged,
+                      onFocusChange: vm.setFocused,
+                      onFieldSubmitted: (_) => vm.sendInstructions(),
+                      labelTrailing: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 160),
+                        child: vm.kind == IdentifierKind.email
+                            ? const NsChip(
+                                key: ValueKey('email'),
+                                label: 'EMAIL',
+                                icon: Icons.mail_rounded,
+                                compact: true,
+                              )
+                            : vm.kind == IdentifierKind.phone
+                            ? const NsChip(
+                                key: ValueKey('phone'),
+                                label: 'PHONE',
+                                icon: Icons.smartphone_rounded,
+                                tone: NsChipTone.sky,
+                                compact: true,
+                              )
+                            : const SizedBox.shrink(key: ValueKey('empty')),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  NsPrimaryButton(
-                    label: 'Send reset link',
-                    isLoading: vm.isLoading,
-                    onPressed: vm.sendInstructions,
-                    icon: Icons.send_rounded,
-                  ),
-                ],
+                    const SizedBox(height: 18),
+                    NsPrimaryButton(
+                      label: 'Send reset link',
+                      isLoading: vm.isLoading,
+                      onPressed: vm.sendInstructions,
+                      icon: Icons.send_rounded,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Center(
           child: TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -228,14 +234,10 @@ class _ForgotPasswordView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          width: 54,
-          height: 54,
+          width: 56,
+          height: 56,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tokens.mint,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.primary, width: 1.8),
-          ),
+          decoration: BoxDecoration(color: tokens.mint, shape: BoxShape.circle),
           child: Icon(
             Icons.mark_email_read_rounded,
             size: 26,
@@ -246,24 +248,24 @@ class _ForgotPasswordView extends StatelessWidget {
         Text(
           'Reset link sent',
           style: TextStyle(
-            fontSize: 25,
-            height: 1.1,
-            fontWeight: FontWeight.w900,
+            fontSize: 28,
+            height: 1.15,
+            fontWeight: FontWeight.w700,
             color: tokens.heading,
-            letterSpacing: -0.7,
+            letterSpacing: -0.4,
           ),
         ),
         const SizedBox(height: 8),
         Text(
           'Check ${vm.contact} for the reset instructions.',
           style: TextStyle(
-            fontSize: 13.5,
-            height: 1.5,
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            height: 1.45,
+            fontWeight: FontWeight.w400,
             color: tokens.muted,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         NsPrimaryButton(
           label: 'Back to sign in',
           onPressed: () => Navigator.of(context).pop(),

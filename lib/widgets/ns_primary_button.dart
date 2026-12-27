@@ -85,12 +85,9 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
   Widget _buildContent(BuildContext context) {
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final canTap = _viewModel.canTap;
     final fill = widget.color ?? scheme.primary;
     final onPrimary = widget.foregroundColor ?? scheme.onPrimary;
-    final colors = widget.gradientColors ??
-        [Color.lerp(fill, Colors.white, 0.08)!, fill];
     final disabledFill = widget.disabledColor ?? tokens.surfaceSoft;
     final disabledInk = widget.disabledForegroundColor ?? tokens.muted;
 
@@ -126,35 +123,13 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                 height: widget.height,
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 decoration: BoxDecoration(
-                  gradient:
-                      canTap && !widget.applePill && widget.gradientColors != null
-                      ? LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: colors,
-                        )
-                      : null,
                   color: canTap ? fill : disabledFill,
                   borderRadius: BorderRadius.circular(
-                    widget.applePill ? 999 : 14,
+                    widget.applePill ? 999 : 12,
                   ),
                   border: canTap || widget.applePill
                       ? null
-                      : Border.all(color: tokens.border, width: 1.2),
-                  boxShadow:
-                      canTap &&
-                          !widget.applePill &&
-                          widget.gradientColors != null
-                      ? [
-                          BoxShadow(
-                            color: fill.withValues(
-                              alpha: isDark ? 0.25 : 0.28,
-                            ),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ]
-                      : const [],
+                      : Border.all(color: tokens.border, width: 1),
                 ),
                 child: Center(
                   child: AnimatedSwitcher(
@@ -180,12 +155,10 @@ class _NsPrimaryButtonState extends State<NsPrimaryButton> {
                                 Text(
                                   widget.label,
                                   style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: widget.applePill
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w700,
                                     color: canTap ? onPrimary : disabledInk,
-                                    letterSpacing: widget.applePill ? -0.2 : 0.1,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                                 if (widget.icon != null) ...[

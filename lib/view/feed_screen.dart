@@ -6,31 +6,28 @@ import 'package:provider/provider.dart';
 
 import '../viewmodel/feed_view_model.dart';
 import '../constants/app_strings.dart';
-import '../model/citizen_avatar.dart';
 import '../model/civic_report.dart';
 import '../model/issue_category.dart';
 import '../model/municipality.dart';
-import '../model/report_comment.dart';
 import '../model/user_profile.dart';
 import '../repo/category_service.dart';
-import '../repo/comment_service.dart';
 import '../repo/location_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/feed_detail_sheet.dart';
 import '../widgets/feed_filter_bar.dart';
-import '../widgets/feed_shared.dart';
+import '../widgets/feed_report_sheet.dart';
 import '../widgets/feed_story_card.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_route.dart';
-import '../widgets/ns_user_avatar.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
+import 'report_timeline_screen.dart';
 
 /// The community feed: a large title, one row of filters, then a stack of
 /// full-bleed story cards. Each card is a photo with its report written over
@@ -281,7 +278,7 @@ class _FeedViewState extends State<_FeedView> {
       showDragHandle: true,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => CategoryFilterSheet(
         categories: categories,
@@ -307,33 +304,24 @@ class _FeedViewState extends State<_FeedView> {
     HapticFeedback.selectionClick();
     final status = await vm.toggleLike(report);
     if (!mounted) return;
-    if (status == FeedActionStatus.signedOut) {
-      _showMessage(context.l10n.feedCommentFailed);
+    if (status == FeedActionStatus.signedOut ||
+        status == FeedActionStatus.failed) {
+      _showMessage(context.l10n.feedUpvoteFailed);
     }
   }
 
-  void _openComments(
+  Future<void> _toggleVote(
     FeedViewModel vm,
     SubmittedReport report,
-    UserProfile? profile,
-  ) {
+    ReportVote vote,
+  ) async {
     HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: NsColors.of(context).surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (sheetContext) => _CommentsSheet(
-        report: report,
-        isMine: vm.isMine(report),
-        liveProfile: vm.isMine(report) ? profile : null,
-        commentService: vm.commentService,
-        onCommentAdded: () => vm.refreshPreview(report.id),
-      ),
-    );
+    final status = await vm.toggleVote(report, vote);
+    if (!mounted) return;
+    if (status == FeedActionStatus.signedOut ||
+        status == FeedActionStatus.failed) {
+      _showMessage(context.l10n.feedVoteFailed);
+    }
   }
 
   void _openLightbox(List<String> urls, int initialIndex) {
@@ -356,39 +344,81 @@ class _FeedViewState extends State<_FeedView> {
   Future<void> _openDetail(
     FeedViewModel vm,
     SubmittedReport report,
-    UserProfile? liveProfile,
-  ) async {
+    UserProfile? liveProfile, {
+    bool focusComments = false,
+  }) async {
     HapticFeedback.selectionClick();
     // A ward acceptance since the last load takes Edit and Withdraw away, so
     // re-read the report before the sheet decides what to offer.
     final fresh = await vm.reportService.fetchReport(report.id) ?? report;
     if (!mounted) return;
-    final mine = vm.isMine(fresh);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: NsColors.of(context).surface,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (sheetContext) => FeedDetailSheet(
-        report: fresh,
-        isMine: mine,
-        liveProfile: mine ? liveProfile : null,
-        busy: vm.busyReportId == fresh.id,
-        onOpenPhoto: (index) {
-          Navigator.of(sheetContext).pop();
-          _openLightbox(fresh.photoUrls, index);
-        },
-        onEdit: () {
-          Navigator.of(sheetContext).pop();
-          _editReport(vm, fresh);
-        },
-        onWithdraw: () {
-          Navigator.of(sheetContext).pop();
-          _withdrawReport(vm, fresh);
-        },
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.34),
+      elevation: 0,
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: DraggableScrollableSheet(
+          initialChildSize: focusComments ? 0.94 : 0.62,
+          minChildSize: 0.45,
+          maxChildSize: 0.94,
+          expand: false,
+          snap: true,
+          snapSizes: const [0.62],
+          builder: (sheetContext, scrollController) => AnimatedBuilder(
+            animation: vm,
+            builder: (_, _) {
+              final live = vm.reportById(fresh.id) ?? fresh;
+              final mine = vm.isMine(live);
+              return FeedReportSheet(
+                report: live,
+                isMine: mine,
+                liveProfile: mine ? liveProfile : null,
+                busy: vm.busyReportId == live.id,
+                scrollController: scrollController,
+                upvoted: live.isUpvotedBy(vm.currentUserId),
+                downvoted: live.isDownvotedBy(vm.currentUserId),
+                commentService: vm.commentService,
+                onCommentAdded: () => vm.refreshPreview(live.id),
+                onUpvote: () => _toggleLike(vm, live),
+                onDownvote: () =>
+                    _toggleVote(vm, live, ReportVote.downvote),
+                onOpenPhoto: (index) {
+                  Navigator.of(sheetContext).pop();
+                  _openLightbox(live.photoUrls, index);
+                },
+                onEdit: () {
+                  Navigator.of(sheetContext).pop();
+                  _editReport(vm, live);
+                },
+                onWithdraw: () {
+                  Navigator.of(sheetContext).pop();
+                  _withdrawReport(vm, live);
+                },
+                onOpenTimeline: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context).push(
+                    NsPageRoute<void>(
+                      builder: (_) => ReportTimelineScreen(
+                        reportId: live.id,
+                        initialTitle: live.description,
+                        initialWard: live.ward == null
+                            ? null
+                            : 'Ward ${live.ward}',
+                        initialTrackingCode: live.trackingCode,
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -511,6 +541,7 @@ class _FeedViewState extends State<_FeedView> {
                                 showMyWard: hasHomeWard,
                                 wardNumber: profile?.homeWard,
                                 nearMe: vm.nearMe,
+                                savedOnly: vm.savedOnly,
                                 category: category,
                                 desk: vm.deskKey,
                                 hasActiveFilters: hasFilters,
@@ -523,6 +554,7 @@ class _FeedViewState extends State<_FeedView> {
                                   vm.setMyWard(!vm.myWardOnly, profile);
                                 },
                                 onToggleNearMe: () => _toggleNearMe(vm),
+                                onToggleSaved: () => vm.setSavedOnly(!vm.savedOnly),
                                 onOpenCategories: () => _openCategories(vm),
                                 onClear: () => _clearFilters(vm),
                               ),
@@ -610,13 +642,26 @@ class _FeedViewState extends State<_FeedView> {
                                       strings,
                                     ),
                                     liked: report.isLikedBy(vm.currentUserId),
-                                    likeCount: report.likeCount,
+                                    likeCount: report.upvoteCount,
+                                    downvoted: report.isDownvotedBy(
+                                      vm.currentUserId,
+                                    ),
+                                    downvoteCount: report.downvoteCount,
                                     commentCount: vm
                                         .previewFor(report.id)
                                         .count,
                                     onLike: () => _toggleLike(vm, report),
-                                    onComment: () =>
-                                        _openComments(vm, report, profile),
+                                    onDownvote: () => _toggleVote(
+                                      vm,
+                                      report,
+                                      ReportVote.downvote,
+                                    ),
+                                    onComment: () => _openDetail(
+                                      vm,
+                                      report,
+                                      profile,
+                                      focusComments: true,
+                                    ),
                                   ),
                               if (vm.loadingMore)
                                 const Padding(
@@ -672,9 +717,9 @@ class _FeedHeader extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 6, 12, 12),
+      padding: const EdgeInsets.fromLTRB(20, 6, 16, 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
@@ -754,14 +799,21 @@ class _HeaderButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: active ? tokens.surfaceSoft : tokens.surface,
-        shape: const CircleBorder(),
+        color: active ? tokens.mint : tokens.surface,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: active
+                ? tokens.accentText.withValues(alpha: 0.28)
+                : tokens.border,
+            width: 1,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 42,
-            height: 42,
+            width: 44,
+            height: 44,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -772,8 +824,8 @@ class _HeaderButton extends StatelessWidget {
                 ),
                 if (badge > 0)
                   Positioned(
-                    top: 8,
-                    right: 8,
+                    top: 9,
+                    right: 9,
                     child: Container(
                       width: 8,
                       height: 8,
@@ -789,362 +841,6 @@ class _HeaderButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _CommentsSheet extends StatefulWidget {
-  const _CommentsSheet({
-    required this.report,
-    required this.isMine,
-    required this.liveProfile,
-    required this.commentService,
-    required this.onCommentAdded,
-  });
-
-  final SubmittedReport report;
-  final bool isMine;
-  final UserProfile? liveProfile;
-  final CommentService commentService;
-  final VoidCallback onCommentAdded;
-
-  @override
-  State<_CommentsSheet> createState() => _CommentsSheetState();
-}
-
-class _CommentsSheetState extends State<_CommentsSheet> {
-  final TextEditingController _controller = TextEditingController();
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty || _sending) return;
-    final uid = widget.commentService.currentUserId;
-    if (uid == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.feedCommentFailed)));
-      return;
-    }
-    setState(() => _sending = true);
-    // Commenter is the signed-in citizen; read their profile for avatar details.
-    final currentProfile = ProfileService.instance.notifier.value;
-    try {
-      await widget.commentService.add(
-        reportId: widget.report.id,
-        body: text,
-        authorName: currentProfile?.displayName ?? '',
-        authorUsername: currentProfile?.username,
-        authorPhotoUrl: currentProfile?.photoUrl,
-        authorAvatarColor: currentProfile?.avatarColor,
-      );
-      _controller.clear();
-      widget.onCommentAdded();
-    } on CommentException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.feedCommentFailed)));
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final uid = widget.commentService.currentUserId;
-
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.75,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      strings.feedComments,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: tokens.heading,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: tokens.hairline),
-            Expanded(
-              child: StreamBuilder<List<ReportComment>>(
-                stream: widget.commentService.watch(widget.report.id),
-                builder: (context, snapshot) {
-                  final comments = snapshot.data ?? const [];
-                  if (comments.isEmpty) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          strings.feedNoCommentsYet,
-                          style: TextStyle(
-                            color: tokens.muted,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                    itemCount: comments.length,
-                    itemBuilder: (_, index) {
-                      final c = comments[index];
-                      final isAuthor = c.isMine(uid);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _CommentAvatar(
-                              comment: c,
-                              size: 32,
-                              isMine: isAuthor,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text:
-                                              '${c.captionName(strings.feedCitizen)}  ',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: tokens.heading,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: c.body,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.35,
-                                            fontWeight: FontWeight.w500,
-                                            color: tokens.ink,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    feedRelativeTime(c.createdAt, strings),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: tokens.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (isAuthor)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: strings.feedDeleteComment,
-                                onPressed: () async {
-                                  final messenger = ScaffoldMessenger.of(
-                                    context,
-                                  );
-                                  try {
-                                    await widget.commentService.delete(
-                                      widget.report.id,
-                                      c.id,
-                                    );
-                                    widget.onCommentAdded();
-                                  } on CommentException catch (e) {
-                                    messenger.showSnackBar(
-                                      SnackBar(content: Text(e.message)),
-                                    );
-                                  }
-                                },
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                  color: tokens.muted,
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-            Divider(height: 1, color: tokens.hairline),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: TextField(
-                        controller: _controller,
-                        maxLength: CommentService.maxLength,
-                        maxLines: 3,
-                        minLines: 1,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: tokens.ink,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: strings.feedCommentHint,
-                          hintStyle: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: tokens.muted,
-                          ),
-                          counterText: '',
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Material(
-                    color: tokens.primaryStrong,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: _sending ? null : _send,
-                      child: SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: _sending
-                            ? const Padding(
-                                padding: EdgeInsets.all(11),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.arrow_upward_rounded,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CommentAvatar extends StatelessWidget {
-  const _CommentAvatar({
-    required this.comment,
-    required this.size,
-    this.isMine = false,
-  });
-
-  final ReportComment comment;
-  final double size;
-
-  /// The citizen's own comment also honours the crop saved on this device.
-  final bool isMine;
-
-  @override
-  Widget build(BuildContext context) {
-    final stored = _storedProfile();
-    if (!isMine) return _avatar(stored);
-    // The thread already carries the author's current cloud photo; a crop kept
-    // on this device is only used while it still belongs to that same photo,
-    // so an older crop can never win over the shared avatar.
-    return ValueListenableBuilder<UserProfile?>(
-      valueListenable: ProfileService.instance.notifier,
-      builder: (context, live, _) {
-        final livePhoto = live?.photoUrl?.trim() ?? '';
-        final localPath = live?.localPhotoPath?.trim() ?? '';
-        final cloudPhoto = livePhoto.isNotEmpty
-            ? livePhoto
-            : (stored.photoUrl?.trim() ?? '');
-        final deviceCrop = localPath.isNotEmpty && livePhoto == cloudPhoto
-            ? localPath
-            : null;
-        final profile = stored.copyWith(
-          photoUrl: cloudPhoto.isEmpty ? null : cloudPhoto,
-          clearPhotoUrl: cloudPhoto.isEmpty,
-          localPhotoPath: deviceCrop,
-          clearLocalPhotoPath: deviceCrop == null,
-        );
-        return _avatar(profile);
-      },
-    );
-  }
-
-  /// The comment's author details, refreshed from the public profile when the
-  /// thread loads, so an avatar changed later still reaches old comments.
-  UserProfile _storedProfile() => UserProfile(
-    uid: comment.authorId,
-    displayName: comment.authorName.isNotEmpty
-        ? comment.authorName
-        : comment.authorId,
-    username: comment.authorUsername,
-    avatarColor: comment.authorAvatarColor,
-    photoUrl: comment.authorPhotoUrl,
-  );
-
-  Widget _avatar(UserProfile profile) {
-    final colorKey = profile.avatarColor ?? comment.authorAvatarColor;
-    final avatarColor = colorKey != null
-        ? CitizenAvatarColor.fromKey(colorKey)
-        : feedDeterministicColor(comment.authorId);
-    return NsUserAvatar(
-      profile: profile,
-      size: size,
-      color: profile.hasCustomAvatar ? null : avatarColor,
     );
   }
 }

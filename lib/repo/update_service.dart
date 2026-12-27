@@ -77,9 +77,6 @@ class UpdateService {
             'X-GitHub-Api-Version': '2022-11-28',
             'User-Agent': 'NagarSathi',
             if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
-            if (UpdateConfig.proxyUrl.isEmpty &&
-                UpdateConfig.githubToken.isNotEmpty)
-              'Authorization': 'Bearer ${UpdateConfig.githubToken}',
           },
         )
         .timeout(const Duration(seconds: 20));
@@ -248,10 +245,6 @@ class UpdateService {
 
     final request = http.Request('GET', Uri.parse(update.apkUrl));
     request.headers['User-Agent'] = 'NagarSathi';
-    if (UpdateConfig.githubToken.isNotEmpty &&
-        update.apkUrl.contains('github')) {
-      request.headers['Authorization'] = 'Bearer ${UpdateConfig.githubToken}';
-    }
 
     final response = await _client
         .send(request)

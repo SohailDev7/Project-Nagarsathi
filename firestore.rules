@@ -63,6 +63,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Official ward and municipality information. The bundled asset is the
+    // fallback; documents here override it for every signed-in citizen, and
+    // only a super admin may change them from the admin console.
+    match /municipalities/{code} {
+      allow read: if request.auth != null;
+      allow create, update: if isVerifiedSuperAdmin();
+      allow delete: if false;
+
+      match /wards/{ward} {
+        allow read: if request.auth != null;
+        allow create, update: if isVerifiedSuperAdmin();
+        allow delete: if false;
+      }
+    }
+
     // The issue-category catalogue contains public labels; only super admins
     // may change it.
     match /config/categories {
@@ -71,23 +86,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // One record per person: ward_officers for ward staff, field_workers for
+    // field workers. There is no separate staff copy.
     function isActiveStaffManager() {
       return isVerifiedSuperAdmin() ||
         (request.auth != null &&
-          exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'staff' &&
-          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
+          exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active' &&
           (
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.admin == true ||
-            get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.accountType == 'ward_creator'
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.admin == true ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.accountType == 'ward_creator' ||
+            get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.role == 'super_admin'
           ));
     }
 
     function isActiveStaff() {
       return request.auth != null &&
-        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true &&
-        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['staff', 'admin'];
+        exists(/databases/$(database)/documents/ward_officers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active';
     }
 
     // Each citizen may read and update only their own profile.
@@ -131,6 +147,30 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if request.auth != null && request.auth.uid == uid;
       }
+
+      // US-27: Android push tokens for this citizen's devices. The document id
+      // is the FCM token, so a repeat registration overwrites its own row and
+      // a rotated token replaces the old one. Only the owner reads or writes
+      // here; the worker reads the rows with its service account.
+      match /devices/{tokenId} {
+        allow read: if isCurrentCitizen(uid);
+        allow create, update: if isCurrentCitizen(uid)
+          && request.resource.data.uid == uid
+          && request.resource.data.token == tokenId;
+        allow delete: if isCurrentCitizen(uid);
+      }
+
+      // US-27 Phase 5: in-app notification history. The trusted worker writes
+      // each row with the event commit; only the recipient can read their own
+      // rows, and a client may only change `read` from false to true. Nobody
+      // can create, delete or rewrite a notification from the app.
+      match /notifications/{notificationId} {
+        allow read: if isCurrentCitizen(uid);
+        allow update: if isCurrentCitizen(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true;
+        allow create, delete: if false;
+      }
     }
 
     // The feed shows each author's name, handle, photo and avatar colour from
@@ -143,6 +183,34 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
+      // US-35: an anonymous report or comment stores only the backend-sealed
+      // identity and its keyed tag. No name, phone, email or UID is allowed.
+      function hasSealedIdentity() {
+        return request.resource.data.get('identityCipher', null) is string
+          && request.resource.data.identityCipher.size() > 0
+          && request.resource.data.identityCipher.size() <= 8192
+          && request.resource.data.get('identityTag', null) is string
+          && request.resource.data.identityTag.matches('^[0-9a-f]{64}$');
+      }
+      function hasNoAuthorFields() {
+        return !('reporterId' in request.resource.data)
+          && !('userId' in request.resource.data)
+          && !('authorId' in request.resource.data)
+          && !('authorName' in request.resource.data)
+          && !('authorUsername' in request.resource.data)
+          && !('authorPhotoUrl' in request.resource.data)
+          && !('authorAvatarColor' in request.resource.data)
+          && !('contactPhone' in request.resource.data)
+          && !('contactEmail' in request.resource.data);
+      }
+      // The assigned field worker: an active `field_workers` account whose
+      // worker ID matches the report's `assignedWorkerId`.
+      function isAssignedWorker() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/field_workers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.workerId == resource.data.assignedWorkerId;
+      }
       // A community feed shows every report, so any signed-in citizen or
       // ward officer may read one. Writes stay locked down below.
       allow read: if request.auth != null;
@@ -150,49 +218,141 @@ service cloud.firestore {
       // initial status are fixed on creation; only the trusted backend moves a
       // report forward from here.
       allow create: if isLiveCitizen(request.auth.uid)
-        && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status == 'reported';
+        && request.resource.data.status == 'reported'
+        && (
+          (request.resource.data.get('isAnonymous', false) == true
+            && hasNoAuthorFields()
+            && hasSealedIdentity())
+          || (request.resource.data.get('isAnonymous', false) == false
+            && request.resource.data.reporterId == request.auth.uid
+            && request.resource.data.userId == request.auth.uid
+            && !('identityCipher' in request.resource.data)
+            && !('identityTag' in request.resource.data))
+        )
+        // US-34: votes are server-owned; a new report starts with none.
+        && !('likedBy' in request.resource.data)
+        && !('upvoteCount' in request.resource.data)
+        && !('upvoteTimes' in request.resource.data)
+        && !('downvotedBy' in request.resource.data)
+        && !('downvoteCount' in request.resource.data);
       // Author edits and withdrawals go through the trusted backend
-      // (`/reports/edit` and `/reports/withdraw` on the OTP worker), which
+      // (`/reports/edit` and `/reports/withdraw` on the central worker), which
       // re-reads the document and verifies ownership and the ward's
-      // acceptance before writing. Clients may only toggle `likedBy`, while
-      // active ward staff / super admins may advance triage `status`.
-      allow update: if (request.auth != null
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
-          && request.resource.data.likedBy is list
-          && request.resource.data.likedBy.size() <= 20000)
-        || ((isActiveStaff() || isVerifiedSuperAdmin())
+      // acceptance before writing. Votes (US-34) go through the trusted
+      // `/reports/vote` and `/reports/upvote` endpoints so `likedBy`,
+      // `upvoteCount`, `upvoteTimes`, `downvotedBy` and `downvoteCount` stay
+      // in one atomic write; no client writes them here.
+      // Active ward staff / super admins may advance triage `status`.
+      allow update: if ((isActiveStaff() || isVerifiedSuperAdmin())
           && resource.data.status != 'cancelled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-          && request.resource.data.status in ['under_review', 'assigned', 'resolved']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectedBy',
+            'rejectionReason', 'rejectionNote', 'reopenedAt',
+            'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
+            // US-32: the field assignment and the public progress notes.
+            'assignedTeam', 'assignedStaff', 'assignedWorkerId',
+            'assignedAt', 'inProgressAt', 'progressNotes',
+            // The ward officer's approval of the worker's finished work.
+            'resolvedAt',
+            // US-29: formal SLA extension notice by ward staff.
+            'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
+            'slaExtendedBy'
+          ])
+          // The ward officer moves a report through triage. The worker
+          // closes finished work directly; no approval step.
+          && request.resource.data.status in [
+            'reported', 'accepted', 'under_review', 'assigned', 'resolved',
+            'rejected'
+          ]
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
+            || (request.resource.data.progressNotes is list
+              && request.resource.data.progressNotes.size() <= 200))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
+            || (request.resource.data.ward is int
+              && request.resource.data.ward >= 1
+              && request.resource.data.ward <= 40)))
+        // The assigned field worker starts the job (assigned -> in_progress),
+        // then closes it with proof photos (in_progress -> resolved).
+        || (isAssignedWorker()
+          && resource.data.status != 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'inProgressAt', 'resolvedAt',
+            'resolvedByWorkerId', 'resolutionPhotos', 'resolutionNote'
+          ])
+          && ((resource.data.status == 'assigned'
+              && request.resource.data.status == 'in_progress')
+            || (resource.data.status == 'in_progress'
+              && request.resource.data.status == 'resolved'
+              && request.resource.data.resolutionPhotos is list
+              && request.resource.data.resolutionPhotos.size() >= 1
+              && request.resource.data.resolutionPhotos.size() <= 5)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
       // read the thread and add a comment; only its author may remove one.
       match /comments/{commentId} {
+        function commentHasSealedIdentity() {
+          return request.resource.data.get('identityCipher', null) is string
+            && request.resource.data.identityCipher.size() > 0
+            && request.resource.data.identityCipher.size() <= 8192
+            && request.resource.data.get('identityTag', null) is string
+            && request.resource.data.identityTag.matches('^[0-9a-f]{64}$');
+        }
+        function commentHasNoAuthorFields() {
+          return !('authorId' in request.resource.data)
+            && !('userId' in request.resource.data)
+            && !('authorName' in request.resource.data)
+            && !('authorUsername' in request.resource.data)
+            && !('authorPhotoUrl' in request.resource.data)
+            && !('authorAvatarColor' in request.resource.data);
+        }
         allow read: if request.auth != null;
         allow create: if isLiveCitizen(request.auth.uid)
-          && request.resource.data.authorId == request.auth.uid
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
-          && request.resource.data.body.size() <= 280;
+          && request.resource.data.body.size() <= 280
+          && (
+            (request.resource.data.get('isAnonymous', false) == true
+              && commentHasNoAuthorFields()
+              && commentHasSealedIdentity())
+            || (request.resource.data.get('isAnonymous', false) == false
+              && request.resource.data.authorId == request.auth.uid
+              && !('identityCipher' in request.resource.data)
+              && !('identityTag' in request.resource.data))
+          );
         allow update: if false;
         allow delete: if request.auth != null
           && resource.data.authorId == request.auth.uid;
       }
 
-      // Status milestones are readable by the report's owner only.
-      // The parent document is read again here because a subcollection
-      // rule cannot use the parent's `resource`. Writes are always
-      // refused: milestones come from the trusted back end. Staff read
-      // access is intentionally not granted yet.
+      // Internal coordination notes stay away from the citizen: only active
+      // ward staff and super admins may read or add them (US-32).
+      match /internal_notes/{noteId} {
+        allow read: if isActiveStaff() || isVerifiedSuperAdmin();
+        allow create: if (isActiveStaff() || isVerifiedSuperAdmin())
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 5
+          && request.resource.data.body.size() <= 280;
+        allow update, delete: if false;
+      }
+
+      // Status milestones are as public as the report itself: the shared
+      // page at /r/{reportId} already renders them for anyone with the
+      // link, so any signed-in citizen may read them. That keeps the app's
+      // status timeline working for every report in the feed, not only the
+      // citizen's own. Writes are always refused: milestones come from the
+      // trusted back end.
       match /timeline/{milestoneId} {
-        allow read: if request.auth != null && (
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('reporterId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('userId', '') == request.auth.uid ||
-          get(/databases/$(database)/documents/reports/$(reportId)).data.get('authorId', '') == request.auth.uid
-        );
+        allow read: if request.auth != null;
+        allow write: if false;
+      }
+
+      // US-34: one vote row per citizen (upvote or downvote in `voteType`).
+      // The collection name is historical. Only the voter may read their own
+      // row; every write comes from a trusted vote endpoint.
+      match /upvotes/{voterUid} {
+        allow get, list: if request.auth != null
+          && request.auth.uid == voterUid;
         allow write: if false;
       }
     }
@@ -227,39 +387,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /staff/{staffId} {
-      allow get: if request.auth != null
-        && resource != null
-        && resource.data.role == 'staff'
-        && resource.data.active == true
-        && (request.auth.uid == staffId
-          || ('phone_number' in request.auth.token
-            && resource.data.phone == request.auth.token.phone_number));
-      allow list: if request.auth != null
-        && 'phone_number' in request.auth.token
-        && resource.data.phone == request.auth.token.phone_number
-        && resource.data.role == 'staff'
-        && resource.data.active == true;
-      // The console keeps this mirror in step with ward_officers: creating an
-      // officer, suspending/reactivating one, and deleting the account are all
-      // committed together with the officer document.
-      allow create, update: if isActiveStaffManager()
-        && request.resource.data.role == 'staff'
-        && request.resource.data.uid == staffId;
-      // An officer clears their own temporary-password flag once they set a
-      // permanent one. Nothing else on the document may change this way.
-      allow update: if request.auth != null
-        && request.auth.uid == staffId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'mustChangePassword'
-        ]);
-      allow delete: if isActiveStaffManager();
-    }
 
     match /ward_officers/{officerId} {
       // The officer roster is admin-only, except that a signed-in staff member
-      // may read the record that belongs to their own email. Sign-in uses this
-      // when the `staff/{uid}` mirror is missing.
+      // may read the record that belongs to their own email.
       function isOwnOfficerRecord() {
         return request.auth != null
           && 'email' in request.auth.token
@@ -276,12 +407,55 @@ service cloud.firestore {
           ]));
     }
 
+    // Field worker accounts (US-32). Super admins create and manage them; a
+    // worker may read their own record so the worker dashboard can load it.
+    // Any active ward staff may read workers, because any ward can assign a
+    // worker to a report.
+    match /field_workers/{workerUid} {
+      function isOwnWorkerRecord() {
+        return request.auth != null && (
+          request.auth.uid == workerUid
+          || ('email' in request.auth.token
+            && request.auth.token.email is string
+            && resource.data.emailLower == request.auth.token.email.lower())
+        );
+      }
+      allow get: if isActiveStaffManager()
+        || isActiveStaff()
+        || (isOwnWorkerRecord() && resource.data.active == true);
+      allow list: if isActiveStaffManager()
+        || isActiveStaff()
+        || (request.auth != null
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
+          && resource.data.emailLower == request.auth.token.email.lower()
+          && resource.data.active == true);
+      allow create, delete: if isActiveStaffManager();
+      allow update: if isActiveStaffManager()
+        || (isOwnWorkerRecord()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'mustChangePassword',
+            'tempPassword'
+          ]));
+    }
+
     match /officer_audit_logs/{logId} {
       allow read, write: if isActiveStaffManager();
     }
 
     match /notifications/{notificationId} {
       allow read, write: if isActiveStaffManager();
+    }
+
+    // US-27: push jobs and supporter UID snapshot chunks are written and read
+    // by the trusted worker only. They hold FCM device tokens and supporter
+    // UIDs, so no client may see them.
+    match /notification_snapshots/{snapshotId} {
+      allow read, write: if false;
+    }
+
+    match /notification_outbox/{jobId} {
+      allow read, write: if false;
     }
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../repo/account_switcher_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
@@ -47,6 +48,7 @@ class StaffHomeViewModel extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await AccountSwitcherService.instance.clearAll();
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();
     await const SessionService().saveRememberMe(false);

@@ -274,10 +274,7 @@ class _WardOfficerManagementViewState
     );
   }
 
-  Widget _buildHeader(
-    BuildContext context,
-    WardOfficerManagementViewModel vm,
-  ) {
+  Widget _buildHeader(BuildContext context, WardOfficerManagementViewModel vm) {
     final strings = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -565,6 +562,7 @@ class _WardOfficerManagementViewState
     );
   }
 }
+
 class _CircleAction extends StatelessWidget {
   const _CircleAction({
     required this.icon,
@@ -585,13 +583,6 @@ class _CircleAction extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.primaryStrong,
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.28),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: IconButton(
         onPressed: onPressed,
@@ -856,15 +847,8 @@ class _OfficerCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow.withValues(alpha: 0.18),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1401,7 +1385,7 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
       child: Container(
         decoration: BoxDecoration(
           color: tokens.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
@@ -1533,7 +1517,7 @@ class _ReasonSheetState extends State<_ReasonSheet> {
       child: Container(
         decoration: BoxDecoration(
           color: tokens.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),

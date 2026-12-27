@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../repo/developer_mode_service.dart';
 import '../viewmodel/super_admin_home_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/ward_officer.dart';
@@ -15,9 +18,15 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
+import '../repo/account_switcher_service.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
+import 'feed_post_delete_screen.dart';
+import 'field_worker_management_screen.dart';
+import 'official_info_editor_screen.dart';
+import 'report_moderation_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
 import 'settings_screen.dart';
@@ -67,9 +76,13 @@ class _SuperAdminHomeView extends StatefulWidget {
 }
 
 class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
+  /// Developer mode flag, cached for the account sheet.
+  bool _devMode = DeveloperModeService.cachedEnabled;
+
   @override
   void initState() {
     super.initState();
+    unawaited(_refreshDevMode());
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
@@ -102,6 +115,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     );
   }
 
+  void _openFieldWorkers() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const FieldWorkerManagementScreen()),
+    );
+  }
+
   void _openWardZones() {
     HapticFeedback.selectionClick();
     Navigator.of(
@@ -116,9 +136,24 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     ).push(NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()));
   }
 
-  void _openSettings() {
-    Navigator.of(context)
+  void _openOfficialInfo() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const OfficialInfoEditorScreen()),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context)
         .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
+    await _refreshDevMode();
+  }
+
+  Future<void> _refreshDevMode() async {
+    await const DeveloperModeService().refresh();
+    if (!mounted) return;
+    final enabled = DeveloperModeService.cachedEnabled;
+    if (enabled != _devMode) setState(() => _devMode = enabled);
   }
 
   /// Deletes a citizen account and every report it owns. The worker holds the
@@ -200,7 +235,24 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     }
   }
 
+  /// Opens the list of feed posts so the admin can pick one to delete.
+  void _openFeedPosts() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const FeedPostDeleteScreen()),
+    );
+  }
+
+  /// Opens the report moderation tool: duplicate merge and spam flags.
+  void _openModeration() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const ReportModerationScreen()),
+    );
+  }
+
   Future<void> _signOut(SuperAdminHomeViewModel vm) async {
+    await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -222,7 +274,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
       backgroundColor: tokens.surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => SafeArea(
         top: false,
@@ -263,7 +315,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 17,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                             letterSpacing: -0.4,
                           ),
@@ -299,6 +351,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                     },
                   ),
                   NsIosRow(
+                    icon: Icons.engineering_rounded,
+                    title: 'Field worker accounts',
+                    chevron: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _openFieldWorkers();
+                    },
+                  ),
+                  NsIosRow(
                     icon: Icons.tune_rounded,
                     title: strings.settings,
                     chevron: true,
@@ -307,6 +368,16 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       _openSettings();
                     },
                   ),
+                  if (_devMode)
+                    NsIosRow(
+                      icon: Icons.switch_account_rounded,
+                      title: 'Switch Account',
+                      chevron: true,
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showDevSwitchSheet(context);
+                      },
+                    ),
                   NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,
@@ -378,7 +449,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                           ],
                         ),
                         const SizedBox(height: 26),
-                        NsIosSectionTitle(strings.quickActions),
+                        NsIosSectionTitle('People'),
                         NsIosGroup(
                           children: [
                             NsIosRow(
@@ -389,12 +460,59 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               onTap: _openOfficers,
                             ),
                             NsIosRow(
+                              key: const Key('open-field-workers'),
+                              icon: Icons.engineering_rounded,
+                              title: 'Field worker accounts',
+                              subtitle:
+                                  'Create worker accounts and worker IDs for assignments',
+                              chevron: true,
+                              onTap: _openFieldWorkers,
+                            ),
+                            NsIosRow(
                               icon: Icons.receipt_long_rounded,
                               title: strings.openAuditTrail,
                               subtitle: strings.auditInfo,
                               chevron: true,
                               onTap: () => _openOfficers(tab: 1),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle('Content'),
+                        NsIosGroup(
+                          children: [
+                            NsIosRow(
+                              key: const Key('open-report-moderation'),
+                              icon: Icons.gavel_rounded,
+                              title: 'Report moderation',
+                              subtitle:
+                                  'Flag with a 7-day hold, merge duplicate groups and review disputes',
+                              chevron: true,
+                              onTap: _openModeration,
+                            ),
+                            NsIosRow(
+                              key: const Key('delete-feed-post'),
+                              icon: Icons.delete_sweep_rounded,
+                              title: strings.deleteFeedPost,
+                              subtitle: strings.deleteFeedPostDesc,
+                              danger: true,
+                              chevron: true,
+                              onTap: _openFeedPosts,
+                            ),
+                            NsIosRow(
+                              icon: Icons.person_remove_alt_1_rounded,
+                              title: strings.deleteCitizenAccount,
+                              subtitle: strings.deleteCitizenAccountDesc,
+                              danger: true,
+                              chevron: true,
+                              onTap: () => _deleteCitizenAccount(vm),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 26),
+                        NsIosSectionTitle('System'),
+                        NsIosGroup(
+                          children: [
                             NsIosRow(
                               icon: Icons.map_outlined,
                               title: strings.wardZoneManagement,
@@ -410,12 +528,17 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               onTap: _openCategories,
                             ),
                             NsIosRow(
-                              icon: Icons.person_remove_alt_1_rounded,
-                              title: strings.deleteCitizenAccount,
-                              subtitle: strings.deleteCitizenAccountDesc,
-                              danger: true,
+                              icon: Icons.location_city_rounded,
+                              title: strings.officialInfoEditor,
+                              subtitle: strings.officialInfoEditorDesc,
                               chevron: true,
-                              onTap: () => _deleteCitizenAccount(vm),
+                              onTap: _openOfficialInfo,
+                            ),
+                            NsIosRow(
+                              icon: Icons.tune_rounded,
+                              title: strings.settings,
+                              chevron: true,
+                              onTap: _openSettings,
                             ),
                           ],
                         ),
@@ -423,9 +546,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                         Row(
                           children: [
                             Expanded(
-                              child: NsIosSectionTitle(
-                                strings.recentActivity,
-                              ),
+                              child: NsIosSectionTitle(strings.recentActivity),
                             ),
                             if (vm.logs.isNotEmpty)
                               NsChip(
@@ -448,17 +569,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                                   for (final entry in recentLogs)
                                     _AuditRow(entry: entry),
                                 ],
-                        ),
-                        const SizedBox(height: 26),
-                        NsIosGroup(
-                          children: [
-                            NsIosRow(
-                              icon: Icons.tune_rounded,
-                              title: strings.settings,
-                              chevron: true,
-                              onTap: _openSettings,
-                            ),
-                          ],
                         ),
                       ],
                     ),
@@ -487,7 +597,7 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
             style: TextStyle(
               fontSize: 16.5,
               height: 1.05,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: tokens.heading,
               letterSpacing: -0.5,
             ),

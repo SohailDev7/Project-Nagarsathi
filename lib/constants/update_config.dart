@@ -1,32 +1,15 @@
 /// Configuration for GitHub release based updates and Shorebird.
 ///
-/// Override the repository or supply a token at build time:
-/// `flutter build apk --dart-define=GITHUB_TOKEN=...`
-///
-/// Point the app at the Cloudflare Worker in `workers/release-proxy-worker/` with
-/// `flutter build apk --dart-define=UPDATE_PROXY_URL=https://.../releases`.
+/// The release feed and repository are fixed constants, so a normal
+/// `flutter build apk` needs no `--dart-define` flags.
 abstract final class UpdateConfig {
-  static const owner = String.fromEnvironment(
-    'GITHUB_REPO_OWNER',
-    defaultValue: 'SohailDev7',
-  );
-  static const repo = String.fromEnvironment(
-    'GITHUB_REPO_NAME',
-    defaultValue: 'Project-Nagarsathi',
-  );
-  static const githubToken = String.fromEnvironment(
-    'GITHUB_TOKEN',
-    defaultValue: '',
-  );
+  static const owner = 'SohailDev7';
+  static const repo = 'Project-Nagarsathi';
 
   /// Cloudflare Worker that proxies the releases API, so the phone never hits
   /// GitHub's 60-requests-per-hour-per-IP limit and no token ships in the APK.
-  /// Empty means call GitHub directly.
-  static const proxyUrl = String.fromEnvironment(
-    'UPDATE_PROXY_URL',
-    defaultValue:
-        'https://nagarsathi-releases.sohailk2064.workers.dev/releases',
-  );
+  static const proxyUrl =
+      'https://nagarsathi-releases.sohailk2064.workers.dev/releases';
 
   /// Minimum gap between automatic GitHub release checks.
   ///

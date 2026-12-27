@@ -32,12 +32,78 @@ class WardTriageDashboard extends StatelessWidget {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
+        final emergency = viewModel.emergencyReports;
         final reports = viewModel.filteredReports;
         final unreadCount = viewModel.unreadCount;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (emergency.isNotEmpty) ...[
+              Container(
+                key: const Key('triage-emergency-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFDC2626),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Rapid-Response Emergency (${emergency.length})',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: 'BYPASSED QUEUE',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < emergency.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _TriageReportCard(
+                        report: emergency[i],
+                        unread: viewModel.isUnread(emergency[i].id),
+                        strings: strings,
+                        onTap: () {
+                          viewModel.markRead(emergency[i].id);
+                          Navigator.of(context).push(
+                            NsPageRoute<void>(
+                              builder: (_) => WardCaseDetailScreen(
+                                report: emergency[i],
+                                viewModel: viewModel,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             Row(
               children: [
                 Expanded(
@@ -48,7 +114,7 @@ class WardTriageDashboard extends StatelessWidget {
                             : 'Ward ${viewModel.wardNumber} queue'),
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                       color: tokens.heading,
                     ),
                   ),
@@ -287,7 +353,7 @@ class _TriageReportCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -322,9 +388,8 @@ class _TriageReportCard extends StatelessWidget {
                             NsChip(
                               label: tag,
                               tone:
-                                  (ReportQuickTag.fromValue(
-                                        tag,
-                                      )?.flagsHighPriority ??
+                                  (ReportQuickTag.fromValue(tag)
+                                          ?.flagsHighPriority ??
                                       false)
                                   ? NsChipTone.sun
                                   : NsChipTone.muted,
@@ -337,13 +402,28 @@ class _TriageReportCard extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          Icons.thumb_up_alt_rounded,
+                          Icons.arrow_upward_rounded,
                           size: 13.5,
                           color: tokens.muted,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '${report.upvoteCount}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.heading,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 13.5,
+                          color: tokens.muted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${report.downvoteCount}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,

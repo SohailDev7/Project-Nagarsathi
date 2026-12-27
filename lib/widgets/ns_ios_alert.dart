@@ -37,14 +37,10 @@ Future<bool?> showNsIosAlert({
               cancelLabel: cancelLabel,
               confirmLabel: confirmLabel,
               destructive: destructive,
-              onCancel: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(false),
-              onConfirm: () => Navigator.of(
-                dialogContext,
-                rootNavigator: true,
-              ).pop(true),
+              onCancel: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(false),
+              onConfirm: () =>
+                  Navigator.of(dialogContext, rootNavigator: true).pop(true),
             ),
           ),
         ),

@@ -26,7 +26,7 @@ void main() {
   testWidgets('the Feed tab opens the community feed', (tester) async {
     await _pumpHome(tester);
 
-    expect(find.text('Around you'), findsOneWidget);
+    expect(find.text('Your ward'), findsWidgets);
     expect(find.text('Report an issue'), findsOneWidget);
 
     await tester.tap(find.text('Feed'));

@@ -7,6 +7,7 @@ import '../constants/tracking_code.dart';
 import 'issue_category.dart';
 import 'issue_suggestion.dart';
 import 'report_media.dart';
+import 'report_progress.dart';
 
 /// Issue categories a citizen can file a report under.
 ///
@@ -78,16 +79,100 @@ enum ReportPriority {
   }
 }
 
+/// A citizen's active vote on a report (US-34).
+///
+/// A report can carry both an upvote and a downvote count, but each citizen
+/// has only one active vote. A null vote means no active vote.
+enum ReportVote {
+  upvote('upvote'),
+  downvote('downvote');
+
+  const ReportVote(this.wire);
+
+  final String wire;
+
+  static ReportVote? fromWire(Object? value) {
+    if (value == 'upvote') return ReportVote.upvote;
+    if (value == 'downvote') return ReportVote.downvote;
+    return null;
+  }
+}
+
 /// Preset quick tags citizens can attach to a report (US-23).
 ///
-/// Selecting [urgentHazard] automatically flags the report's priority as
+/// Tags are tailored to the selected problem category/desk via [forCategory]
+/// so each "What's the problem?" answer shows relevant quick tags. Tags with
+/// [flagsHighPriority] automatically promote the report to
 /// [ReportPriority.high].
 enum ReportQuickTag {
+  // Shared / core tags (kept for backward compatibility)
   urgentHazard('urgent_hazard', 'Urgent Hazard', flagsHighPriority: true),
   blockingTraffic('blocking_traffic', 'Blocking Traffic'),
   healthRisk('health_risk', 'Health Risk'),
   nearSchool('near_school', 'Near School'),
-  recurringIssue('recurring_issue', 'Recurring Issue');
+  recurringIssue('recurring_issue', 'Recurring Issue'),
+
+  // Roads
+  vehicleFallRisk('vehicle_fall_risk', 'Vehicle / Fall Risk'),
+  noWarningSign('no_warning_sign', 'No Warning Sign'),
+
+  // Sanitation
+  foulOdor('foul_odor', 'Foul Odor'),
+  attractingPests('attracting_pests', 'Attracting Pests / Dogs'),
+  spillingOntoRoad('spilling_onto_road', 'Spilling onto Road'),
+
+  // Electricity & Streetlights
+  liveWireSparking(
+    'live_wire_sparking',
+    'Live Wire / Sparking',
+    flagsHighPriority: true,
+  ),
+  pitchDarkSafetyRisk('pitch_dark_safety_risk', 'Pitch Dark / Safety Risk'),
+  entireStreetOut('entire_street_out', 'Entire Street Out'),
+
+  // Water supply
+  contaminatedMuddy('contaminated_muddy', 'Contaminated / Muddy'),
+  noWaterOver24h('no_water_over_24h', 'No Water > 24h'),
+  majorPipeBurst(
+    'major_pipe_burst',
+    'Major Pipe Burst',
+    flagsHighPriority: true,
+  ),
+  wastingWater('wasting_water', 'Wasting Water'),
+
+  // Drainage & Sewer
+  openUncoveredManhole(
+    'open_uncovered_manhole',
+    'Open / Uncovered Manhole',
+    flagsHighPriority: true,
+  ),
+  floodingRoadHomes('flooding_road_homes', 'Flooding Road / Homes'),
+
+  // Parks & Trees
+  blockingPath('blocking_path', 'Blocking Road / Path'),
+  touchingPowerLines(
+    'touching_power_lines',
+    'Touching Power Lines',
+    flagsHighPriority: true,
+  ),
+  unsafeForChildren('unsafe_for_children', 'Unsafe for Children'),
+
+  // General / Other subcategories
+  aggressiveBiteRisk(
+    'aggressive_bite_risk',
+    'Aggressive / Bite Risk',
+    flagsHighPriority: true,
+  ),
+  injuredAnimal('injured_animal', 'Injured Animal'),
+  packMultiple('pack_multiple', 'Pack / Multiple'),
+  lateNightNoise('late_night_noise', 'Late Night'),
+  constructionNoise('construction_noise', 'Construction'),
+  loudspeaker('loudspeaker', 'Loudspeaker'),
+  toxicSmoke('toxic_smoke', 'Toxic Smoke', flagsHighPriority: true),
+  fireRisk('fire_risk', 'Fire Risk', flagsHighPriority: true),
+  publicSafetyRisk('public_safety_risk', 'Public Safety Risk'),
+  noPermit('no_permit', 'No Permit'),
+  noiseDust('noise_dust', 'Noise / Dust');
 
   const ReportQuickTag(this.key, this.label, {this.flagsHighPriority = false});
 
@@ -105,6 +190,137 @@ enum ReportQuickTag {
     }
     return null;
   }
+
+  /// Returns the contextual quick tags relevant to [category].
+  ///
+  /// When [category] is null, returns the general fallback tag set.
+  static List<ReportQuickTag> forCategory(IssueCategory? category) {
+    if (category == null) return _generalDefault;
+    return forContext(categoryKey: category.key, desk: category.desk);
+  }
+
+  /// Returns the contextual quick tags for a [categoryKey] and/or [desk].
+  static List<ReportQuickTag> forContext({String? categoryKey, String? desk}) {
+    final key = categoryKey?.trim().toLowerCase();
+    if (key != null) {
+      switch (key) {
+        case 'stray_animals':
+          return const [
+            urgentHazard,
+            aggressiveBiteRisk,
+            injuredAnimal,
+            packMultiple,
+            nearSchool,
+          ];
+        case 'noise':
+          return const [
+            lateNightNoise,
+            constructionNoise,
+            loudspeaker,
+            nearSchool,
+            recurringIssue,
+          ];
+        case 'burning_waste':
+          return const [
+            urgentHazard,
+            toxicSmoke,
+            healthRisk,
+            fireRisk,
+            nearSchool,
+          ];
+        case 'illegal_construction':
+          return const [
+            blockingPath,
+            publicSafetyRisk,
+            noPermit,
+            noiseDust,
+            recurringIssue,
+          ];
+        case 'emergency_live_wire':
+          return const [
+            liveWireSparking,
+            urgentHazard,
+            blockingTraffic,
+            nearSchool,
+          ];
+        case 'emergency_gas_leak':
+          return const [
+            urgentHazard,
+            fireRisk,
+            healthRisk,
+            publicSafetyRisk,
+            nearSchool,
+          ];
+        case 'emergency_collapse':
+          return const [
+            urgentHazard,
+            blockingTraffic,
+            publicSafetyRisk,
+            nearSchool,
+          ];
+      }
+    }
+
+    return switch (desk?.trim().toLowerCase()) {
+      'roads' => const [
+        urgentHazard,
+        blockingTraffic,
+        vehicleFallRisk,
+        nearSchool,
+        noWarningSign,
+        recurringIssue,
+      ],
+      'sanitation' => const [
+        urgentHazard,
+        healthRisk,
+        foulOdor,
+        attractingPests,
+        spillingOntoRoad,
+        nearSchool,
+      ],
+      'electricity' => const [
+        urgentHazard,
+        liveWireSparking,
+        pitchDarkSafetyRisk,
+        entireStreetOut,
+        nearSchool,
+        recurringIssue,
+      ],
+      'water' => const [
+        urgentHazard,
+        healthRisk,
+        contaminatedMuddy,
+        noWaterOver24h,
+        majorPipeBurst,
+        wastingWater,
+      ],
+      'drainage' => const [
+        urgentHazard,
+        openUncoveredManhole,
+        floodingRoadHomes,
+        healthRisk,
+        foulOdor,
+        blockingTraffic,
+      ],
+      'parks' => const [
+        urgentHazard,
+        blockingPath,
+        touchingPowerLines,
+        unsafeForChildren,
+        nearSchool,
+        recurringIssue,
+      ],
+      _ => _generalDefault,
+    };
+  }
+
+  static const List<ReportQuickTag> _generalDefault = [
+    urgentHazard,
+    publicSafetyRisk,
+    healthRisk,
+    nearSchool,
+    recurringIssue,
+  ];
 }
 
 /// How a report's location was established.
@@ -134,6 +350,8 @@ class ReportDraft {
     this.locationSource,
     ReportPriority? priority,
     this.aiSuggestion,
+    this.isAnonymous = false,
+    this.isEmergency = false,
     this.step = 0,
   }) : selectedPriority = priority;
 
@@ -172,6 +390,12 @@ class ReportDraft {
   /// The classifier's answer, so the filed report records what was suggested.
   final AiSuggestion? aiSuggestion;
 
+  /// True when the citizen chose to post this report anonymously (US-35).
+  final bool isAnonymous;
+
+  /// True when the citizen toggled Emergency Hazard mode (US-37).
+  final bool isEmergency;
+
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
 
@@ -204,19 +428,22 @@ class ReportDraft {
       media.isEmpty &&
       quickTags.isEmpty;
 
-  /// Priority derived from the selected [quickTags], or the selected severity.
-  ReportPriority get priority =>
-      quickTags.any(
-        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
-      )
-      ? ReportPriority.high
-      : (selectedPriority ?? ReportPriority.medium);
+  /// Priority derived from [isEmergency], [quickTags], or the selected severity.
+  ReportPriority get priority {
+    if (isEmergency) return ReportPriority.critical;
+    return quickTags.any(
+          (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+        )
+        ? ReportPriority.high
+        : (selectedPriority ?? ReportPriority.medium);
+  }
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
+  /// Order: 0 location, 1 details, 2 category, 3 review.
   int get resumeStep {
-    if (category == null) return 0;
     if (!hasPhoto || !hasDescription) return 1;
+    if (category == null) return 2;
     return 3;
   }
 
@@ -233,6 +460,8 @@ class ReportDraft {
     String? locationSource,
     ReportPriority? priority,
     AiSuggestion? aiSuggestion,
+    bool? isAnonymous,
+    bool? isEmergency,
     int? step,
   }) {
     return ReportDraft(
@@ -248,6 +477,8 @@ class ReportDraft {
       locationSource: locationSource ?? this.locationSource,
       priority: priority ?? selectedPriority,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
+      isAnonymous: isAnonymous ?? this.isAnonymous,
+      isEmergency: isEmergency ?? this.isEmergency,
       step: step ?? this.step,
     );
   }
@@ -265,6 +496,8 @@ class ReportDraft {
     'locationSource': locationSource,
     'priority': selectedPriority?.key,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
+    'isAnonymous': isAnonymous,
+    'isEmergency': isEmergency,
     'step': step,
   };
 
@@ -328,6 +561,8 @@ class ReportDraft {
           ? ReportPriority.fromValue(raw['priority'])
           : null,
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
+      isAnonymous: raw['isAnonymous'] == true,
+      isEmergency: raw['isEmergency'] == true,
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -372,12 +607,50 @@ class SubmittedReport {
     this.contactPhone,
     this.contactEmail,
     this.isAnonymous = false,
+    this.identityTag,
     this.likedBy = const [],
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
     this.aiSuggestion,
-    this.upvoteCount = 0,
-  });
+    int upvoteCount = 0,
+    this.upvoteTimes = const [],
+    this.downvotedBy = const [],
+    int downvoteCount = 0,
+    this.rejectionReason,
+    this.rejectionNote,
+    this.rejectedAt,
+    this.reassignedFromWard,
+    this.transferNote,
+    this.assignedTeam,
+    this.assignedStaff,
+    this.assignedWorkerId,
+    this.assignedAt,
+    this.resolutionPhotos = const [],
+    this.resolutionNote,
+    this.resolvedPendingAt,
+    this.resolvedAt,
+    this.progressNotes = const [],
+    this.slaHours = 48,
+    this.slaExtendedUntil,
+    this.slaExtensionReason,
+    this.hidden = false,
+    this.moderationStatus,
+    this.moderationReason,
+    this.moderationNote,
+    this.mergedInto,
+    this.mergedIntoCode,
+    this.mergedAt,
+    this.disputeStatus,
+    this.disputeMessage,
+    this.disputedAt,
+    this.disputeReason,
+    this.disputeRound = 0,
+    this.disputeDecisionReason,
+    this.appealAvailable = false,
+    this.holdUntil,
+    this.isEmergency = false,
+  }) : _storedUpvoteCount = upvoteCount < 0 ? 0 : upvoteCount,
+       _storedDownvoteCount = downvoteCount < 0 ? 0 : downvoteCount;
 
   static const statusReported = 'reported';
   static const statusPending = 'pending';
@@ -385,10 +658,22 @@ class SubmittedReport {
   /// The ward has started looking at the report; it is locked for the author.
   static const statusUnderReview = 'under_review';
 
+  /// The ward took the report in and is working on it.
+  static const statusAccepted = 'accepted';
+
+  /// The ward refused the report; [rejectionReason] says why.
+  static const statusRejected = 'rejected';
+
   /// The ward handed the report to a field team; also locked for the author.
   static const statusAssigned = 'assigned';
 
-  /// The ward finished the work.
+  /// The field team started the work (US-32).
+  static const statusInProgress = 'in_progress';
+
+  /// The worker finished the work and uploaded proof; the ward must approve.
+  static const statusResolvedPending = 'resolved_pending';
+
+  /// The ward approved the work and closed the report.
   static const statusResolved = 'resolved';
 
   /// The author withdrew the report before a ward accepted it.
@@ -400,7 +685,11 @@ class SubmittedReport {
     statusReported,
     statusPending,
     statusUnderReview,
+    statusAccepted,
+    statusRejected,
     statusAssigned,
+    statusInProgress,
+    statusResolvedPending,
     statusResolved,
     statusCancelled,
   };
@@ -481,12 +770,23 @@ class SubmittedReport {
   /// True when the citizen filed the report without showing their identity.
   final bool isAnonymous;
 
+  /// Keyed pseudonym stored on an anonymous report instead of the author UID
+  /// (US-35). The backend uses it to find the owner without exposing who the
+  /// author is; the app uses it to recognise its own anonymous reports.
+  final String? identityTag;
+
   /// UIDs of the citizens who liked this report.
   ///
   /// A report is liked by a handful of neighbours, so the list lives on the
   /// document: a like is one atomic `arrayUnion`/`arrayRemove`, and the count
   /// can never disagree with the list.
   final List<String> likedBy;
+
+  /// UIDs of the citizens who currently downvote this report.
+  ///
+  /// Downvoters never enter [likedBy], so they never receive US-27 supporter
+  /// notifications. Missing on old reports, which means an empty list.
+  final List<String> downvotedBy;
 
   /// Preset quick tags attached to this report (US-23).
   final List<String> quickTags;
@@ -498,11 +798,249 @@ class SubmittedReport {
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
 
+  bool isUpvotedBy(String? uid) => isLikedBy(uid);
+
+  bool isDownvotedBy(String? uid) =>
+      uid != null && downvotedBy.contains(uid);
+
+  /// The active vote for [uid], or null when they have no active vote.
+  ReportVote? voteOf(String? uid) {
+    if (uid == null) return null;
+    if (downvotedBy.contains(uid)) return ReportVote.downvote;
+    if (likedBy.contains(uid)) return ReportVote.upvote;
+    return null;
+  }
+
+  /// Returns the copy with [uid] moved to [vote] (or removed for null) in the
+  /// two client-side vote lists. Both legacy count offsets are preserved.
+  SubmittedReport withVote(String uid, ReportVote? vote) {
+    final nextLikedBy = likedBy.where((value) => value != uid).toList();
+    final nextDownvotedBy = downvotedBy.where((value) => value != uid).toList();
+    if (vote == ReportVote.upvote) nextLikedBy.add(uid);
+    if (vote == ReportVote.downvote) nextDownvotedBy.add(uid);
+    return copyWith(likedBy: nextLikedBy, downvotedBy: nextDownvotedBy);
+  }
+
   /// Triage urgency / severity level for ward officers.
   final ReportPriority priority;
 
+  /// True when submitted via the Emergency Hazard toggle (US-37).
+  final bool isEmergency;
+
+  /// Stored upvote count from Firestore, kept so legacy values that are larger
+  /// than [likedBy] survive the transition to the unified supporters list.
+  final int _storedUpvoteCount;
+
   /// Number of citizen upvotes supporting this report.
-  final int upvoteCount;
+  ///
+  /// Never lower than the number of supporters in [likedBy], and never lower
+  /// than the stored count when a legacy report had anonymous votes.
+  int get upvoteCount =>
+      _storedUpvoteCount > likedBy.length
+      ? _storedUpvoteCount
+      : likedBy.length;
+
+  /// Stored downvote count from Firestore. Kept away from upvote fields so
+  /// downvotes can never reduce [upvoteCount].
+  final int _storedDownvoteCount;
+
+  /// Number of citizen downvotes on this report. Never negative, and never
+  /// lower than the deduplicated [downvotedBy] list.
+  int get downvoteCount =>
+      _storedDownvoteCount > downvotedBy.length
+      ? _storedDownvoteCount
+      : downvotedBy.length;
+
+  /// Epoch milliseconds of upvotes inside the rolling velocity window.
+  final List<int> upvoteTimes;
+
+  /// An upvote younger than this weighs 1.0 in the velocity score.
+  static const upvoteFreshWindow = Duration(hours: 6);
+
+  /// Upvotes older than this leave the rolling window and weigh 0.
+  static const upvoteWindow = Duration(hours: 24);
+
+  /// Weight of an upvote between [upvoteFreshWindow] and [upvoteWindow].
+  static const upvoteHalfWeight = 0.5;
+
+  /// Weighted upvotes at [now]. The value decays with the clock, so it can
+  /// never stay stale after the last vote.
+  double upvoteVelocityAt(DateTime now) {
+    final nowMs = now.millisecondsSinceEpoch;
+    final freshMs = upvoteFreshWindow.inMilliseconds;
+    final windowMs = upvoteWindow.inMilliseconds;
+    var velocity = 0.0;
+    for (final value in upvoteTimes) {
+      final age = nowMs - value < 0 ? 0 : nowMs - value;
+      if (age < freshMs) {
+        velocity += 1;
+      } else if (age < windowMs) {
+        velocity += upvoteHalfWeight;
+      }
+    }
+    return velocity;
+  }
+
+  /// Rolling-window upvote velocity, evaluated at the current time.
+  double get upvoteVelocity => upvoteVelocityAt(DateTime.now());
+
+  /// Wire value of the reason the ward rejected this report, when rejected.
+  final String? rejectionReason;
+
+  /// Optional note the ward added to the rejection.
+  final String? rejectionNote;
+
+  /// When the ward rejected the report, when stored.
+  final DateTime? rejectedAt;
+
+  /// Ward the report came from when another ward moved it here.
+  final int? reassignedFromWard;
+
+  /// Note the ward wrote when it moved the report to another ward.
+  final String? transferNote;
+
+  /// Wire key of the maintenance team the report was handed to (US-32).
+  final String? assignedTeam;
+
+  /// Name of the field worker the report was handed to, when one was named.
+  final String? assignedStaff;
+
+  /// Worker ID of the field worker account the report was assigned to (US-32).
+  final String? assignedWorkerId;
+
+  /// When the ward handed the report to the field team, when stored.
+  final DateTime? assignedAt;
+
+  /// Photo URLs the worker uploaded as proof of the finished work.
+  final List<String> resolutionPhotos;
+
+  /// Optional note the worker wrote when marking the work resolved.
+  final String? resolutionNote;
+
+  /// When the worker marked the work resolved, waiting for ward approval.
+  final DateTime? resolvedPendingAt;
+
+  /// When the ward approved the work and closed the report.
+  final DateTime? resolvedAt;
+
+  /// Public progress notes the ward posted, newest first.
+  final List<ReportProgressNote> progressNotes;
+
+  /// Standard SLA response window in hours, defaulting to 48 hours.
+  final int slaHours;
+
+  /// Extended SLA deadline when a ward officer issued an extension notice.
+  final DateTime? slaExtendedUntil;
+
+  /// Formal SLA extension notice reason written by the ward officer.
+  final String? slaExtensionReason;
+
+  /// True when moderation hides this report from public view.
+  final bool hidden;
+
+  /// `flagged`, `merged` or `restored` after moderation acted on this report.
+  final String? moderationStatus;
+
+  /// `spam`, `false` or `abusive` when an admin flagged this report.
+  final String? moderationReason;
+
+  /// Optional admin note saved with a flag or with a dispute decision.
+  final String? moderationNote;
+
+  /// Report id of the primary master report when this report was merged.
+  final String? mergedInto;
+
+  /// Short tracking code of [mergedInto], when stored.
+  final String? mergedIntoCode;
+
+  /// When this report was merged into [mergedInto].
+  final DateTime? mergedAt;
+
+  /// `pending`, `resolved` (restored) or `upheld` once a flag is disputed.
+  final String? disputeStatus;
+
+  /// Optional message the author wrote when disputing a flag.
+  final String? disputeMessage;
+
+  /// When the author disputed the flag.
+  final DateTime? disputedAt;
+
+  /// Preset reason the author picked when disputing (`not_spam`, `wrong_photo`,
+  /// `already_fixed` or `other`).
+  final String? disputeReason;
+
+  /// 0 before any dispute, 1 for the first dispute, 2 for the one appeal.
+  final int disputeRound;
+
+  /// Preset reason the admin picked when restoring or upholding.
+  final String? disputeDecisionReason;
+
+  /// True when the author may still send one appeal after an upheld flag.
+  final bool appealAvailable;
+
+  /// When the 7-day hold ends and the report is auto-deleted.
+  final DateTime? holdUntil;
+
+  /// True when moderation hides this report from the public feed.
+  bool get isHiddenFromPublic => hidden || isMerged;
+
+  /// True when this report was combined into a primary master report.
+  bool get isMerged => mergedInto != null && mergedInto!.trim().isNotEmpty;
+
+  /// True when an admin flagged this report as spam, false or abusive.
+  bool get isFlaggedSpam =>
+      moderationStatus == 'flagged' || (hidden && !isMerged);
+
+  /// True while the author can still dispute the flag from the warning notice.
+  bool get canDisputeFlag =>
+      isFlaggedSpam &&
+      (disputeStatus == null ||
+          disputeStatus!.trim().isEmpty ||
+          disputeStatus == 'none');
+
+  /// True when the report is hidden on a 7-day hold before auto-delete.
+  bool get isOnHold => isFlaggedSpam && !isMerged && holdUntil != null;
+
+  /// Whole days left before auto-delete, rounded up.
+  int holdDaysLeft({DateTime? now}) {
+    final until = holdUntil;
+    if (until == null) return 0;
+    final diff = until.difference(now ?? DateTime.now());
+    if (diff.isNegative) return 0;
+    return (diff.inMinutes / (60 * 24)).ceil();
+  }
+
+  /// True while the author can send one appeal after an upheld flag.
+  bool get canAppealFlag =>
+      isFlaggedSpam && disputeStatus == 'upheld' && appealAvailable;
+
+  /// True while the author's dispute waits for an admin decision.
+  bool get isDisputePending => disputeStatus == 'pending';
+
+  /// True after an admin reviewed a dispute.
+  bool get isDisputeResolved =>
+      disputeStatus == 'resolved' || disputeStatus == 'upheld';
+
+  bool get isSlaExtended =>
+      slaExtendedUntil != null ||
+      (slaExtensionReason != null && slaExtensionReason!.trim().isNotEmpty);
+
+  DateTime get baseSlaDeadline =>
+      createdAt.add(Duration(hours: slaHours > 0 ? slaHours : 48));
+
+  DateTime get effectiveSlaDeadline => slaExtendedUntil ?? baseSlaDeadline;
+
+  bool get isSlaCompleted =>
+      status == statusResolved || isRejected || isCancelled;
+
+  bool get hasWardAcknowledgement =>
+      status == statusUnderReview ||
+      status == statusAccepted ||
+      status == statusAssigned ||
+      status == statusInProgress ||
+      status == statusResolvedPending ||
+      status == statusResolved ||
+      status == statusRejected;
 
   /// First photo, kept so existing single-photo readers keep working.
   String? get photoUrl => photoUrls.isEmpty ? null : photoUrls.first;
@@ -529,6 +1067,46 @@ class SubmittedReport {
 
   /// The author withdrew this report, so no ward will work on it.
   bool get isCancelled => status == statusCancelled;
+
+  /// The ward refused this report.
+  bool get isRejected => status == statusRejected;
+
+  /// The ward took this report in.
+  bool get isAccepted => status == statusAccepted;
+
+  /// The field team started the work.
+  bool get isInProgress => status == statusInProgress;
+
+  /// The worker marked the work done; the ward must approve it.
+  bool get isResolvedPending => status == statusResolvedPending;
+
+  /// True once the ward approved the work and closed the report.
+  bool get isResolved => status == statusResolved;
+
+  /// True when the worker uploaded at least one photo of the finished work.
+  bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
+
+  /// The ward named a maintenance team or a field worker for this report.
+  bool get hasFieldAssignment =>
+      (assignedTeam?.trim().isNotEmpty ?? false) ||
+      (assignedStaff?.trim().isNotEmpty ?? false) ||
+      (assignedWorkerId?.trim().isNotEmpty ?? false);
+
+  /// "Roads maintenance team · Ram Bahadur (102345)", or null when not
+  /// assigned yet.
+  String? get fieldAssignmentLabel {
+    final team = MaintenanceTeam.tryFromKey(assignedTeam)?.label;
+    final staff = assignedStaff?.trim() ?? '';
+    final workerId = assignedWorkerId?.trim() ?? '';
+    final parts = [
+      ?team,
+      if (staff.isNotEmpty)
+        workerId.isEmpty ? staff : '$staff ($workerId)'
+      else if (workerId.isNotEmpty)
+        workerId,
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   /// True once the author has revised the report at least once.
   bool get wasEdited => revision > 0;
@@ -597,12 +1175,58 @@ class SubmittedReport {
     String? contactPhone,
     String? contactEmail,
     bool? isAnonymous,
+    String? identityTag,
     List<String>? likedBy,
     ReportPriority? priority,
     List<String>? quickTags,
     AiSuggestion? aiSuggestion,
     int? upvoteCount,
+    List<int>? upvoteTimes,
+    List<String>? downvotedBy,
+    int? downvoteCount,
+    int? ward,
+    String? rejectionReason,
+    String? rejectionNote,
+    DateTime? rejectedAt,
+    int? reassignedFromWard,
+    String? transferNote,
+    String? assignedTeam,
+    String? assignedStaff,
+    String? assignedWorkerId,
+    DateTime? assignedAt,
+    List<String>? resolutionPhotos,
+    String? resolutionNote,
+    DateTime? resolvedPendingAt,
+    DateTime? resolvedAt,
+    List<ReportProgressNote>? progressNotes,
+    int? slaHours,
+    DateTime? slaExtendedUntil,
+    String? slaExtensionReason,
+    bool? isEmergency,
+    bool clearRejection = false,
+    bool? hidden,
+    String? moderationStatus,
+    String? moderationReason,
+    String? moderationNote,
+    String? mergedInto,
+    String? mergedIntoCode,
+    DateTime? mergedAt,
+    String? disputeStatus,
+    String? disputeMessage,
+    DateTime? disputedAt,
   }) {
+    final nextLikedBy = likedBy ?? this.likedBy;
+    final legacyExtra = _storedUpvoteCount > this.likedBy.length
+        ? _storedUpvoteCount - this.likedBy.length
+        : 0;
+    final nextUpvoteCount =
+        upvoteCount ?? (nextLikedBy.length + legacyExtra);
+    final nextDownvotedBy = downvotedBy ?? this.downvotedBy;
+    final legacyDownExtra = _storedDownvoteCount > this.downvotedBy.length
+        ? _storedDownvoteCount - this.downvotedBy.length
+        : 0;
+    final nextDownvoteCount =
+        downvoteCount ?? (nextDownvotedBy.length + legacyDownExtra);
     return SubmittedReport(
       id: id,
       category: category ?? this.category,
@@ -614,7 +1238,7 @@ class SubmittedReport {
       voiceNoteUrl: voiceNoteUrl ?? this.voiceNoteUrl,
       voiceNoteDurationMs: voiceNoteDurationMs ?? this.voiceNoteDurationMs,
       voiceNoteWaveform: voiceNoteWaveform ?? this.voiceNoteWaveform,
-      ward: ward,
+      ward: ward ?? this.ward,
       municipality: municipality,
       latitude: latitude,
       longitude: longitude,
@@ -635,11 +1259,47 @@ class SubmittedReport {
       contactPhone: contactPhone ?? this.contactPhone,
       contactEmail: contactEmail ?? this.contactEmail,
       isAnonymous: isAnonymous ?? this.isAnonymous,
-      likedBy: likedBy ?? this.likedBy,
+      identityTag: identityTag ?? this.identityTag,
+      likedBy: nextLikedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
-      upvoteCount: upvoteCount ?? this.upvoteCount,
+      upvoteCount: nextUpvoteCount,
+      upvoteTimes: upvoteTimes ?? this.upvoteTimes,
+      downvotedBy: nextDownvotedBy,
+      downvoteCount: nextDownvoteCount,
+      rejectionReason: clearRejection
+          ? null
+          : (rejectionReason ?? this.rejectionReason),
+      rejectionNote: clearRejection
+          ? null
+          : (rejectionNote ?? this.rejectionNote),
+      rejectedAt: clearRejection ? null : (rejectedAt ?? this.rejectedAt),
+      reassignedFromWard: reassignedFromWard ?? this.reassignedFromWard,
+      transferNote: transferNote ?? this.transferNote,
+      assignedTeam: assignedTeam ?? this.assignedTeam,
+      assignedStaff: assignedStaff ?? this.assignedStaff,
+      assignedWorkerId: assignedWorkerId ?? this.assignedWorkerId,
+      assignedAt: assignedAt ?? this.assignedAt,
+      resolutionPhotos: resolutionPhotos ?? this.resolutionPhotos,
+      resolutionNote: resolutionNote ?? this.resolutionNote,
+      resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      progressNotes: progressNotes ?? this.progressNotes,
+      slaHours: slaHours ?? this.slaHours,
+      slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
+      slaExtensionReason: slaExtensionReason ?? this.slaExtensionReason,
+      hidden: hidden ?? this.hidden,
+      moderationStatus: moderationStatus ?? this.moderationStatus,
+      moderationReason: moderationReason ?? this.moderationReason,
+      moderationNote: moderationNote ?? this.moderationNote,
+      mergedInto: mergedInto ?? this.mergedInto,
+      mergedIntoCode: mergedIntoCode ?? this.mergedIntoCode,
+      mergedAt: mergedAt ?? this.mergedAt,
+      disputeStatus: disputeStatus ?? this.disputeStatus,
+      disputeMessage: disputeMessage ?? this.disputeMessage,
+      disputedAt: disputedAt ?? this.disputedAt,
+      isEmergency: isEmergency ?? this.isEmergency,
     );
   }
 
@@ -678,11 +1338,46 @@ class SubmittedReport {
     'contactPhone': contactPhone,
     'contactEmail': contactEmail,
     'isAnonymous': isAnonymous,
+    if (identityTag != null) 'identityTag': identityTag,
     'likedBy': likedBy,
     'priority': priority.key,
     'quickTags': quickTags,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
+    'upvoteTimes': upvoteTimes,
+    'downvotedBy': downvotedBy,
+    'downvoteCount': downvoteCount,
+    if (rejectionReason != null) 'rejectionReason': rejectionReason,
+    if (rejectionNote != null) 'rejectionNote': rejectionNote,
+    if (rejectedAt != null) 'rejectedAt': rejectedAt!.toUtc().toIso8601String(),
+    if (reassignedFromWard != null) 'reassignedFromWard': reassignedFromWard,
+    if (transferNote != null) 'transferNote': transferNote,
+    if (assignedTeam != null) 'assignedTeam': assignedTeam,
+    if (assignedStaff != null) 'assignedStaff': assignedStaff,
+    if (assignedWorkerId != null) 'assignedWorkerId': assignedWorkerId,
+    if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
+    if (resolutionPhotos.isNotEmpty) 'resolutionPhotos': resolutionPhotos,
+    if (resolutionNote != null) 'resolutionNote': resolutionNote,
+    if (resolvedPendingAt != null)
+      'resolvedPendingAt': resolvedPendingAt!.toUtc().toIso8601String(),
+    if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
+    if (progressNotes.isNotEmpty)
+      'progressNotes': [for (final note in progressNotes) note.toMap()],
+    'slaHours': slaHours,
+    if (slaExtendedUntil != null)
+      'slaExtendedUntil': slaExtendedUntil!.toUtc().toIso8601String(),
+    if (slaExtensionReason != null) 'slaExtensionReason': slaExtensionReason,
+    if (hidden) 'hidden': hidden,
+    if (moderationStatus != null) 'moderationStatus': moderationStatus,
+    if (moderationReason != null) 'moderationReason': moderationReason,
+    if (moderationNote != null) 'moderationNote': moderationNote,
+    if (mergedInto != null) 'mergedInto': mergedInto,
+    if (mergedIntoCode != null) 'mergedIntoCode': mergedIntoCode,
+    if (mergedAt != null) 'mergedAt': mergedAt!.toUtc().toIso8601String(),
+    if (disputeStatus != null) 'disputeStatus': disputeStatus,
+    if (disputeMessage != null) 'disputeMessage': disputeMessage,
+    if (disputedAt != null) 'disputedAt': disputedAt!.toUtc().toIso8601String(),
+    if (isEmergency) 'isEmergency': true,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -779,7 +1474,11 @@ class SubmittedReport {
         _ => null,
       },
       isAnonymous: raw['isAnonymous'] == true || raw['anonymous'] == true,
-      likedBy: _stringList(raw['likedBy']),
+      identityTag: raw['identityTag'] is String
+          ? raw['identityTag'] as String
+          : null,
+      isEmergency: raw['isEmergency'] == true,
+      likedBy: _uniqueStringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
@@ -787,7 +1486,103 @@ class SubmittedReport {
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num
           ? (raw['upvotes'] as num).toInt()
-          : _stringList(raw['likedBy']).length,
+          : _uniqueStringList(raw['likedBy']).length,
+      upvoteTimes: _intList(raw['upvoteTimes']),
+      downvotedBy: _uniqueStringList(raw['downvotedBy']),
+      downvoteCount: raw['downvoteCount'] is num
+          ? (raw['downvoteCount'] as num).toInt()
+          : _uniqueStringList(raw['downvotedBy']).length,
+      rejectionReason:
+          raw['rejectionReason'] is String &&
+              (raw['rejectionReason'] as String).trim().isNotEmpty
+          ? (raw['rejectionReason'] as String).trim()
+          : null,
+      rejectionNote:
+          raw['rejectionNote'] is String &&
+              (raw['rejectionNote'] as String).trim().isNotEmpty
+          ? (raw['rejectionNote'] as String).trim()
+          : null,
+      rejectedAt: DateTime.tryParse('${raw['rejectedAt']}'),
+      reassignedFromWard: raw['reassignedFromWard'] is num
+          ? (raw['reassignedFromWard'] as num).toInt()
+          : null,
+      transferNote:
+          raw['transferNote'] is String &&
+              (raw['transferNote'] as String).trim().isNotEmpty
+          ? (raw['transferNote'] as String).trim()
+          : null,
+      assignedTeam:
+          raw['assignedTeam'] is String &&
+              (raw['assignedTeam'] as String).trim().isNotEmpty
+          ? (raw['assignedTeam'] as String).trim()
+          : null,
+      assignedStaff:
+          raw['assignedStaff'] is String &&
+              (raw['assignedStaff'] as String).trim().isNotEmpty
+          ? (raw['assignedStaff'] as String).trim()
+          : null,
+      assignedWorkerId:
+          raw['assignedWorkerId'] is String &&
+              (raw['assignedWorkerId'] as String).trim().isNotEmpty
+          ? (raw['assignedWorkerId'] as String).trim()
+          : null,
+      assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
+      resolutionPhotos: _stringList(raw['resolutionPhotos']),
+      resolutionNote:
+          raw['resolutionNote'] is String &&
+              (raw['resolutionNote'] as String).trim().isNotEmpty
+          ? (raw['resolutionNote'] as String).trim()
+          : null,
+      resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
+      resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
+      progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
+      slaHours: raw['slaHours'] is num && (raw['slaHours'] as num).toInt() > 0
+          ? (raw['slaHours'] as num).toInt()
+          : 48,
+      slaExtendedUntil: DateTime.tryParse('${raw['slaExtendedUntil']}'),
+      slaExtensionReason:
+          raw['slaExtensionReason'] is String &&
+              (raw['slaExtensionReason'] as String).trim().isNotEmpty
+          ? (raw['slaExtensionReason'] as String).trim()
+          : null,
+      hidden: raw['hidden'] == true,
+      moderationStatus:
+          raw['moderationStatus'] is String &&
+              (raw['moderationStatus'] as String).trim().isNotEmpty
+          ? (raw['moderationStatus'] as String).trim()
+          : null,
+      moderationReason:
+          raw['moderationReason'] is String &&
+              (raw['moderationReason'] as String).trim().isNotEmpty
+          ? (raw['moderationReason'] as String).trim()
+          : null,
+      moderationNote:
+          raw['moderationNote'] is String &&
+              (raw['moderationNote'] as String).trim().isNotEmpty
+          ? (raw['moderationNote'] as String).trim()
+          : null,
+      mergedInto:
+          raw['mergedInto'] is String &&
+              (raw['mergedInto'] as String).trim().isNotEmpty
+          ? (raw['mergedInto'] as String).trim()
+          : null,
+      mergedIntoCode:
+          raw['mergedIntoCode'] is String &&
+              (raw['mergedIntoCode'] as String).trim().isNotEmpty
+          ? (raw['mergedIntoCode'] as String).trim()
+          : null,
+      mergedAt: DateTime.tryParse('${raw['mergedAt']}'),
+      disputeStatus:
+          raw['disputeStatus'] is String &&
+              (raw['disputeStatus'] as String).trim().isNotEmpty
+          ? (raw['disputeStatus'] as String).trim()
+          : null,
+      disputeMessage:
+          raw['disputeMessage'] is String &&
+              (raw['disputeMessage'] as String).trim().isNotEmpty
+          ? (raw['disputeMessage'] as String).trim()
+          : null,
+      disputedAt: DateTime.tryParse('${raw['disputedAt']}'),
     );
   }
 
@@ -795,6 +1590,23 @@ class SubmittedReport {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  /// Supporters are unique, so a duplicate in a legacy document can never
+  /// inflate the upvote count or cause a second notification.
+  static List<String> _uniqueStringList(Object? raw) {
+    final seen = <String>{};
+    return [
+      if (raw is List)
+        for (final value in raw)
+          if (value is String && value.isNotEmpty && seen.add(value)) value,
+    ];
+  }
+
+  static List<int> _intList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num && value.isFinite) value.toInt(),
   ];
 
   static List<double> _doubleList(Object? raw) => [

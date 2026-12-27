@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../model/report_comment.dart';
+import 'anonymous_identity_service.dart';
 import 'notification_sender.dart';
 
 /// What a feed card shows under a post: how many comments it has and the two
@@ -96,8 +97,13 @@ class CommentService {
   ) async {
     if (comments.isEmpty) return comments;
 
-    final uids = <String>{for (final comment in comments) comment.authorId}
-        .toList(growable: false);
+    // Anonymous comments must never be refreshed from the public profile,
+    // or the author's real name and photo would return to the thread.
+    final uids = <String>{
+      for (final comment in comments)
+        if (!comment.isAnonymous) comment.authorId,
+    }.toList(growable: false);
+    if (uids.isEmpty) return comments;
     final profiles = <String, Map<String, dynamic>>{};
     for (var start = 0; start < uids.length; start += 10) {
       final end = start + 10 < uids.length ? start + 10 : uids.length;
@@ -125,7 +131,7 @@ class CommentService {
     ReportComment comment,
     Map<String, dynamic>? data,
   ) {
-    if (data == null) return comment;
+    if (data == null || comment.isAnonymous) return comment;
     final name = (data['name'] as String?)?.trim() ?? '';
     final username = (data['username'] as String?)?.trim() ?? '';
     final photoUrl = (data['photoUrl'] as String?)?.trim() ?? '';
@@ -148,6 +154,7 @@ class CommentService {
       authorAvatarColor: avatarColor.isEmpty
           ? comment.authorAvatarColor
           : avatarColor,
+      isAnonymous: comment.isAnonymous,
     );
   }
 
@@ -188,6 +195,7 @@ class CommentService {
     String? authorUsername,
     String? authorPhotoUrl,
     String? authorAvatarColor,
+    bool isAnonymous = false,
   }) async {
     final uid = currentUserId;
     if (uid == null) {
@@ -202,20 +210,36 @@ class CommentService {
     }
 
     final document = comments(reportId).doc();
+    // US-35: an anonymous comment stores no author fields at all. The backend
+    // seals the identity and returns a keyed tag the author can use later.
+    AnonymousIdentity? identity;
+    if (isAnonymous) {
+      try {
+        identity = await AnonymousIdentityService.instance.issue(
+          kind: 'comment',
+          id: document.id,
+          reportId: reportId,
+        );
+      } on AnonymousIdentityException catch (error) {
+        throw CommentException(error.message);
+      }
+    }
     final comment = ReportComment(
       id: document.id,
       reportId: reportId,
-      authorId: uid,
+      authorId: isAnonymous ? '' : uid,
       body: trimmed,
       createdAt: DateTime.now(),
-      authorName: authorName.trim(),
-      authorUsername: authorUsername,
-      authorPhotoUrl: authorPhotoUrl,
-      authorAvatarColor: authorAvatarColor,
+      authorName: isAnonymous ? '' : authorName.trim(),
+      authorUsername: isAnonymous ? null : authorUsername,
+      authorPhotoUrl: isAnonymous ? null : authorPhotoUrl,
+      authorAvatarColor: isAnonymous ? null : authorAvatarColor,
+      isAnonymous: isAnonymous,
+      identityTag: identity?.tag,
     );
 
     try {
-      await document.set(comment.toJson());
+      await document.set(comment.toJson(identityCipher: identity?.cipher));
     } on FirebaseException catch (error) {
       throw CommentException(
         error.message?.trim().isNotEmpty == true
@@ -223,13 +247,13 @@ class CommentService {
             : 'Could not post that comment.',
       );
     }
-    unawaited(_notifyReportAuthor(reportId));
+    unawaited(_notifyReportAuthor(reportId, comment.id));
     _previews.remove(reportId);
     return comment;
   }
 
   /// Tells the reporter that someone commented, unless they wrote it.
-  Future<void> _notifyReportAuthor(String reportId) async {
+  Future<void> _notifyReportAuthor(String reportId, String commentId) async {
     try {
       final doc = await _firestore
           .collection('reports')
@@ -241,6 +265,7 @@ class CommentService {
         event: 'report_comment',
         toUid: authorId,
         reportId: reportId,
+        dedupeKey: 'report_comment_$commentId',
       );
     } catch (_) {
       // The comment is already saved; a missed notice is not fatal.
@@ -248,15 +273,33 @@ class CommentService {
   }
 
   /// Removes one of this citizen's own comments.
-  Future<void> delete(String reportId, String commentId) async {
-    try {
-      await comments(reportId).doc(commentId).delete();
-    } on FirebaseException catch (error) {
-      throw CommentException(
-        error.message?.trim().isNotEmpty == true
-            ? error.message!.trim()
-            : 'Could not delete that comment.',
-      );
+  ///
+  /// An anonymous comment has no author UID for Firestore rules to check, so
+  /// its owner is proved through the backend with the keyed identity tag.
+  Future<void> delete(
+    String reportId,
+    String commentId, {
+    bool isAnonymous = false,
+  }) async {
+    if (isAnonymous) {
+      try {
+        await AnonymousIdentityService.instance.deleteAnonymousComment(
+          reportId: reportId,
+          commentId: commentId,
+        );
+      } on AnonymousIdentityException catch (error) {
+        throw CommentException(error.message);
+      }
+    } else {
+      try {
+        await comments(reportId).doc(commentId).delete();
+      } on FirebaseException catch (error) {
+        throw CommentException(
+          error.message?.trim().isNotEmpty == true
+              ? error.message!.trim()
+              : 'Could not delete that comment.',
+        );
+      }
     }
     _previews.remove(reportId);
   }

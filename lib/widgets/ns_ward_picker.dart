@@ -66,7 +66,7 @@ class _WardPickerSheetView extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border.all(color: tokens.border, width: 2),
       ),
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -92,7 +92,7 @@ class _WardPickerSheetView extends StatelessWidget {
                 strings.chooseWardTitle,
                 style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.5,
                   color: tokens.heading,
                 ),
@@ -224,7 +224,7 @@ class _MunicipalityChoice extends StatelessWidget {
                 option.code,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: tokens.heading,
                   letterSpacing: -0.3,
                 ),
@@ -284,7 +284,7 @@ class _WardChoice extends StatelessWidget {
             '$ward',
             style: TextStyle(
               fontSize: 14,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: selected ? tokens.surface : tokens.heading,
             ),
           ),

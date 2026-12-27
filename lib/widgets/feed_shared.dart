@@ -2,7 +2,9 @@ import '../constants/app_strings.dart';
 import '../model/citizen_avatar.dart';
 import '../model/civic_report.dart';
 import '../model/user_profile.dart';
+import '../model/ward_triage_decision.dart';
 import '../constants/app_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// The author details a feed card shows, already resolved from the report and
@@ -32,6 +34,20 @@ FeedAuthor resolveFeedAuthor(
   UserProfile? liveProfile,
   AppStrings strings,
 ) {
+  // US-35: an anonymous report shows only the generic label, never the
+  // citizen's name, handle, photo or avatar colour.
+  if (report.isAnonymous) {
+    final label = strings.feedAnonymousCitizen;
+    return FeedAuthor(
+      displayName: label,
+      handle: null,
+      avatarColor: feedDeterministicColor(report.id),
+      avatarProfile: UserProfile(
+        uid: report.id,
+        displayName: label,
+      ),
+    );
+  }
   final name =
       (isMine &&
               liveProfile != null &&
@@ -110,9 +126,21 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
       strings.reportStatusAssigned,
       AppColors.sun,
     ),
+    SubmittedReport.statusAccepted => (
+      strings.reportStatusAccepted,
+      tokens.accentText,
+    ),
+    SubmittedReport.statusResolvedPending => (
+      'Awaiting approval',
+      AppColors.sky,
+    ),
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       tokens.accentText,
+    ),
+    SubmittedReport.statusRejected => (
+      strings.reportStatusRejected,
+      AppColors.error,
     ),
     SubmittedReport.statusCancelled => (
       strings.reportStatusCancelled,
@@ -120,6 +148,17 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
     ),
     _ => (strings.reportStatusSubmitted, AppColors.sun),
   };
+}
+
+/// The rejection wording a feed card and report sheet show: the official
+/// reason label plus the note the ward added, or the official citizen message
+/// when there is no note. Null unless the ward rejected the report.
+({String label, String detail})? feedRejectionInfo(SubmittedReport report) {
+  if (!report.isRejected) return null;
+  final reason = TriageRejectionReason.tryFromWire(report.rejectionReason);
+  final note = report.rejectionNote?.trim() ?? '';
+  final detail = note.isNotEmpty ? note : (reason?.citizenMessage ?? '');
+  return (label: reason?.label ?? 'No reason recorded', detail: detail);
 }
 
 /// "Just now", "10m ago", a day count, then a plain date.

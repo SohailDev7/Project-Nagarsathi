@@ -175,10 +175,7 @@ class NsSettingsRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailing != null) ...[
-              const SizedBox(width: 10),
-              trailing!,
-            ],
+            if (trailing != null) ...[const SizedBox(width: 10), trailing!],
             if (showChevron) ...[
               const SizedBox(width: 4),
               Icon(
@@ -199,11 +196,7 @@ class NsSettingsRow extends StatelessWidget {
 
 /// Small pill used for states such as ON, OFF or EMAIL SENT.
 class NsSettingsBadge extends StatelessWidget {
-  const NsSettingsBadge({
-    super.key,
-    required this.label,
-    this.active = true,
-  });
+  const NsSettingsBadge({super.key, required this.label, this.active = true});
 
   final String label;
   final bool active;

@@ -24,6 +24,7 @@ import '../constants/map_support.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_upvote_button.dart';
 import 'report_issue_screen.dart';
 
 /// The citizen Map tab.
@@ -337,6 +338,7 @@ class _MapViewState extends State<_MapView> {
 
   void _openReport(SubmittedReport report) {
     HapticFeedback.selectionClick();
+    final vm = context.read<MapViewModel>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -348,8 +350,17 @@ class _MapViewState extends State<_MapView> {
         maxChildSize: 0.9,
         expand: false,
         snap: true,
-        builder: (context, scrollController) =>
-            _ReportSheet(report: report, scrollController: scrollController),
+        builder: (context, scrollController) => AnimatedBuilder(
+          animation: vm,
+          builder: (_, _) {
+            final live = vm.reportById(report.id) ?? report;
+            return _ReportSheet(
+              report: live,
+              scrollController: scrollController,
+              viewModel: vm,
+            );
+          },
+        ),
       ),
     );
   }
@@ -362,22 +373,33 @@ class _MapViewState extends State<_MapView> {
       return;
     }
     HapticFeedback.selectionClick();
+    final vm = context.read<MapViewModel>();
     unawaited(
       _showSheet(
-        (sheetContext) => _ClusterSheet(
-          reports: cluster.reports,
-          title: context.l10n.mapReportsHere(cluster.reports.length),
-          distanceOf: (report) => _vm?.distanceTo(report),
-          onOpenReport: (report) {
-            Navigator.of(sheetContext).pop();
-            _openReport(report);
-          },
-          onZoomIn: () {
-            Navigator.of(sheetContext).pop();
-            _zoomTo(
-              cluster.longitude,
-              cluster.latitude,
-              math.min(17.5, zoom + 2),
+        (sheetContext) => AnimatedBuilder(
+          animation: vm,
+          builder: (_, _) {
+            final reports = [
+              for (final report in cluster.reports)
+                vm.reportById(report.id) ?? report,
+            ];
+            return _ClusterSheet(
+              reports: reports,
+              title: context.l10n.mapReportsHere(reports.length),
+              distanceOf: (report) => _vm?.distanceTo(report),
+              viewModel: vm,
+              onOpenReport: (report) {
+                Navigator.of(sheetContext).pop();
+                _openReport(report);
+              },
+              onZoomIn: () {
+                Navigator.of(sheetContext).pop();
+                _zoomTo(
+                  cluster.longitude,
+                  cluster.latitude,
+                  math.min(17.5, zoom + 2),
+                );
+              },
             );
           },
         ),
@@ -520,16 +542,20 @@ class _MapViewState extends State<_MapView> {
       unawaited(_focusZone(zone));
     }
     return _showSheet(
-      (sheetContext) => _WardReportsSheet(
-        title: zone?.label ?? context.l10n.mapNearby,
-        reports: zone == null ? const [] : vm.reportsInZone(zone),
-        nearby: vm.nearbyReports,
-        initialTab: zone == null ? 1 : 0,
-        distanceOf: vm.distanceTo,
-        onOpenReport: (report) {
-          Navigator.of(sheetContext).pop();
-          _openReport(report);
-        },
+      (sheetContext) => AnimatedBuilder(
+        animation: vm,
+        builder: (_, _) => _WardReportsSheet(
+          title: zone?.label ?? context.l10n.mapNearby,
+          reports: zone == null ? const [] : vm.reportsInZone(zone),
+          nearby: vm.nearbyReports,
+          initialTab: zone == null ? 1 : 0,
+          distanceOf: vm.distanceTo,
+          viewModel: vm,
+          onOpenReport: (report) {
+            Navigator.of(sheetContext).pop();
+            _openReport(report);
+          },
+        ),
       ),
     );
   }
@@ -1091,9 +1117,9 @@ class _WardPill extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(16),
           child: _GlassSurface(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(16),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
@@ -1103,7 +1129,7 @@ class _WardPill extends StatelessWidget {
                 color: active
                     ? tint.withValues(alpha: isDark ? 0.3 : 0.2)
                     : tokens.surface.withValues(alpha: isDark ? 0.72 : 0.8),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: active
                       ? edge.withValues(alpha: 0.95)
@@ -1192,7 +1218,7 @@ class _WardPill extends StatelessWidget {
 class _GlassSurface extends StatelessWidget {
   const _GlassSurface({
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(22)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(16)),
   });
 
   final Widget child;
@@ -1200,19 +1226,8 @@ class _GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.16),
-            offset: const Offset(0, 7),
-            blurRadius: 24,
-            spreadRadius: -2,
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(borderRadius: borderRadius),
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
@@ -1401,7 +1416,7 @@ class _FilterBadge extends StatelessWidget {
           style: const TextStyle(
             fontSize: 9.5,
             height: 1,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: Colors.white,
           ),
         ),
@@ -1544,13 +1559,6 @@ class _HereDot extends StatelessWidget {
             shape: BoxShape.circle,
             color: color,
             border: Border.all(color: Colors.white, width: 3),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                offset: const Offset(0, 2),
-                blurRadius: 6,
-              ),
-            ],
           ),
         ),
       ),
@@ -1604,7 +1612,6 @@ class _PinPainter extends CustomPainter {
     final radius = size.width / 2;
     final center = Offset(size.width / 2, radius);
     final tip = Offset(size.width / 2, size.height);
-    final head = Rect.fromCircle(center: center, radius: radius);
 
     final tail = Path()
       ..moveTo(center.dx - radius * 0.58, center.dy + radius * 0.56)
@@ -1622,22 +1629,15 @@ class _PinPainter extends CustomPainter {
       )
       ..close();
 
-    final gradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color.lerp(color, Colors.white, 0.28)!, color],
-    ).createShader(Rect.fromLTRB(0, 0, size.width, size.height));
-    final fill = Paint()..shader = gradient;
+    final fill = Paint()..color = color;
     final rim = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
       ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawShadow(tail, Colors.black, 3, true);
     canvas.drawPath(tail, fill);
     canvas.drawPath(tail, rim);
-    canvas.drawShadow(Path()..addOval(head), Colors.black, 5, true);
     canvas.drawCircle(center, radius, fill);
     canvas.drawCircle(center, radius, rim);
   }
@@ -1663,26 +1663,15 @@ class _ClusterPin extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color.lerp(color, Colors.white, 0.3)!, color],
-          ),
-          border: Border.all(color: Colors.white, width: 2.6),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.22),
-              offset: const Offset(0, 4),
-              blurRadius: 10,
-            ),
-          ],
+          color: color,
+          border: Border.all(color: Colors.white, width: 2.4),
         ),
         child: Text(
           '$count',
           style: const TextStyle(
             fontSize: 15,
             height: 1,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: Colors.white,
           ),
         ),
@@ -1694,10 +1683,15 @@ class _ClusterPin extends StatelessWidget {
 /// A report pin that was tapped: a draggable card with the photo, the note and
 /// where it was filed.
 class _ReportSheet extends StatelessWidget {
-  const _ReportSheet({required this.report, required this.scrollController});
+  const _ReportSheet({
+    required this.report,
+    required this.scrollController,
+    required this.viewModel,
+  });
 
   final SubmittedReport report;
   final ScrollController scrollController;
+  final MapViewModel viewModel;
 
   @override
   Widget build(BuildContext context) {
@@ -1758,7 +1752,7 @@ class _ReportSheet extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                             letterSpacing: -0.4,
                           ),
@@ -1789,6 +1783,53 @@ class _ReportSheet extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   color: tokens.ink,
                 ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  NsUpvoteButton(
+                    key: const Key('map-report-upvote'),
+                    count: report.upvoteCount,
+                    upvoted: report.isUpvotedBy(viewModel.currentUserId),
+                    onTap: () =>
+                        viewModel.toggleVote(report, ReportVote.upvote),
+                  ),
+                  const SizedBox(width: 6),
+                  NsDownvoteButton(
+                    key: const Key('map-report-downvote'),
+                    count: report.downvoteCount,
+                    downvoted: report.isDownvotedBy(viewModel.currentUserId),
+                    onTap: () =>
+                        viewModel.toggleVote(report, ReportVote.downvote),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          strings.feedUpvotesCount(report.upvoteCount),
+                          key: const Key('map-report-upvote-count'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                        Text(
+                          strings.feedDownvotesCount(report.downvoteCount),
+                          key: const Key('map-report-downvote-count'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
               Container(height: 1, color: tokens.hairline),
@@ -1855,9 +1896,17 @@ class _ReportSheet extends StatelessWidget {
         strings.reportStatusAssigned,
         NsChipTone.sky,
       ),
+      SubmittedReport.statusAccepted => (
+        strings.reportStatusAccepted,
+        NsChipTone.green,
+      ),
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,
+      ),
+      SubmittedReport.statusRejected => (
+        strings.reportStatusRejected,
+        NsChipTone.sun,
       ),
       SubmittedReport.statusCancelled => (
         strings.reportStatusCancelled,
@@ -1958,6 +2007,7 @@ class _ClusterSheet extends StatelessWidget {
     required this.distanceOf,
     required this.onOpenReport,
     required this.onZoomIn,
+    required this.viewModel,
   });
 
   final List<SubmittedReport> reports;
@@ -1965,6 +2015,7 @@ class _ClusterSheet extends StatelessWidget {
   final double? Function(SubmittedReport report) distanceOf;
   final ValueChanged<SubmittedReport> onOpenReport;
   final VoidCallback onZoomIn;
+  final MapViewModel viewModel;
 
   @override
   Widget build(BuildContext context) {
@@ -1989,6 +2040,7 @@ class _ClusterSheet extends StatelessWidget {
             _ReportRow(
               report: report,
               distance: distanceOf(report),
+              viewModel: viewModel,
               onTap: () => onOpenReport(report),
             ),
         ],
@@ -2006,6 +2058,7 @@ class _WardReportsSheet extends StatefulWidget {
     required this.nearby,
     required this.distanceOf,
     required this.onOpenReport,
+    required this.viewModel,
     this.initialTab = 0,
   });
 
@@ -2014,6 +2067,7 @@ class _WardReportsSheet extends StatefulWidget {
   final List<SubmittedReport> nearby;
   final double? Function(SubmittedReport report) distanceOf;
   final ValueChanged<SubmittedReport> onOpenReport;
+  final MapViewModel viewModel;
 
   /// 0 for the ward's reports, 1 for the ones around the phone.
   final int initialTab;
@@ -2080,6 +2134,7 @@ class _WardReportsSheetState extends State<_WardReportsSheet> {
                         _ReportRow(
                           report: report,
                           distance: widget.distanceOf(report),
+                          viewModel: widget.viewModel,
                           onTap: () => widget.onOpenReport(report),
                         ),
                     ],
@@ -2147,7 +2202,7 @@ class _SheetTabs extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11.5,
                           height: 1.1,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: i == index ? tokens.heading : tokens.muted,
                         ),
                       ),
@@ -2361,7 +2416,7 @@ class _WardListRow extends StatelessWidget {
                 '$count',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: tokens.muted,
                 ),
               ),
@@ -2499,7 +2554,7 @@ class _SheetSection extends StatelessWidget {
         style: TextStyle(
           fontSize: 10,
           height: 1.1,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.4,
           color: tokens.muted,
         ),
@@ -2704,11 +2759,13 @@ class _ReportRow extends StatelessWidget {
     required this.report,
     required this.distance,
     required this.onTap,
+    required this.viewModel,
   });
 
   final SubmittedReport report;
   final double? distance;
   final VoidCallback onTap;
+  final MapViewModel viewModel;
 
   @override
   Widget build(BuildContext context) {
@@ -2748,7 +2805,7 @@ class _ReportRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         height: 1.15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: tokens.heading,
                       ),
                     ),
@@ -2768,6 +2825,24 @@ class _ReportRow extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(width: 4),
+              NsUpvoteButton(
+                key: Key('map-report-row-upvote-${report.id}'),
+                count: report.upvoteCount,
+                upvoted: report.isUpvotedBy(viewModel.currentUserId),
+                onTap: () =>
+                    viewModel.toggleVote(report, ReportVote.upvote),
+                compact: true,
+              ),
+              const SizedBox(width: 2),
+              NsDownvoteButton(
+                key: Key('map-report-row-downvote-${report.id}'),
+                count: report.downvoteCount,
+                downvoted: report.isDownvotedBy(viewModel.currentUserId),
+                onTap: () =>
+                    viewModel.toggleVote(report, ReportVote.downvote),
+                compact: true,
               ),
               if (distance != null) ...[
                 const SizedBox(width: 8),

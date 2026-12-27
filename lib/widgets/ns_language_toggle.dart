@@ -65,7 +65,7 @@ class NsLanguageToggle extends StatelessWidget {
                 style: TextStyle(
                   fontSize: compact ? 11 : 11.5,
                   height: 1.1,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: isDark ? Colors.white : AppColors.forest,
                   letterSpacing: 0.1,
                 ),

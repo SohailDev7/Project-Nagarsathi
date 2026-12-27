@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,9 +14,14 @@ import 'view/login_screen.dart';
 import 'view/staff_home_screen.dart';
 import 'view/superadmin_home_screen.dart';
 import 'view/ward_officer_management_screen.dart';
+import 'repo/account_switcher_service.dart';
+import 'view/worker_home_screen.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
+import 'repo/push_service.dart';
+import 'repo/push_token_service.dart';
+import 'repo/report_notification_service.dart';
 import 'repo/session_service.dart';
 import 'repo/staff_auth_service.dart';
 import 'constants/app_theme.dart';
@@ -25,6 +33,10 @@ import 'widgets/update_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // US-27: register the FCM background handler before runApp. A terminated
+  // launch runs only this handler, before any login screen exists.
+  FirebaseMessaging.onBackgroundMessage(nagarSathiBackgroundPush);
 
   // Only these two cheap preference reads block the first frame. Firebase and
   // the remembered-session checks can wait on Firestore for seconds, so they
@@ -119,22 +131,38 @@ Future<_Startup> _resolveStartup() async {
           StaffAuthService.isSuperAdminEmail(liveEmail) ||
           StaffAuthService.isSuperAdminEmail(identifier) ||
           await const StaffAuthService().hasSuperAdminRecord();
+      final isWorker =
+          !isSuperAdmin &&
+          (staffSession.isWorker ||
+              await const StaffAuthService().hasWorkerRecord());
       if (identifier != staffSession.identifier ||
           isPhone != staffSession.isPhone ||
-          isSuperAdmin != staffSession.isSuperAdmin) {
+          isSuperAdmin != staffSession.isSuperAdmin ||
+          isWorker != staffSession.isWorker) {
         staffSession = StaffSession(
           identifier: identifier,
           isPhone: isPhone,
           mustChangePassword: staffSession.mustChangePassword,
           isSuperAdmin: isSuperAdmin,
+          isWorker: isWorker,
         );
         await const SessionService().saveStaffSession(
           identifier: identifier,
           isPhone: isPhone,
           isSuperAdmin: isSuperAdmin,
+          isWorker: isWorker,
         );
       }
     }
+  }
+
+  // US-27: a signed-in citizen keeps this Android device registered for push.
+  // A denial or a missing token only logs a reason; start-up still continues.
+  // A staff session stores no citizen token.
+  if (startSignedIn && staffSession == null) {
+    unawaited(
+      PushTokenService.instance.startForSignedInUser(isStaff: false),
+    );
   }
 
   return _Startup(
@@ -236,6 +264,13 @@ class NagarSathiApp extends StatefulWidget {
 class _NagarSathiAppState extends State<NagarSathiApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
 
+  @override
+  void initState() {
+    super.initState();
+    // US-27: report notification taps open the public timeline on this navigator.
+    ReportNotificationCoordinator.instance.attach(_navigatorKey);
+  }
+
   /// Built once: the start screen depends only on the arguments this widget was
   /// created with. Recomputing it on every theme or language rebuild made the
   /// Navigator swap its route child mid-transition, which reparents GlobalKeys
@@ -303,6 +338,11 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
         ? const HomeScreen()
         : staffSession.isSuperAdmin
         ? SuperAdminHomeScreen(staffIdentifier: staffSession.identifier)
+        : staffSession.isWorker
+        ? WorkerHomeScreen(
+            staffIdentifier: staffSession.identifier,
+            isPhone: staffSession.isPhone,
+          )
         : StaffHomeScreen(
             staffIdentifier: staffSession.identifier,
             isPhone: staffSession.isPhone,
@@ -340,6 +380,7 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
   }
 
   void _returnToSignIn() {
+    AccountSwitcherService.instance.clearAll();
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => LoginScreen(

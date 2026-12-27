@@ -69,10 +69,10 @@ class NsGoogleButton extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
                             color: palette.foreground,
-                            letterSpacing: 0.1,
+                            letterSpacing: -0.2,
                           ),
                         ),
                       ),
@@ -97,20 +97,20 @@ class NsAuthDivider extends StatelessWidget {
 
     return Row(
       children: [
-        Expanded(child: Divider(color: tokens.border)),
+        Expanded(child: Divider(color: tokens.hairline)),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
               color: tokens.muted,
-              letterSpacing: 0.2,
+              letterSpacing: -0.1,
             ),
           ),
         ),
-        Expanded(child: Divider(color: tokens.border)),
+        Expanded(child: Divider(color: tokens.hairline)),
       ],
     );
   }

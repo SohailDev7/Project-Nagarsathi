@@ -547,6 +547,7 @@ class _EditProfileViewState extends State<_EditProfileView> {
     );
   }
 }
+
 class _SaveBar extends StatelessWidget {
   const _SaveBar({
     required this.label,
@@ -561,20 +562,12 @@ class _SaveBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
       decoration: BoxDecoration(
         color: tokens.surface,
-        border: Border(top: BorderSide(color: tokens.border, width: 1.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08),
-            offset: const Offset(0, -6),
-            blurRadius: 18,
-          ),
-        ],
+        border: Border(top: BorderSide(color: tokens.hairline, width: 1)),
       ),
       child: Center(
         child: ConstrainedBox(
@@ -605,7 +598,7 @@ class _SectionLabel extends StatelessWidget {
       label,
       style: TextStyle(
         fontSize: 12.5,
-        fontWeight: FontWeight.w900,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
         color: tokens.muted,
       ),
@@ -708,7 +701,7 @@ class _TopBar extends StatelessWidget {
             title,
             style: TextStyle(
               fontSize: 18,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.4,
               color: tokens.heading,
             ),

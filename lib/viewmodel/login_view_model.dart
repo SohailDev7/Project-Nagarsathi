@@ -65,7 +65,14 @@ class LoginViewModel extends ChangeNotifier {
   LoginViewModel({
     this.authService = const AuthService(),
     this.sessionService = const SessionService(),
-  });
+    String? initialEmail,
+  }) {
+    final email = initialEmail?.trim() ?? '';
+    if (email.isNotEmpty) {
+      identifierController.text = email;
+      kind = Validators.identifierKind(email);
+    }
+  }
 
   final AuthService authService;
   final SessionService sessionService;
@@ -252,7 +259,7 @@ class LoginViewModel extends ChangeNotifier {
             identifier: identifierController.text,
             password: passwordController.text,
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 30));
     } on AuthFailure catch (error) {
       triggerValidationError(error.message);
       return LoginFailure(error.message, shake: false);

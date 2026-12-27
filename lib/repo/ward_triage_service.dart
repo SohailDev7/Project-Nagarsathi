@@ -1,15 +1,62 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
+import '../model/official_comment.dart';
+import '../model/field_worker.dart';
+import '../model/report_progress.dart';
+import '../model/ward_triage_decision.dart';
+import 'field_worker_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_sender.dart';
 
-/// Reads live report snapshots for a ward; presentation state belongs to the
-/// staff feature's ViewModel.
+/// A status change that the trusted backend refused or could not complete.
+class WardTriageException implements Exception {
+  const WardTriageException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+/// Reads live report snapshots for a ward and writes the ward office's triage
+/// decisions; presentation state belongs to the staff feature's ViewModel.
 class WardTriageService {
-  const WardTriageService();
+  const WardTriageService({
+    this.client,
+    this.idToken,
+    this.baseUrl,
+    this.workerService,
+  });
+
+  /// Injectable for tests; production uses the default client.
+  final http.Client? client;
+
+  /// Injectable for tests; production reads the signed-in staff ID token.
+  final Future<String?> Function()? idToken;
+
+  /// Injectable for tests; production uses [backendUrl].
+  final String? baseUrl;
+
+  /// Injectable for tests; production reads the live worker roster.
+  final FieldWorkerService? workerService;
+
+  /// Trusted backend for report status changes.
+  static const backendUrl = String.fromEnvironment(
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
+  );
+
+  static const reportsCollection = 'reports';
+  static const officialCommentsCollection = 'official_comments';
+  static const commentMaxLength = 1000;
 
   Stream<List<SubmittedReport>>? watchWardReports(int? wardNumber) {
     if (!FirebaseBootstrap.isReady || wardNumber == null) return null;
@@ -22,7 +69,15 @@ class WardTriageService {
           final reports = <SubmittedReport>[];
           for (final doc in snapshot.docs) {
             final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
-            for (final field in ['createdAt', 'updatedAt']) {
+            for (final field in [
+              'createdAt',
+              'updatedAt',
+              'slaExtendedUntil',
+              'rejectedAt',
+              'assignedAt',
+              'resolvedPendingAt',
+              'resolvedAt',
+            ]) {
               if (raw[field] is Timestamp) {
                 raw[field] = (raw[field] as Timestamp)
                     .toDate()
@@ -37,52 +92,623 @@ class WardTriageService {
         });
   }
 
-  /// Advances a citizen report's triage status in Firestore (US-21).
+  /// Advances a citizen report's triage status through the OTP worker (US-27).
+  ///
+  /// The worker re-checks the officer's ward and the report's current status,
+  /// writes the timeline and the notification outbox, and notifies the citizen
+  /// and supporters. There is no direct-write fallback, because a direct write
+  /// sends no notification.
   Future<void> updateReportStatus({
     required String reportId,
     required String status,
   }) async {
-    if (!FirebaseBootstrap.isReady) {
-      throw StateError('Firebase is not initialized.');
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
     }
     const allowed = <String>{
       SubmittedReport.statusUnderReview,
       SubmittedReport.statusAssigned,
+      SubmittedReport.statusInProgress,
       SubmittedReport.statusResolved,
     };
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
-      'status': status,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    unawaited(_notifyCitizen(reportId, status));
+
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': status},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
+    );
   }
 
-  /// Tells the reporter that the ward moved their case forward.
-  Future<void> _notifyCitizen(String reportId, String status) async {
+  /// The ward takes the report in through the OTP worker.
+  Future<void> acceptReport({required String reportId}) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {'reportId': id, 'status': SubmittedReport.statusAccepted},
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
+    );
+  }
+
+  /// The ward refuses the report and tells the citizen the official reason.
+  Future<void> rejectReport({
+    required String reportId,
+    required TriageRejectionReason reason,
+    String? note,
+  }) async {
+    final ward = await _wardOf(reportId);
+    final text = (note ?? '').trim();
+    await _apply(reportId, {
+      'status': SubmittedReport.statusRejected,
+      'rejectionReason': reason.wire,
+      'rejectionNote': text.isEmpty ? FieldValue.delete() : text,
+      'rejectedAt': FieldValue.serverTimestamp(),
+      'rejectedBy': fb.FirebaseAuth.instance.currentUser?.uid ?? '',
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_rejected',
+        title: 'Report not accepted',
+        body:
+            '${_wardLabel(ward)} rejected your report. '
+            'Reason: ${reason.label}. ${reason.citizenMessage}'
+            '${text.isEmpty ? '' : ' Note: $text'}',
+      ),
+    );
+  }
+
+  /// Hands the report to a maintenance team and one active field worker
+  /// account, located by worker ID (US-32). The report starts from the
+  /// `assigned` status.
+  Future<FieldWorker> assignToField({
+    required String reportId,
+    required MaintenanceTeam team,
+    required String workerId,
+    String? note,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    final worker = await (workerService ?? const FieldWorkerService())
+        .findActiveByWorkerId(workerId);
+    if (worker == null) {
+      throw ArgumentError.value(
+        workerId,
+        'workerId',
+        'No active field worker account matches this worker ID.',
+      );
+    }
+    final text = (note ?? '').trim();
+    if (text.isNotEmpty) _checkNote(text);
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusAssigned,
+        'assignedTeam': team.key,
+        'assignedWorkerId': worker.workerId,
+        'assignedStaff': worker.fullName,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
+    );
+    return worker;
+  }
+
+  /// The field team starts the work. The citizen and the supporters hear it at
+  /// once, so the reporter sees progress without opening the app (US-32).
+  Future<void> startWork({required String reportId, String? note}) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+    }
+    final text = (note ?? '').trim();
+    if (text.isNotEmpty) _checkNote(text);
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusInProgress,
+        if (text.isNotEmpty) 'progressNote': text,
+      },
+      signInMessage: 'Sign in again to change a report.',
+      timeoutMessage:
+          'The status change timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not update report status.',
+    );
+  }
+
+  /// Posts one public progress note. Every reader of the report sees it.
+  Future<void> postProgressNote({
+    required String reportId,
+    required String body,
+  }) async {
+    final text = body.trim();
+    _checkNote(text);
+    await _apply(reportId, {
+      'progressNotes': FieldValue.arrayUnion([_noteMap(text)]),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'New update on your report',
+        body: text,
+      ),
+    );
+  }
+
+  /// Issues a formal SLA extension notice for a report (US-29).
+  Future<void> extendSla({
+    required String reportId,
+    required DateTime extendedUntil,
+    required String reason,
+  }) async {
+    final text = reason.trim();
+    _checkNote(text);
+    final ward = await _wardOf(reportId);
+    await _apply(reportId, {
+      'slaExtendedUntil': Timestamp.fromDate(extendedUntil.toUtc()),
+      'slaExtensionReason': text,
+      'slaExtendedAt': FieldValue.serverTimestamp(),
+      'slaExtendedBy': _staffAuthor(),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'SLA Extended',
+        body: '${_wardLabel(ward)} extended the response window: $text',
+      ),
+    );
+  }
+
+  /// Posts one internal note. It stays in the staff-only subcollection and the
+  /// citizen never receives a notice for it.
+  Future<void> postInternalNote({
+    required String reportId,
+    required String body,
+  }) async {
+    final text = body.trim();
+    _checkNote(text);
+    if (!FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+    await FirebaseFirestore.instance
+        .collection('reports')
+        .doc(reportId)
+        .collection(internalNotesCollection)
+        .add({
+          'body': text,
+          'author': _staffAuthor(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+  }
+
+  /// Reads the internal notes of a report, newest first.
+  Future<List<ReportProgressNote>> loadInternalNotes(String reportId) async {
+    if (!FirebaseBootstrap.isReady) return const [];
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('reports')
+          .doc(reportId)
+          .collection(internalNotesCollection)
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .get();
+      return [
+        for (final doc in snapshot.docs)
+          ?ReportProgressNote.tryFromMap(doc.data(), fallbackId: doc.id),
+      ];
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') return const [];
+      rethrow;
+    }
+  }
+
+  /// Adds an official ward comment to a report (US-27 Phase 3) through the
+  /// worker, which checks the officer's ward and notifies the report owner.
+  ///
+  /// [commentId] is an idempotency key: the same id twice returns the first
+  /// saved comment and sends no second push. A fresh id is made per call when
+  /// the caller does not pass one.
+  Future<OfficialCommentResult> addOfficialComment({
+    required String reportId,
+    required String text,
+    String? commentId,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final commentText = text.trim();
+    if (commentText.isEmpty) {
+      throw ArgumentError.value(text, 'text', 'Write a comment first.');
+    }
+    if (commentText.length > commentMaxLength) {
+      throw ArgumentError.value(
+        text,
+        'text',
+        'Comments can be up to $commentMaxLength characters.',
+      );
+    }
+
+    final key = (commentId ?? newCommentId()).trim();
+    if (!_commentIdPattern.hasMatch(key)) {
+      throw ArgumentError.value(
+        commentId,
+        'commentId',
+        'A valid comment id is required.',
+      );
+    }
+
+    final payload = await _postJson(
+      path: '/reports/comments',
+      body: {'reportId': id, 'commentId': key, 'text': commentText},
+      signInMessage: 'Sign in again to add an official comment.',
+      timeoutMessage:
+          'The comment timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not add the comment.',
+    );
+
+    final comment = payload['comment'];
+    final notification = payload['notification'];
+    return OfficialCommentResult(
+      id: comment is Map ? (comment['id']?.toString() ?? key) : key,
+      reportId: id,
+      notificationState: notification is Map
+          ? (notification['state']?.toString() ?? '')
+          : '',
+    );
+  }
+
+  /// Loads the stored official comments of one report, oldest first.
+  Future<List<OfficialComment>> loadOfficialComments(String reportId) async {
+    final id = reportId.trim();
+    if (id.isEmpty || !FirebaseBootstrap.isReady) return const [];
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection(reportsCollection)
+          .doc(id)
+          .collection(officialCommentsCollection)
+          .orderBy('createdAt')
+          .get();
+      final comments = <OfficialComment>[];
+      for (final doc in snapshot.docs) {
+        final comment = OfficialComment.tryFromMap(doc.id, doc.data());
+        if (comment != null) comments.add(comment);
+      }
+      return comments;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static final RegExp _commentIdPattern = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
+  static final Random _random = Random.secure();
+
+  /// A random, URL-safe id for one comment request, at least 24 characters.
+  static String newCommentId() {
+    final buffer = StringBuffer('c');
+    for (var index = 0; index < 12; index++) {
+      buffer.write(_random.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buffer.toString();
+  }
+
+  /// Posts a JSON body to the worker with the staff bearer token, and returns
+  /// the decoded 200 payload or throws a [WardTriageException].
+  Future<Map<String, dynamic>> _postJson({
+    required String path,
+    required Map<String, Object?> body,
+    required String signInMessage,
+    required String timeoutMessage,
+    required String networkMessage,
+    required String defaultFailure,
+  }) async {
+    final injected = client;
+    if (injected == null && !FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+
+    String? token;
+    try {
+      token = idToken != null
+          ? await idToken!()
+          : await fb.FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.trim().isEmpty) {
+      throw WardTriageException(signInMessage);
+    }
+
+    final uri = Uri.parse('${baseUrl ?? backendUrl}$path');
+    final httpClient = injected ?? http.Client();
+    final http.Response response;
+    try {
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Authorization'] = 'Bearer $token'
+        ..body = jsonEncode(body);
+      final streamed = await httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw WardTriageException(timeoutMessage);
+    } catch (_) {
+      throw WardTriageException(networkMessage);
+    } finally {
+      if (injected == null) httpClient.close();
+    }
+
+    var payload = const <String, dynamic>{};
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // The status code still tells us what happened.
+      }
+    }
+
+    if (response.statusCode == 200) return payload;
+
+    final message = payload['error'];
+    final readable = message is String && message.trim().isNotEmpty
+        ? message.trim()
+        : defaultFailure;
+
+    switch (response.statusCode) {
+      case 401:
+        throw WardTriageException(signInMessage);
+      case 403:
+        throw WardTriageException(readable);
+      case 409:
+        throw WardTriageException(
+          readable,
+          code: payload['code'] is String ? payload['code'] as String : null,
+        );
+      default:
+        throw WardTriageException(readable);
+    }
+  }
+
+  /// Staff-only notes live beside the report, never on the public document.
+  static const internalNotesCollection = 'internal_notes';
+
+  /// Hands the report to another ward. The report leaves this ward's queue.
+  Future<void> reassignReport({
+    required String reportId,
+    required int fromWard,
+    required int toWard,
+    required String note,
+  }) async {
+    final text = note.trim();
+    if (text.length < kMinTransferNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The transfer note needs at least $kMinTransferNoteLength characters.',
+      );
+    }
+    if (toWard == fromWard) {
+      throw ArgumentError.value(toWard, 'toWard', 'Pick a different ward.');
+    }
+    await _apply(reportId, {
+      'status': SubmittedReport.statusReported,
+      'ward': toWard,
+      'reassignedFromWard': fromWard,
+      'transferNote': text,
+      'reassignedAt': FieldValue.serverTimestamp(),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'Report moved to another ward',
+        body:
+            'Ward $fromWard sent your report to Ward $toWard. '
+            'Transfer note: $text',
+      ),
+    );
+  }
+
+  /// Puts a rejected report back in the ward queue.
+  Future<void> reopenReport({required String reportId}) async {
+    final ward = await _wardOf(reportId);
+    await _apply(reportId, {
+      'status': SubmittedReport.statusReported,
+      'rejectionReason': FieldValue.delete(),
+      'rejectionNote': FieldValue.delete(),
+      'rejectedAt': FieldValue.delete(),
+      'reopenedAt': FieldValue.serverTimestamp(),
+    });
+    unawaited(
+      _notifyCitizen(
+        reportId,
+        event: 'report_update',
+        title: 'Your report is open again',
+        body:
+            '${_wardLabel(ward)} reopened your report and will review it again.',
+      ),
+    );
+  }
+
+  Future<void> _apply(String reportId, Map<String, Object?> fields) async {
+    if (!FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+    await FirebaseFirestore.instance.collection('reports').doc(reportId).update(
+      {...fields, 'updatedAt': FieldValue.serverTimestamp()},
+    );
+  }
+
+  Future<int?> _wardOf(String reportId) async {
     try {
       final doc = await FirebaseFirestore.instance
           .collection('reports')
           .doc(reportId)
           .get();
-      final reporterId = (doc.data()?['reporterId'] as String?)?.trim() ?? '';
+      final ward = doc.data()?['ward'];
+      return ward is num ? ward.toInt() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _wardLabel(int? ward) =>
+      ward == null ? 'Your ward office' : 'Ward $ward';
+
+  static String _staffAuthor() {
+    final user = fb.FirebaseAuth.instance.currentUser;
+    final name = user?.displayName?.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final email = user?.email?.trim() ?? '';
+    return email.isEmpty ? 'Ward officer' : email;
+  }
+
+  static Map<String, Object?> _noteMap(String body) => ReportProgressNote(
+    id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
+    body: body,
+    createdAt: DateTime.now().toUtc(),
+    author: _staffAuthor(),
+  ).toMap();
+
+  static void _checkNote(String text) {
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        text,
+        'body',
+        'The note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > kMaxProgressNoteLength) {
+      throw ArgumentError.value(
+        text,
+        'body',
+        'The note must stay under $kMaxProgressNoteLength characters.',
+      );
+    }
+  }
+
+  /// Most supporters one status change tells about directly.
+  static const maxSupporterNotices = 20;
+
+  /// Tells the reporter that the ward moved their case forward.
+  Future<void> _notifyCitizen(
+    String reportId, {
+    String status = '',
+    String? event,
+    String? title,
+    String? body,
+    bool alsoSupporters = false,
+  }) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('reports')
+          .doc(reportId)
+          .get();
+      final data = doc.data();
+      final reporterId = (data?['reporterId'] as String?)?.trim() ?? '';
       if (reporterId.isEmpty) return;
 
-      final event = switch (status) {
-        SubmittedReport.statusUnderReview ||
-        SubmittedReport.statusAssigned => 'report_accepted',
-        SubmittedReport.statusResolved => 'report_resolved',
-        _ => 'report_update',
-      };
-      await const NotificationSender().send(
-        event: event,
+      final resolvedEvent =
+          event ??
+          switch (status) {
+            SubmittedReport.statusUnderReview ||
+            SubmittedReport.statusAccepted ||
+            SubmittedReport.statusAssigned => 'report_accepted',
+            SubmittedReport.statusResolved => 'report_resolved',
+            _ => 'report_update',
+          };
+      // One stable key per report state, so a repeated request cannot send a
+      // second email for the same update.
+      final updatedAt = data?['updatedAt'];
+      final stamp = updatedAt is Timestamp
+          ? updatedAt.toDate().toUtc().millisecondsSinceEpoch.toString()
+          : updatedAt?.toString() ?? '';
+      final dedupeKey = stamp.isNotEmpty
+          ? '${resolvedEvent}_${reportId}_$stamp'
+          : '${resolvedEvent}_$reportId';
+      final sender = const NotificationSender();
+      await sender.send(
+        event: resolvedEvent,
         toUid: reporterId,
         reportId: reportId,
+        title: title,
+        body: body,
+        dedupeKey: dedupeKey,
       );
+      if (!alsoSupporters) return;
+
+      // Supporters are the citizens who liked the report. The worker sends one
+      // message at a time, so the fan-out is capped to keep it quick.
+      final likedBy = data?['likedBy'];
+      if (likedBy is! List) return;
+      var sent = 0;
+      for (final uid in likedBy) {
+        if (sent >= maxSupporterNotices) break;
+        if (uid is! String || uid.trim().isEmpty || uid == reporterId) continue;
+        sent++;
+        await sender.send(
+          event: resolvedEvent,
+          toUid: uid,
+          reportId: reportId,
+          title: title,
+          body: body,
+          dedupeKey: dedupeKey,
+        );
+      }
     } catch (_) {
       // The status write already succeeded; a missed notice is not fatal.
     }
   }
+}
+
+/// What the worker saved for one official comment request.
+class OfficialCommentResult {
+  const OfficialCommentResult({
+    required this.id,
+    required this.reportId,
+    required this.notificationState,
+  });
+
+  final String id;
+  final String reportId;
+
+  /// `done`, `pending` (the cron will retry), or `unchanged` for a repeat.
+  final String notificationState;
 }

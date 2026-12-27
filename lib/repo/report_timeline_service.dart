@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../model/report_progress.dart';
 import '../model/report_timeline.dart';
 import 'auth_service.dart';
 
@@ -37,6 +38,7 @@ class ReportTimelineService {
   static const timelineCollection = 'timeline';
 
   /// Confirmed by the data export reader.
+  static const descriptionField = 'description';
   static const titleField = 'title';
   static const categoryField = 'category';
   static const statusField = 'status';
@@ -65,10 +67,7 @@ class ReportTimelineService {
       final reportSnapshot = await reportRef.get();
       if (!reportSnapshot.exists) return null;
 
-      final timelineSnapshot = await reportRef
-          .collection(timelineCollection)
-          .get();
-      final milestones = [for (final doc in timelineSnapshot.docs) doc.data()];
+      final milestones = await _loadMilestones(reportRef);
 
       return timelineFromDocuments(
         reportId: reportSnapshot.id,
@@ -82,6 +81,23 @@ class ReportTimelineService {
         'We could not load this report timeline. Check your connection and '
         'try again.',
       );
+    }
+  }
+
+  /// Reads the milestone documents of [reportRef].
+  ///
+  /// The steps are a separate read from the report and may be refused while the
+  /// report itself is readable. A refusal then gives an empty step list, so the
+  /// screen still shows the report and its status instead of an error.
+  Future<List<Map<String, dynamic>>> _loadMilestones(
+    DocumentReference<Map<String, dynamic>> reportRef,
+  ) async {
+    try {
+      final snapshot = await reportRef.collection(timelineCollection).get();
+      return [for (final doc in snapshot.docs) doc.data()];
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') return const [];
+      rethrow;
     }
   }
 
@@ -106,13 +122,37 @@ class ReportTimelineService {
     }
     parsed.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
 
+    final slaHoursRaw = report['slaHours'];
+    final slaHours = slaHoursRaw is num && slaHoursRaw.toInt() > 0
+        ? slaHoursRaw.toInt()
+        : 48;
+
     return ReportTimeline(
       reportId: id,
-      title: _text(report[titleField]) ?? _text(report[categoryField]) ?? '',
+      // The citizen writes the description, so it reads best as the heading.
+      // Older records fall back to the stored title, then the category.
+      title:
+          _text(report[descriptionField]) ??
+          _text(report[titleField]) ??
+          _text(report[categoryField]) ??
+          '',
       ward: _wardLabel(report),
       currentPhase:
           ReportPhase.tryFromKey(report[statusField]) ?? _furthestPhase(parsed),
       milestones: List.unmodifiable(parsed),
+      rejectionReason: _text(report['rejectionReason']),
+      rejectionNote: _text(report['rejectionNote']),
+      reassignedFromWard: _wardNumber(report['reassignedFromWard']),
+      transferNote: _text(report['transferNote']),
+      progressNotes: ReportProgressNote.listFrom(report['progressNotes']),
+      wardNumber: _wardNumber(report[wardField]),
+      municipality: _text(report[municipalityField]),
+      categoryKey: _text(report[categoryField]),
+      desk: _text(report['desk']),
+      submittedAt: _dateTime(report['createdAt']),
+      slaHours: slaHours,
+      slaExtendedUntil: _dateTime(report['slaExtendedUntil']),
+      slaExtensionReason: _text(report['slaExtensionReason']),
     );
   }
 

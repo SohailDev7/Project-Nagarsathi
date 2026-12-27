@@ -38,25 +38,18 @@ class NsCitizenAvatar extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: viewModel.gradient,
+              color: viewModel.gradient.colors.last,
               border: Border.all(
                 color: color.foreground.withValues(alpha: 0.45),
                 width: viewModel.borderWidth,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: viewModel.shadowBlur,
-                  offset: viewModel.shadowOffset,
-                ),
-              ],
             ),
             child: Text(
               initials,
               maxLines: 1,
               style: TextStyle(
                 fontSize: viewModel.fontSize,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.4,
                 color: color.foreground,
               ),

@@ -29,39 +29,7 @@ class NsBackground extends StatelessWidget {
       ambientGlow: ambientGlow,
     );
     final palette = viewModel.resolve(tokens: tokens, isDark: isDark);
-    final baseColor = palette.baseColor;
-
-    if (!ambientGlow) {
-      return ColoredBox(color: baseColor, child: child);
-    }
-
-    final glowColor = palette.glowColor;
-    final secondaryGlow = palette.secondaryGlow;
-
-    return ColoredBox(
-      color: baseColor,
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0.0, -0.78),
-                      radius: 1.05,
-                      colors: [glowColor, secondaryGlow, Colors.transparent],
-                      stops: const [0.0, 0.45, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          child,
-        ],
-      ),
-    );
+    // Flat iOS grouped canvas: no radial glow, in either theme.
+    return ColoredBox(color: palette.baseColor, child: child);
   }
 }

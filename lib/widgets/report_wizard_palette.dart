@@ -24,6 +24,9 @@ class ReportWizardPalette {
     required this.hairline,
     required this.destructive,
     required this.warning,
+    required this.yetiCyan,
+    required this.yetiIndigo,
+    required this.yetiInk,
   });
 
   final bool isDark;
@@ -45,6 +48,19 @@ class ReportWizardPalette {
   final Color destructive;
   final Color warning;
 
+  /// Yeti AI brand gradient endpoints (glacier cyan → indigo).
+  final Color yetiCyan;
+  final Color yetiIndigo;
+
+  /// High-contrast Yeti accent for small text on light/dark surfaces.
+  final Color yetiInk;
+
+  LinearGradient get yetiGradient => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [yetiCyan, yetiIndigo],
+  );
+
   static const light = ReportWizardPalette(
     isDark: false,
     canvas: Color(0xFFF2F2F7),
@@ -60,6 +76,9 @@ class ReportWizardPalette {
     hairline: Color(0x1F000000),
     destructive: Color(0xFFFF3B30),
     warning: Color(0xFFE07A00),
+    yetiCyan: Color(0xFF06B6D4),
+    yetiIndigo: Color(0xFF4F46E5),
+    yetiInk: Color(0xFF0E7490),
   );
 
   static const dark = ReportWizardPalette(
@@ -77,6 +96,9 @@ class ReportWizardPalette {
     hairline: Color(0x2BFFFFFF),
     destructive: Color(0xFFFF453A),
     warning: Color(0xFFFF9F0A),
+    yetiCyan: Color(0xFF22D3EE),
+    yetiIndigo: Color(0xFF818CF8),
+    yetiInk: Color(0xFF67E8F9),
   );
 
   static ReportWizardPalette of(BuildContext context) {
@@ -87,8 +109,10 @@ class ReportWizardPalette {
   Color deskTint(String desk) {
     return switch (desk) {
       'roads' => isDark ? const Color(0xFFFF9F0A) : const Color(0xFFB4690E),
-      'sanitation' => isDark ? const Color(0xFF30D158) : const Color(0xFF1E7A3E),
-      'electricity' => isDark ? const Color(0xFFFFD60A) : const Color(0xFFA07800),
+      'sanitation' =>
+        isDark ? const Color(0xFF30D158) : const Color(0xFF1E7A3E),
+      'electricity' =>
+        isDark ? const Color(0xFFFFD60A) : const Color(0xFFA07800),
       'water' => isDark ? const Color(0xFF0A84FF) : const Color(0xFF0066CC),
       'drainage' => isDark ? const Color(0xFF64D2FF) : const Color(0xFF0E7C86),
       'parks' => isDark ? const Color(0xFF32D74B) : const Color(0xFF247A38),
@@ -121,10 +145,7 @@ class WizardGroupedCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? p.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: borderColor ?? p.hairline,
-          width: 0.75,
-        ),
+        border: Border.all(color: borderColor ?? p.hairline, width: 0.75),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),

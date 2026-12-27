@@ -17,6 +17,7 @@ class SessionService {
   static const staffIdentifierKey = 'staff_identifier';
   static const staffIsPhoneKey = 'staff_is_phone';
   static const staffIsSuperAdminKey = 'staff_is_super_admin';
+  static const staffIsWorkerKey = 'staff_is_worker';
   static const locationPromptedKey = 'location_prompted';
   static const smartCaptureKey = 'smart_capture_enabled';
 
@@ -114,10 +115,12 @@ class SessionService {
       if (identifier == null || identifier.isEmpty) return null;
       final isPhone = prefs.getBool(staffIsPhoneKey) ?? false;
       final isSuperAdmin = prefs.getBool(staffIsSuperAdminKey) ?? false;
+      final isWorker = prefs.getBool(staffIsWorkerKey) ?? false;
       return StaffSession(
         identifier: identifier,
         isPhone: isPhone,
         isSuperAdmin: isSuperAdmin,
+        isWorker: isWorker,
       );
     } catch (_) {
       return null;
@@ -129,12 +132,14 @@ class SessionService {
     required String identifier,
     required bool isPhone,
     bool isSuperAdmin = false,
+    bool isWorker = false,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(staffIdentifierKey, identifier);
       await prefs.setBool(staffIsPhoneKey, isPhone);
       await prefs.setBool(staffIsSuperAdminKey, isSuperAdmin);
+      await prefs.setBool(staffIsWorkerKey, isWorker);
     } catch (_) {
       // Best effort only.
     }
@@ -147,6 +152,7 @@ class SessionService {
       await prefs.remove(staffIdentifierKey);
       await prefs.remove(staffIsPhoneKey);
       await prefs.remove(staffIsSuperAdminKey);
+      await prefs.remove(staffIsWorkerKey);
     } catch (_) {
       // Best effort only.
     }

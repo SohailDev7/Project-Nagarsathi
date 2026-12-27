@@ -4,12 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_theme.dart';
 import '../viewmodel/ns_back_button_view_model.dart';
 
-/// Clean modern back affordance with subtle frosted/tinted surface.
+/// Plain iOS-style back chevron with a 44 pt hit area.
 class NsBackButton extends StatefulWidget {
   const NsBackButton({
     super.key,
     this.onPressed,
-    this.icon = Icons.arrow_back_rounded,
+    this.icon = Icons.chevron_left_rounded,
     this.onDarkHeader = false,
   });
 
@@ -42,18 +42,7 @@ class _NsBackButtonState extends State<NsBackButton> {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final darkChrome = widget.onDarkHeader || isDark;
-
-    final bgColor = widget.onDarkHeader
-        ? (isDark
-              ? tokens.background.withValues(alpha: 0.78)
-              : const Color(0xFF0C4225).withValues(alpha: 0.78))
-        : (isDark
-              ? Colors.white.withValues(alpha: 0.12)
-              : tokens.surfaceSoft.withValues(alpha: 0.9));
-    final borderColor = darkChrome
-        ? Colors.white.withValues(alpha: 0.22)
-        : tokens.border;
-    final iconColor = darkChrome ? Colors.white : tokens.heading;
+    final iconColor = darkChrome ? Colors.white : tokens.accentText;
 
     return Semantics(
       button: true,
@@ -70,19 +59,14 @@ class _NsBackButtonState extends State<NsBackButton> {
           onTapCancel: () => _viewModel.release(),
           onTap: widget.onPressed ?? () => Navigator.of(context).maybePop(),
           child: AnimatedScale(
-            scale: _viewModel.pressed ? 0.92 : 1.0,
+            scale: _viewModel.pressed ? 0.9 : 1.0,
             duration: const Duration(milliseconds: 90),
             curve: Curves.easeOut,
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor, width: 1.1),
-              ),
+            child: SizedBox(
+              width: 44,
+              height: 44,
               child: Center(
-                child: Icon(widget.icon, size: 20, color: iconColor),
+                child: Icon(widget.icon, size: 30, color: iconColor),
               ),
             ),
           ),

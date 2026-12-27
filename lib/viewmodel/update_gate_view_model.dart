@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../model/app_update.dart';
 import '../repo/background_update_service.dart';
 import '../repo/release_notification_service.dart';
+import '../repo/report_notification_service.dart';
 import '../repo/shorebird_service.dart';
 import '../repo/update_service.dart';
 
@@ -34,9 +35,11 @@ class UpdateGateViewModel extends ChangeNotifier {
   /// Deferred update & push-notification setup so initial route transitions
   /// never contend with network/storage startup work.
   void start() {
+    // Report and release push listeners must be ready before the first
+    // foreground message can arrive, not after the splash delay.
+    unawaited(_initReleaseNotifications());
     _startupDelay = Timer(const Duration(milliseconds: 900), () {
       if (_disposed) return;
-      unawaited(_initReleaseNotifications());
       unawaited(_runChecks());
     });
 
@@ -78,6 +81,9 @@ class UpdateGateViewModel extends ChangeNotifier {
         if (_disposed) return;
         await _runChecks(checkPatch: false, force: true);
       },
+      onReportNotificationTap: (payload) {
+        ReportNotificationCoordinator.instance.handleTap(payload);
+      },
     );
   }
 
@@ -99,16 +105,15 @@ class UpdateGateViewModel extends ChangeNotifier {
       if (_disposed || update == null) return;
 
       final shouldPrompt = forcePrompt || await service.shouldPrompt(update);
-      if (!shouldPrompt) {
-        // If the user dismissed/snoozed earlier, still send one system
-        // notification for any newer release so they have an easy reminder in
-        // the tray.
-        await _releaseNotifications.notifyIfNewRelease(update);
-        return;
-      }
+      // Every new release lands in the bell and gets one system notification.
+      // When a dialog opens right away the banner is skipped so the citizen
+      // does not see two alerts at once; a snoozed release still gets a banner.
+      await _releaseNotifications.notifyIfNewRelease(
+        update,
+        showBanner: !shouldPrompt,
+      );
+      if (!shouldPrompt || _disposed) return;
 
-      await _releaseNotifications.markVersionNotified(update.version.display);
-      if (_disposed) return;
       _pendingUpdate = update;
       _notify();
     } catch (error) {

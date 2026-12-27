@@ -66,10 +66,7 @@ class _ProfileViewState extends State<_ProfileView> {
   Future<void> _pickAndCropPhoto(ProfileViewModel vm) async {
     if (vm.savingPhoto) return;
 
-    final croppedBytes = await pickAvatarPhoto(
-      context,
-      picker: vm.imagePicker,
-    );
+    final croppedBytes = await pickAvatarPhoto(context, picker: vm.imagePicker);
     if (croppedBytes == null || !mounted) return;
 
     final status = await vm.saveAvatar(croppedBytes);
@@ -158,7 +155,7 @@ class _ProfileViewState extends State<_ProfileView> {
                           'Profile Photo & Display Name',
                           style: TextStyle(
                             fontSize: 17,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: tokens.heading,
                           ),
                         ),
@@ -192,7 +189,8 @@ class _ProfileViewState extends State<_ProfileView> {
                                   NsOutlineButton(
                                     label: 'Reset avatar',
                                     icon: Icons.refresh_rounded,
-                                    onPressed: hasCustomAvatar && !vm.savingPhoto
+                                    onPressed:
+                                        hasCustomAvatar && !vm.savingPhoto
                                         ? () => _resetAvatar(vm)
                                         : null,
                                   ),
@@ -239,7 +237,7 @@ class _ProfileViewState extends State<_ProfileView> {
                             'Home Ward & Notifications',
                             style: TextStyle(
                               fontSize: 17,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),

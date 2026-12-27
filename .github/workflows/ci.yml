@@ -44,6 +44,6 @@ jobs:
 
       - name: Check worker syntax
         run: |
-          node --check otp-worker/src/index.js
+          node --check central-worker/src/index.js
           node --check admin-mail-worker/src/index.js
           node --check release-proxy-worker/src/index.js

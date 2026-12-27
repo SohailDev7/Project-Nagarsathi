@@ -6,10 +6,12 @@ import 'package:flutter/foundation.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
 import '../model/user_profile.dart';
+import '../repo/anonymous_identity_service.dart';
 import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/saved_reports_service.dart';
 
 /// Which municipality slice of the community feed is shown.
 ///
@@ -50,6 +52,7 @@ class FeedViewModel extends ChangeNotifier {
   String? _categoryKey;
   String _query = '';
   bool _nearMe = false;
+  bool _savedOnly = false;
   double? _originLatitude;
   double? _originLongitude;
   String? _busyReportId;
@@ -57,6 +60,7 @@ class FeedViewModel extends ChangeNotifier {
   bool _hasMore = true;
   bool _loadingMore = false;
   bool _disposed = false;
+  StreamSubscription<List<SubmittedReport>>? _liveSubscription;
   final Map<String, CommentPreview> _commentPreviews = {};
 
   List<SubmittedReport> get reports => _reports;
@@ -72,6 +76,7 @@ class FeedViewModel extends ChangeNotifier {
   String? get categoryKey => _categoryKey;
   String get query => _query;
   bool get nearMe => _nearMe;
+  bool get savedOnly => _savedOnly;
   String? get busyReportId => _busyReportId;
   int get currentLimit => _currentLimit;
   bool get hasMore => _hasMore;
@@ -94,7 +99,8 @@ class FeedViewModel extends ChangeNotifier {
       _deskKey != null ||
       _categoryKey != null ||
       _query.trim().isNotEmpty ||
-      _nearMe;
+      _nearMe ||
+      _savedOnly;
 
   /// Whether more pages should be fetched while scrolling.
   bool get wantsMore =>
@@ -102,6 +108,12 @@ class FeedViewModel extends ChangeNotifier {
 
   /// Loads categories and the signed-in profile, then the first page.
   void start() {
+    ProfileService.instance.notifier.addListener(_onProfileChanged);
+    unawaited(
+      SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
     unawaited(
       CategoryService.instance.ensureLoaded().whenComplete(() {
         _notify();
@@ -111,6 +123,64 @@ class FeedViewModel extends ChangeNotifier {
       unawaited(ProfileService.instance.loadProfile());
     }
     unawaited(load());
+    _watchLive();
+  }
+
+  /// Keeps cards live for upvote counts (US-34) and status changes without a
+  /// pull-to-refresh. Returns without a subscription before Firebase starts.
+  void _watchLive() {
+    _liveSubscription?.cancel();
+    _liveSubscription = null;
+    final stream = _service.watchReports(limit: _currentLimit);
+    if (stream == null) return;
+    _liveSubscription = stream.listen(
+      _mergeLive,
+      onError: (_) {},
+    );
+  }
+
+  /// Replaces known reports with their newest Firestore copy and adds reports
+  /// that arrived since the last page load.
+  void _mergeLive(List<SubmittedReport> incoming) {
+    if (_disposed) return;
+    final byId = {for (final report in incoming) report.id: report};
+    final existingIds = _reports.map((r) => r.id).toSet();
+    // A report that just became hidden (flagged as spam or merged) or was
+    // withdrawn must leave the feed at once, not stay on screen until refresh.
+    final merged = <SubmittedReport>[
+      for (final report in _reports)
+        if (!(byId[report.id] ?? report).isCancelled &&
+            !(byId[report.id] ?? report).isHiddenFromPublic)
+          byId[report.id] ?? report,
+    ];
+    final fresh = <SubmittedReport>[
+      for (final report in incoming)
+        if (!existingIds.contains(report.id) &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic)
+          report,
+    ];
+    _reports = [...fresh, ...merged];
+    _hasMore = _hasMore || fresh.isNotEmpty;
+    _notify();
+  }
+
+  @visibleForTesting
+  void applyLiveReports(List<SubmittedReport> incoming) => _mergeLive(incoming);
+
+  SubmittedReport? reportById(String reportId) {
+    for (final report in _reports) {
+      if (report.id == reportId) return report;
+    }
+    return null;
+  }
+
+  void _onProfileChanged() {
+    unawaited(
+      SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
   }
 
   Future<void> load({bool showSpinner = false}) async {
@@ -128,6 +198,12 @@ class FeedViewModel extends ChangeNotifier {
       _failed = false;
       notifyListeners();
       _loadPreviews(reports);
+      unawaited(
+        SavedReportsService.instance.syncStatuses(
+          ProfileService.instance.notifier.value?.uid,
+          reports,
+        ),
+      );
     } catch (_) {
       if (_disposed) return;
       _loading = false;
@@ -153,6 +229,7 @@ class FeedViewModel extends ChangeNotifier {
       _loadingMore = false;
       notifyListeners();
       if (newReports.isNotEmpty) _loadPreviews(newReports);
+      _watchLive();
     } catch (_) {
       if (_disposed) return;
       _loadingMore = false;
@@ -264,6 +341,13 @@ class FeedViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows only the reports the citizen saved to follow.
+  void setSavedOnly(bool value) {
+    if (_savedOnly == value) return;
+    _savedOnly = value;
+    notifyListeners();
+  }
+
   void clearFilters() {
     if (!hasActiveFilters) return;
     _filter = FeedFilter.all;
@@ -272,6 +356,7 @@ class FeedViewModel extends ChangeNotifier {
     _categoryKey = null;
     _query = '';
     _nearMe = false;
+    _savedOnly = false;
     _originLatitude = null;
     _originLongitude = null;
     notifyListeners();
@@ -291,10 +376,12 @@ class FeedViewModel extends ChangeNotifier {
     final filtered = <SubmittedReport>[
       for (final report in _reports)
         if (!report.isCancelled &&
+            !report.isHiddenFromPublic &&
             _matchesArea(report) &&
             (!_myWardOnly || _matchesHomeWard(report, profile)) &&
             (_deskKey == null || report.category.desk == _deskKey) &&
             (_categoryKey == null || report.category.key == _categoryKey) &&
+            (!_savedOnly || SavedReportsService.instance.isSaved(report.id)) &&
             (query.isEmpty || _matchesQuery(report, query)))
           report,
     ];
@@ -382,29 +469,55 @@ class FeedViewModel extends ChangeNotifier {
 
   bool isMine(SubmittedReport report) {
     final uid = _service.currentUserId;
-    return uid != null && report.reporterId == uid;
+    if (uid == null) return false;
+    if (report.reporterId == uid) return true;
+    // US-35: an anonymous report has no reporter UID; the citizen's own keyed
+    // identity tag marks it as theirs.
+    if (!report.isAnonymous || report.identityTag == null) return false;
+    return report.identityTag ==
+        AnonymousIdentityService.instance.cachedOwnerTag;
   }
 
+  /// Old upvote-only entry point, still used by double-tap. Switching from a
+  /// downvote removes the downvote in the optimistic copy; the Worker confirms
+  /// the same move.
   Future<FeedActionStatus> toggleLike(SubmittedReport report) async {
     final uid = _service.currentUserId;
     if (uid == null) return FeedActionStatus.signedOut;
 
-    final currentlyLiked = report.isLikedBy(uid);
-    // Optimistic update.
+    final current = reportById(report.id) ?? report;
+    final currentlyLiked = current.isLikedBy(uid);
     _replaceReport(
-      report.id,
-      currentlyLiked
-          ? report.copyWith(
-              likedBy: report.likedBy.where((u) => u != uid).toList(),
-            )
-          : report.copyWith(likedBy: [...report.likedBy, uid]),
+      current.id,
+      current.withVote(uid, currentlyLiked ? null : ReportVote.upvote),
     );
     try {
-      await _service.setLiked(report.id, liked: currentlyLiked);
+      await _service.setLiked(current.id, liked: currentlyLiked);
       return FeedActionStatus.success;
     } catch (_) {
       // Roll back on failure.
-      _replaceReport(report.id, report);
+      _replaceReport(current.id, current);
+      return FeedActionStatus.failed;
+    }
+  }
+
+  /// Sets, switches or clears this citizen's vote. Tapping the active arrow
+  /// removes it; tapping the other arrow switches it.
+  Future<FeedActionStatus> toggleVote(
+    SubmittedReport report,
+    ReportVote vote,
+  ) async {
+    final uid = _service.currentUserId;
+    if (uid == null) return FeedActionStatus.signedOut;
+
+    final current = reportById(report.id) ?? report;
+    final target = current.voteOf(uid) == vote ? null : vote;
+    _replaceReport(current.id, current.withVote(uid, target));
+    try {
+      await _service.setVote(current.id, vote: target);
+      return FeedActionStatus.success;
+    } catch (_) {
+      _replaceReport(current.id, current);
       return FeedActionStatus.failed;
     }
   }
@@ -465,7 +578,9 @@ class FeedViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _liveSubscription?.cancel();
     ReportService.reportsChanged.removeListener(_onReportsChanged);
+    ProfileService.instance.notifier.removeListener(_onProfileChanged);
     super.dispose();
   }
 }

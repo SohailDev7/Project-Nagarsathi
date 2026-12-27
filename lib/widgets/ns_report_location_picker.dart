@@ -256,7 +256,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
     );
 
     final mapFrame = ClipRRect(
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(16),
       child: card,
     );
 
@@ -283,7 +283,9 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
         : _fallback;
 
     return MapLibreMap(
-      key: ValueKey('map-style-${viewModel.satellite ? 'satellite' : 'vector'}'),
+      key: ValueKey(
+        'map-style-${viewModel.satellite ? 'satellite' : 'vector'}',
+      ),
       options: MapOptions(
         style: viewModel.satellite
             ? MapStyle.json(MapStyles.satellite)
@@ -476,11 +478,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.place_outlined,
-                            size: 14,
-                            color: p.accent,
-                          ),
+                          Icon(Icons.place_outlined, size: 14, color: p.accent),
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
@@ -676,7 +674,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
     return Container(
       decoration: BoxDecoration(
         color: p.surfaceSecondary,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.hairline, width: 0.75),
       ),
       child: Center(

@@ -142,30 +142,31 @@ class _SignUpView extends StatelessWidget {
   }
 
   Widget _buildTopBar(BuildContext context, SignUpViewModel vm) {
+    final tokens = NsColors.of(context);
     return Row(
       children: [
-        NsBackButton(onPressed: () => _back(context), onDarkHeader: true),
-        const SizedBox(width: 10),
-        const NsLogo(size: 30, depth: 0),
+        NsBackButton(onPressed: () => _back(context)),
+        const SizedBox(width: 6),
+        const NsLogo(size: 28, depth: 0),
         const SizedBox(width: 8),
-        const Expanded(
+        Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               'NagarSathi',
               style: TextStyle(
-                fontSize: 16,
-                height: 1.05,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: -0.5,
+                fontSize: 18,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+                color: tokens.heading,
+                letterSpacing: -0.3,
               ),
             ),
           ),
         ),
         const SizedBox(width: 8),
-        const NsAuthPreferencePills(onDarkHeader: true),
+        const NsAuthPreferencePills(),
       ],
     );
   }
@@ -201,7 +202,7 @@ class _SignUpView extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           NsMascot(
-            size: 80,
+            size: 76,
             mood: vm.mood,
             look: const Offset(0, 0.5),
             wave: vm.celebrating,
@@ -225,37 +226,38 @@ class _SignUpView extends StatelessWidget {
               child: Text(
                 vm.copy(strings).$1,
                 style: TextStyle(
-                  fontSize: 24,
-                  height: 1.1,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 28,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
                   color: tokens.heading,
-                  letterSpacing: -0.7,
+                  letterSpacing: -0.4,
                 ),
               ),
             ),
             const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: tokens.mint,
+                color: tokens.surface,
                 borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: tokens.border, width: 1),
               ),
               child: Text(
                 strings.stepOfTotal(vm.step + 1, SignUpViewModel.totalSteps),
                 style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
-                  color: tokens.accentText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.muted,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         NsStepProgress(
           step: vm.step,
           total: SignUpViewModel.totalSteps,
-          height: 10,
+          height: 4,
         ),
         const SizedBox(height: 16),
         NsShake(
@@ -288,7 +290,7 @@ class _SignUpView extends StatelessWidget {
           ),
         ),
         if (vm.step == 0) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 22),
           NsAuthDivider(label: strings.orContinueWith),
           const SizedBox(height: 10),
           NsSocialAuthRow(
@@ -303,8 +305,8 @@ class _SignUpView extends StatelessWidget {
               Text(
                 strings.alreadyHaveAccount,
                 style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                   color: tokens.muted,
                 ),
               ),
@@ -312,7 +314,7 @@ class _SignUpView extends StatelessWidget {
                 onPressed: () => _returnToSignIn(context),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 6,
                     vertical: 6,
                   ),
                   minimumSize: Size.zero,
@@ -321,8 +323,8 @@ class _SignUpView extends StatelessWidget {
                 child: Text(
                   strings.signIn,
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                     color: tokens.accentText,
                   ),
                 ),
@@ -336,26 +338,35 @@ class _SignUpView extends StatelessWidget {
 
   Widget _buildStepCardContent(BuildContext context, SignUpViewModel vm) {
     final strings = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (vm.showError && vm.errorMessage != null) ...[
-          _buildErrorBanner(context, vm),
-          const SizedBox(height: 12),
+    final tokens = NsColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (vm.showError && vm.errorMessage != null) ...[
+            _buildErrorBanner(context, vm),
+            const SizedBox(height: 12),
+          ],
+          _buildStep(context, vm),
+          const SizedBox(height: 16),
+          NsPrimaryButton(
+            label: vm.step == SignUpViewModel.lastStep
+                ? strings.createAccount
+                : strings.continueText,
+            isLoading: vm.isLoading,
+            onPressed: () => _next(context),
+            icon: vm.step == SignUpViewModel.lastStep
+                ? Icons.check_rounded
+                : Icons.arrow_forward_rounded,
+          ),
         ],
-        _buildStep(context, vm),
-        const SizedBox(height: 16),
-        NsPrimaryButton(
-          label: vm.step == SignUpViewModel.lastStep
-              ? strings.createAccount
-              : strings.continueText,
-          isLoading: vm.isLoading,
-          onPressed: () => _next(context),
-          icon: vm.step == SignUpViewModel.lastStep
-              ? Icons.check_rounded
-              : Icons.arrow_forward_rounded,
-        ),
-      ],
+      ),
     );
   }
 
@@ -364,9 +375,9 @@ class _SignUpView extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens.errorBorder.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.35)),
+        color: tokens.errorBorder.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.errorBorder.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -380,9 +391,9 @@ class _SignUpView extends StatelessWidget {
             child: Text(
               vm.errorMessage ?? '',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.35,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: tokens.ink,
               ),
             ),
@@ -403,10 +414,10 @@ class _SignUpView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(14),
+                color: tokens.background,
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: tokens.border),
               ),
               child: Row(
@@ -423,8 +434,8 @@ class _SignUpView extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
                         color: tokens.ink,
                       ),
                     ),
@@ -442,8 +453,8 @@ class _SignUpView extends StatelessWidget {
                     child: Text(
                       strings.editEmail,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                         color: tokens.accentText,
                       ),
                     ),
@@ -466,9 +477,9 @@ class _SignUpView extends StatelessWidget {
               strings.otpSentNotice(vm.emailController.text.trim()),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.4,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w400,
                 color: tokens.muted,
               ),
             ),
@@ -481,15 +492,15 @@ class _SignUpView extends StatelessWidget {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
+                        color: tokens.background,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: tokens.border),
                       ),
                       child: Text(
                         strings.resendIn(vm.resendRemaining),
                         style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
                           color: tokens.muted,
                         ),
                       ),
@@ -604,14 +615,14 @@ class _PasswordStrengthPanel extends StatelessWidget {
       0 => tokens.hairline,
       1 => tokens.errorBorder,
       2 => AppColors.sun,
-      3 => tokens.accentBright,
-      _ => AppColors.primary,
+      3 => tokens.accentText,
+      _ => tokens.accentText,
     };
     final labelColor = switch (score) {
       1 => tokens.errorBorder,
       2 => tokens.muted,
       3 => tokens.accentText,
-      _ => AppColors.primary,
+      _ => tokens.accentText,
     };
 
     return Padding(
@@ -629,11 +640,11 @@ class _PasswordStrengthPanel extends StatelessWidget {
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeOut,
-                        height: 5,
-                        margin: EdgeInsets.only(right: index == 3 ? 0 : 6),
+                        height: 4,
+                        margin: EdgeInsets.only(right: index == 3 ? 0 : 5),
                         decoration: BoxDecoration(
                           color: active ? barColor : tokens.hairline,
-                          borderRadius: BorderRadius.circular(3),
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     );
@@ -645,8 +656,8 @@ class _PasswordStrengthPanel extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                     color: labelColor,
                   ),
                 ),
@@ -687,10 +698,10 @@ class _RuleChip extends StatelessWidget {
       duration: const Duration(milliseconds: 180),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: met ? tokens.mint : tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(999),
+        color: met ? tokens.mint : tokens.background,
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: met ? AppColors.primary.withValues(alpha: 0.6) : tokens.border,
+          color: met ? tokens.accentText.withValues(alpha: 0.4) : tokens.border,
         ),
       ),
       child: Row(
@@ -705,8 +716,8 @@ class _RuleChip extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
               color: fg,
             ),
           ),
@@ -738,6 +749,7 @@ class _TermsRow extends StatelessWidget {
             child: Checkbox(
               value: accepted,
               onChanged: (value) => onChanged(value ?? false),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
           const SizedBox(width: 10),
@@ -752,7 +764,7 @@ class _TermsRow extends StatelessWidget {
                       text: strings.termsOfServiceLabel,
                       style: TextStyle(
                         color: tokens.accentText,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     TextSpan(text: strings.andLabel),
@@ -760,16 +772,16 @@ class _TermsRow extends StatelessWidget {
                       text: strings.privacyPolicyLabel,
                       style: TextStyle(
                         color: tokens.accentText,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const TextSpan(text: '.'),
                   ],
                 ),
                 style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  height: 1.45,
+                  fontWeight: FontWeight.w400,
                   color: tokens.muted,
                 ),
               ),
