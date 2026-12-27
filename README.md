@@ -355,6 +355,21 @@ The app validates a downloaded file (size and ZIP/APK signature) before opening
 the installer. A corrupted or partial download is rejected with a retry prompt
 instead of Android's "There was a problem parsing the package" error.
 
+#### Update notifications
+
+Publishing a GitHub release runs `.github/workflows/release-notify.yml`, which
+signs the release payload and posts it to `workers/push-worker` at
+`/release-webhook`. The worker broadcasts one data-only `github_release` message
+to the `app_updates` FCM topic, so a closed app shows the update notification in
+the tray. The first time the app sees a release it also stores it in the in-app
+bell and skips duplicates per version. The secret on both sides is
+`RELEASE_WEBHOOK_SECRET`; the Worker URL is stored in the
+`FIREBASE_RELEASE_WEBHOOK_URL` GitHub secret.
+
+The update sheet shows "What's new" as swipeable cards (swipe left or right,
+or tap the page dots), with the release highlights parsed from the GitHub
+release notes.
+
 #### Background download
 
 `lib/repo/background_update_service.dart` registers a WorkManager periodic

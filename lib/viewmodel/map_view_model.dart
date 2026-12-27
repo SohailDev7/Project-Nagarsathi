@@ -145,12 +145,19 @@ class MapViewModel extends ChangeNotifier {
       final next = <SubmittedReport>[];
       for (final report in current) {
         final value = byId[report.id] ?? report;
-        if (value.hasLocation && !value.isCancelled && seen.add(value.id)) {
+        if (value.hasLocation &&
+            !value.isCancelled &&
+            !value.isHiddenFromPublic &&
+            seen.add(value.id)) {
           next.add(value);
         }
       }
       for (final report in incoming) {
-        if (!report.hasLocation || report.isCancelled) continue;
+        if (!report.hasLocation ||
+            report.isCancelled ||
+            report.isHiddenFromPublic) {
+          continue;
+        }
         if (seen.add(report.id)) next.add(report);
       }
       return next;
@@ -528,6 +535,7 @@ class MapViewModel extends ChangeNotifier {
     return [
       for (final report in source)
         if (!report.isCancelled &&
+            !report.isHiddenFromPublic &&
             (!filtersActive ||
                 ((_categoryKeys.isEmpty ||
                         _categoryKeys.contains(report.category.key)) &&

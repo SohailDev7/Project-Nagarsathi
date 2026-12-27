@@ -89,10 +89,14 @@ class _AroundWardScreenState extends State<AroundWardScreen> {
     final byId = {for (final report in incoming) report.id: report};
     final existingIds = _reports.map((report) => report.id).toSet();
     final merged = <SubmittedReport>[
-      for (final report in _reports) byId[report.id] ?? report,
+      for (final report in _reports)
+        if (!(byId[report.id] ?? report).isCancelled &&
+            !(byId[report.id] ?? report).isHiddenFromPublic)
+          byId[report.id] ?? report,
       for (final report in incoming)
         if (report.ward == widget.ward &&
-            report.status != SubmittedReport.statusCancelled &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic &&
             !existingIds.contains(report.id))
           report,
     ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));

@@ -458,6 +458,7 @@ class ReleaseNotificationService {
     AppUpdate update, {
     Future<SharedPreferences> Function()? prefsLoader,
     Future<void> Function(ReleaseNotificationCopy copy)? showNotification,
+    bool showBanner = true,
   }) async {
     final prefs = await (prefsLoader ?? SharedPreferences.getInstance)();
     final versionKey = update.version.display;
@@ -467,17 +468,20 @@ class ReleaseNotificationService {
 
     final copy = copyFromAppUpdate(update);
     await prefs.setString(_lastNotifiedTagKey, versionKey);
+    await addToBell(copy);
 
     if (showNotification != null) {
       await showNotification(copy);
       return true;
     }
 
-    await showLocalReleaseNotification(
-      title: copy.title,
-      body: copy.body,
-      version: copy.version,
-    );
+    if (showBanner) {
+      await showLocalReleaseNotification(
+        title: copy.title,
+        body: copy.body,
+        version: copy.version,
+      );
+    }
     return true;
   }
 

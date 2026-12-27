@@ -105,16 +105,15 @@ class UpdateGateViewModel extends ChangeNotifier {
       if (_disposed || update == null) return;
 
       final shouldPrompt = forcePrompt || await service.shouldPrompt(update);
-      if (!shouldPrompt) {
-        // If the user dismissed/snoozed earlier, still send one system
-        // notification for any newer release so they have an easy reminder in
-        // the tray.
-        await _releaseNotifications.notifyIfNewRelease(update);
-        return;
-      }
+      // Every new release lands in the bell and gets one system notification.
+      // When a dialog opens right away the banner is skipped so the citizen
+      // does not see two alerts at once; a snoozed release still gets a banner.
+      await _releaseNotifications.notifyIfNewRelease(
+        update,
+        showBanner: !shouldPrompt,
+      );
+      if (!shouldPrompt || _disposed) return;
 
-      await _releaseNotifications.markVersionNotified(update.version.display);
-      if (_disposed) return;
       _pendingUpdate = update;
       _notify();
     } catch (error) {

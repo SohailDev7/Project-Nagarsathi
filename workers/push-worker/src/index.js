@@ -906,6 +906,178 @@ async function handleEmailPreferences(request, env) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// GitHub release broadcast
+// ---------------------------------------------------------------------------
+
+const RELEASE_REPO = "SohailDev7/Project-Nagarsathi";
+const UPDATES_TOPIC = "app_updates";
+const RELEASE_WEBHOOK_SECRET_NAME = "RELEASE_WEBHOOK_SECRET";
+
+function hexFromBytes(bytes) {
+  return Array.from(bytes)
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function verifyGitHubSignature(secret, rawBody, header) {
+  const value = String(header || "").trim();
+  if (!value.startsWith("sha256=")) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(rawBody)
+  );
+  return timingSafeEqual(
+    value.slice("sha256=".length).toLowerCase(),
+    hexFromBytes(new Uint8Array(signature))
+  );
+}
+
+function releaseVersionFromTag(tag) {
+  const raw = String(tag || "").trim();
+  const match = raw.match(
+    /^v?(\d+\.\d+\.\d+(?:\+\d+)?)(?:[-+]priority)?$/i
+  );
+  return match ? match[1] : "";
+}
+
+function releaseSummary(notes) {
+  const lines = String(notes || "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  for (const line of lines) {
+    const cleaned = line
+      .replace(/^#+\s*/, "")
+      .replace(/^[-*\u2022]\s*/, "")
+      .replaceAll("**", "")
+      .replaceAll("__", "")
+      .replaceAll("`", "")
+      .trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase().replace(/[:\s]+$/, "");
+    if (
+      /^(what[\u2019']?s new|whats new|highlights|downloads?|builds?|installation|install|notes)$/.test(
+        lower
+      )
+    ) {
+      continue;
+    }
+    if (/^nagarsathi\s+v\d/i.test(cleaned)) continue;
+    return cleaned.slice(0, 160);
+  }
+  return "";
+}
+
+async function sendReleaseTopicMessage(data, accessToken) {
+  const response = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        message: {
+          topic: UPDATES_TOPIC,
+          data,
+          android: { priority: "high" },
+        },
+      }),
+    }
+  );
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`FCM topic send failed (${response.status}): ${detail}`);
+  }
+}
+
+async function handleReleaseWebhook(request, env) {
+  const secret = String(env?.[RELEASE_WEBHOOK_SECRET_NAME] || "").trim();
+  if (!secret) {
+    return json({ error: "Release webhook secret is not configured." }, 503);
+  }
+
+  const rawBody = await request.text();
+  const valid = await verifyGitHubSignature(
+    secret,
+    rawBody,
+    request.headers.get("X-Hub-Signature-256")
+  );
+  if (!valid) return json({ error: "Invalid signature." }, 401);
+
+  let body;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return json({ error: "Invalid JSON body." }, 400);
+  }
+
+  const repository = String(body?.repository || "").trim();
+  if (repository && repository !== RELEASE_REPO) {
+    return json({ ok: true, skipped: "repository" });
+  }
+  const action = String(body?.action || "published").trim().toLowerCase();
+  if (!["published", "released", "edited"].includes(action)) {
+    return json({ ok: true, skipped: "action" });
+  }
+  if (body?.draft === true || body?.prerelease === true) {
+    return json({ ok: true, skipped: "draft-or-prerelease" });
+  }
+
+  const tag = String(body?.tag_name || "").trim();
+  const version = releaseVersionFromTag(tag);
+  if (!version) return json({ ok: true, skipped: "tag" });
+
+  const accessToken = await getAccessToken(env);
+  const dedupeId = `release_${tag.replace(/[^A-Za-z0-9_.-]/g, "_")}`;
+  if (await eventAlreadyDelivered(dedupeId, accessToken)) {
+    return json({ ok: true, tag, duplicate: true, sent: false });
+  }
+
+  const summary = releaseSummary(body?.body);
+  const title = `NagarSathi v${version} is available`;
+  const message = summary
+    ? `${summary} \u2014 Tap to update NagarSathi.`
+    : "A new version is ready on GitHub Releases. Tap to update.";
+  const data = {
+    type: "github_release",
+    tag,
+    version,
+    title,
+    body: message,
+    notes: summary || message,
+    html_url: String(body?.html_url || ""),
+  };
+
+  await sendReleaseTopicMessage(data, accessToken);
+  await markEventDelivered(
+    dedupeId,
+    { event: "app_update", reportId: tag, toUid: "broadcast" },
+    accessToken
+  );
+  return json({ ok: true, tag, duplicate: false, sent: true });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -915,6 +1087,13 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, project: FIREBASE_PROJECT_ID });
+    }
+    if (request.method === "POST" && url.pathname === "/release-webhook") {
+      try {
+        return await handleReleaseWebhook(request, env);
+      } catch (error) {
+        return json({ error: String(error?.message || error) }, 500);
+      }
     }
     if (request.method === "POST" && url.pathname === "/notify") {
       try {

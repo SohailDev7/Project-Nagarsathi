@@ -145,12 +145,20 @@ class FeedViewModel extends ChangeNotifier {
     if (_disposed) return;
     final byId = {for (final report in incoming) report.id: report};
     final existingIds = _reports.map((r) => r.id).toSet();
+    // A report that just became hidden (flagged as spam or merged) or was
+    // withdrawn must leave the feed at once, not stay on screen until refresh.
     final merged = <SubmittedReport>[
-      for (final report in _reports) byId[report.id] ?? report,
+      for (final report in _reports)
+        if (!(byId[report.id] ?? report).isCancelled &&
+            !(byId[report.id] ?? report).isHiddenFromPublic)
+          byId[report.id] ?? report,
     ];
     final fresh = <SubmittedReport>[
       for (final report in incoming)
-        if (!existingIds.contains(report.id) && !report.isCancelled) report,
+        if (!existingIds.contains(report.id) &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic)
+          report,
     ];
     _reports = [...fresh, ...merged];
     _hasMore = _hasMore || fresh.isNotEmpty;
@@ -368,6 +376,7 @@ class FeedViewModel extends ChangeNotifier {
     final filtered = <SubmittedReport>[
       for (final report in _reports)
         if (!report.isCancelled &&
+            !report.isHiddenFromPublic &&
             _matchesArea(report) &&
             (!_myWardOnly || _matchesHomeWard(report, profile)) &&
             (_deskKey == null || report.category.desk == _deskKey) &&

@@ -29,6 +29,7 @@ const ENV = {
   FIREBASE_SERVICE_ACCOUNT: JSON.stringify(serviceAccount),
   GMAIL_MAIL_ENDPOINT: MAIL_ENDPOINT,
   GMAIL_MAIL_SECRET: "shared-key",
+  RELEASE_WEBHOOK_SECRET: "release-secret",
 };
 
 function base64Url(value) {
@@ -534,5 +535,81 @@ test("push email: active ward officers and field workers can notify citizens", a
     assert.equal(response.status, 200);
   } finally {
     workerFixture.restore();
+  }
+});
+
+function releaseRequest(payload, secret = "release-secret") {
+  const raw = JSON.stringify(payload);
+  const signature = `sha256=${crypto
+    .createHmac("sha256", secret)
+    .update(raw)
+    .digest("hex")}`;
+  return new Request(
+    "https://nagarsathi-push.sohailk2064.workers.dev/release-webhook",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Hub-Signature-256": signature,
+      },
+      body: raw,
+    },
+  );
+}
+
+test("release webhook: signed release broadcasts to the updates topic once", async () => {
+  const f = createFixture();
+  const payload = {
+    repository: "SohailDev7/Project-Nagarsathi",
+    tag_name: "v1.7.2",
+    action: "published",
+    draft: false,
+    prerelease: false,
+    html_url: "https://github.com/SohailDev7/Project-Nagarsathi/releases/tag/v1.7.2",
+    body: "NagarSathi v1.7.2 (version code 15)\n\nWhat's new\n- Swipe through What's new in the update sheet.\n\nDownloads\n- app-release.apk",
+  };
+  try {
+    const response = await worker.fetch(releaseRequest(payload), ENV);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.sent, true);
+    assert.equal(f.state.fcmMessages.length, 1);
+    const message = f.state.fcmMessages[0].message;
+    assert.equal(message.topic, "app_updates");
+    assert.equal(message.data.type, "github_release");
+    assert.equal(message.data.version, "1.7.2");
+    assert.match(message.data.body, /Swipe through What's new/);
+
+    const duplicate = await worker.fetch(releaseRequest(payload), ENV);
+    const duplicateResult = await duplicate.json();
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicateResult.duplicate, true);
+    assert.equal(f.state.fcmMessages.length, 1);
+  } finally {
+    f.restore();
+  }
+});
+
+test("release webhook: rejects a bad signature and skips drafts", async () => {
+  const f = createFixture();
+  try {
+    const payload = {
+      repository: "SohailDev7/Project-Nagarsathi",
+      tag_name: "v1.7.3",
+      action: "published",
+      body: "- Fixes",
+    };
+    const bad = await worker.fetch(releaseRequest(payload, "wrong"), ENV);
+    assert.equal(bad.status, 401);
+
+    const draft = await worker.fetch(
+      releaseRequest({ ...payload, draft: true }),
+      ENV,
+    );
+    const draftResult = await draft.json();
+    assert.equal(draftResult.skipped, "draft-or-prerelease");
+    assert.equal(f.state.fcmMessages.length, 0);
+  } finally {
+    f.restore();
   }
 });

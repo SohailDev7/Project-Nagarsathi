@@ -1,12 +1,13 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../constants/app_theme.dart';
 import '../model/app_update.dart';
 import '../repo/update_service.dart';
-import '../constants/app_theme.dart';
+import '../viewmodel/update_dialog_view_model.dart';
 import 'ns_logo.dart';
 import 'ns_primary_button.dart';
-import '../viewmodel/update_dialog_view_model.dart';
 
 /// How long the user must press and hold outside the sheet to cancel.
 const _holdToCancelDuration = Duration(seconds: 3);
@@ -20,20 +21,32 @@ Future<void> showUpdateDialog({
     context: context,
     barrierDismissible: false,
     barrierLabel: 'Update available',
-    barrierColor: Colors.black.withValues(alpha: 0.58),
-    transitionDuration: const Duration(milliseconds: 240),
+    barrierColor: Colors.black.withValues(alpha: 0.56),
+    transitionDuration: const Duration(milliseconds: 280),
     pageBuilder: (context, animation, secondaryAnimation) =>
         UpdateDialog(update: update, service: service),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final reduceMotion =
+          MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+      if (reduceMotion) {
+        return FadeTransition(opacity: animation, child: child);
+      }
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
       );
       return FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
-          child: child,
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.05),
+            end: Offset.zero,
+          ).animate(curved),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.97, end: 1).animate(curved),
+            child: child,
+          ),
         ),
       );
     },
@@ -66,6 +79,8 @@ class _UpdateDialogView extends StatefulWidget {
 class _UpdateDialogViewState extends State<_UpdateDialogView>
     with SingleTickerProviderStateMixin {
   late final UpdateDialogViewModel _viewModel;
+  late final PageController _pageController;
+  int _page = 0;
 
   /// Drives the press-and-hold timer for the tap-outside gesture.
   late final AnimationController _hold =
@@ -78,10 +93,15 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
   void initState() {
     super.initState();
     _viewModel = context.read<UpdateDialogViewModel>();
+    final pageCount = _viewModel.whatsNewPages.length;
+    _pageController = PageController(
+      viewportFraction: pageCount > 1 ? 0.9 : 1,
+    );
   }
 
   @override
   void dispose() {
+    _pageController.dispose();
     _hold.dispose();
     super.dispose();
   }
@@ -123,6 +143,21 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
     if (mounted) Navigator.of(context).pop();
   }
 
+  void _goToPage(int index) {
+    if (index == _page) return;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) {
+      _pageController.jumpToPage(index);
+    } else {
+      _pageController.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<UpdateDialogViewModel>();
@@ -154,11 +189,11 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
+                      horizontal: 16,
                       vertical: 24,
                     ),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
+                      constraints: const BoxConstraints(maxWidth: 420),
                       child: _card(viewModel),
                     ),
                   ),
@@ -180,19 +215,28 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
 
   Widget _card(UpdateDialogViewModel viewModel) {
     final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pages = viewModel.whatsNewPages;
 
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: tokens.border),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: isDark ? 0.55 : 0.18),
+            blurRadius: 38,
+            offset: const Offset(0, 16),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (_) {},
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -204,34 +248,26 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                     ? 'Update required'
                     : 'Update available',
                 style: TextStyle(
-                  fontSize: 25,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 27,
+                  height: 1.12,
+                  fontWeight: FontWeight.w800,
                   color: tokens.heading,
                   letterSpacing: -0.8,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                viewModel.update.isPriority
-                    ? 'NagarSathi ${viewModel.update.version.display} must be '
-                          'installed to keep using the app.'
-                    : viewModel.readyFromBackground
-                    ? 'NagarSathi ${viewModel.update.version.display} was '
-                          'downloaded in the background and is ready to '
-                          'install.'
-                    : 'NagarSathi ${viewModel.update.version.display} is ready. '
-                          'Download is ${viewModel.sizeLabel}.',
+                _subtitle(viewModel),
                 style: TextStyle(
-                  fontSize: 14.5,
-                  height: 1.5,
+                  fontSize: 15,
+                  height: 1.45,
                   fontWeight: FontWeight.w400,
                   color: tokens.muted,
                 ),
               ),
               const SizedBox(height: 18),
-              _whatsNew(viewModel),
-              const SizedBox(height: 14),
+              _whatsNew(viewModel, pages),
+              const SizedBox(height: 16),
               if (viewModel.downloading)
                 _downloadingBlock(viewModel)
               else if (viewModel.installerOpened)
@@ -240,25 +276,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                 ..._idleBlock(viewModel),
               if (viewModel.canHoldToCancel) ...[
                 const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.touch_app_outlined,
-                      size: 14,
-                      color: tokens.muted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Hold outside for 3s to cancel',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  ],
-                ),
+                _holdHint(),
               ],
             ],
           ),
@@ -267,13 +285,27 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
     );
   }
 
+  String _subtitle(UpdateDialogViewModel viewModel) {
+    final version = viewModel.update.version.display;
+    if (viewModel.update.isPriority) {
+      return 'Install version $version to keep using NagarSathi.';
+    }
+    if (viewModel.readyFromBackground) {
+      return 'Version $version is ready to install. The download finished '
+          'in the background.';
+    }
+    final size = viewModel.update.sizeLabel;
+    if (size.isEmpty) return 'Version $version is ready to install.';
+    return 'Version $version is ready to install. The download is $size.';
+  }
+
   Widget _header(UpdateDialogViewModel viewModel) {
     final tokens = NsColors.of(context);
 
     return Row(
       children: [
-        const NsLogo(size: 44),
-        const SizedBox(width: 12),
+        const NsLogo(size: 40),
+        const SizedBox(width: 11),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,17 +313,17 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
               Text(
                 'NagarSathi',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w700,
                   color: tokens.ink,
                   letterSpacing: -0.2,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Text(
                 'Version ${viewModel.update.version.display}',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w400,
                   color: tokens.muted,
                 ),
@@ -307,50 +339,129 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
     );
   }
 
-  Widget _whatsNew(UpdateDialogViewModel viewModel) {
+  Widget _whatsNew(UpdateDialogViewModel viewModel, List<String> pages) {
     final tokens = NsColors.of(context);
+    final multiple = pages.length > 1;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 10),
       decoration: BoxDecoration(
         color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_awesome_outlined,
-                size: 14,
-                color: tokens.accentText,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                "What's new",
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.accentText,
-                  letterSpacing: 0.4,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: tokens.mint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 13,
+                    color: tokens.accentText,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            viewModel.notes,
-            maxLines: 6,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.55,
-              fontWeight: FontWeight.w400,
-              color: tokens.ink.withValues(alpha: 0.78),
+                const SizedBox(width: 8),
+                Text(
+                  "What's new",
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.accentText,
+                    letterSpacing: 0.1,
+                  ),
+                ),
+                const Spacer(),
+                if (multiple)
+                  Text(
+                    '${_page + 1} of ${pages.length}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.muted,
+                    ),
+                  ),
+              ],
             ),
           ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 128 + (textScale - 1) * 56,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: pages.length,
+              onPageChanged: (index) {
+                if (!mounted) return;
+                setState(() => _page = index);
+                if (!reduceMotion) HapticFeedback.selectionClick();
+              },
+              itemBuilder: (context, index) {
+                final current = index == _page;
+                return Semantics(
+                  label: 'What\'s new, page ${index + 1} of ${pages.length}',
+                  child: AnimatedScale(
+                    scale: current ? 1 : 0.96,
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: multiple ? 10 : 0),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: tokens.border),
+                        ),
+                        child: SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          child: Text(
+                            pages[index],
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              height: 1.45,
+                              fontWeight: FontWeight.w500,
+                              color: tokens.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (multiple) ...[
+            const SizedBox(height: 4),
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < pages.length; i++)
+                    _PageDot(
+                      active: i == _page,
+                      label: 'Show update ${i + 1} of ${pages.length}',
+                      onTap: () => _goToPage(i),
+                    ),
+                ],
+              ),
+            ),
+          ] else
+            const SizedBox(height: 4),
         ],
       ),
     );
@@ -365,9 +476,9 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
         Row(
           children: [
             Text(
-              'Downloading',
+              'Downloading update',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: tokens.ink,
               ),
@@ -376,7 +487,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
             Text(
               '${(viewModel.progress * 100).round()}%',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: tokens.accentText,
               ),
@@ -385,10 +496,10 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
         ),
         const SizedBox(height: 10),
         ClipRRect(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: viewModel.progress == 0 ? null : viewModel.progress,
-            minHeight: 8,
+            minHeight: 7,
             backgroundColor: tokens.hairline,
             color: Theme.of(context).colorScheme.primary,
           ),
@@ -413,9 +524,9 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: tokens.mint,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: tokens.accentText.withValues(alpha: 0.18),
+              color: tokens.accentText.withValues(alpha: 0.16),
             ),
           ),
           child: Row(
@@ -423,7 +534,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
             children: [
               Icon(
                 Icons.check_circle_rounded,
-                size: 18,
+                size: 19,
                 color: tokens.accentText,
               ),
               const SizedBox(width: 10),
@@ -432,7 +543,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                   'The Android installer is open. Follow the prompts to finish '
                   'updating.',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     height: 1.45,
                     fontWeight: FontWeight.w500,
                     color: tokens.accentText,
@@ -447,25 +558,18 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           label: 'Open installer',
           onPressed: _openInstaller,
           icon: Icons.open_in_new_rounded,
+          applePill: true,
+          height: 52,
         ),
         if (viewModel.update.isPriority) ...[
           const SizedBox(height: 12),
-          Text(
-            'This update is required to keep using NagarSathi.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: tokens.muted,
-            ),
-          ),
+          _requiredFootnote(),
         ],
       ],
     );
   }
 
   List<Widget> _idleBlock(UpdateDialogViewModel viewModel) {
-    final tokens = NsColors.of(context);
     final hasError = viewModel.error != null;
     return [
       if (hasError) ...[
@@ -503,35 +607,18 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           icon: viewModel.readyFromBackground
               ? Icons.system_update_alt_rounded
               : Icons.download_rounded,
+          applePill: true,
+          height: 52,
         ),
         const SizedBox(height: 12),
-        Text(
-          'This update is required to keep using NagarSathi.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: tokens.muted,
-          ),
-        ),
+        _requiredFootnote(),
       ] else
         Row(
           children: [
             Expanded(
-              child: SizedBox(
-                height: 54,
-                child: OutlinedButton(
-                  onPressed: _later,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.ink,
-                    backgroundColor: tokens.surfaceSoft,
-                    side: BorderSide(color: tokens.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Text('Later'),
-                ),
+              child: _SecondaryButton(
+                label: 'Later',
+                onPressed: _later,
               ),
             ),
             const SizedBox(width: 10),
@@ -541,6 +628,8 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                     ? 'Install'
                     : (hasError ? 'Retry' : 'Update'),
                 onPressed: _updateNow,
+                applePill: true,
+                height: 52,
               ),
             ),
           ],
@@ -557,6 +646,39 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
     ];
   }
 
+  Widget _requiredFootnote() {
+    final tokens = NsColors.of(context);
+    return Text(
+      'This update is required to keep using NagarSathi.',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontSize: 12.5,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+        color: tokens.muted,
+      ),
+    );
+  }
+
+  Widget _holdHint() {
+    final tokens = NsColors.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.touch_app_outlined, size: 14, color: tokens.muted),
+        const SizedBox(width: 6),
+        Text(
+          'Hold outside for 3s to cancel',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: tokens.muted,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _holdIndicator() {
     final tokens = NsColors.of(context);
 
@@ -567,13 +689,13 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
         if (value == 0) return const SizedBox.shrink();
 
         return Padding(
-          padding: const EdgeInsets.only(bottom: 26),
+          padding: const EdgeInsets.only(bottom: 24),
           child: Center(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
                 color: tokens.surface,
-                borderRadius: BorderRadius.circular(30),
+                borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: tokens.border),
               ),
               child: Row(
@@ -593,7 +715,7 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
                   Text(
                     value >= 1 ? 'Cancelling…' : 'Keep holding to cancel',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: tokens.ink,
                     ),
@@ -604,6 +726,113 @@ class _UpdateDialogViewState extends State<_UpdateDialogView>
           ),
         );
       },
+    );
+  }
+}
+
+class _SecondaryButton extends StatefulWidget {
+  const _SecondaryButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  State<_SecondaryButton> createState() => _SecondaryButtonState();
+}
+
+class _SecondaryButtonState extends State<_SecondaryButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) {
+          HapticFeedback.selectionClick();
+          setState(() => _pressed = true);
+        },
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onPressed,
+        child: AnimatedScale(
+          scale: _pressed && !reduceMotion ? 0.975 : 1,
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 90),
+          curve: Curves.easeOut,
+          child: Container(
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageDot extends StatelessWidget {
+  const _PageDot({
+    required this.active,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool active;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+    return Semantics(
+      button: true,
+      selected: active,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 32,
+          height: 36,
+          child: Center(
+            child: AnimatedContainer(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              width: active ? 18 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: active ? tokens.accentText : tokens.muted,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -623,12 +852,12 @@ class _Badge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
         color: urgent ? scheme.secondaryContainer : tokens.mint,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: urgent ? scheme.onSecondaryContainer : tokens.accentText,
           letterSpacing: 0.1,
@@ -654,16 +883,21 @@ class _NoticeRow extends StatelessWidget {
     final tokens = NsColors.of(context);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
+      padding: const EdgeInsets.fromLTRB(12, 11, 13, 12),
       decoration: BoxDecoration(
         color: tokens.background,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(15),
         border: Border.all(color: tokens.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 17, color: tokens.accentText),
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(color: tokens.mint, shape: BoxShape.circle),
+            child: Icon(icon, size: 15, color: tokens.accentText),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -672,7 +906,7 @@ class _NoticeRow extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: tokens.ink,
                   ),
@@ -681,7 +915,7 @@ class _NoticeRow extends StatelessWidget {
                 Text(
                   detail,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     height: 1.4,
                     fontWeight: FontWeight.w400,
                     color: tokens.muted,
@@ -710,18 +944,18 @@ class _ErrorBox extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: errorColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(15),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, size: 18, color: errorColor),
+          Icon(Icons.error_outline_rounded, size: 19, color: errorColor),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 height: 1.45,
                 fontWeight: FontWeight.w500,
                 color: errorColor,

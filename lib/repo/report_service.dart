@@ -685,7 +685,14 @@ class ReportService {
           final reports = <SubmittedReport>[];
           for (final doc in snapshot.docs) {
             final report = _fromDocument(doc.id, doc.data());
-            if (report == null || report.isCancelled) continue;
+            // A withdrawn, merged or moderation-hidden report (for example one
+            // flagged as spam) must never enter the feed through the live
+            // stream either.
+            if (report == null ||
+                report.isCancelled ||
+                report.isHiddenFromPublic) {
+              continue;
+            }
             reports.add(report);
           }
           return _withAuthorProfiles(reports);
