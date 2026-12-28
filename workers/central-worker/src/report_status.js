@@ -38,8 +38,6 @@ const STATUS_FLOW = new Map([
   ["assigned", ["in_progress", "resolved"]],
   ["in_progress", ["resolved", "assigned"]],
   ["resolved", ["in_progress", "assigned"]],
-  // US-41: a citizen re-opened a resolved report. The ward reviews it again.
-  ["disputed", ["under_review", "accepted", "assigned", "in_progress", "resolved"]],
 ]);
 
 // Status -> timeline phase. The destination timeline has four phases:
@@ -51,7 +49,6 @@ const STATUS_PHASE = new Map([
   ["assigned", "assigned"],
   ["in_progress", "in_progress"],
   ["resolved", "resolved"],
-  ["disputed", "in_progress"],
   ["rejected", "submitted"],
 ]);
 
