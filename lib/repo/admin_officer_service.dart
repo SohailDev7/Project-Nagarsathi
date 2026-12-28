@@ -337,14 +337,13 @@ class AdminOfficerService {
   Future<void> setFieldWorkerActive(String workerUid, bool active) {
     return _guard('Could not update the field worker.', () async {
       final now = DateTime.now();
-      await _firestore
-          .collection(fieldWorkersCollection)
-          .doc(workerUid)
-          .update({
-            'active': active,
-            'status': active ? 'active' : 'suspended',
-            'updatedAt': Timestamp.fromDate(now),
-          });
+      await _firestore.collection(fieldWorkersCollection).doc(workerUid).update(
+        {
+          'active': active,
+          'status': active ? 'active' : 'suspended',
+          'updatedAt': Timestamp.fromDate(now),
+        },
+      );
     });
   }
 
@@ -735,6 +734,14 @@ class AdminOfficerService {
       if (cleanUid.isNotEmpty) 'uid': cleanUid,
       if (cleanEmail.isNotEmpty) 'email': cleanEmail,
     });
+    if (payload['deleted'] != true) {
+      final message = payload['error'];
+      throw AdminOfficerException(
+        message is String && message.trim().isNotEmpty
+            ? message
+            : 'Could not delete that citizen account. Please try again.',
+      );
+    }
     final reports = payload['reports'];
     return reports is int ? reports : 0;
   }

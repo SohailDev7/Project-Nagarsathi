@@ -62,7 +62,10 @@ class _FakeModerationService extends ModerationService {
     required String outcome,
   }) async {
     pairResolveCalls.add((pairId, outcome));
-    pairs = [for (final pair in pairs) if (pair.pairId != pairId) pair];
+    pairs = [
+      for (final pair in pairs)
+        if (pair.pairId != pairId) pair,
+    ];
   }
 
   @override
@@ -166,8 +169,7 @@ SubmittedReport _report(
   );
 }
 
-Widget _app(Widget child) =>
-    MaterialApp(theme: buildAppTheme(), home: child);
+Widget _app(Widget child) => MaterialApp(theme: buildAppTheme(), home: child);
 
 Future<void> _openAllReports(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('moderation-tab-all')));
@@ -277,40 +279,41 @@ void main() {
     );
   });
 
-  testWidgets('link duplicate by master tracking code merges into that master', (
-    tester,
-  ) async {
-    final first = _report('rep_1', description: 'First report.');
-    final second = _report('rep_2', description: 'Second report.');
-    final reportService = _FakeReportService([first, second]);
-    final moderation = _FakeModerationService();
+  testWidgets(
+    'link duplicate by master tracking code merges into that master',
+    (tester) async {
+      final first = _report('rep_1', description: 'First report.');
+      final second = _report('rep_2', description: 'Second report.');
+      final reportService = _FakeReportService([first, second]);
+      final moderation = _FakeModerationService();
 
-    await tester.pumpWidget(
-      _app(
-        ReportModerationScreen(
-          moderationService: moderation,
-          reportService: reportService,
+      await tester.pumpWidget(
+        _app(
+          ReportModerationScreen(
+            moderationService: moderation,
+            reportService: reportService,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _openAllReports(tester);
+      );
+      await tester.pumpAndSettle();
+      await _openAllReports(tester);
 
-    await tester.tap(find.byKey(const Key('link-duplicate-rep_1')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('link-duplicate-field')),
-      second.trackingCode.toLowerCase(),
-    );
-    await tester.tap(find.byKey(const Key('confirm-link-duplicate')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-merge-duplicate')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('link-duplicate-rep_1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('link-duplicate-field')),
+        second.trackingCode.toLowerCase(),
+      );
+      await tester.tap(find.byKey(const Key('confirm-link-duplicate')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-merge-duplicate')));
+      await tester.pumpAndSettle();
 
-    expect(moderation.mergeCalls.length, 1);
-    expect(moderation.mergeCalls.first.$1, 'rep_2');
-    expect(moderation.mergeCalls.first.$2, 'rep_1');
-  });
+      expect(moderation.mergeCalls.length, 1);
+      expect(moderation.mergeCalls.first.$1, 'rep_2');
+      expect(moderation.mergeCalls.first.$2, 'rep_1');
+    },
+  );
 
   testWidgets('batch scan lists a duplicate group and merges it in one flow', (
     tester,
@@ -347,18 +350,20 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openAllReports(tester);
+    await tester.tap(find.byKey(const Key('open-duplicate-scan')));
+    await tester.pumpAndSettle();
 
     expect(find.textContaining('91% match'), findsOneWidget);
     expect(find.text('Duplicate groups (1)'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scan-all-duplicates')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2 reports checked · 1 pairs found.'),
-        findsOneWidget);
-
-    await tester.ensureVisible(
-      find.byKey(const Key('merge-cluster-rep_1')),
+    expect(
+      find.textContaining('2 reports checked · 1 pairs found.'),
+      findsOneWidget,
     );
+
+    await tester.ensureVisible(find.byKey(const Key('merge-cluster-rep_1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('merge-cluster-rep_1')));
     await tester.pumpAndSettle();
@@ -421,6 +426,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openAllReports(tester);
+    await tester.tap(find.byKey(const Key('open-duplicate-scan')));
+    await tester.pumpAndSettle();
 
     expect(find.text('3 reports'), findsOneWidget);
     expect(find.text('Duplicate groups (1)'), findsOneWidget);
@@ -463,9 +470,11 @@ void main() {
     expect(find.text('Ward 16 bin.'), findsOneWidget);
     expect(find.text('Ward 17 light.'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('ward-filter-17')));
+    await tester.tap(find.byKey(const Key('moderation-filter')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('ward-filter-17')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('moderation-filter-done')));
     await tester.pumpAndSettle();
 
     expect(find.text('Ward 16 bin.'), findsNothing);
@@ -510,9 +519,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(moderation.resolveCalls, [('rep_1', 'restore', 'valid_report')]);
-    expect(
-      find.textContaining('restored to public view'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('restored to public view'), findsOneWidget);
   });
 }

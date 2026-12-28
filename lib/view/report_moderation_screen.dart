@@ -7,6 +7,9 @@ import '../repo/report_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_ios_widgets.dart';
+import '../widgets/ns_route.dart';
+import 'duplicate_scan_screen.dart';
 import 'moderation_history_screen.dart';
 
 /// Super admin moderation tool.
@@ -42,12 +45,7 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
   bool _loading = true;
   String? _error;
   String? _busyId;
-  DuplicateScanState? _scan;
-  List<DuplicatePair> _pairs = const [];
-  bool _scanning = false;
-  String? _pairBusyId;
-
-  int _tab = 0; // 0 disputes, 1 on hold, 2 all reports
+  int _tab = 0; // 0 all reports, 1 disputes, 2 on hold
   String _search = '';
   String? _reasonFilter;
   int? _wardFilter;
@@ -59,121 +57,12 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
   void initState() {
     super.initState();
     _load();
-    _loadDuplicateStatus();
   }
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  // ─── Batch duplicate scan ─────────────────────────────────────────────────
-
-  Future<void> _loadDuplicateStatus() async {
-    try {
-      final snapshot = await _moderation.duplicateScanStatus();
-      if (!mounted) return;
-      setState(() {
-        _scan = snapshot.scan;
-        _pairs = snapshot.pairs;
-      });
-    } catch (_) {
-      // The scan list is optional; keep the report list usable on failure.
-    }
-  }
-
-  Future<void> _startDuplicateScan() async {
-    if (_scanning) return;
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _scanning = true);
-    try {
-      var state = _scan;
-      final resumable =
-          state != null && (state.status == 'running' || state.status == 'error');
-      if (!resumable) {
-        state = await _moderation.startDuplicateScan();
-        if (!mounted) return;
-        setState(() => _scan = state);
-      }
-      while (mounted && (state == null || state.status == 'running')) {
-        final next = await _moderation.stepDuplicateScan();
-        if (!mounted) return;
-        state = next;
-        setState(() => _scan = state);
-        if (next == null) break;
-        if (next.status == 'running') {
-          await Future<void>.delayed(const Duration(milliseconds: 150));
-          continue;
-        }
-        if (next.hasError) {
-          messenger.showSnackBar(
-            SnackBar(content: Text(next.error ?? 'Duplicate scan stopped.')),
-          );
-        }
-        break;
-      }
-      if (!mounted) return;
-      setState(() => _scanning = false);
-      if (state?.isDone == true) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              'Scan finished. ${state!.pairsFound} possible duplicate '
-              'pairs found.',
-            ),
-          ),
-        );
-      }
-      await _loadDuplicateStatus();
-    } on ModerationException catch (error) {
-      if (!mounted) return;
-      setState(() => _scanning = false);
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _scanning = false);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Could not run the duplicate scan. Try again.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _resolvePair(DuplicatePair pair, String outcome) async {
-    if (_pairBusyId != null) return;
-    setState(() => _pairBusyId = pair.pairId);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await _moderation.resolveDuplicatePair(
-        pairId: pair.pairId,
-        outcome: outcome,
-      );
-      if (!mounted) return;
-      setState(() {
-        _pairBusyId = null;
-        _pairs = [
-          for (final item in _pairs)
-            if (item.pairId != pair.pairId) item,
-        ];
-      });
-      if (outcome == 'dismissed') {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Pair marked as not a duplicate.')),
-        );
-      }
-    } on ModerationException catch (error) {
-      if (!mounted) return;
-      setState(() => _pairBusyId = null);
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _pairBusyId = null);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update the pair. Try again.')),
-      );
-    }
   }
 
   Future<void> _load() async {
@@ -248,13 +137,6 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
     return report.ward == ward;
   }
 
-  SubmittedReport? _reportForId(String id) {
-    for (final report in _reports) {
-      if (report.id == id) return report;
-    }
-    return null;
-  }
-
   List<int> _wardsInReports() {
     final wards = <int>{
       for (final report in _reports)
@@ -266,9 +148,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
   List<SubmittedReport> _reportsForTab() {
     final query = _search.trim().toLowerCase();
     Iterable<SubmittedReport> source;
-    if (_tab == 0) {
+    if (_tab == 1) {
       source = _reports.where((r) => r.isDisputePending && !r.isMerged);
-    } else if (_tab == 1) {
+    } else if (_tab == 2) {
       source = _reports.where(
         (r) => r.isFlaggedSpam && !r.isMerged && !r.isDisputePending,
       );
@@ -282,35 +164,6 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
             _matchesWard(report))
           report,
     ];
-  }
-
-  int _authorReports(SubmittedReport report) {
-    final author = report.reporterId;
-    if (author == null || author.trim().isEmpty || report.isAnonymous) return 0;
-    return _reports
-        .where((r) => r.id != report.id && r.reporterId == author)
-        .length;
-  }
-
-  int _authorFlags(SubmittedReport report) {
-    final author = report.reporterId;
-    if (author == null || author.trim().isEmpty || report.isAnonymous) return 0;
-    return _reports
-        .where(
-          (r) => r.id != report.id && r.reporterId == author && r.isFlaggedSpam,
-        )
-        .length;
-  }
-
-  int? _aiScoreFor(SubmittedReport report) {
-    var best = _aiScores[report.id];
-    for (final pair in _pairs) {
-      if (pair.reportA.reportId == report.id || pair.reportB.reportId == report.id) {
-        final score = pair.confidencePercent;
-        if (best == null || score > best) best = score;
-      }
-    }
-    return best;
   }
 
   // ─── Flag (7-day hold) ────────────────────────────────────────────────────
@@ -446,10 +299,8 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => _DecisionSheet(
-        reportCode: report.trackingCode,
-        decision: decision,
-      ),
+      builder: (_) =>
+          _DecisionSheet(reportCode: report.trackingCode, decision: decision),
     );
     if (choice == null || !mounted) return;
     setState(() => _busyId = report.id);
@@ -481,7 +332,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       if (!mounted) return;
       setState(() => _busyId = null);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not save the decision. Try again.')),
+        const SnackBar(
+          content: Text('Could not save the decision. Try again.'),
+        ),
       );
     }
   }
@@ -787,11 +640,6 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
     for (final report in _reports) {
       if (report.id == id) return _codeFor(report.id, report.trackingCode);
     }
-    for (final pair in _pairs) {
-      for (final side in [pair.reportA, pair.reportB]) {
-        if (side.reportId == id) return side.code;
-      }
-    }
     return id;
   }
 
@@ -870,102 +718,11 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       if (!mounted) return false;
       setState(() => _busyId = null);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not merge the reports. Try again.')),
-      );
-      return false;
-    }
-  }
-
-  // ─── Duplicate clusters (many duplicates in one card) ─────────────────────
-
-  List<_DuplicateCluster> _buildClusters() {
-    if (_pairs.isEmpty) return const [];
-    final parent = <String, String>{};
-    String find(String id) {
-      var root = id;
-      while (parent[root] != null && parent[root] != root) {
-        root = parent[root]!;
-      }
-      parent[id] = root;
-      return root;
-    }
-
-    void union(String a, String b) {
-      parent.putIfAbsent(a, () => a);
-      parent.putIfAbsent(b, () => b);
-      final ra = find(a);
-      final rb = find(b);
-      if (ra != rb) parent[rb] = ra;
-    }
-
-    final sides = <String, DuplicatePairSide>{};
-    for (final pair in _pairs) {
-      union(pair.reportA.reportId, pair.reportB.reportId);
-      sides.putIfAbsent(pair.reportA.reportId, () => pair.reportA);
-      sides.putIfAbsent(pair.reportB.reportId, () => pair.reportB);
-    }
-    final groups = <String, List<DuplicatePair>>{};
-    for (final pair in _pairs) {
-      final root = find(pair.reportA.reportId);
-      groups.putIfAbsent(root, () => []).add(pair);
-    }
-    final clusters = <_DuplicateCluster>[];
-    for (final entry in groups.entries) {
-      final byId = <String, DuplicatePairSide>{};
-      for (final pair in entry.value) {
-        byId.putIfAbsent(pair.reportA.reportId, () => pair.reportA);
-        byId.putIfAbsent(pair.reportB.reportId, () => pair.reportB);
-      }
-      clusters.add(
-        _DuplicateCluster(
-          key: entry.key,
-          pairs: entry.value,
-          sides: byId.values.toList(),
+        const SnackBar(
+          content: Text('Could not merge the reports. Try again.'),
         ),
       );
-    }
-    return clusters;
-  }
-
-  Future<void> _mergeCluster(_DuplicateCluster cluster, String masterId) async {
-    final master = cluster.sides.firstWhere((side) => side.reportId == masterId);
-    final duplicates = [
-      for (final side in cluster.sides)
-        if (side.reportId != masterId) side,
-    ];
-    if (duplicates.isEmpty) return;
-    final duplicateIds = [for (final side in duplicates) side.reportId];
-    final merged = await _merge(
-      primaryId: master.reportId,
-      primaryCode: master.code,
-      duplicateId: duplicateIds.first,
-      duplicateCode: duplicates.first.code,
-      otherDuplicates: duplicateIds.skip(1).toList(growable: false),
-    );
-    if (!merged) return;
-    for (final pair in cluster.pairs) {
-      try {
-        await _moderation.resolveDuplicatePair(
-          pairId: pair.pairId,
-          outcome: 'merged',
-        );
-      } catch (_) {
-        // The merge already worked; the pair list refreshes on reload.
-      }
-    }
-    if (!mounted) return;
-    setState(() {
-      final resolvedIds = {for (final pair in cluster.pairs) pair.pairId};
-      _pairs = [
-        for (final pair in _pairs)
-          if (!resolvedIds.contains(pair.pairId)) pair,
-      ];
-    });
-  }
-
-  Future<void> _dismissCluster(_DuplicateCluster cluster) async {
-    for (final pair in cluster.pairs) {
-      await _resolvePair(pair, 'dismissed');
+      return false;
     }
   }
 
@@ -1039,7 +796,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       if (!mounted) return;
       setState(() => _busyId = null);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not merge the reports. Try again.')),
+        const SnackBar(
+          content: Text('Could not merge the reports. Try again.'),
+        ),
       );
     }
   }
@@ -1095,12 +854,12 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final hiddenCount = _reports.where((r) => r.isHiddenFromPublic).length;
     final disputeCount = _reports.where((r) => r.isDisputePending).length;
     final holdCount = _reports
         .where((r) => r.isFlaggedSpam && !r.isMerged && !r.isDisputePending)
         .length;
     final visible = _reportsForTab();
+    final filtersActive = _reasonFilter != null || _wardFilter != null;
 
     return Scaffold(
       body: NsBackground(
@@ -1111,7 +870,7 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
+                padding: const EdgeInsets.fromLTRB(14, 8, 4, 4),
                 child: Row(
                   children: [
                     NsBackButton(
@@ -1119,32 +878,15 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Report moderation',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          Text(
-                            _loading
-                                ? 'Loading reports…'
-                                : '${_reports.length} reports · '
-                                      '$hiddenCount hidden · '
-                                      '$disputeCount disputes',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'Report moderation',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -1162,125 +904,134 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                child: TextField(
-                  key: const Key('moderation-search'),
-                  controller: _searchController,
-                  onChanged: (value) => setState(() => _search = value),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Search tracking code, text or author',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    suffixIcon: _search.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _search = '');
-                            },
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('moderation-search'),
+                        controller: _searchController,
+                        onChanged: (value) => setState(() => _search = value),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Search reports',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
                           ),
-                  ),
+                          suffixIcon: _search.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _search = '');
+                                  },
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      key: const Key('moderation-filter'),
+                      tooltip: 'Filter',
+                      onPressed: _openFilterSheet,
+                      icon: Icon(
+                        filtersActive
+                            ? Icons.filter_alt_rounded
+                            : Icons.filter_alt_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _tabChip('disputes', 'Disputes ($disputeCount)', 0),
-                      const SizedBox(width: 6),
-                      _tabChip('hold', 'On hold ($holdCount)', 1),
-                      const SizedBox(width: 6),
-                      _tabChip('all', 'All reports (${_reports.length})', 2),
-                      if (_tab != 0) ...[
-                        const SizedBox(width: 12),
-                        TextButton.icon(
-                          key: const Key('moderation-select-toggle'),
-                          onPressed: _toggleSelecting,
-                          icon: Icon(
-                            _selecting
-                                ? Icons.close_rounded
-                                : Icons.checklist_rounded,
-                            size: 18,
-                          ),
-                          label: Text(_selecting ? 'Cancel' : 'Select'),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _tabChip('all', 'All ${_reports.length}', 0),
+                            const SizedBox(width: 6),
+                            _tabChip('disputes', 'Disputes $disputeCount', 1),
+                            const SizedBox(width: 6),
+                            _tabChip('hold', 'On hold $holdCount', 2),
+                          ],
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('moderation-select-toggle'),
+                      onPressed: _toggleSelecting,
+                      icon: Icon(
+                        _selecting
+                            ? Icons.close_rounded
+                            : Icons.checklist_rounded,
+                        size: 18,
+                      ),
+                      label: Text(_selecting ? 'Cancel' : 'Select'),
+                    ),
+                  ],
                 ),
               ),
-              if (_tab != 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _reasonChip('all', 'All', null),
-                        const SizedBox(width: 6),
-                        _reasonChip('spam', 'Spam', 'spam'),
-                        const SizedBox(width: 6),
-                        _reasonChip('false', 'False', 'false'),
-                        const SizedBox(width: 6),
-                        _reasonChip('abusive', 'Abusive', 'abusive'),
-                      ],
-                    ),
-                  ),
-                ),
-              if (_tab != 0 && _wardsInReports().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _wardChip('all', 'All wards', null),
-                        for (final ward in _wardsInReports()) ...[
-                          const SizedBox(width: 6),
-                          _wardChip('$ward', 'Ward $ward', ward),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [
-                      if (_tab == 2) ...[
-                        _buildScanCard(tokens),
-                        if (_buildClusters().isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          _buildClustersSection(tokens),
-                        ],
-                        const SizedBox(height: 14),
-                      ],
-                      if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else if (_error != null)
-                        Text(
-                          _error!,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                        children: [
+                          NsIosGroup(
+                            children: [
+                              NsIosRow(
+                                key: const Key('open-duplicate-scan'),
+                                icon: Icons.auto_awesome_rounded,
+                                title: 'Find duplicates',
+                                subtitle:
+                                    'Scan all reports for duplicate groups',
+                                chevron: true,
+                                onTap: _openDuplicateScan,
+                              ),
+                            ],
                           ),
-                        )
-                      else if (visible.isEmpty)
-                        _emptyState(tokens)
-                      else
-                        for (final report in visible) _buildCard(report, tokens),
-                    ],
+                          const SizedBox(height: 14),
+                          if (_loading)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 40),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else if (_error != null)
+                            Text(
+                              _error!,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            )
+                          else if (visible.isEmpty)
+                            _emptyState(tokens)
+                          else
+                            NsIosGroup(
+                              children: [
+                                for (final report in visible)
+                                  _buildRow(report, tokens),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1300,7 +1051,7 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
                         '${_selected.length} selected',
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: tokens.heading,
                         ),
                       ),
@@ -1329,6 +1080,107 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
     );
   }
 
+  Future<void> _openDuplicateScan() async {
+    await Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) => DuplicateScanScreen(
+          moderationService: _moderation,
+          reportService: _reportsService,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _openFilterSheet() async {
+    final tokens = NsColors.of(context);
+    final wards = _wardsInReports();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: tokens.surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          void apply(VoidCallback change) {
+            setState(change);
+            setSheetState(() {});
+          }
+
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Filter reports',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.heading,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Reason',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _reasonChip('all', 'All', null, apply),
+                      _reasonChip('spam', 'Spam', 'spam', apply),
+                      _reasonChip('false', 'False', 'false', apply),
+                      _reasonChip('abusive', 'Abusive', 'abusive', apply),
+                    ],
+                  ),
+                  if (wards.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'Ward',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _wardChip('all', 'All wards', null, apply),
+                        for (final ward in wards)
+                          _wardChip('$ward', 'Ward $ward', ward, apply),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const Key('moderation-filter-done'),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('Done'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _tabChip(String keyName, String label, int index) {
     final tokens = NsColors.of(context);
     final active = _tab == index;
@@ -1338,48 +1190,56 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       selected: active,
       onSelected: (_) => setState(() {
         _tab = index;
-        if (index == 0) {
-          _selecting = false;
-          _selected.clear();
-        }
+        _selecting = false;
+        _selected.clear();
       }),
       labelStyle: TextStyle(
         fontSize: 12,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         color: active ? tokens.accentText : tokens.muted,
       ),
       selectedColor: tokens.mint,
     );
   }
 
-  Widget _wardChip(String keyName, String label, int? ward) {
+  Widget _wardChip(
+    String keyName,
+    String label,
+    int? ward,
+    void Function(VoidCallback) apply,
+  ) {
     final tokens = NsColors.of(context);
     final active = _wardFilter == ward;
     return ChoiceChip(
       key: Key('ward-filter-$keyName'),
       label: Text(label),
       selected: active,
-      onSelected: (_) => setState(() => _wardFilter = ward),
+      onSelected: (_) => apply(() => _wardFilter = ward),
       labelStyle: TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w700,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
         color: active ? tokens.accentText : tokens.muted,
       ),
       selectedColor: tokens.mint,
     );
   }
 
-  Widget _reasonChip(String keyName, String label, String? reason) {
+  Widget _reasonChip(
+    String keyName,
+    String label,
+    String? reason,
+    void Function(VoidCallback) apply,
+  ) {
     final tokens = NsColors.of(context);
     final active = _reasonFilter == reason;
     return ChoiceChip(
       key: Key('reason-filter-$keyName'),
       label: Text(label),
       selected: active,
-      onSelected: (_) => setState(() => _reasonFilter = reason),
+      onSelected: (_) => apply(() => _reasonFilter = reason),
       labelStyle: TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w700,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
         color: active ? tokens.accentText : tokens.muted,
       ),
       selectedColor: tokens.mint,
@@ -1388,9 +1248,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
 
   Widget _emptyState(NsColors tokens) {
     final String text;
-    if (_tab == 0) {
+    if (_tab == 1) {
       text = 'No disputes waiting for review.';
-    } else if (_tab == 1) {
+    } else if (_tab == 2) {
       text = 'No reports on hold.';
     } else if (_reports.isEmpty) {
       text = 'No reports to moderate yet.';
@@ -1401,6 +1261,7 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
       padding: const EdgeInsets.symmetric(vertical: 24),
       child: Text(
         text,
+        textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -1410,477 +1271,139 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
     );
   }
 
-  Widget _buildScanCard(NsColors tokens) {
-    final scan = _scan;
-    final canContinue =
-        scan != null && (scan.status == 'running' || scan.status == 'error');
-    final label = _scanning
-        ? 'Scanning…'
-        : canContinue
-        ? 'Continue scan'
-        : 'Scan all reports';
-    final failed = !_scanning && scan != null && scan.hasError;
-    final statusText = _scanning
-        ? 'Checking reports in small batches… ${scan?.scanned ?? 0} checked.'
-        : scan == null
-        ? 'Checks every report for possible duplicates, then lists the groups '
-              'for you to merge.'
-        : scan.status == 'done'
-        ? 'Last scan finished. ${scan.scanned} reports checked · '
-              '${scan.pairsFound} pairs found.'
-        : scan.status == 'running'
-        ? 'Scan paused. ${scan.scanned} reports checked · '
-              '${scan.pairsFound} pairs found.'
-        : scan.hasError
-        ? (scan.error ?? 'The last scan stopped before it finished.')
-        : '${scan.scanned} reports checked · ${scan.pairsFound} pairs found.';
-
-    return Container(
-      key: const Key('duplicate-scan-card'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Duplicate scan',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                key: const Key('scan-all-duplicates'),
-                onPressed: _scanning ? null : _startDuplicateScan,
-                icon: _scanning
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.travel_explore_rounded, size: 18),
-                label: Text(label),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            statusText,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-              color: failed ? AppColors.error : tokens.muted,
-            ),
-          ),
-          if (_scanning) ...[
-            const SizedBox(height: 8),
-            const LinearProgressIndicator(),
-            const SizedBox(height: 4),
-            Text(
-              'Keep this screen open. You can stop any time; the next tap on '
-              'Continue scan resumes from where it stopped.',
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.3,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClustersSection(NsColors tokens) {
-    final clusters = _buildClusters();
-    final totalReports = clusters.fold<int>(
-      0,
-      (sum, cluster) => sum + cluster.sides.length,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Duplicate groups (${clusters.length})',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
-            color: tokens.heading,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '$totalReports reports are in these groups. Pick one master for each '
-          'group and merge the rest in one tap.',
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.35,
-            fontWeight: FontWeight.w600,
-            color: tokens.muted,
-          ),
-        ),
-        const SizedBox(height: 10),
-        for (final cluster in clusters) _buildClusterCard(cluster, tokens),
-      ],
-    );
-  }
-
-  Widget _buildClusterCard(_DuplicateCluster cluster, NsColors tokens) {
-    final busy = cluster.pairs.any((pair) => _pairBusyId == pair.pairId);
-    final top = cluster.pairs.first;
-    final count = cluster.sides.length;
-
-    return Container(
-      key: Key('duplicate-cluster-${cluster.key}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              NsChip(
-                label: '$count reports',
-                compact: true,
-                tone: NsChipTone.sky,
-              ),
-              NsChip(
-                label: '${cluster.confidencePercent}% match',
-                compact: true,
-                tone: cluster.confidencePercent >= 75
-                    ? NsChipTone.green
-                    : NsChipTone.sun,
-              ),
-              if (cluster.category.isNotEmpty)
-                NsChip(
-                  label: cluster.category,
-                  compact: true,
-                  tone: NsChipTone.muted,
-                ),
-            ],
-          ),
-          if (top.reason.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              top.reason,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                fontWeight: FontWeight.w700,
-                color: tokens.ink,
-              ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          for (final side in cluster.sides)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      NsChip(
-                        label: side.code,
-                        compact: true,
-                        tone: NsChipTone.sky,
-                      ),
-                      const SizedBox(width: 6),
-                      if (side.ward != null)
-                        Text(
-                          'Ward ${side.ward}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (side.description.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      side.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.3,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.ink,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              FilledButton(
-                key: Key('merge-cluster-${cluster.key}'),
-                onPressed: busy || count < 2
-                    ? null
-                    : () async {
-                        final masterId = await _pickMaster(
-                          title: 'Merge $count duplicates',
-                          sides: [
-                            for (final side in cluster.sides)
-                              _MasterOption(
-                                id: side.reportId,
-                                code: side.code,
-                                description: side.description,
-                                older: side.createdAt ??
-                                    DateTime.fromMillisecondsSinceEpoch(0),
-                                upvoteCount:
-                                    _reportForId(side.reportId)?.upvoteCount ?? 0,
-                                subscriberCount:
-                                    _reportForId(side.reportId)?.likeCount ?? 0,
-                              ),
-                          ],
-                        );
-                        if (masterId == null || !mounted) return;
-                        await _mergeCluster(cluster, masterId);
-                      },
-                child: Text('Merge ${count - 1} duplicates'),
-              ),
-              TextButton(
-                key: Key('dismiss-cluster-${cluster.key}'),
-                onPressed: busy ? null : () => _dismissCluster(cluster),
-                child: const Text('Not duplicates'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCard(SubmittedReport report, NsColors tokens) {
-    final busy = _busyId == report.id || _busyId == 'bulk' || _busyId == 'bulk-merge';
+  Widget _buildRow(SubmittedReport report, NsColors tokens) {
+    final busy =
+        _busyId == report.id || _busyId == 'bulk' || _busyId == 'bulk-merge';
     final text = report.description.trim();
     final place = report.ward == null ? null : 'Ward ${report.ward}';
     final meta = [
       report.category.labelFor(language: 'en'),
       ?place,
       '${report.upvoteCount} upvotes',
-      '${report.likeCount} subscribers',
     ].join(' · ');
-
-    final authorOther = _authorReports(report);
-    final authorFlags = _authorFlags(report);
-    final aiScore = _aiScoreFor(report);
-    final authorParts = <String>[
-      if (authorFlags > 0) '$authorFlags past flags' else '0 past flags',
-      '$authorOther other reports',
-      if (aiScore != null) 'AI duplicate score $aiScore%',
-    ].join(' · ');
-
     final selected = _selected.contains(report.id);
+    final hasDispute =
+        (report.disputeReason ?? '').isNotEmpty ||
+        (report.disputeMessage ?? '').trim().isNotEmpty;
 
     return Container(
       key: Key('moderation-card-${report.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: selected ? Border.all(color: tokens.accentBright, width: 2) : null,
-      ),
+      color: selected ? tokens.mint.withValues(alpha: 0.35) : null,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
         onTap: _selecting ? () => _toggleSelected(report.id) : null,
         onLongPress: () {
           if (!_selecting) _toggleSelecting();
           _toggleSelected(report.id);
         },
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (_selecting) ...[
-                    Checkbox(
+              if (_selecting)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Checkbox(
                       key: Key('select-report-${report.id}'),
                       value: selected,
                       onChanged: (_) => _toggleSelected(report.id),
                     ),
-                    const SizedBox(width: 4),
-                  ],
-                  Expanded(
-                    child: Text(
-                      report.category.labelFor(language: 'en'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.heading,
-                      ),
-                    ),
                   ),
-                  const SizedBox(width: 8),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      NsChip(
-                        label: report.trackingCode,
-                        compact: true,
-                        tone: NsChipTone.sky,
-                      ),
-                      if (report.isMerged)
-                        const NsChip(
-                          label: 'Merged',
-                          compact: true,
-                          tone: NsChipTone.muted,
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            meta,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.muted,
+                            ),
+                          ),
                         ),
-                      if (report.isDisputePending)
-                        const NsChip(
-                          label: 'Hidden · dispute pending',
-                          compact: true,
-                          tone: NsChipTone.sun,
-                        )
-                      else if (report.isFlaggedSpam)
+                        const SizedBox(width: 6),
                         NsChip(
-                          label: report.isOnHold
-                              ? 'On hold · ${report.holdDaysLeft()} days left'
-                              : 'Hidden · flagged',
+                          label: report.trackingCode,
                           compact: true,
-                          tone: NsChipTone.sun,
+                          tone: NsChipTone.sky,
                         ),
+                      ],
+                    ),
+                    if (text.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.heading,
+                        ),
+                      ),
                     ],
-                  ),
-                ],
+                    if (report.isMerged ||
+                        report.isDisputePending ||
+                        report.isFlaggedSpam) ...[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (report.isMerged)
+                            const NsChip(
+                              label: 'Merged',
+                              compact: true,
+                              tone: NsChipTone.muted,
+                            ),
+                          if (report.isDisputePending)
+                            const NsChip(
+                              label: 'Hidden · dispute pending',
+                              compact: true,
+                              tone: NsChipTone.sun,
+                            )
+                          else if (report.isFlaggedSpam)
+                            NsChip(
+                              label: report.isOnHold
+                                  ? 'On hold · ${report.holdDaysLeft()} days left'
+                                  : 'Hidden · flagged',
+                              compact: true,
+                              tone: NsChipTone.sun,
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (hasDispute) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Author dispute: ${_disputeReasonLabel(report.disputeReason)}'
+                        '${(report.disputeMessage ?? '').trim().isEmpty ? '' : ' — ${report.disputeMessage!.trim()}'}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.ink,
+                        ),
+                      ),
+                    ],
+                    if (!report.isMerged && !_selecting) ...[
+                      const SizedBox(height: 2),
+                      _buildActions(report, tokens, busy),
+                    ],
+                  ],
+                ),
               ),
-              if (text.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  text,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.ink,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 6),
-              Text(
-                meta,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Author: $authorParts',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Status: ${report.status.replaceAll('_', ' ')}',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
-              ),
-              if (report.isMerged) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Merged into ${report.mergedIntoCode ?? report.mergedInto}. '
-                  'Hidden from public view.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-              if (report.isFlaggedSpam) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Flagged as ${_reasonLabel(report.moderationReason)}'
-                  '${report.isOnHold ? ' · on hold until ${_day(report.holdUntil!)}' : ''}'
-                  '${report.disputeStatus == null ? '' : ' · dispute: ${report.disputeStatus}'}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.error,
-                  ),
-                ),
-              ],
-              if ((report.disputeReason ?? '').isNotEmpty ||
-                  (report.disputeMessage ?? '').trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Author dispute: ${_disputeReasonLabel(report.disputeReason)}'
-                  '${(report.disputeMessage ?? '').trim().isEmpty ? '' : ' — ${report.disputeMessage!.trim()}'}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.ink,
-                  ),
-                ),
-              ],
-              if ((report.disputeDecisionReason ?? '').isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  'Admin decision reason: ${report.disputeDecisionReason}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-              if ((report.moderationNote ?? '').trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Admin note: ${report.moderationNote!.trim()}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-              if (!report.isMerged && !_selecting)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _buildActions(report, tokens, busy),
-                ),
             ],
           ),
         ),
@@ -1891,38 +1414,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
   Widget _buildActions(SubmittedReport report, NsColors tokens, bool busy) {
     final flagged = report.isFlaggedSpam;
     return Wrap(
-      spacing: 4,
-      runSpacing: 0,
-      crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (!flagged) ...[
-          TextButton.icon(
-            key: Key('find-duplicates-${report.id}'),
-            onPressed: busy ? null : () => _findDuplicates(report),
-            icon: busy
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.auto_awesome_rounded, size: 18),
-            label: Text(busy ? 'Checking…' : 'Find duplicates'),
-          ),
-          TextButton.icon(
-            key: Key('flag-spam-${report.id}'),
-            onPressed: busy ? null : () => _flag(report),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            icon: const Icon(Icons.flag_rounded, size: 18),
-            label: const Text('Flag'),
-          ),
-          TextButton.icon(
-            key: Key('link-duplicate-${report.id}'),
-            onPressed: busy ? null : () => _linkDuplicate(report),
-            icon: const Icon(Icons.call_merge_rounded, size: 18),
-            label: const Text('Link duplicate'),
-          ),
-        ],
         if (report.isDisputePending) ...[
           TextButton(
             key: Key('restore-report-${report.id}'),
@@ -1935,47 +1429,76 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
             child: const Text('Uphold'),
           ),
         ],
-        PopupMenuButton<String>(
-          key: Key('more-moderate-${report.id}'),
-          enabled: !busy,
-          tooltip: 'More moderation actions',
-          onSelected: (value) {
-            switch (value) {
-              case 'false':
-              case 'abusive':
-                _flagWithReason(report, value);
-              case 'false_bulk':
-              case 'abusive_bulk':
-                _flagManyWithReason(
-                  value == 'false_bulk' ? 'false' : 'abusive',
-                );
-            }
-          },
-          itemBuilder: (_) => [
-            if (!flagged)
+        if (!flagged && !report.isDisputePending) ...[
+          IconButton(
+            key: Key('find-duplicates-${report.id}'),
+            tooltip: 'Find duplicates',
+            onPressed: busy ? null : () => _findDuplicates(report),
+            icon: busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 18,
+                    color: tokens.muted,
+                  ),
+          ),
+          IconButton(
+            key: Key('link-duplicate-${report.id}'),
+            tooltip: 'Link duplicate',
+            onPressed: busy ? null : () => _linkDuplicate(report),
+            icon: Icon(Icons.call_merge_rounded, size: 18, color: tokens.muted),
+          ),
+          IconButton(
+            key: Key('flag-spam-${report.id}'),
+            tooltip: 'Flag',
+            onPressed: busy ? null : () => _flag(report),
+            icon: Icon(Icons.flag_rounded, size: 18, color: AppColors.error),
+          ),
+        ],
+        if (!flagged)
+          PopupMenuButton<String>(
+            key: Key('more-moderate-${report.id}'),
+            enabled: !busy,
+            tooltip: 'More moderation actions',
+            onSelected: (value) {
+              switch (value) {
+                case 'false':
+                case 'abusive':
+                  _flagWithReason(report, value);
+                case 'false_bulk':
+                case 'abusive_bulk':
+                  _flagManyWithReason(
+                    value == 'false_bulk' ? 'false' : 'abusive',
+                  );
+              }
+            },
+            itemBuilder: (_) => [
               const PopupMenuItem(
                 value: 'false',
                 child: Text('Flag as false report'),
               ),
-            if (!flagged)
               const PopupMenuItem(
                 value: 'abusive',
                 child: Text('Flag as abusive'),
               ),
-            if (_selecting && _selected.isNotEmpty) ...[
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'false_bulk',
-                child: Text('Flag selected as false'),
-              ),
-              const PopupMenuItem(
-                value: 'abusive_bulk',
-                child: Text('Flag selected as abusive'),
-              ),
+              if (_selecting && _selected.isNotEmpty) ...[
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'false_bulk',
+                  child: Text('Flag selected as false'),
+                ),
+                const PopupMenuItem(
+                  value: 'abusive_bulk',
+                  child: Text('Flag selected as abusive'),
+                ),
+              ],
             ],
-          ],
-          icon: Icon(Icons.more_vert_rounded, size: 20, color: tokens.muted),
-        ),
+            icon: Icon(Icons.more_vert_rounded, size: 20, color: tokens.muted),
+          ),
       ],
     );
   }
@@ -2510,31 +2033,4 @@ class _MergeChoice {
   final String primaryCode;
   final String duplicateId;
   final String duplicateCode;
-}
-
-class _DuplicateCluster {
-  _DuplicateCluster({
-    required this.key,
-    required this.pairs,
-    required this.sides,
-  });
-
-  final String key;
-  final List<DuplicatePair> pairs;
-  final List<DuplicatePairSide> sides;
-
-  int get confidencePercent {
-    var best = 0;
-    for (final pair in pairs) {
-      if (pair.confidencePercent > best) best = pair.confidencePercent;
-    }
-    return best;
-  }
-
-  String get category {
-    for (final pair in pairs) {
-      if (pair.category.isNotEmpty) return pair.category;
-    }
-    return '';
-  }
 }
