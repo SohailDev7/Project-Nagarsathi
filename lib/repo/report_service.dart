@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../model/civic_report.dart';
+import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_progress.dart';
@@ -16,6 +17,7 @@ import 'notification_sender.dart';
 import '../model/report_media.dart';
 import 'anonymous_identity_service.dart';
 import 'cloudinary_service.dart';
+import 'firebase_bootstrap.dart';
 import 'profile_service.dart';
 
 /// Result of one filing: the stored report and whether it is still waiting on
@@ -101,8 +103,16 @@ class ReportService {
   static final ValueNotifier<int> reportsChanged = ValueNotifier<int>(0);
 
   static const backendUrl = String.fromEnvironment(
-    'OTP_WORKER_URL',
-    defaultValue: 'https://nagarsathi-otp.sohailk2064.workers.dev',
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
+  );
+
+  /// AI duplicate check worker (`workers/moderation-worker`) that holds the
+  /// Gemini and Groq API keys. Overridable with
+  /// `--dart-define=MODERATION_WORKER_URL=...`.
+  static const moderationWorkerUrl = String.fromEnvironment(
+    'MODERATION_WORKER_URL',
+    defaultValue: 'https://nagarsathi-moderation.sohailk2064.workers.dev',
   );
 
   final CloudinaryService _cloudinary;
@@ -171,6 +181,7 @@ class ReportService {
       quickTags: draft.quickTags,
       aiSuggestion: draft.aiSuggestion,
       isAnonymous: draft.isAnonymous,
+      isEmergency: draft.isEmergency,
     );
 
     final uid = _currentUid();
@@ -249,11 +260,17 @@ class ReportService {
                 anonymousIdentity: anonymousIdentity,
               ),
             );
-        // Confirmation for the bell; the report is already saved.
+        // Confirmation for the bell; emergency submissions also trigger an
+        // instant rapid-response alert bypassing the standard queue (US-37).
         unawaited(
           const NotificationSender().send(
-            event: 'report_submitted',
+            event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
             reportId: id,
+            dedupeKey: 'report_submitted_$id',
+            title: report.isEmergency
+                ? 'EMERGENCY HAZARD: ${category.labelFor(language: 'en')}'
+                : null,
+            body: report.isEmergency ? report.description : null,
           ),
         );
         await clearDraft();
@@ -360,8 +377,152 @@ class ReportService {
       for (final doc in snapshot.docs) {
         final report = _fromDocument(doc.id, doc.data());
         // A withdrawn report stays in the author's own history but must never
-        // resurface in the community feed.
-        if (report == null || report.isCancelled) continue;
+        // resurface in the community feed. A flagged or merged report is hidden
+        // from public view as soon as moderation writes the flag.
+        if (report == null ||
+            report.isCancelled ||
+            report.isHiddenFromPublic) {
+          continue;
+        }
+        reports.add(report);
+      }
+      return await _withAuthorProfiles(reports);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Existing open reports near a pin with the same category (US-33).
+  ///
+  /// Reads the same community reports the feed shows, keeps the ones within
+  /// [radiusMeters] of the pin, then asks the moderation worker's AI check
+  /// (Gemini with Groq fallback) which of them describe the same issue. When
+  /// the AI check cannot run (signed out, offline or no key) the proximity
+  /// matches are returned as they are. Closest matches come first.
+  Future<List<NearbyReportMatch>> nearbyReports({
+    required double latitude,
+    required double longitude,
+    required IssueCategory category,
+    String description = '',
+    int? ward,
+    String? place,
+    double radiusMeters = DuplicateReport.radiusMeters,
+  }) async {
+    final reports = await allReports(limit: 100);
+    final nearby = findNearbyDuplicateReports(
+      reports: reports,
+      latitude: latitude,
+      longitude: longitude,
+      category: category,
+      radiusMeters: radiusMeters,
+    );
+    if (nearby.isEmpty) return nearby;
+
+    final matchedIds = await _confirmedDuplicateIds(
+      latitude: latitude,
+      longitude: longitude,
+      category: category,
+      description: description,
+      ward: ward,
+      place: place,
+      radiusMeters: radiusMeters,
+      nearby: nearby,
+    );
+    if (matchedIds == null) return nearby;
+    return keepConfirmedDuplicates(nearby, matchedIds);
+  }
+
+  /// Asks the moderation worker which of the [nearby] reports are the same
+  /// issue as the draft. Returns the confirmed report ids, or null when the
+  /// worker could not be checked (no session, offline or an error), so the
+  /// caller keeps the proximity matches.
+  Future<Set<String>?> _confirmedDuplicateIds({
+    required double latitude,
+    required double longitude,
+    required IssueCategory category,
+    required String description,
+    required int? ward,
+    required String? place,
+    required double radiusMeters,
+    required List<NearbyReportMatch> nearby,
+  }) async {
+    String? token;
+    try {
+      token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) return null;
+
+    final body = <String, Object?>{
+      'radiusMeters': radiusMeters,
+      'target': <String, Object?>{
+        // The draft has no report id yet; the worker accepts this placeholder.
+        'id': 'draft',
+        'category': category.key,
+        'ward': ward,
+        'place': place ?? '',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'description': description.trim(),
+        'latitude': latitude,
+        'longitude': longitude,
+      },
+      'candidates': [
+        for (final match in nearby)
+          <String, Object?>{
+            'id': match.report.id,
+            'category': match.report.category.key,
+            'ward': match.report.ward,
+            'place': match.report.locationLabel ?? '',
+            'createdAt': match.report.createdAt.toUtc().toIso8601String(),
+            'description': match.report.description,
+            'latitude': match.report.latitude,
+            'longitude': match.report.longitude,
+          },
+      ],
+    };
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$moderationWorkerUrl/duplicate-candidates'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return null;
+      final rawMatches = decoded['matches'];
+      if (rawMatches is! List) return null;
+      final ids = <String>{};
+      for (final entry in rawMatches) {
+        if (entry is! Map) continue;
+        final id = entry['id'];
+        if (id is String && id.trim().isNotEmpty) ids.add(id.trim());
+      }
+      return ids;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Every report for the admin moderation tool, including hidden, flagged and
+  /// merged reports, newest first.
+  Future<List<SubmittedReport>> moderationReports({int limit = 200}) async {
+    try {
+      final snapshot = await _firestore()
+          .collection('reports')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .get();
+      final reports = <SubmittedReport>[];
+      for (final doc in snapshot.docs) {
+        final report = _fromDocument(doc.id, doc.data());
+        if (report == null) continue;
         reports.add(report);
       }
       return await _withAuthorProfiles(reports);
@@ -453,19 +614,93 @@ class ReportService {
     );
   }
 
-  /// Sets or clears this citizen's like on a report.
+  /// Sets or clears this citizen's upvote on a report through the trusted
+  /// vote endpoint (US-34). Kept as a wrapper for old callers and tests.
   ///
-  /// [liked] is the state the citizen is leaving: true removes their like.
-  Future<void> setLiked(String reportId, {required bool liked}) async {
+  /// [liked] is the state the citizen is leaving: true removes their upvote.
+  Future<void> setLiked(String reportId, {required bool liked}) {
+    return setVote(
+      reportId,
+      vote: liked ? null : ReportVote.upvote,
+    );
+  }
+
+  /// Sets, switches or clears this citizen's vote on a report through the
+  /// trusted `/reports/vote` endpoint (US-34). Null removes the active vote.
+  Future<void> setVote(String reportId, {required ReportVote? vote}) async {
     final uid = _currentUid();
     if (uid == null) {
-      throw const ReportActionException('Sign in to like a report.');
+      throw const ReportActionException('Sign in to upvote a report.');
     }
-    await _firestore().collection('reports').doc(reportId).update({
-      'likedBy': liked
-          ? FieldValue.arrayRemove([uid])
-          : FieldValue.arrayUnion([uid]),
-    });
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    String? token;
+    try {
+      token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) {
+      throw const ReportActionException('Sign in to upvote a report.');
+    }
+    headers['Authorization'] = 'Bearer $token';
+
+    final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$backendUrl/reports/vote'),
+            headers: headers,
+            body: jsonEncode({
+              'reportId': reportId,
+              'vote': vote?.wire ?? 'none',
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw const ReportActionException(
+        'Could not reach NagarSathi. Check your connection and try again.',
+      );
+    }
+
+    if (response.statusCode == 200) return;
+    var message = 'The vote could not be updated.';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['error'] is String) {
+        final value = (decoded['error'] as String).trim();
+        if (value.isNotEmpty) message = value;
+      }
+    } catch (_) {}
+    throw ReportActionException(message);
+  }
+
+  /// Live feed snapshots for real-time upvote counts and status changes.
+  ///
+  /// Returns null before Firebase starts (and in unit tests), so callers keep
+  /// their one-shot load and need no Firestore connection to work.
+  Stream<List<SubmittedReport>>? watchReports({int limit = 50}) {
+    if (!FirebaseBootstrap.isReady) return null;
+    return _firestore()
+        .collection('reports')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .asyncMap((snapshot) async {
+          final reports = <SubmittedReport>[];
+          for (final doc in snapshot.docs) {
+            final report = _fromDocument(doc.id, doc.data());
+            // A withdrawn, merged or moderation-hidden report (for example one
+            // flagged as spam) must never enter the feed through the live
+            // stream either.
+            if (report == null ||
+                report.isCancelled ||
+                report.isHiddenFromPublic) {
+              continue;
+            }
+            reports.add(report);
+          }
+          return _withAuthorProfiles(reports);
+        });
   }
 
   /// A page of the community feed.
@@ -539,7 +774,11 @@ class ReportService {
       final batch = hasMore ? docs.take(remaining).toList() : docs;
       for (final doc in batch) {
         final report = _fromDocument(doc.id, doc.data());
-        if (report != null && !report.isCancelled) reports.add(report);
+        if (report != null &&
+            !report.isCancelled &&
+            !report.isHiddenFromPublic) {
+          reports.add(report);
+        }
       }
       cursor = batch.last;
       if (!hasMore) break;
@@ -707,10 +946,21 @@ class ReportService {
       isAnonymous:
           data['isAnonymous'] == true || data['anonymous'] == true,
       identityTag: _nonEmpty(data['identityTag']),
-      likedBy: _stringList(data['likedBy']),
+      likedBy: _uniqueStringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
       quickTags: _stringList(data['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(data['aiSuggestion']),
+      isEmergency: data['isEmergency'] == true,
+      upvoteCount: data['upvoteCount'] is num
+          ? (data['upvoteCount'] as num).toInt()
+          : data['upvotes'] is num
+          ? (data['upvotes'] as num).toInt()
+          : _uniqueStringList(data['likedBy']).length,
+      upvoteTimes: _intList(data['upvoteTimes']),
+      downvotedBy: _uniqueStringList(data['downvotedBy']),
+      downvoteCount: data['downvoteCount'] is num
+          ? (data['downvoteCount'] as num).toInt()
+          : _uniqueStringList(data['downvotedBy']).length,
       status: SubmittedReport.statusFrom(data['status']),
       updatedAt: updatedAt,
       revision: revision is num ? revision.toInt() : 0,
@@ -746,6 +996,23 @@ class ReportService {
           : 48,
       slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
       slaExtensionReason: _nonEmpty(data['slaExtensionReason']),
+      hidden: data['hidden'] == true,
+      moderationStatus: _nonEmpty(data['moderationStatus']),
+      moderationReason: _nonEmpty(data['moderationReason']),
+      moderationNote: _nonEmpty(data['moderationNote']),
+      mergedInto: _nonEmpty(data['mergedInto']),
+      mergedIntoCode: _nonEmpty(data['mergedIntoCode']),
+      mergedAt: _parseDate(data['mergedAt']),
+      disputeStatus: _nonEmpty(data['disputeStatus']),
+      disputeMessage: _nonEmpty(data['disputeMessage']),
+      disputedAt: _parseDate(data['disputedAt']),
+      disputeReason: _nonEmpty(data['disputeReason']),
+      disputeRound: data['disputeRound'] is num
+          ? (data['disputeRound'] as num).toInt()
+          : 0,
+      disputeDecisionReason: _nonEmpty(data['disputeDecisionReason']),
+      appealAvailable: data['appealAvailable'] == true,
+      holdUntil: _parseDate(data['holdUntil']),
     );
   }
 
@@ -781,6 +1048,21 @@ class ReportService {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  static List<String> _uniqueStringList(Object? raw) {
+    final seen = <String>{};
+    return [
+      if (raw is List)
+        for (final value in raw)
+          if (value is String && value.isNotEmpty && seen.add(value)) value,
+    ];
+  }
+
+  static List<int> _intList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num && value.isFinite) value.toInt(),
   ];
 
   static List<double> _doubleList(Object? raw) => [
@@ -1451,6 +1733,8 @@ class ReportService {
       // sorts by, so it belongs on the document, not only on the device.
       'priority': report.priority.key,
       'quickTags': report.quickTags,
+      if (report.isEmergency) 'isEmergency': true,
+      if (report.isEmergency) 'rapidResponse': true,
       if (report.aiSuggestion != null)
         'aiSuggestion': report.aiSuggestion!.toJson(),
       'status': SubmittedReport.statusReported,

@@ -277,6 +277,50 @@ abstract class AppStrings {
   String get seeAll;
   String get noReportsYet;
   String get yourWard;
+  String get wardReports;
+  String get yourWardMunicipality;
+  String get yourWardInfo;
+  String get yourMunicipalityInfo;
+  String get wardProfile;
+  String get municipalityProfile;
+  String get services;
+  String get wardInfoSubtitle;
+  String get municipalityInfoSubtitle;
+  String get officialInfoLoadFailed;
+  String get officialInfoSaved;
+  String get officialInfoSaveFailed;
+  String get officialInfoEditor;
+  String get officialInfoEditorDesc;
+  String wardTitle(int number);
+  String wardCountLabel(int count);
+  String get wardOffice;
+  String get wardChairperson;
+  String get party;
+  String get wardCommittee;
+  String get wardCommitteeMembers;
+  String get officeAddress;
+  String get officePhone;
+  String get officeEmail;
+  String get officeHours;
+  String get officeWebsite;
+  String get population;
+  String get area;
+  String get landmarks;
+  String get notices;
+  String get budgetAndProjects;
+  String get annualBudget;
+  String get projectsAndPlans;
+  String get mapAndDirections;
+  String get viewOnMap;
+  String get getDirections;
+  String get sourceAndUpdated;
+  String get officialSource;
+  String get lastUpdated;
+  String get keyOfficials;
+  String get municipalityOffice;
+  String get departments;
+  String get allWardsTitle;
+  String get wards;
   String get yourReports;
   String get yourReportsEmpty;
   String get yourReportsEmptyAction;
@@ -326,6 +370,16 @@ abstract class AppStrings {
   String get feedUnlike;
   String get feedLikeFailed;
   String feedLikesCount(int count);
+
+  // ── US-34 upvotes ────────────────────────────────────────────────────────
+  String get feedUpvote;
+  String get feedRemoveUpvote;
+  String get feedUpvoteFailed;
+  String feedUpvotesCount(int count);
+  String get feedDownvote;
+  String get feedRemoveDownvote;
+  String get feedVoteFailed;
+  String feedDownvotesCount(int count);
   String get feedComments;
   String get feedComment;
   String get feedCommentHint;
@@ -457,6 +511,10 @@ abstract class AppStrings {
   String get reportSmartCaptureScanPhoto;
   String get reportSmartCaptureOverride;
   String get reportSmartCaptureUnclear;
+  String get reportYetiNeedsPhoto;
+  String get reportYetiStatusReading;
+  String get reportYetiStatusMatching;
+  String get reportYetiStatusSummarizing;
   String reportSmartCaptureSuggestion(String category, int confidence);
   String reportSmartCaptureReviewTag(int confidence);
   String get reportCategoryOther;
@@ -483,6 +541,12 @@ abstract class AppStrings {
   String get reportVideoBadge;
   String get reportMediaFailed;
   String reportMediaCounter(int photos, int maxPhotos, int videos);
+  String get reportEmergencyToggleTitle;
+  String get reportEmergencyToggleSubtitle;
+  String get reportEmergencyCallPrompt;
+  String get reportEmergencyCall100;
+  String get reportEmergencyCategorySubtitle;
+  String get reportEmergencyBadge;
   String get reportQuickTagsTitle;
   String get reportQuickTagsHint;
   String get reportQuickTagsLimit;
@@ -517,6 +581,13 @@ abstract class AppStrings {
   String get reportReviewNoAddress;
   String get reportReviewLocation;
   String get reportReviewEditHint;
+  String get reportDuplicateTitle;
+  String get reportDuplicateSubtitle;
+  String reportDuplicateDistance(int meters);
+  String get reportDuplicateUpvote;
+  String get reportDuplicateSubmitAnyway;
+  String get reportDuplicateUpvoted;
+  String get reportDuplicateUpvoteFailed;
   String get reportWardLabel;
   String get reportWardHint;
   String get reportWardInvalid;
@@ -1352,6 +1423,95 @@ class EnglishStrings extends AppStrings {
   @override
   String get yourWard => 'Your ward';
   @override
+  String get wardReports => 'Ward reports';
+  @override
+  String get yourWardMunicipality => 'Your Ward, Your Municipality';
+  @override
+  String get yourWardInfo => 'Your Ward';
+  @override
+  String get yourMunicipalityInfo => 'Your Municipality';
+  @override
+  String get wardProfile => 'Ward profile';
+  @override
+  String get municipalityProfile => 'Municipality profile';
+  @override
+  String get services => 'Services';
+  @override
+  String get wardInfoSubtitle => 'Officials, office & committee';
+  @override
+  String get municipalityInfoSubtitle => 'Mayor, office & all wards';
+  @override
+  String get officialInfoLoadFailed => 'Could not load official information.';
+  @override
+  String get officialInfoSaved => 'Saved';
+  @override
+  String get officialInfoSaveFailed => 'Could not save. Check your connection.';
+  @override
+  String get officialInfoEditor => 'Ward & municipality info';
+  @override
+  String get officialInfoEditorDesc =>
+      'Edit officials, office contacts, photos, budget and notices. Changes go live from Firestore.';
+  @override
+  String wardTitle(int number) => 'Ward $number';
+  @override
+  String wardCountLabel(int count) => '$count wards';
+  @override
+  String get wardOffice => 'Ward Office';
+  @override
+  String get wardChairperson => 'Ward Chairperson';
+  @override
+  String get party => 'Party';
+  @override
+  String get wardCommittee => 'Ward Committee';
+  @override
+  String get wardCommitteeMembers => 'Ward Committee Members';
+  @override
+  String get officeAddress => 'Office address';
+  @override
+  String get officePhone => 'Office phone';
+  @override
+  String get officeEmail => 'Office email';
+  @override
+  String get officeHours => 'Office hours';
+  @override
+  String get officeWebsite => 'Website';
+  @override
+  String get population => 'Population';
+  @override
+  String get area => 'Area';
+  @override
+  String get landmarks => 'Landmarks';
+  @override
+  String get notices => 'Notices';
+  @override
+  String get budgetAndProjects => 'Budget & projects';
+  @override
+  String get annualBudget => 'Annual budget';
+  @override
+  String get projectsAndPlans => 'Projects & plans';
+  @override
+  String get mapAndDirections => 'Map & directions';
+  @override
+  String get viewOnMap => 'View on map';
+  @override
+  String get getDirections => 'Get directions';
+  @override
+  String get sourceAndUpdated => 'Source & last updated';
+  @override
+  String get officialSource => 'Official source';
+  @override
+  String get lastUpdated => 'Last updated';
+  @override
+  String get keyOfficials => 'Key officials';
+  @override
+  String get municipalityOffice => 'Municipality office';
+  @override
+  String get departments => 'Departments';
+  @override
+  String get allWardsTitle => 'All wards';
+  @override
+  String get wards => 'Wards';
+  @override
   String get yourReports => 'Your reports';
   @override
   String get yourReportsEmpty => 'You have not reported anything yet.';
@@ -1572,31 +1732,40 @@ class EnglishStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'Pick the closest match. It decides which ward desk handles it.';
   @override
-  String get reportSmartCaptureTitle => 'Auto-fill from a photo';
+  String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
-      'Start with a clear photo and AI will suggest the category and severity.';
+      'Analyze the photo for category and severity.';
   @override
   String get reportSmartCapturePrivacy =>
-      'The photo goes to our AI service only to suggest a category.';
+      'Sent securely to Yeti AI only to suggest details.';
   @override
-  String get reportSmartCaptureScanning => 'Reading your photo…';
+  String get reportSmartCaptureScanning => 'Yeti AI is analyzing your photo…';
   @override
   String get reportSmartCaptureSeverity => 'Severity';
   @override
-  String get reportSmartCaptureScanPhoto => 'Read the photo I added';
+  String get reportSmartCaptureScanPhoto => 'Analyze with Yeti AI';
   @override
   String get reportSmartCaptureOverride =>
-      'Not right? Pick a different category instead.';
+      'Not quite right? Pick a different category or severity.';
   @override
   String get reportSmartCaptureUnclear =>
-      "Couldn't read this photo. Choose the category yourself.";
+      "Yeti AI couldn't read this photo clearly. Choose the category yourself.";
+  @override
+  String get reportYetiNeedsPhoto =>
+      'Add a photo above, then analyze it with Yeti AI.';
+  @override
+  String get reportYetiStatusReading => 'Reading the photo…';
+  @override
+  String get reportYetiStatusMatching => 'Matching the category…';
+  @override
+  String get reportYetiStatusSummarizing => 'Writing a short summary…';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
-      'AI suggests $category · $confidence% confident';
+      'Yeti AI suggests $category · $confidence% confident';
   @override
   String reportSmartCaptureReviewTag(int confidence) =>
-      'AI suggested · $confidence%';
+      'Suggested by Yeti AI · $confidence%';
   @override
   String get reportCategoryOther => 'Something else';
   @override
@@ -1631,8 +1800,7 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportChooseVideo => 'Choose a video';
   @override
-  String get reportMediaHint =>
-      'Up to 5 photos and one video of 15 seconds or less. Large photos are compressed for you.';
+  String get reportMediaHint => 'Up to 5 photos and one 15s video.';
   @override
   String get reportMediaMissing =>
       'Add at least one photo of the problem to continue.';
@@ -1647,6 +1815,21 @@ class EnglishStrings extends AppStrings {
   String get reportVideoBadge => 'VIDEO';
   @override
   String get reportMediaFailed => "Couldn't read that file. Try another.";
+  @override
+  String get reportEmergencyToggleTitle => 'Emergency Hazard';
+  @override
+  String get reportEmergencyToggleSubtitle =>
+      'Skip the queue for urgent hazards.';
+  @override
+  String get reportEmergencyCallPrompt =>
+      'For life-threatening emergencies, call Police/Fire 100 immediately';
+  @override
+  String get reportEmergencyCall100 => 'Call 100';
+  @override
+  String get reportEmergencyCategorySubtitle =>
+      'Emergency mode is active. Select one of the high-risk hazards below.';
+  @override
+  String get reportEmergencyBadge => 'EMERGENCY';
   @override
   String get reportQuickTagsTitle => 'Quick tags (optional)';
   @override
@@ -1739,6 +1922,23 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportReviewEditHint =>
       'Tap Edit on any section to change it before sending.';
+  @override
+  String get reportDuplicateTitle => 'Possible Duplicate Found';
+  @override
+  String get reportDuplicateSubtitle =>
+      'A neighbour already reported this nearby. Support it instead of filing a new report.';
+  @override
+  String reportDuplicateDistance(int meters) => '$meters m away';
+  @override
+  String get reportDuplicateUpvote => 'Upvote Existing Report';
+  @override
+  String get reportDuplicateSubmitAnyway =>
+      'This is different — submit as a separate issue';
+  @override
+  String get reportDuplicateUpvoted => 'You are now supporting this report.';
+  @override
+  String get reportDuplicateUpvoteFailed =>
+      'Could not add your support. Check your connection and try again.';
   @override
   String get reportStepLocation => 'Location';
   @override
@@ -2008,6 +2208,24 @@ class EnglishStrings extends AppStrings {
   String get feedLikeFailed => "Couldn't update that like. Try again.";
   @override
   String feedLikesCount(int count) => count == 1 ? '1 like' : '$count likes';
+  @override
+  String get feedUpvote => 'Upvote';
+  @override
+  String get feedRemoveUpvote => 'Remove upvote';
+  @override
+  String get feedUpvoteFailed => "Couldn't update that upvote. Try again.";
+  @override
+  String feedUpvotesCount(int count) =>
+      count == 1 ? '1 upvote' : '$count upvotes';
+  @override
+  String get feedDownvote => 'Downvote';
+  @override
+  String get feedRemoveDownvote => 'Remove downvote';
+  @override
+  String get feedVoteFailed => "Couldn't update that vote. Try again.";
+  @override
+  String feedDownvotesCount(int count) =>
+      count == 1 ? '1 downvote' : '$count downvotes';
   @override
   String get feedComments => 'Comments';
   @override
@@ -3313,6 +3531,96 @@ class NepaliStrings extends AppStrings {
   @override
   String get yourWard => 'तपाईंको वार्ड';
   @override
+  String get wardReports => 'वडा रिपोर्ट';
+  @override
+  String get yourWardMunicipality => 'तपाईंको वडा, तपाईंको नगरपालिका';
+  @override
+  String get yourWardInfo => 'तपाईंको वडा';
+  @override
+  String get yourMunicipalityInfo => 'तपाईंको नगरपालिका';
+  @override
+  String get wardProfile => 'वडा प्रोफाइल';
+  @override
+  String get municipalityProfile => 'नगरपालिका प्रोफाइल';
+  @override
+  String get services => 'सेवाहरू';
+  @override
+  String get wardInfoSubtitle => 'पदाधिकारी, कार्यालय र वडा समिति';
+  @override
+  String get municipalityInfoSubtitle => 'प्रमुख, कार्यालय र सबै वडा';
+  @override
+  String get officialInfoLoadFailed => 'आधिकारिक विवरण लोड हुन सकेन।';
+  @override
+  String get officialInfoSaved => 'सुरक्षित भयो';
+  @override
+  String get officialInfoSaveFailed =>
+      'सुरक्षित हुन सकेन। इन्टरनेट जाँच्नुहोस्।';
+  @override
+  String get officialInfoEditor => 'वडा तथा नगरपालिका विवरण';
+  @override
+  String get officialInfoEditorDesc =>
+      'पदाधिकारी, कार्यालय सम्पर्क, फोटो, बजेट र सूचना सम्पादन गर्नुहोस्। परिवर्तन Firestore बाट लागू हुन्छ।';
+  @override
+  String wardTitle(int number) => 'वडा नं. $number';
+  @override
+  String wardCountLabel(int count) => '$count वडा';
+  @override
+  String get wardOffice => 'वडा कार्यालय';
+  @override
+  String get wardChairperson => 'वडा अध्यक्ष';
+  @override
+  String get party => 'दल';
+  @override
+  String get wardCommittee => 'वडा समिति';
+  @override
+  String get wardCommitteeMembers => 'वडा समिति सदस्यहरू';
+  @override
+  String get officeAddress => 'कार्यालय ठेगाना';
+  @override
+  String get officePhone => 'कार्यालय फोन';
+  @override
+  String get officeEmail => 'कार्यालय इमेल';
+  @override
+  String get officeHours => 'कार्यालय समय';
+  @override
+  String get officeWebsite => 'वेबसाइट';
+  @override
+  String get population => 'जनसंख्या';
+  @override
+  String get area => 'क्षेत्रफल';
+  @override
+  String get landmarks => 'स्थलचिन्ह';
+  @override
+  String get notices => 'सूचनाहरू';
+  @override
+  String get budgetAndProjects => 'बजेट तथा आयोजना';
+  @override
+  String get annualBudget => 'वार्षिक बजेट';
+  @override
+  String get projectsAndPlans => 'आयोजना तथा योजना';
+  @override
+  String get mapAndDirections => 'नक्सा तथा दिशा';
+  @override
+  String get viewOnMap => 'नक्सामा हेर्नुहोस्';
+  @override
+  String get getDirections => 'बाटो देखाउनुहोस्';
+  @override
+  String get sourceAndUpdated => 'स्रोत तथा अन्तिम अद्यावधिक';
+  @override
+  String get officialSource => 'आधिकारिक स्रोत';
+  @override
+  String get lastUpdated => 'अन्तिम अद्यावधिक';
+  @override
+  String get keyOfficials => 'प्रमुख पदाधिकारी';
+  @override
+  String get municipalityOffice => 'नगरपालिका कार्यालय';
+  @override
+  String get departments => 'विभागहरू';
+  @override
+  String get allWardsTitle => 'सबै वडा';
+  @override
+  String get wards => 'वडा';
+  @override
   String get yourReports => 'तपाईंका रिपोर्ट';
   @override
   String get yourReportsEmpty =>
@@ -3536,30 +3844,41 @@ class NepaliStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
   @override
-  String get reportSmartCaptureTitle => 'फोटोबाट स्वतः भर्नुहोस्';
+  String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
-      'पहिले स्पष्ट फोटो खिच्नुहोस्, AI ले वर्ग र गम्भीरता सुझाव दिन्छ।';
+      'फोटो विश्लेषण गरी वर्ग र गम्भीरता सुझाव पाउनुहोस्।';
   @override
   String get reportSmartCapturePrivacy =>
-      'फोटो वर्ग सुझावका लागि मात्र हाम्रो AI सेवामा पठाइन्छ।';
+      'विवरण सुझावका लागि मात्र Yeti AI मा सुरक्षित पठाइन्छ।';
   @override
-  String get reportSmartCaptureScanning => 'तपाईंको फोटो पढ्दैछ…';
+  String get reportSmartCaptureScanning =>
+      'Yeti AI ले तपाईंको फोटो विश्लेषण गर्दैछ…';
   @override
   String get reportSmartCaptureSeverity => 'गम्भीरता';
   @override
-  String get reportSmartCaptureScanPhoto => 'मैले थपेको फोटो पढ्नुहोस्';
+  String get reportSmartCaptureScanPhoto => 'Yeti AI ले विश्लेषण गर्नुहोस्';
   @override
-  String get reportSmartCaptureOverride => 'मिलेन? अर्को वर्ग छान्नुहोस्।';
+  String get reportSmartCaptureOverride =>
+      'मिलेन? अर्को वर्ग वा गम्भीरता छान्नुहोस्।';
   @override
   String get reportSmartCaptureUnclear =>
-      'यो फोटो पढ्न सकिएन। वर्ग आफैं छान्नुहोस्।';
+      'Yeti AI ले यो फोटो स्पष्ट पढ्न सकेन। वर्ग आफैं छान्नुहोस्।';
+  @override
+  String get reportYetiNeedsPhoto =>
+      'माथि फोटो थप्नुहोस्, त्यसपछि Yeti AI ले विश्लेषण गर्नेछ।';
+  @override
+  String get reportYetiStatusReading => 'फोटो पढ्दैछ…';
+  @override
+  String get reportYetiStatusMatching => 'वर्ग मिलाउँदैछ…';
+  @override
+  String get reportYetiStatusSummarizing => 'छोटो विवरण लेख्दैछ…';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
-      'AI सुझाव: $category · $confidence% विश्वास';
+      'Yeti AI सुझाव: $category · $confidence% विश्वास';
   @override
   String reportSmartCaptureReviewTag(int confidence) =>
-      'AI सुझाव · $confidence%';
+      'Yeti AI सुझाव · $confidence%';
   @override
   String get reportCategoryOther => 'अन्य';
   @override
@@ -3595,8 +3914,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportChooseVideo => 'भिडियो छान्नुहोस्';
   @override
-  String get reportMediaHint =>
-      '५ वटासम्म फोटो र १५ सेकेन्डसम्मको एक भिडियो। ठूला फोटो स्वतः सानो गरिन्छ।';
+  String get reportMediaHint => '५ वटासम्म फोटो र १५ सेकेन्डको एउटा भिडियो।';
   @override
   String get reportMediaMissing =>
       'अगाडि बढ्न समस्याको कम्तीमा एक फोटो थप्नुहोस्।';
@@ -3611,6 +3929,21 @@ class NepaliStrings extends AppStrings {
   String get reportVideoBadge => 'भिडियो';
   @override
   String get reportMediaFailed => 'यो फाइल पढ्न सकिएन। अर्को प्रयास गर्नुहोस्।';
+  @override
+  String get reportEmergencyToggleTitle => 'आपतकालीन खतरा';
+  @override
+  String get reportEmergencyToggleSubtitle =>
+      'आपतकालीन अवस्थामा लाम नबसी शीघ्र सेवा।';
+  @override
+  String get reportEmergencyCallPrompt =>
+      'ज्यादै गम्भीर वा ज्यान जोखिमको आपतकालीन अवस्थामा तुरुन्तै प्रहरी/दमकल १०० मा फोन गर्नुहोस्';
+  @override
+  String get reportEmergencyCall100 => '१०० मा फोन';
+  @override
+  String get reportEmergencyCategorySubtitle =>
+      'आपतकालीन मोड सक्रिय छ। तलको उच्च-जोखिम खतरामध्ये एक छान्नुहोस्।';
+  @override
+  String get reportEmergencyBadge => 'आपतकालीन';
   @override
   String get reportQuickTagsTitle => 'द्रुत ट्यागहरू (ऐच्छिक)';
   @override
@@ -3701,6 +4034,23 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportReviewEditHint =>
       'पठाउनुअघि कुनै पनि भाग बदल्न "सम्पादन" थिच्नुहोस्।';
+  @override
+  String get reportDuplicateTitle => 'सम्भावित दोहोरो रिपोर्ट भेटियो';
+  @override
+  String get reportDuplicateSubtitle =>
+      'छिमेकीले यही समस्यालाई नजिकै रिपोर्ट गरिसकेका छन्। नयाँ नबनाई त्यसलाई समर्थन गर्नुहोस्।';
+  @override
+  String reportDuplicateDistance(int meters) => '$meters मिटर टाढा';
+  @override
+  String get reportDuplicateUpvote => 'भएको रिपोर्टलाई अपभोट गर्नुहोस्';
+  @override
+  String get reportDuplicateSubmitAnyway =>
+      'यो फरक समस्या हो — छुट्टै रिपोर्ट पठाउनुहोस्';
+  @override
+  String get reportDuplicateUpvoted => 'तपाईंले यो रिपोर्टलाई समर्थन गर्नुभयो।';
+  @override
+  String get reportDuplicateUpvoteFailed =>
+      'समर्थन थप्न सकिएन। इन्टरनेट जाँच गरेर फेरि प्रयास गर्नुहोस्।';
   @override
   String get reportStepLocation => 'स्थान';
   @override
@@ -3946,8 +4296,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get postAnonymously => 'गुमनाम रूपमा पोस्ट गर्नुहोस्';
   @override
-  String get postAnonymouslyHint =>
-      'तपाईंको नाम, फोन नम्बर र इमेल लुकाइन्छ।';
+  String get postAnonymouslyHint => 'तपाईंको नाम, फोन नम्बर र इमेल लुकाइन्छ।';
   @override
   String get feedLoadFailed =>
       'फिड लोड गर्न सकिएन। पुन: प्रयास गर्न तान्नुहोस्।';
@@ -3971,6 +4320,26 @@ class NepaliStrings extends AppStrings {
   @override
   String feedLikesCount(int count) =>
       '${AppLocale.ne.formatDigits(count)} मन पर्यो';
+  @override
+  String get feedUpvote => 'मत दिनुहोस्';
+  @override
+  String get feedRemoveUpvote => 'मत फिर्ता लिनुहोस्';
+  @override
+  String get feedUpvoteFailed =>
+      'मत अद्यावधिक गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String feedUpvotesCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} मत';
+  @override
+  String get feedDownvote => 'विपक्षमा मत दिनुहोस्';
+  @override
+  String get feedRemoveDownvote => 'विपक्ष मत फिर्ता लिनुहोस्';
+  @override
+  String get feedVoteFailed =>
+      'मत अद्यावधिक गर्न सकिएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String feedDownvotesCount(int count) =>
+      '${AppLocale.ne.formatDigits(count)} डाउनभोट';
   @override
   String get feedComments => 'टिप्पणीहरू';
   @override
@@ -4253,8 +4622,7 @@ class NepaliStrings extends AppStrings {
   @override
   String get notificationsRead => 'पढिएको';
   @override
-  String get notificationsNoReport =>
-      'यो सूचना कुनै रिपोर्टसँग जोडिएको छैन।';
+  String get notificationsNoReport => 'यो सूचना कुनै रिपोर्टसँग जोडिएको छैन।';
   @override
   String get shareTimelineUnavailable =>
       'सार्वजनिक समयरेखा लिंक अझै उपलब्ध छैन।';

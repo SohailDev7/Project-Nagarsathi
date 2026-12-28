@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
+import '../model/official_comment.dart';
 import '../model/issue_category.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
@@ -20,6 +22,14 @@ enum WardTriageSort {
 
   final String label;
 }
+
+/// US-34 priority score: category urgency first, then the total upvotes, then
+/// the rolling upvote velocity (max 50 weighted upvotes, double weight).
+/// Velocity is computed from timestamps at [now], so it decays by itself.
+double wardPriorityScore(SubmittedReport report, DateTime now) =>
+    report.priority.rank * 100 +
+    math.min(report.upvoteCount, 100) +
+    math.min(report.upvoteVelocityAt(now), 50) * 2;
 
 enum WardCategoryFilter {
   all('All'),
@@ -77,12 +87,15 @@ class WardTriageViewModel extends ChangeNotifier {
   final Map<String, String> _knownStatuses = {};
   final Set<String> _unreadIds = {};
   final Set<String> _updatingReportIds = {};
+  final Set<String> _commentingReportIds = {};
   String? _actionError;
+  String? _commentError;
 
   int? get wardNumber => _wardNumber;
   bool get isLoading => _loading;
   String? get error => _error;
   String? get actionError => _actionError;
+  String? get commentError => _commentError;
   WardTriageSort get sort => _sort;
   WardCategoryFilter get categoryFilter => _categoryFilter;
   ReportPriority? get priorityFilter => _priorityFilter;
@@ -92,11 +105,33 @@ class WardTriageViewModel extends ChangeNotifier {
 
   bool isUnread(String reportId) => _unreadIds.contains(reportId);
   bool isUpdating(String reportId) => _updatingReportIds.contains(reportId);
+  bool isCommenting(String reportId) =>
+      _commentingReportIds.contains(reportId);
+
+  /// Active emergency hazard submissions that bypass the standard ward queue
+  /// and trigger instant rapid-response alerts (US-37).
+  List<SubmittedReport> get emergencyReports {
+    final items = _allWardReports.where((report) {
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      if (!report.isEmergency) return false;
+      if (report.isCancelled || report.isRejected) return false;
+      if (report.status == SubmittedReport.statusResolved) return false;
+      return true;
+    }).toList();
+    items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
 
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
       if (_wardNumber != null && report.ward != _wardNumber) return false;
       if (report.isCancelled) return false;
+      // Active emergency hazards bypass the standard queue into [emergencyReports].
+      if (report.isEmergency &&
+          !report.isRejected &&
+          report.status != SubmittedReport.statusResolved) {
+        return false;
+      }
       if (!_categoryFilter.matches(report.category)) return false;
       if (_priorityFilter != null && report.priority != _priorityFilter) {
         return false;
@@ -104,6 +139,7 @@ class WardTriageViewModel extends ChangeNotifier {
       return true;
     }).toList();
 
+    final now = DateTime.now();
     items.sort((a, b) {
       switch (_sort) {
         case WardTriageSort.mostRecent:
@@ -113,14 +149,19 @@ class WardTriageViewModel extends ChangeNotifier {
           final byDisputed =
               (b.isDisputed ? 1 : 0).compareTo(a.isDisputed ? 1 : 0);
           if (byDisputed != 0) return byDisputed;
-          final byPriority = b.priority.rank.compareTo(a.priority.rank);
-          if (byPriority != 0) return byPriority;
-          final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
-          if (byUpvotes != 0) return byUpvotes;
+          final byScore = wardPriorityScore(
+            b,
+            now,
+          ).compareTo(wardPriorityScore(a, now));
+          if (byScore != 0) return byScore;
           return b.createdAt.compareTo(a.createdAt);
         case WardTriageSort.upvotes:
           final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
           if (byUpvotes != 0) return byUpvotes;
+          final byVelocity = b
+              .upvoteVelocityAt(now)
+              .compareTo(a.upvoteVelocityAt(now));
+          if (byVelocity != 0) return byVelocity;
           final byPriority = b.priority.rank.compareTo(a.priority.rank);
           if (byPriority != 0) return byPriority;
           return b.createdAt.compareTo(a.createdAt);
@@ -299,6 +340,43 @@ class WardTriageViewModel extends ChangeNotifier {
       ),
     );
   }
+
+  /// Adds an official ward comment to a report (US-27 Phase 3).
+  Future<bool> addOfficialComment(String reportId, String text) async {
+    if (_commentingReportIds.contains(reportId)) return false;
+    _commentingReportIds.add(reportId);
+    _commentError = null;
+    notifyListeners();
+
+    try {
+      await _service.addOfficialComment(reportId: reportId, text: text);
+      return true;
+    } on WardTriageException catch (error) {
+      _commentError = error.message;
+      return false;
+    } on ArgumentError catch (error) {
+      final message = error.message;
+      _commentError = message is String && message.trim().isNotEmpty
+          ? message.trim()
+          : 'Write a valid comment.';
+      return false;
+    } on FirebaseException catch (error) {
+      _commentError = error.code == 'permission-denied'
+          ? 'Permission denied by Firestore rules. Ensure your staff record is active.'
+          : (error.message ?? 'Could not add the comment.');
+      return false;
+    } catch (_) {
+      _commentError = 'Could not add the comment.';
+      return false;
+    } finally {
+      _commentingReportIds.remove(reportId);
+      notifyListeners();
+    }
+  }
+
+  /// Loads this report's stored official comments, oldest first.
+  Future<List<OfficialComment>> loadOfficialComments(String reportId) =>
+      _service.loadOfficialComments(reportId);
 
   /// The ward takes the report in.
   Future<bool> acceptReport(String reportId) {

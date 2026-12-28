@@ -29,6 +29,13 @@ needed.
   Gmail Apps Script endpoint.
 - Invalid (unregistered) tokens are removed from the profile.
 
+`POST /release-webhook` receives GitHub's `release` event, checks the
+`X-Hub-Signature-256` HMAC against `RELEASE_WEBHOOK_SECRET`, and sends
+one data-only `github_release` message to the `app_updates` FCM topic. The app
+subscribes to that topic, so every installed copy shows the update banner. A
+Firestore marker (`notification_events/release_<tag>`) keeps repeated `edited`
+events from sending the same release twice.
+
 `GET /health` returns `{ ok: true }`.
 
 ## Deploy
@@ -48,8 +55,17 @@ cd workers/push-worker
 npx wrangler login                                       # once
 npx wrangler secret put FIREBASE_SERVICE_ACCOUNT         # full service-account JSON
 npx wrangler secret put GMAIL_MAIL_ENDPOINT              # Apps Script web app URL
-npx wrangler secret put GMAIL_MAIL_SECRET                # shared MAIL_API_KEY
+npx wrangler secret put GMAIL_MAIL_SECRET              # shared MAIL_API_KEY
+npx wrangler secret put RELEASE_WEBHOOK_SECRET        # same value as the GitHub secret
 npx wrangler deploy
+```
+
+Set two GitHub Actions secrets so `.github/workflows/release-notify.yml` can
+call the webhook when a release is published:
+
+```sh
+gh secret set FIREBASE_RELEASE_WEBHOOK_URL --body "https://nagarsathi-push.sohailk2064.workers.dev/release-webhook"
+gh secret set RELEASE_WEBHOOK_SECRET --body "<same value as the Worker secret>"
 ```
 
 Then build the app with the worker URL:

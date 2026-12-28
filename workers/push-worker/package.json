@@ -1,7 +1,9 @@
 {
   "name": "nagarsathi-push-worker",
   "private": true,
+  "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.js"
   }
 }

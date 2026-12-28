@@ -19,9 +19,9 @@ class _FakeLocationService extends LocationService {
 }
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('Nunito');
+  final loader = FontLoader('Geist');
   for (final weight in [400, 600, 700, 800, 900]) {
-    final file = File('assets/fonts/Nunito-$weight.ttf');
+    final file = File('assets/fonts/Geist-$weight.ttf');
     loader.addFont(Future.value(ByteData.view(file.readAsBytesSync().buffer)));
   }
   await loader.load();

@@ -79,6 +79,25 @@ enum ReportPriority {
   }
 }
 
+/// A citizen's active vote on a report (US-34).
+///
+/// A report can carry both an upvote and a downvote count, but each citizen
+/// has only one active vote. A null vote means no active vote.
+enum ReportVote {
+  upvote('upvote'),
+  downvote('downvote');
+
+  const ReportVote(this.wire);
+
+  final String wire;
+
+  static ReportVote? fromWire(Object? value) {
+    if (value == 'upvote') return ReportVote.upvote;
+    if (value == 'downvote') return ReportVote.downvote;
+    return null;
+  }
+}
+
 /// Preset quick tags citizens can attach to a report (US-23).
 ///
 /// Tags are tailored to the selected problem category/desk via [forCategory]
@@ -217,6 +236,28 @@ enum ReportQuickTag {
             noiseDust,
             recurringIssue,
           ];
+        case 'emergency_live_wire':
+          return const [
+            liveWireSparking,
+            urgentHazard,
+            blockingTraffic,
+            nearSchool,
+          ];
+        case 'emergency_gas_leak':
+          return const [
+            urgentHazard,
+            fireRisk,
+            healthRisk,
+            publicSafetyRisk,
+            nearSchool,
+          ];
+        case 'emergency_collapse':
+          return const [
+            urgentHazard,
+            blockingTraffic,
+            publicSafetyRisk,
+            nearSchool,
+          ];
       }
     }
 
@@ -310,6 +351,7 @@ class ReportDraft {
     ReportPriority? priority,
     this.aiSuggestion,
     this.isAnonymous = false,
+    this.isEmergency = false,
     this.step = 0,
   }) : selectedPriority = priority;
 
@@ -351,6 +393,9 @@ class ReportDraft {
   /// True when the citizen chose to post this report anonymously (US-35).
   final bool isAnonymous;
 
+  /// True when the citizen toggled Emergency Hazard mode (US-37).
+  final bool isEmergency;
+
   /// Step the citizen was on, so a reopened draft resumes where it stopped.
   final int step;
 
@@ -383,13 +428,15 @@ class ReportDraft {
       media.isEmpty &&
       quickTags.isEmpty;
 
-  /// Priority derived from the selected [quickTags], or the selected severity.
-  ReportPriority get priority =>
-      quickTags.any(
-        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
-      )
-      ? ReportPriority.high
-      : (selectedPriority ?? ReportPriority.medium);
+  /// Priority derived from [isEmergency], [quickTags], or the selected severity.
+  ReportPriority get priority {
+    if (isEmergency) return ReportPriority.critical;
+    return quickTags.any(
+          (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+        )
+        ? ReportPriority.high
+        : (selectedPriority ?? ReportPriority.medium);
+  }
 
   /// First step that still needs work; 3 (the review) when everything is
   /// ready to send. Location is optional, so it never holds a draft back.
@@ -414,6 +461,7 @@ class ReportDraft {
     ReportPriority? priority,
     AiSuggestion? aiSuggestion,
     bool? isAnonymous,
+    bool? isEmergency,
     int? step,
   }) {
     return ReportDraft(
@@ -430,6 +478,7 @@ class ReportDraft {
       priority: priority ?? selectedPriority,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
       isAnonymous: isAnonymous ?? this.isAnonymous,
+      isEmergency: isEmergency ?? this.isEmergency,
       step: step ?? this.step,
     );
   }
@@ -448,6 +497,7 @@ class ReportDraft {
     'priority': selectedPriority?.key,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'isAnonymous': isAnonymous,
+    'isEmergency': isEmergency,
     'step': step,
   };
 
@@ -512,6 +562,7 @@ class ReportDraft {
           : null,
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
       isAnonymous: raw['isAnonymous'] == true,
+      isEmergency: raw['isEmergency'] == true,
       step: step is num ? step.toInt() : 0,
     );
   }
@@ -561,7 +612,10 @@ class SubmittedReport {
     this.priority = ReportPriority.medium,
     this.quickTags = const [],
     this.aiSuggestion,
-    this.upvoteCount = 0,
+    int upvoteCount = 0,
+    this.upvoteTimes = const [],
+    this.downvotedBy = const [],
+    int downvoteCount = 0,
     this.rejectionReason,
     this.rejectionNote,
     this.rejectedAt,
@@ -583,7 +637,24 @@ class SubmittedReport {
     this.slaHours = 48,
     this.slaExtendedUntil,
     this.slaExtensionReason,
-  });
+    this.hidden = false,
+    this.moderationStatus,
+    this.moderationReason,
+    this.moderationNote,
+    this.mergedInto,
+    this.mergedIntoCode,
+    this.mergedAt,
+    this.disputeStatus,
+    this.disputeMessage,
+    this.disputedAt,
+    this.disputeReason,
+    this.disputeRound = 0,
+    this.disputeDecisionReason,
+    this.appealAvailable = false,
+    this.holdUntil,
+    this.isEmergency = false,
+  }) : _storedUpvoteCount = upvoteCount < 0 ? 0 : upvoteCount,
+       _storedDownvoteCount = downvoteCount < 0 ? 0 : downvoteCount;
 
   static const statusReported = 'reported';
   static const statusPending = 'pending';
@@ -720,6 +791,12 @@ class SubmittedReport {
   /// can never disagree with the list.
   final List<String> likedBy;
 
+  /// UIDs of the citizens who currently downvote this report.
+  ///
+  /// Downvoters never enter [likedBy], so they never receive US-27 supporter
+  /// notifications. Missing on old reports, which means an empty list.
+  final List<String> downvotedBy;
+
   /// Preset quick tags attached to this report (US-23).
   final List<String> quickTags;
 
@@ -730,11 +807,91 @@ class SubmittedReport {
 
   bool isLikedBy(String? uid) => uid != null && likedBy.contains(uid);
 
+  bool isUpvotedBy(String? uid) => isLikedBy(uid);
+
+  bool isDownvotedBy(String? uid) =>
+      uid != null && downvotedBy.contains(uid);
+
+  /// The active vote for [uid], or null when they have no active vote.
+  ReportVote? voteOf(String? uid) {
+    if (uid == null) return null;
+    if (downvotedBy.contains(uid)) return ReportVote.downvote;
+    if (likedBy.contains(uid)) return ReportVote.upvote;
+    return null;
+  }
+
+  /// Returns the copy with [uid] moved to [vote] (or removed for null) in the
+  /// two client-side vote lists. Both legacy count offsets are preserved.
+  SubmittedReport withVote(String uid, ReportVote? vote) {
+    final nextLikedBy = likedBy.where((value) => value != uid).toList();
+    final nextDownvotedBy = downvotedBy.where((value) => value != uid).toList();
+    if (vote == ReportVote.upvote) nextLikedBy.add(uid);
+    if (vote == ReportVote.downvote) nextDownvotedBy.add(uid);
+    return copyWith(likedBy: nextLikedBy, downvotedBy: nextDownvotedBy);
+  }
+
   /// Triage urgency / severity level for ward officers.
   final ReportPriority priority;
 
+  /// True when submitted via the Emergency Hazard toggle (US-37).
+  final bool isEmergency;
+
+  /// Stored upvote count from Firestore, kept so legacy values that are larger
+  /// than [likedBy] survive the transition to the unified supporters list.
+  final int _storedUpvoteCount;
+
   /// Number of citizen upvotes supporting this report.
-  final int upvoteCount;
+  ///
+  /// Never lower than the number of supporters in [likedBy], and never lower
+  /// than the stored count when a legacy report had anonymous votes.
+  int get upvoteCount =>
+      _storedUpvoteCount > likedBy.length
+      ? _storedUpvoteCount
+      : likedBy.length;
+
+  /// Stored downvote count from Firestore. Kept away from upvote fields so
+  /// downvotes can never reduce [upvoteCount].
+  final int _storedDownvoteCount;
+
+  /// Number of citizen downvotes on this report. Never negative, and never
+  /// lower than the deduplicated [downvotedBy] list.
+  int get downvoteCount =>
+      _storedDownvoteCount > downvotedBy.length
+      ? _storedDownvoteCount
+      : downvotedBy.length;
+
+  /// Epoch milliseconds of upvotes inside the rolling velocity window.
+  final List<int> upvoteTimes;
+
+  /// An upvote younger than this weighs 1.0 in the velocity score.
+  static const upvoteFreshWindow = Duration(hours: 6);
+
+  /// Upvotes older than this leave the rolling window and weigh 0.
+  static const upvoteWindow = Duration(hours: 24);
+
+  /// Weight of an upvote between [upvoteFreshWindow] and [upvoteWindow].
+  static const upvoteHalfWeight = 0.5;
+
+  /// Weighted upvotes at [now]. The value decays with the clock, so it can
+  /// never stay stale after the last vote.
+  double upvoteVelocityAt(DateTime now) {
+    final nowMs = now.millisecondsSinceEpoch;
+    final freshMs = upvoteFreshWindow.inMilliseconds;
+    final windowMs = upvoteWindow.inMilliseconds;
+    var velocity = 0.0;
+    for (final value in upvoteTimes) {
+      final age = nowMs - value < 0 ? 0 : nowMs - value;
+      if (age < freshMs) {
+        velocity += 1;
+      } else if (age < windowMs) {
+        velocity += upvoteHalfWeight;
+      }
+    }
+    return velocity;
+  }
+
+  /// Rolling-window upvote velocity, evaluated at the current time.
+  double get upvoteVelocity => upvoteVelocityAt(DateTime.now());
 
   /// Wire value of the reason the ward rejected this report, when rejected.
   final String? rejectionReason;
@@ -798,6 +955,92 @@ class SubmittedReport {
 
   /// Formal SLA extension notice reason written by the ward officer.
   final String? slaExtensionReason;
+
+  /// True when moderation hides this report from public view.
+  final bool hidden;
+
+  /// `flagged`, `merged` or `restored` after moderation acted on this report.
+  final String? moderationStatus;
+
+  /// `spam`, `false` or `abusive` when an admin flagged this report.
+  final String? moderationReason;
+
+  /// Optional admin note saved with a flag or with a dispute decision.
+  final String? moderationNote;
+
+  /// Report id of the primary master report when this report was merged.
+  final String? mergedInto;
+
+  /// Short tracking code of [mergedInto], when stored.
+  final String? mergedIntoCode;
+
+  /// When this report was merged into [mergedInto].
+  final DateTime? mergedAt;
+
+  /// `pending`, `resolved` (restored) or `upheld` once a flag is disputed.
+  final String? disputeStatus;
+
+  /// Optional message the author wrote when disputing a flag.
+  final String? disputeMessage;
+
+  /// When the author disputed the flag.
+  final DateTime? disputedAt;
+
+  /// Preset reason the author picked when disputing (`not_spam`, `wrong_photo`,
+  /// `already_fixed` or `other`).
+  final String? disputeReason;
+
+  /// 0 before any dispute, 1 for the first dispute, 2 for the one appeal.
+  final int disputeRound;
+
+  /// Preset reason the admin picked when restoring or upholding.
+  final String? disputeDecisionReason;
+
+  /// True when the author may still send one appeal after an upheld flag.
+  final bool appealAvailable;
+
+  /// When the 7-day hold ends and the report is auto-deleted.
+  final DateTime? holdUntil;
+
+  /// True when moderation hides this report from the public feed.
+  bool get isHiddenFromPublic => hidden || isMerged;
+
+  /// True when this report was combined into a primary master report.
+  bool get isMerged => mergedInto != null && mergedInto!.trim().isNotEmpty;
+
+  /// True when an admin flagged this report as spam, false or abusive.
+  bool get isFlaggedSpam =>
+      moderationStatus == 'flagged' || (hidden && !isMerged);
+
+  /// True while the author can still dispute the flag from the warning notice.
+  bool get canDisputeFlag =>
+      isFlaggedSpam &&
+      (disputeStatus == null ||
+          disputeStatus!.trim().isEmpty ||
+          disputeStatus == 'none');
+
+  /// True when the report is hidden on a 7-day hold before auto-delete.
+  bool get isOnHold => isFlaggedSpam && !isMerged && holdUntil != null;
+
+  /// Whole days left before auto-delete, rounded up.
+  int holdDaysLeft({DateTime? now}) {
+    final until = holdUntil;
+    if (until == null) return 0;
+    final diff = until.difference(now ?? DateTime.now());
+    if (diff.isNegative) return 0;
+    return (diff.inMinutes / (60 * 24)).ceil();
+  }
+
+  /// True while the author can send one appeal after an upheld flag.
+  bool get canAppealFlag =>
+      isFlaggedSpam && disputeStatus == 'upheld' && appealAvailable;
+
+  /// True while the author's dispute waits for an admin decision.
+  bool get isDisputePending => disputeStatus == 'pending';
+
+  /// True after an admin reviewed a dispute.
+  bool get isDisputeResolved =>
+      disputeStatus == 'resolved' || disputeStatus == 'upheld';
 
   bool get isSlaExtended =>
       slaExtendedUntil != null ||
@@ -986,6 +1229,9 @@ class SubmittedReport {
     List<String>? quickTags,
     AiSuggestion? aiSuggestion,
     int? upvoteCount,
+    List<int>? upvoteTimes,
+    List<String>? downvotedBy,
+    int? downvoteCount,
     int? ward,
     String? rejectionReason,
     String? rejectionNote,
@@ -1008,8 +1254,31 @@ class SubmittedReport {
     int? slaHours,
     DateTime? slaExtendedUntil,
     String? slaExtensionReason,
+    bool? isEmergency,
     bool clearRejection = false,
+    bool? hidden,
+    String? moderationStatus,
+    String? moderationReason,
+    String? moderationNote,
+    String? mergedInto,
+    String? mergedIntoCode,
+    DateTime? mergedAt,
+    String? disputeStatus,
+    String? disputeMessage,
+    DateTime? disputedAt,
   }) {
+    final nextLikedBy = likedBy ?? this.likedBy;
+    final legacyExtra = _storedUpvoteCount > this.likedBy.length
+        ? _storedUpvoteCount - this.likedBy.length
+        : 0;
+    final nextUpvoteCount =
+        upvoteCount ?? (nextLikedBy.length + legacyExtra);
+    final nextDownvotedBy = downvotedBy ?? this.downvotedBy;
+    final legacyDownExtra = _storedDownvoteCount > this.downvotedBy.length
+        ? _storedDownvoteCount - this.downvotedBy.length
+        : 0;
+    final nextDownvoteCount =
+        downvoteCount ?? (nextDownvotedBy.length + legacyDownExtra);
     return SubmittedReport(
       id: id,
       category: category ?? this.category,
@@ -1043,11 +1312,14 @@ class SubmittedReport {
       contactEmail: contactEmail ?? this.contactEmail,
       isAnonymous: isAnonymous ?? this.isAnonymous,
       identityTag: identityTag ?? this.identityTag,
-      likedBy: likedBy ?? this.likedBy,
+      likedBy: nextLikedBy,
       priority: priority ?? this.priority,
       quickTags: quickTags ?? this.quickTags,
       aiSuggestion: aiSuggestion ?? this.aiSuggestion,
-      upvoteCount: upvoteCount ?? this.upvoteCount,
+      upvoteCount: nextUpvoteCount,
+      upvoteTimes: upvoteTimes ?? this.upvoteTimes,
+      downvotedBy: nextDownvotedBy,
+      downvoteCount: nextDownvoteCount,
       rejectionReason: clearRejection
           ? null
           : (rejectionReason ?? this.rejectionReason),
@@ -1073,6 +1345,17 @@ class SubmittedReport {
       slaHours: slaHours ?? this.slaHours,
       slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
       slaExtensionReason: slaExtensionReason ?? this.slaExtensionReason,
+      hidden: hidden ?? this.hidden,
+      moderationStatus: moderationStatus ?? this.moderationStatus,
+      moderationReason: moderationReason ?? this.moderationReason,
+      moderationNote: moderationNote ?? this.moderationNote,
+      mergedInto: mergedInto ?? this.mergedInto,
+      mergedIntoCode: mergedIntoCode ?? this.mergedIntoCode,
+      mergedAt: mergedAt ?? this.mergedAt,
+      disputeStatus: disputeStatus ?? this.disputeStatus,
+      disputeMessage: disputeMessage ?? this.disputeMessage,
+      disputedAt: disputedAt ?? this.disputedAt,
+      isEmergency: isEmergency ?? this.isEmergency,
     );
   }
 
@@ -1117,6 +1400,9 @@ class SubmittedReport {
     'quickTags': quickTags,
     if (aiSuggestion != null) 'aiSuggestion': aiSuggestion!.toJson(),
     'upvoteCount': upvoteCount,
+    'upvoteTimes': upvoteTimes,
+    'downvotedBy': downvotedBy,
+    'downvoteCount': downvoteCount,
     if (rejectionReason != null) 'rejectionReason': rejectionReason,
     if (rejectionNote != null) 'rejectionNote': rejectionNote,
     if (rejectedAt != null) 'rejectedAt': rejectedAt!.toUtc().toIso8601String(),
@@ -1142,6 +1428,17 @@ class SubmittedReport {
     if (slaExtendedUntil != null)
       'slaExtendedUntil': slaExtendedUntil!.toUtc().toIso8601String(),
     if (slaExtensionReason != null) 'slaExtensionReason': slaExtensionReason,
+    if (hidden) 'hidden': hidden,
+    if (moderationStatus != null) 'moderationStatus': moderationStatus,
+    if (moderationReason != null) 'moderationReason': moderationReason,
+    if (moderationNote != null) 'moderationNote': moderationNote,
+    if (mergedInto != null) 'mergedInto': mergedInto,
+    if (mergedIntoCode != null) 'mergedIntoCode': mergedIntoCode,
+    if (mergedAt != null) 'mergedAt': mergedAt!.toUtc().toIso8601String(),
+    if (disputeStatus != null) 'disputeStatus': disputeStatus,
+    if (disputeMessage != null) 'disputeMessage': disputeMessage,
+    if (disputedAt != null) 'disputedAt': disputedAt!.toUtc().toIso8601String(),
+    if (isEmergency) 'isEmergency': true,
   };
 
   static SubmittedReport? tryFromJson(Object? raw) {
@@ -1241,7 +1538,8 @@ class SubmittedReport {
       identityTag: raw['identityTag'] is String
           ? raw['identityTag'] as String
           : null,
-      likedBy: _stringList(raw['likedBy']),
+      isEmergency: raw['isEmergency'] == true,
+      likedBy: _uniqueStringList(raw['likedBy']),
       priority: ReportPriority.fromValue(raw['priority'] ?? raw['severity']),
       quickTags: _stringList(raw['quickTags']),
       aiSuggestion: AiSuggestion.tryFromJson(raw['aiSuggestion']),
@@ -1249,7 +1547,12 @@ class SubmittedReport {
           ? (raw['upvoteCount'] as num).toInt()
           : raw['upvotes'] is num
           ? (raw['upvotes'] as num).toInt()
-          : _stringList(raw['likedBy']).length,
+          : _uniqueStringList(raw['likedBy']).length,
+      upvoteTimes: _intList(raw['upvoteTimes']),
+      downvotedBy: _uniqueStringList(raw['downvotedBy']),
+      downvoteCount: raw['downvoteCount'] is num
+          ? (raw['downvoteCount'] as num).toInt()
+          : _uniqueStringList(raw['downvotedBy']).length,
       rejectionReason:
           raw['rejectionReason'] is String &&
               (raw['rejectionReason'] as String).trim().isNotEmpty
@@ -1313,6 +1616,44 @@ class SubmittedReport {
               (raw['slaExtensionReason'] as String).trim().isNotEmpty
           ? (raw['slaExtensionReason'] as String).trim()
           : null,
+      hidden: raw['hidden'] == true,
+      moderationStatus:
+          raw['moderationStatus'] is String &&
+              (raw['moderationStatus'] as String).trim().isNotEmpty
+          ? (raw['moderationStatus'] as String).trim()
+          : null,
+      moderationReason:
+          raw['moderationReason'] is String &&
+              (raw['moderationReason'] as String).trim().isNotEmpty
+          ? (raw['moderationReason'] as String).trim()
+          : null,
+      moderationNote:
+          raw['moderationNote'] is String &&
+              (raw['moderationNote'] as String).trim().isNotEmpty
+          ? (raw['moderationNote'] as String).trim()
+          : null,
+      mergedInto:
+          raw['mergedInto'] is String &&
+              (raw['mergedInto'] as String).trim().isNotEmpty
+          ? (raw['mergedInto'] as String).trim()
+          : null,
+      mergedIntoCode:
+          raw['mergedIntoCode'] is String &&
+              (raw['mergedIntoCode'] as String).trim().isNotEmpty
+          ? (raw['mergedIntoCode'] as String).trim()
+          : null,
+      mergedAt: DateTime.tryParse('${raw['mergedAt']}'),
+      disputeStatus:
+          raw['disputeStatus'] is String &&
+              (raw['disputeStatus'] as String).trim().isNotEmpty
+          ? (raw['disputeStatus'] as String).trim()
+          : null,
+      disputeMessage:
+          raw['disputeMessage'] is String &&
+              (raw['disputeMessage'] as String).trim().isNotEmpty
+          ? (raw['disputeMessage'] as String).trim()
+          : null,
+      disputedAt: DateTime.tryParse('${raw['disputedAt']}'),
     );
   }
 
@@ -1320,6 +1661,23 @@ class SubmittedReport {
     if (raw is List)
       for (final value in raw)
         if (value is String && value.isNotEmpty) value,
+  ];
+
+  /// Supporters are unique, so a duplicate in a legacy document can never
+  /// inflate the upvote count or cause a second notification.
+  static List<String> _uniqueStringList(Object? raw) {
+    final seen = <String>{};
+    return [
+      if (raw is List)
+        for (final value in raw)
+          if (value is String && value.isNotEmpty && seen.add(value)) value,
+    ];
+  }
+
+  static List<int> _intList(Object? raw) => [
+    if (raw is List)
+      for (final value in raw)
+        if (value is num && value.isFinite) value.toInt(),
   ];
 
   static List<double> _doubleList(Object? raw) => [

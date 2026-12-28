@@ -3,34 +3,73 @@ name: Notify Users on GitHub Release
 on:
   release:
     types: [published, edited]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
 
 jobs:
   notify-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - name: Notify Firebase Release Webhook
+      - name: Broadcast release to the push worker
         env:
           RELEASE_WEBHOOK_URL: ${{ secrets.FIREBASE_RELEASE_WEBHOOK_URL }}
-          RELEASE_WEBHOOK_SECRET: ${{ secrets.GITHUB_RELEASE_WEBHOOK_SECRET }}
+          RELEASE_WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ACTION: ${{ github.event.action }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          RELEASE_HTML_URL: ${{ github.event.release.html_url }}
+          RELEASE_DRAFT: ${{ github.event.release.draft }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$RELEASE_WEBHOOK_URL" ]; then
-            echo "FIREBASE_RELEASE_WEBHOOK_URL secret is not configured; relying on scheduled poller."
+            echo "FIREBASE_RELEASE_WEBHOOK_URL secret is not configured; app update notification skipped."
             exit 0
           fi
 
-          PAYLOAD=$(cat <<EOF
-          {"repository":"${{ github.repository }}","tag_name":"${{ github.event.release.tag_name }}","action":"${{ github.event.action }}"}
-          EOF
-          )
+          # Scheduled and manual runs have no release payload. Read the latest
+          # published release from the GitHub API instead. This covers a release
+          # whose tag has no copy of this workflow. The push worker de-duplicates
+          # by tag, so repeated runs never send the same release twice.
+          if [ -z "$RELEASE_TAG" ]; then
+            LATEST=$(curl -fsS \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$REPOSITORY/releases?per_page=30" \
+              | jq -c '[.[] | select((.draft | not) and (.prerelease | not)) | select(.tag_name | test("^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+"))] | first // empty')
+            if [ -z "$LATEST" ]; then
+              echo "No published release found."
+              exit 0
+            fi
+            RELEASE_TAG=$(printf '%s' "$LATEST" | jq -r '.tag_name')
+            RELEASE_BODY=$(printf '%s' "$LATEST" | jq -r '.body // ""')
+            RELEASE_HTML_URL=$(printf '%s' "$LATEST" | jq -r '.html_url // ""')
+            RELEASE_ACTION="published"
+            RELEASE_DRAFT=false
+            RELEASE_PRERELEASE=false
+          fi
+
+          PAYLOAD=$(jq -n \
+            --arg repository "$REPOSITORY" \
+            --arg tag_name "$RELEASE_TAG" \
+            --arg action "$RELEASE_ACTION" \
+            --arg body "$RELEASE_BODY" \
+            --arg html_url "$RELEASE_HTML_URL" \
+            --argjson draft "${RELEASE_DRAFT:-false}" \
+            --argjson prerelease "${RELEASE_PRERELEASE:-false}" \
+            '{repository:$repository, tag_name:$tag_name, action:$action, body:$body, html_url:$html_url, draft:$draft, prerelease:$prerelease}')
 
           if [ -n "$RELEASE_WEBHOOK_SECRET" ]; then
-            SIG=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* /sha256=/')
+            SIG="sha256=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* //')"
             curl -fsS -X POST "$RELEASE_WEBHOOK_URL" \
               -H "Content-Type: application/json" \
               -H "X-Hub-Signature-256: $SIG" \
               -d "$PAYLOAD"
           else
-            curl -fsS -X POST "$RELEASE_WEBHOOK_URL" \
-              -H "Content-Type: application/json" \
-              -d "$PAYLOAD"
+            echo "RELEASE_WEBHOOK_SECRET secret is not configured; the push worker will reject unsigned requests."
+            exit 1
           fi

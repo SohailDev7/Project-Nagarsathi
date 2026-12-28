@@ -18,12 +18,15 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_logo.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_remember_me_notification.dart';
+import '../widgets/ns_dev_switch_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_settings_sheet.dart';
 import 'category_management_screen.dart';
 import 'feed_post_delete_screen.dart';
 import 'field_worker_management_screen.dart';
+import 'official_info_editor_screen.dart';
+import 'report_moderation_screen.dart';
 import 'ward_officer_management_screen.dart';
 import 'ward_zone_management_screen.dart';
 import 'settings_screen.dart';
@@ -133,6 +136,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     ).push(NsPageRoute<void>(builder: (_) => const CategoryManagementScreen()));
   }
 
+  void _openOfficialInfo() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const OfficialInfoEditorScreen()),
+    );
+  }
+
   Future<void> _openSettings() async {
     await Navigator.of(context)
         .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
@@ -230,6 +240,14 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
       NsPageRoute<void>(builder: (_) => const FeedPostDeleteScreen()),
+    );
+  }
+
+  /// Opens the report moderation tool: duplicate merge and spam flags.
+  void _openModeration() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      NsPageRoute<void>(builder: (_) => const ReportModerationScreen()),
     );
   }
 
@@ -350,6 +368,16 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                       _openSettings();
                     },
                   ),
+                  if (_devMode)
+                    NsIosRow(
+                      icon: Icons.switch_account_rounded,
+                      title: 'Switch Account',
+                      chevron: true,
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showDevSwitchSheet(context);
+                      },
+                    ),
                   NsIosRow(
                     icon: Icons.logout_rounded,
                     title: strings.signOutOfStaff,
@@ -454,6 +482,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                         NsIosGroup(
                           children: [
                             NsIosRow(
+                              key: const Key('open-report-moderation'),
+                              icon: Icons.gavel_rounded,
+                              title: 'Report moderation',
+                              subtitle:
+                                  'Flag with a 7-day hold, merge duplicate groups and review disputes',
+                              chevron: true,
+                              onTap: _openModeration,
+                            ),
+                            NsIosRow(
                               key: const Key('delete-feed-post'),
                               icon: Icons.delete_sweep_rounded,
                               title: strings.deleteFeedPost,
@@ -489,6 +526,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                               subtitle: strings.categoryManagementDesc,
                               chevron: true,
                               onTap: _openCategories,
+                            ),
+                            NsIosRow(
+                              icon: Icons.location_city_rounded,
+                              title: strings.officialInfoEditor,
+                              subtitle: strings.officialInfoEditorDesc,
+                              chevron: true,
+                              onTap: _openOfficialInfo,
                             ),
                             NsIosRow(
                               icon: Icons.tune_rounded,

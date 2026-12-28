@@ -41,6 +41,7 @@ class NotificationSender {
     String? title,
     String? body,
     String? version,
+    String? dedupeKey,
   }) async {
     if (!isConfigured) return false;
 
@@ -67,6 +68,8 @@ class NotificationSender {
               if (title != null && title.isNotEmpty) 'title': title,
               if (body != null && body.isNotEmpty) 'body': body,
               if (version != null && version.isNotEmpty) 'version': version,
+              if (dedupeKey != null && dedupeKey.isNotEmpty)
+                'dedupeKey': dedupeKey,
             }),
           )
           .timeout(const Duration(seconds: 10));

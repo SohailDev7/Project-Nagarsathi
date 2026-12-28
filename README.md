@@ -52,7 +52,7 @@ properly (Android Studio SDK Manager), that block can be removed.
 - Separate staff sign-in with a work-email/password portal, staff badge and staff
   workspace; staff sign-out returns to the staff login screen
 - Shared green theme: vivid lime actions, forest ink and cream paper, bundled
-  Nunito in 400–900 weights, chunky depth buttons and inputs, springy entrance
+  Geist in 400–900 weights, chunky depth buttons and inputs, springy entrance
   animations, haptics and one-shot confetti (all motion honours reduced-motion)
 
 ### Firebase accounts
@@ -71,8 +71,10 @@ Citizen sign-up, sign-in and password resets are wired to Firebase:
 - Citizen passwordless sign-in ("Try another way" → **Sign in with an email
   link**) uses Firebase Authentication email links. The app stores the requested
   email locally and completes the link when it opens on Android.
-- Sign-up email verification still uses the Cloudflare Worker in
-  `workers/otp-worker/`. See [`workers/otp-worker/README.md`](workers/otp-worker/README.md)
+- Sign-up email verification, email OTP sign-in, Firestore writes, Gmail mail
+  and push helpers run on the central Cloudflare Worker in
+  `workers/central-worker/` (deployed as `nagarsathi-central`). See
+  [`workers/central-worker/README.md`](workers/central-worker/README.md)
   for deployment details.
 
 Configure a project once:
@@ -140,23 +142,32 @@ The server removes the private profile and credentials, anonymizes public
 contributions, revokes sessions, and sends a final email when an email address
 is available. Interrupted cleanup and email delivery are retried hourly.
 
-The Firestore rules/indexes and the OTP worker's retention schedule must be
+The Firestore rules/indexes and the central worker's retention schedule must be
 deployed before this workflow is available in a live build. See the
-[OTP worker README](workers/otp-worker/README.md) for the deployment steps.
+[central worker README](workers/central-worker/README.md) for the deployment steps.
 
 ### Google sign-in
 
 Across Authentication → Sign-in method, enable **Google**. It opens the built-in
 Android account picker; the app never redirects to a browser.
 
-Register the Android signing certificate so Google can verify the app. For this
-machine's debug build, add both values under Project settings → Your apps
-(Android, package `com.softwarica.nagarsathi.projectnagarsathi`):
+Register the Android signing certificates so Google can verify the app. Under
+Project settings → Your apps (Android, package
+`com.softwarica.nagarsathi.projectnagarsathi`), these fingerprints are
+registered for this machine's debug keystore (`~/.android/debug.keystore`):
+
+- SHA-1: `30:12:DA:D5:57:4F:BA:63:9F:54:DA:3F:83:01:63:81:FE:7A:97:40`
+- SHA-256: `4F:56:ED:23:9B:1E:22:99:C4:26:9B:3C:8E:8C:C0:74:B7:04:AB:2E:8B:6A:68:23:B6:E3:47:95:A2:2F:2C:F1`
+
+These older debug fingerprints are also registered, so existing debug and
+release builds signed with that keystore keep working:
 
 - SHA-1: `62:57:33:C5:36:43:6D:DF:12:A1:74:43:A6:23:36:8A:F6:5E:AE:09`
 - SHA-256: `D8:08:F2:F2:8D:B7:CB:40:76:4C:65:9B:F4:90:9A:15:DD:90:54:4D:62:CC:D5:C7:F1:0C:64:F1:32:AC:78:B2`
 
-Add your release keystore's fingerprints too before shipping. After enabling
+If `~/.android/debug.keystore` is regenerated again, register the new
+fingerprints before testing Google sign-in. Add your release keystore's
+fingerprints too before shipping. After enabling
 Google, re-run `flutterfire configure` (or re-download `google-services.json`
 into `android/app/`, where it stays git-ignored) so the file contains a web
 OAuth client (`client_type: 3`) next to the Android client. If you keep the JSON
@@ -254,7 +265,7 @@ independently. `CloudinaryService.uploadReportPhoto` returns a
 
 Store the URLs on the report (`photos: [url, …]`) instead of uploading the bytes
 to Firestore, and keep `publicId` alongside them when the report form is built.
-Unsigned presets can only create assets; deletes belong in `workers/otp-worker` with
+Unsigned presets can only create assets; deletes belong in `workers/central-worker` with
 the API key/secret, never in the app.
 
 The avatar colour (`avatarColor`, one of `forest`, `lime`, `teal`, `sky`, `sun`,
@@ -266,10 +277,10 @@ header, profile header and account sheet.
 link:
 
 ```text
-https://nagarsathi-otp.sohailk2064.workers.dev/u/{username}
+https://nagarsathi-central.sohailk2064.workers.dev/u/{username}
 ```
 
-The OTP worker serves that page from `users/{usernameLower}` and shows only the
+The central worker serves that page from `users/{usernameLower}` and shows only the
 display name, handle and confirmed ward. Existing links keep working without
 the app installed.
 
@@ -278,7 +289,7 @@ sign-in the app asks the worker to stamp `emailVerified` on the Firebase
 account (`POST /mark-email-verified`, authenticated with the ID token). Anyone
 who signed in with a password but never verified sees
 `NsEmailVerificationGate`: it sends a 6-digit code to the account email, checks
-it with the same OTP worker, then refreshes the gate. Google and Facebook
+it with the same central worker, then refreshes the gate. Google and Facebook
 sign-ins and phone-only accounts are not gated. The worker mirrors the flag to
 `users/{uid}.emailVerified`.
 
@@ -344,6 +355,21 @@ The app validates a downloaded file (size and ZIP/APK signature) before opening
 the installer. A corrupted or partial download is rejected with a retry prompt
 instead of Android's "There was a problem parsing the package" error.
 
+#### Update notifications
+
+Publishing a GitHub release runs `.github/workflows/release-notify.yml`, which
+signs the release payload and posts it to `workers/push-worker` at
+`/release-webhook`. The worker broadcasts one data-only `github_release` message
+to the `app_updates` FCM topic, so a closed app shows the update notification in
+the tray. The first time the app sees a release it also stores it in the in-app
+bell and skips duplicates per version. The secret on both sides is
+`RELEASE_WEBHOOK_SECRET`; the Worker URL is stored in the
+`FIREBASE_RELEASE_WEBHOOK_URL` GitHub secret.
+
+The update sheet shows "What's new" as swipeable cards (swipe left or right,
+or tap the page dots), with the release highlights parsed from the GitHub
+release notes.
+
 #### Background download
 
 `lib/repo/background_update_service.dart` registers a WorkManager periodic
@@ -363,25 +389,16 @@ shipping.
 
 #### Release feed proxy
 
-By default the app reads releases through the Cloudflare Worker in
+The app reads releases through the Cloudflare Worker in
 `workers/release-proxy-worker/`, which keeps the GitHub token server-side and caches the
 list at the edge, so phones never hit GitHub's 60-requests-per-hour-per-IP limit
-(see that folder's README for deploy steps). Override the feed with
-`--dart-define=UPDATE_PROXY_URL=https://.../releases`.
+(see that folder's README for deploy steps). The feed URL is built into the
+app (`lib/constants/update_config.dart`), so a normal `flutter build apk
+--release` needs no extra flags.
 
-#### Optional overrides
-
-```sh
-flutter build apk --release \
-  --dart-define=GITHUB_REPO_OWNER=your-user \
-  --dart-define=GITHUB_REPO_NAME=your-repo \
-  --dart-define=UPDATE_PROXY_URL=https://nagarsathi-releases.example.workers.dev/releases \
-  --dart-define=GITHUB_TOKEN=github_pat_xxx
-```
-
-`GITHUB_TOKEN` is only for private repositories. Don't ship a token in the APK:
-GitHub's Terms of Service forbid sharing a token to exceed rate limits. Put it
-on the Worker instead with `npx wrangler secret put GITHUB_TOKEN`.
+Don't ship a token in the APK: GitHub's Terms of Service forbid sharing a token
+to exceed rate limits. Put `GITHUB_TOKEN` on the Worker with
+`npx wrangler secret put GITHUB_TOKEN`.
 
 ### 2. Shorebird over-the-air patches
 

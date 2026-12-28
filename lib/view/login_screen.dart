@@ -1121,7 +1121,7 @@ class _AuthLink extends StatelessWidget {
         foregroundColor: tokens.accentText,
         disabledForegroundColor: tokens.muted,
         textStyle: const TextStyle(
-          fontFamily: 'Nunito',
+          fontFamily: 'Geist',
           fontSize: 13.5,
           height: 1.2,
           fontWeight: FontWeight.w600,

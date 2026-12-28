@@ -279,7 +279,7 @@ class _AccountSwitcherSheetState extends State<_AccountSwitcherSheet> {
                       child: Text(
                         _editing ? 'Done' : 'Edit',
                         style: const TextStyle(
-                          fontFamily: 'Nunito',
+                          fontFamily: 'Geist',
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),

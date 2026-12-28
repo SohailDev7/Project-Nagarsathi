@@ -42,7 +42,9 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
       _error = null;
     });
     try {
-      final posts = await _reports.allReports(limit: 100);
+      // moderationReports keeps flagged, hidden and merged posts too, so an
+      // admin can still find and delete a post that moderation hid.
+      final posts = await _reports.moderationReports(limit: 100);
       if (!mounted) return;
       setState(() {
         _posts = posts;
@@ -269,7 +271,9 @@ class _FeedPostCard extends StatelessWidget {
           ],
           const SizedBox(height: 4),
           Text(
-            'Status: ${report.status.replaceAll('_', ' ')}',
+            'Status: ${report.status.replaceAll('_', ' ')}'
+            '${report.isFlaggedSpam ? ' · flagged ${report.moderationReason ?? 'hidden'}' : ''}'
+            '${report.isHiddenFromPublic && !report.isFlaggedSpam ? ' · hidden' : ''}',
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,

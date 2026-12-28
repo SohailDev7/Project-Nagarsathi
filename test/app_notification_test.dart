@@ -35,6 +35,29 @@ void main() {
       expect(supporter!.isSupporter, isTrue);
       expect(supporter.isComment, isFalse);
       expect(supporter.trackingCode, isNull);
+
+      final statusEvent = ReportNotificationPayload.tryParseData({
+        'type': 'report_status',
+        'reportId': 'rep_1',
+        'notificationId': 'report_status_rep_1_in_progress_abc',
+        'status': 'in_progress',
+        'phase': 'in_progress',
+      });
+      expect(statusEvent, isNotNull);
+      expect(
+        statusEvent!.notificationId,
+        'report_status_rep_1_in_progress_abc',
+      );
+      expect(statusEvent.status, 'in_progress');
+      expect(statusEvent.phase, 'in_progress');
+
+      // Legacy push-worker event names still parse as a report status.
+      final legacy = ReportNotificationPayload.tryParseData({
+        'type': 'report_resolved',
+        'reportId': 'rep_1',
+      });
+      expect(legacy, isNotNull);
+      expect(legacy!.type, reportStatusNotificationType);
     });
 
     test('rejects unknown types and missing or malformed report ids', () {
@@ -74,6 +97,9 @@ void main() {
         commentId: 'comment_7',
         title: 'New official comment',
         body: 'Official comment: We are on it.',
+        notificationId: 'report_comment_rep_1_7',
+        status: 'in_progress',
+        phase: 'in_progress',
       );
       final encoded = payload.toLocalPayload();
       expect(encoded.startsWith(ReportNotificationPayload.localPrefix), isTrue);
@@ -86,6 +112,9 @@ void main() {
       expect(decoded.trackingCode, 'NS-MGK31S');
       expect(decoded.title, 'New official comment');
       expect(decoded.body, 'Official comment: We are on it.');
+      expect(decoded.notificationId, 'report_comment_rep_1_7');
+      expect(decoded.status, 'in_progress');
+      expect(decoded.phase, 'in_progress');
 
       expect(
         ReportNotificationPayload.tryParseLocalPayload('github_release:v1.2'),
@@ -103,17 +132,20 @@ void main() {
 
   group('ReportNotification', () {
     test('reads a stored history row with all display fields', () {
-      final item = ReportNotification.tryFromMap('report_status_rep_1_assigned', {
-        'title': 'Report NS-MGK31S update',
-        'body': 'Your report is now under review.',
-        'type': 'report_status',
-        'reportId': 'rep_1',
-        'trackingCode': 'NS-MGK31S',
-        'status': 'under_review',
-        'phase': 'assigned',
-        'read': false,
-        'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12, 15, 9, 30)),
-      });
+      final item = ReportNotification.tryFromMap(
+        'report_status_rep_1_assigned',
+        {
+          'title': 'Report NS-MGK31S update',
+          'body': 'Your report is now under review.',
+          'type': 'report_status',
+          'reportId': 'rep_1',
+          'trackingCode': 'NS-MGK31S',
+          'status': 'under_review',
+          'phase': 'assigned',
+          'read': false,
+          'createdAt': Timestamp.fromDate(DateTime.utc(2026, 12, 15, 9, 30)),
+        },
+      );
 
       expect(item, isNotNull);
       expect(item!.id, 'report_status_rep_1_assigned');
@@ -125,6 +157,7 @@ void main() {
       expect(item.read, isFalse);
       expect(item.isUnread, isTrue);
       expect(item.hasReport, isTrue);
+      expect(item.status, 'under_review');
       expect(item.createdAt!.toUtc(), DateTime.utc(2026, 12, 15, 9, 30));
       expect(item.toPayload()!.reportId, 'rep_1');
     });
@@ -214,11 +247,12 @@ void main() {
         ),
         data: const {'type': 'github_release', 'tag': 'v2.0.0'},
       );
-      expect(ReleaseNotificationService.reportPayloadFromMessage(release), isNull);
-
-      final badReport = RemoteMessage(
-        data: const {'type': 'report_status'},
+      expect(
+        ReleaseNotificationService.reportPayloadFromMessage(release),
+        isNull,
       );
+
+      final badReport = RemoteMessage(data: const {'type': 'report_status'});
       expect(
         ReleaseNotificationService.reportPayloadFromMessage(badReport),
         isNull,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +19,7 @@ import 'view/worker_home_screen.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
+import 'repo/push_service.dart';
 import 'repo/push_token_service.dart';
 import 'repo/report_notification_service.dart';
 import 'repo/session_service.dart';
@@ -31,6 +33,10 @@ import 'widgets/update_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // US-27: register the FCM background handler before runApp. A terminated
+  // launch runs only this handler, before any login screen exists.
+  FirebaseMessaging.onBackgroundMessage(nagarSathiBackgroundPush);
 
   // Only these two cheap preference reads block the first frame. Firebase and
   // the remembered-session checks can wait on Firestore for seconds, so they

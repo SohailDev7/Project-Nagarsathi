@@ -1,18 +1,32 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
 import 'cloudinary_service.dart';
 import 'firebase_bootstrap.dart';
 
-/// Reads field worker accounts and the reports assigned to them.
+/// Reads field worker accounts and moves their assigned reports through the
+/// central worker, so the citizen gets push, email and history for every phase.
 class FieldWorkerService {
-  const FieldWorkerService();
+  const FieldWorkerService({this.client, this.idToken, this.baseUrl});
 
   static const String collection = 'field_workers';
+
+  /// Injectable for tests; production uses the default client and token.
+  final http.Client? client;
+  final Future<String?> Function()? idToken;
+  final String? baseUrl;
+
+  static const String backendUrl = String.fromEnvironment(
+    'CENTRAL_WORKER_URL',
+    defaultValue: 'https://nagarsathi-central.sohailk2064.workers.dev',
+  );
 
   /// Most proof photos a worker may attach when marking a job resolved.
   static const int maxResolutionPhotos = 5;
@@ -68,16 +82,20 @@ class FieldWorkerService {
     }
   }
 
-  /// The assigned worker starts the job: status moves from Assigned to In
-  /// Progress. Firestore rules allow only the assigned worker to do this.
+  /// The assigned worker starts the job: the OTP worker moves the report from
+  /// Assigned to In Progress and notifies the citizen and supporters.
   Future<void> startWork(String reportId) async {
-    if (!FirebaseBootstrap.isReady) {
-      throw StateError('Firebase is not initialized.');
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
     }
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
+    await _postStatus({
+      'reportId': id,
       'status': SubmittedReport.statusInProgress,
-      'inProgressAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -90,7 +108,7 @@ class FieldWorkerService {
     String? note,
     CloudinaryService? cloudinary,
   }) async {
-    if (!FirebaseBootstrap.isReady) {
+    if (client == null && !FirebaseBootstrap.isReady) {
       throw StateError('Firebase is not initialized.');
     }
     if (photos.isEmpty) {
@@ -108,23 +126,83 @@ class FieldWorkerService {
       );
     }
     final service = cloudinary ?? CloudinaryService.instance;
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
     final urls = <String>[];
     for (final bytes in photos) {
-      final uploaded = await service.uploadReportPhoto(
-        bytes,
-        reportId: reportId,
-      );
+      final uploaded = await service.uploadReportPhoto(bytes, reportId: id);
       urls.add(uploaded.url);
     }
     final text = (note ?? '').trim();
-    await FirebaseFirestore.instance.collection('reports').doc(reportId).update({
+    await _postStatus({
+      'reportId': id,
       'status': SubmittedReport.statusResolved,
       'resolutionPhotos': urls,
       if (text.isNotEmpty) 'resolutionNote': text,
-      'resolvedByWorkerId': workerId,
-      'resolvedAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Posts one status change to the OTP worker with the worker's bearer token.
+  Future<void> _postStatus(Map<String, Object?> body) async {
+    final injected = client;
+    if (injected == null && !FirebaseBootstrap.isReady) {
+      throw StateError('Firebase is not initialized.');
+    }
+
+    String? token;
+    try {
+      token = idToken != null
+          ? await idToken!()
+          : await fb.FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.trim().isEmpty) {
+      throw StateError('Sign in again to change a report.');
+    }
+
+    final uri = Uri.parse('${baseUrl ?? backendUrl}/reports/status');
+    final httpClient = injected ?? http.Client();
+    final http.Response response;
+    try {
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Authorization'] = 'Bearer $token'
+        ..body = jsonEncode(body);
+      final streamed = await httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw StateError('The status change timed out. Try again.');
+    } catch (_) {
+      throw StateError('Could not reach NagarSathi. Check your connection.');
+    } finally {
+      if (injected == null) httpClient.close();
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) return;
+
+    var message = 'Could not update report status.';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['error'] is String) {
+        final text = (decoded['error'] as String).trim();
+        if (text.isNotEmpty) message = text;
+      }
+    } catch (_) {
+      // Keep the default message.
+    }
+    if (response.statusCode == 401) {
+      throw StateError('Sign in again to change a report.');
+    }
+    throw StateError(message);
   }
 
   /// Live list of reports assigned to [workerId], newest first.

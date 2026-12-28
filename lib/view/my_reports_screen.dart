@@ -555,7 +555,7 @@ class _Segment extends StatelessWidget {
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 180),
                   style: TextStyle(
-                    fontFamily: 'Nunito',
+                    fontFamily: 'Geist',
                     fontSize: 12.5,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     letterSpacing: -0.1,
@@ -596,7 +596,21 @@ class _ReportCard extends StatelessWidget {
         : description;
     final place = report.ward == null ? null : 'Ward ${report.ward}';
     final meta = [report.category.label(strings), ?place].join(' · ');
-    final (statusLabel, statusTone) = _statusStyle(report.status, strings);
+    final (statusLabel, statusTone) = report.isMerged
+        ? (
+            report.mergedIntoCode == null
+                ? 'Merged'
+                : 'Merged · ${report.mergedIntoCode}',
+            NsChipTone.muted,
+          )
+        : report.isFlaggedSpam
+        ? (
+            report.isDisputePending
+                ? 'Hidden · dispute pending'
+                : 'Hidden · flagged',
+            NsChipTone.sun,
+          )
+        : _statusStyle(report.status, strings);
 
     return Material(
       key: Key('my-report-${report.id}'),

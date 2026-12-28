@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../model/civic_report.dart';
+import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_media.dart';
@@ -76,7 +77,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Turns the recorded note into description text.
   final TranscriptionService transcription;
 
-  /// Reads the opt-in Smart Capture preference set on the settings page.
+  /// Reads the opt-in Yeti AI (Smart Capture) preference from Settings.
   final SessionService sessionService;
 
   final TextEditingController description = TextEditingController();
@@ -90,12 +91,13 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<String> _quickTags = const [];
   AiSuggestion? _suggestion;
   ReportPriority? _priority;
+  bool _isEmergency = false;
   bool _scanning = false;
   bool _suggestionApplied = false;
   bool _scanUnclear = false;
 
-  /// Off by default; the whole Smart Capture section stays hidden until the
-  /// citizen turns it on in Settings.
+  /// Off by default; the whole Yeti AI section stays hidden until the citizen
+  /// turns it on in Settings.
   bool _smartCaptureEnabled = false;
 
   /// Bumped whenever a scan is replaced or the wizard is cancelled, so a late
@@ -115,6 +117,11 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _submitting = false;
   bool _anonymous = false;
   ReportOutcome? _outcome;
+  List<NearbyReportMatch> _duplicates = const [];
+  bool _checkingDuplicates = false;
+  bool _duplicatePopupVisible = false;
+  bool _skipDuplicateCheck = false;
+  String? _upvotingReportId;
   bool _disposed = false;
 
   bool _recording = false;
@@ -145,6 +152,12 @@ class ReportIssueViewModel extends ChangeNotifier {
   List<ReportQuickTag> get availableQuickTags =>
       ReportQuickTag.forCategory(_category);
 
+  /// True when the Emergency Hazard toggle is enabled (US-37).
+  bool get isEmergency => _isEmergency;
+
+  /// Restricted emergency category list when [isEmergency] is enabled (US-37).
+  List<IssueCategory> get emergencyCategories => IssueCategory.emergencyHazards;
+
   int get step => _step;
 
   /// The classifier's last answer, shown until the wizard closes.
@@ -153,7 +166,7 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// True while the suggestion is what pre-filled the category.
   bool get suggestionApplied => _suggestionApplied;
 
-  /// Whether the Smart Capture section is shown in the wizard.
+  /// Whether the Yeti AI section is shown in the wizard.
   bool get smartCaptureEnabled => _smartCaptureEnabled;
 
   /// True while a photo is being read.
@@ -163,14 +176,15 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// stands (US-24's fallback).
   bool get scanUnclear => _scanUnclear;
 
-  /// Severity the report will carry; null until a suggestion or the citizen
-  /// sets one, which the service files as `medium`.
-  ReportPriority get priority =>
-      _quickTags.any(
-        (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
-      )
-      ? ReportPriority.high
-      : (_priority ?? ReportPriority.medium);
+  /// Severity the report will carry; Emergency Hazard forces [ReportPriority.critical].
+  ReportPriority get priority {
+    if (_isEmergency) return ReportPriority.critical;
+    return _quickTags.any(
+          (tag) => ReportQuickTag.fromValue(tag)?.flagsHighPriority ?? false,
+        )
+        ? ReportPriority.high
+        : (_priority ?? ReportPriority.medium);
+  }
 
   /// Ward the wizard was opened with, kept for the success panel.
   int? get requestedWard => ward;
@@ -190,9 +204,41 @@ class ReportIssueViewModel extends ChangeNotifier {
   ReportOutcome? get outcome => _outcome;
   bool get returnToReview => _returnToReview;
 
+  /// Open reports within 100 m of the pin with the same category (US-33).
+  List<NearbyReportMatch> get duplicateMatches =>
+      List.unmodifiable(_duplicates);
+
+  /// True while the duplicate check is running.
+  bool get checkingDuplicates => _checkingDuplicates;
+
+  /// True when the "Possible Duplicate Found" popup should be open after the
+  /// citizen tapped Send report.
+  bool get showDuplicatePopup => _duplicatePopupVisible;
+
+  /// Kept for callers that check whether a duplicate alert is due.
+  bool get showDuplicateAlert => _duplicatePopupVisible;
+
+  /// Id of the nearby report whose upvote is being saved, or null.
+  String? get upvotingReportId => _upvotingReportId;
+
   int get photoCount => ReportMediaPolicy.photoCount(_media);
   bool get hasPhoto => photoCount > 0;
   bool get canAddPhoto => ReportMediaPolicy.canAddPhoto(_media);
+
+  /// The newest attached still photo, skipping voice notes and videos, so
+  /// Yeti AI always reads an actual image.
+  ReportMedia? get latestPhoto {
+    for (var i = _media.length - 1; i >= 0; i--) {
+      final item = _media[i];
+      final bytes = item.bytes;
+      if (item.isPhoto && bytes != null && bytes.isNotEmpty) return item;
+    }
+    return null;
+  }
+
+  /// True when Yeti AI has a photo it can analyze right now.
+  bool get canAnalyzePhoto =>
+      _smartCaptureEnabled && !_scanning && latestPhoto != null;
 
   ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
   bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
@@ -267,7 +313,8 @@ class ReportIssueViewModel extends ChangeNotifier {
       _category != null ||
       description.text.trim().isNotEmpty ||
       _media.isNotEmpty ||
-      _quickTags.isNotEmpty;
+      _quickTags.isNotEmpty ||
+      _isEmergency;
 
   /// Throws away everything entered and leaves the wizard empty, then drops
   /// the stored draft so nothing survives the cancelled form.
@@ -282,6 +329,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     _scanning = false;
     _scanUnclear = false;
     _priority = null;
+    _isEmergency = false;
     _step = 0;
     _ward = ward;
     _municipality = municipality;
@@ -295,6 +343,11 @@ class ReportIssueViewModel extends ChangeNotifier {
     _restored = false;
     _anonymous = false;
     _outcome = null;
+    _duplicates = const [];
+    _checkingDuplicates = false;
+    _duplicatePopupVisible = false;
+    _skipDuplicateCheck = false;
+    _upvotingReportId = null;
     _recordTimer?.cancel();
     _recordTimer = null;
     if (_recording) {
@@ -321,6 +374,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       _media = List<ReportMedia>.of(draft.media);
       _quickTags = List<String>.of(draft.quickTags);
       _priority = draft.selectedPriority;
+      _isEmergency = draft.isEmergency;
       _suggestion = draft.aiSuggestion;
       _anonymous = draft.isAnonymous;
       _suggestionApplied =
@@ -381,6 +435,7 @@ class ReportIssueViewModel extends ChangeNotifier {
     priority: _priority,
     aiSuggestion: _suggestion,
     isAnonymous: _anonymous,
+    isEmergency: _isEmergency,
     step: step ?? _step,
   );
 
@@ -391,8 +446,31 @@ class ReportIssueViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Toggles Emergency Hazard mode (US-37).
+  ///
+  /// Restricts the category selection strictly to [IssueCategory.emergencyHazards]
+  /// when enabled, clearing any incompatible category.
+  void setEmergency(bool value) {
+    if (_isEmergency == value) return;
+    _isEmergency = value;
+    if (_isEmergency) {
+      if (_category != null && !IssueCategory.isEmergencyKey(_category!.key)) {
+        _category = null;
+        _quickTags = const [];
+      }
+      _suggestionApplied = false;
+    } else {
+      if (_category != null && IssueCategory.isEmergencyKey(_category!.key)) {
+        _category = null;
+        _quickTags = const [];
+      }
+    }
+    notifyListeners();
+  }
+
   void _onDescriptionChanged() {
     if (_disposed) return;
+    _skipDuplicateCheck = false;
     notifyListeners();
   }
 
@@ -439,6 +517,9 @@ class ReportIssueViewModel extends ChangeNotifier {
     _step = reviewStep;
     _returnToReview = false;
     _showErrors = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 
@@ -459,12 +540,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Picks one photo, attaches it to the report and asks the classifier for a
+  /// Picks one photo, attaches it to the report and asks Yeti AI for a
   /// category and severity, so the photo chosen here is the report's photo and
   /// the citizen never has to pick it again.
   ///
-  /// Returns the pick status; the suggestion arrives later through [suggestion]
-  /// and never blocks the wizard.
+  /// Kept for compatibility; the wizard now adds photos through the regular
+  /// attachment flow and calls [scanAttachedPhoto] explicitly when ready.
   Future<MediaPickStatus> scanPhoto(ImageSource source) async {
     if (!_smartCaptureEnabled) return MediaPickStatus.failed;
     if (!canAddPhoto) return MediaPickStatus.photoLimit;
@@ -473,21 +554,30 @@ class ReportIssueViewModel extends ChangeNotifier {
     final status = await pickPhotos(source);
     if (_disposed || status != MediaPickStatus.added) return status;
 
-    final photo = _media.isEmpty ? null : _media.last;
-    final bytes = photo?.bytes;
+    final bytes = latestPhoto?.bytes;
     if (bytes == null || bytes.isEmpty) return status;
 
     unawaited(_classify(bytes));
     return status;
   }
 
-  /// Reads the photo already attached to the report, for the citizen who took
-  /// the picture first and only then asked for a suggestion.
+  /// Reads the latest attached photo, for the citizen who added the picture
+  /// first and then tapped "Analyze with Yeti AI".
   void scanAttachedPhoto() {
     if (!_smartCaptureEnabled || _scanning) return;
-    final bytes = _media.isEmpty ? null : _media.last.bytes;
+    final bytes = latestPhoto?.bytes;
     if (bytes == null || bytes.isEmpty) return;
     unawaited(_classify(bytes));
+  }
+
+  /// Drops any pending or finished analysis so a fresh photo never inherits an
+  /// old suggestion.
+  void _resetAnalysis() {
+    _scanToken += 1;
+    _scanning = false;
+    _suggestion = null;
+    _suggestionApplied = false;
+    _scanUnclear = false;
   }
 
   Future<void> _classify(Uint8List bytes) async {
@@ -496,10 +586,12 @@ class ReportIssueViewModel extends ChangeNotifier {
     _scanUnclear = false;
     notifyListeners();
 
-    final catalogue = [
-      for (final category in CategoryService.instance.catalog.value)
-        if (category.active) category,
-    ];
+    final catalogue = _isEmergency
+        ? emergencyCategories
+        : [
+            for (final category in CategoryService.instance.catalog.value)
+              if (category.active) category,
+          ];
 
     // Build location hint from address label and ward
     String? locationHint;
@@ -572,6 +664,9 @@ class ReportIssueViewModel extends ChangeNotifier {
   void goToStep(int step) {
     _step = step;
     _showErrors = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 
@@ -613,6 +708,19 @@ class ReportIssueViewModel extends ChangeNotifier {
     _showErrors = true;
     notifyListeners();
 
+    if (!_skipDuplicateCheck) {
+      final matches = await _findNearbyDuplicates();
+      if (_disposed) return false;
+      if (matches.isNotEmpty) {
+        _submitting = false;
+        _duplicates = matches;
+        _duplicatePopupVisible = true;
+        notifyListeners();
+        return false;
+      }
+      _duplicates = const [];
+    }
+
     ReportOutcome? outcome;
     try {
       outcome = await _service.submit(_snapshot(step: reviewStep));
@@ -636,6 +744,89 @@ class ReportIssueViewModel extends ChangeNotifier {
     return true;
   }
 
+  /// Asks the service for open reports near the pin that look like the draft
+  /// (US-33). Called when the citizen taps Send report, before anything is
+  /// filed, so a duplicate shows the popup instead of being submitted.
+  Future<List<NearbyReportMatch>> _findNearbyDuplicates() async {
+    final category = _category;
+    final lat = _latitude;
+    final lon = _longitude;
+    if (category == null || lat == null || lon == null) return const [];
+
+    final text = description.text.trim();
+    _checkingDuplicates = true;
+    notifyListeners();
+
+    List<NearbyReportMatch> matches;
+    try {
+      matches = await _service.nearbyReports(
+        latitude: lat,
+        longitude: lon,
+        category: category,
+        description: text,
+        ward: _ward,
+        place: _addressLabel,
+      );
+    } catch (_) {
+      matches = const [];
+    }
+    _checkingDuplicates = false;
+    return matches;
+  }
+
+  /// Closes the duplicate popup without choosing an action, so tapping Send
+  /// report again checks once more.
+  void closeDuplicatePopup() {
+    if (!_duplicatePopupVisible) return;
+    _duplicatePopupVisible = false;
+    notifyListeners();
+  }
+
+  /// Hides the duplicate popup and lets the citizen file this as a separate
+  /// report on the next Send tap.
+  void dismissDuplicateAlert() {
+    _skipDuplicateCheck = true;
+    _duplicatePopupVisible = false;
+    notifyListeners();
+  }
+
+  /// One-tap "Upvote Existing Report": supports [report] instead of filing a
+  /// duplicate. Returns false when the vote could not be saved.
+  Future<bool> upvoteExisting(SubmittedReport report) async {
+    if (_upvotingReportId != null) return false;
+    _upvotingReportId = report.id;
+    notifyListeners();
+
+    var supported = false;
+    try {
+      final uid = _service.currentUserId;
+      if (uid != null && report.isLikedBy(uid)) {
+        supported = true;
+      } else {
+        // `liked: false` means the citizen is not in likedBy yet, so setLiked
+        // adds them with one arrayUnion.
+        await _service.setLiked(report.id, liked: false);
+        supported = true;
+      }
+    } catch (_) {
+      supported = false;
+    }
+    if (_disposed) return supported;
+    _upvotingReportId = null;
+    if (supported) {
+      _duplicates = const [];
+      _duplicatePopupVisible = false;
+      _skipDuplicateCheck = false;
+      try {
+        await _service.clearDraft();
+      } catch (_) {
+        // Nothing stored, nothing to clear.
+      }
+    }
+    notifyListeners();
+    return supported;
+  }
+
   /// Records the spot the citizen moved the map to and reads its address.
   void onSpotPicked(({double latitude, double longitude}) spot) {
     if (_latitude == spot.latitude && _longitude == spot.longitude) return;
@@ -644,6 +835,9 @@ class ReportIssueViewModel extends ChangeNotifier {
     _locationSource = ReportLocationSource.pin;
     // A new spot means a new place: the label follows the pin again.
     _labelFromSearch = false;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
     unawaited(_describeSpot(spot.latitude, spot.longitude));
   }
@@ -654,6 +848,9 @@ class ReportIssueViewModel extends ChangeNotifier {
     if (value.isEmpty) return;
     _addressLabel = value;
     _labelFromSearch = true;
+    _skipDuplicateCheck = false;
+    _duplicates = const [];
+    _duplicatePopupVisible = false;
     notifyListeners();
   }
 
@@ -741,6 +938,7 @@ class ReportIssueViewModel extends ChangeNotifier {
 
       _media = [..._media, ...added];
       _showErrors = false;
+      _resetAnalysis();
       notifyListeners();
 
       if (skipped) return MediaPickStatus.photoTooLarge;
@@ -759,6 +957,10 @@ class ReportIssueViewModel extends ChangeNotifier {
       _removeTranscriptText();
       _voiceError = null;
       _transcribing = false;
+    }
+    if (removed.isPhoto) {
+      // A suggestion about a picture that is no longer attached is stale.
+      _resetAnalysis();
     }
     notifyListeners();
   }

@@ -51,6 +51,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _ownsViewModel = widget.viewModel == null;
     _viewModel = widget.viewModel ?? NotificationsViewModel();
     _viewModel.start();
+    unawaited(NotificationStore.instance.load());
   }
 
   @override
@@ -78,6 +79,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (!ok && mounted) {
       _showMessage(context.l10n.notificationsMarkAllFailed);
     }
+  }
+
+  Future<void> _dispute(
+    ReportNotification notification, {
+    bool appeal = false,
+  }) async {
+    final choice = await showModalBottomSheet<_DisputeChoice>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: NsColors.of(context).surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _DisputeSheet(appeal: appeal),
+    );
+    if (choice == null || !mounted) return;
+    final ok = await _viewModel.disputeFlag(
+      notification.reportId,
+      reason: choice.reason,
+      message: choice.message,
+    );
+    if (!mounted) return;
+    _showMessage(
+      ok
+          ? (appeal
+                ? 'Appeal sent. An admin will review it.'
+                : 'Dispute sent. An admin will review your report.')
+          : 'Could not send the dispute. Try again.',
+    );
   }
 
   Future<void> _openNotification(ReportNotification notification) async {
@@ -109,7 +140,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ambientGlow: true,
         child: SafeArea(
           child: AnimatedBuilder(
-            animation: Listenable.merge([_viewModel, NotificationStore.instance]),
+            animation: Listenable.merge([
+              _viewModel,
+              NotificationStore.instance,
+            ]),
             builder: (context, _) => Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
@@ -169,45 +203,95 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildLocalBell(
-    BuildContext context,
-    List<AppNotification> items,
-  ) {
-    return ListView.separated(
-      key: const Key('notifications-list'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return _LocalNotificationTile(
-          key: ValueKey('local-notification-${item.id}'),
-          notification: item,
-          onTap: () => _openLocalNotification(context, item),
-        );
-      },
-    );
-  }
-
   Future<void> _openLocalNotification(
     BuildContext context,
     AppNotification item,
   ) async {
     await NotificationStore.instance.markRead(item.id);
-    if (item.isUpdate || !context.mounted) return;
+    if (!context.mounted) return;
+    if (item.isUpdate) return;
+    final reportId = item.reportId?.trim() ?? '';
+    if (reportId.isNotEmpty) {
+      final payload = ReportNotificationPayload(
+        type: item.type == AppNotificationType.comment
+            ? reportCommentNotificationType
+            : reportStatusNotificationType,
+        reportId: reportId,
+        title: item.title,
+        body: item.body,
+        notificationId: item.id,
+      );
+      if (ReportNotificationCoordinator.instance.handleTap(payload)) return;
+    }
     Navigator.of(context).pop();
     widget.onOpenReports?.call();
+  }
+
+  /// Server history and local device notifications, newest first.
+  ///
+  /// Rows with the same id are one event: the server row wins because it carries
+  /// the read flag Firestore stores. Local-only rows (such as a submitted
+  /// notice) stay visible beside the server history.
+  List<_BellEntry> _mergedEntries() {
+    final entries = <_BellEntry>[];
+    final seen = <String>{};
+    for (final item in _viewModel.notifications) {
+      if (!seen.add(item.id)) continue;
+      entries.add(_BellEntry.server(item));
+    }
+    for (final item in NotificationStore.instance.items) {
+      if (!seen.add(item.id)) continue;
+      entries.add(_BellEntry.local(item));
+    }
+    entries.sort((left, right) {
+      final a = left.createdAt;
+      final b = right.createdAt;
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      return b.compareTo(a);
+    });
+    return entries;
   }
 
   Widget _buildBody(BuildContext context) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
 
-    final localItems = NotificationStore.instance.items;
-    if (localItems.isNotEmpty) return _buildLocalBell(context, localItems);
+    final entries = _mergedEntries();
+    if (entries.isNotEmpty) {
+      return ListView.separated(
+        key: const Key('notifications-list'),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          final local = entry.local;
+          if (local != null) {
+            return _LocalNotificationTile(
+              key: ValueKey('local-notification-${local.id}'),
+              notification: local,
+              onTap: () => _openLocalNotification(context, local),
+            );
+          }
+          final server = entry.server!;
+          return _NotificationTile(
+            key: ValueKey('notification-${server.id}'),
+            notification: server,
+            onTap: () => _openNotification(server),
+            onMarkRead: server.read ? null : () => _markOneRead(server),
+            onDispute: server.canDisputeNow ? () => _dispute(server) : null,
+            onAppeal: server.canAppealNow
+                ? () => _dispute(server, appeal: true)
+                : null,
+          );
+        },
+      );
+    }
     if (_viewModel.isUnauthenticated) return _EmptyBell(tokens: tokens);
 
     if (_viewModel.loading) {
@@ -311,6 +395,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           notification: item,
           onTap: () => _openNotification(item),
           onMarkRead: item.read ? null : () => _markOneRead(item),
+          onDispute: item.canDisputeNow ? () => _dispute(item) : null,
+          onAppeal: item.canAppealNow
+              ? () => _dispute(item, appeal: true)
+              : null,
         );
       },
     );
@@ -369,17 +457,32 @@ class _MarkAllButton extends StatelessWidget {
   }
 }
 
+class _BellEntry {
+  const _BellEntry.local(this.local) : server = null;
+  const _BellEntry.server(this.server) : local = null;
+
+  final AppNotification? local;
+  final ReportNotification? server;
+
+  String get id => local?.id ?? server!.id;
+  DateTime? get createdAt => local?.createdAt ?? server?.createdAt;
+}
+
 class _NotificationTile extends StatelessWidget {
   const _NotificationTile({
     super.key,
     required this.notification,
     required this.onTap,
     required this.onMarkRead,
+    this.onDispute,
+    this.onAppeal,
   });
 
   final ReportNotification notification;
   final VoidCallback onTap;
   final VoidCallback? onMarkRead;
+  final VoidCallback? onDispute;
+  final VoidCallback? onAppeal;
 
   IconData get _icon {
     if (notification.type == reportCommentNotificationType ||
@@ -476,6 +579,78 @@ class _NotificationTile extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (notification.isModerationWarning) ...[
+                      const SizedBox(height: 8),
+                      if (notification.canDisputeNow && onDispute != null)
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'notification-dispute-${notification.id}',
+                          ),
+                          onPressed: onDispute,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tokens.accentText,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.gavel_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Dispute'),
+                        )
+                      else if (notification.hasPendingDispute)
+                        Text(
+                          'Dispute pending review',
+                          key: ValueKey(
+                            'notification-dispute-pending-${notification.id}',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeAccepted)
+                        Text(
+                          'Dispute accepted · report restored',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.accentText,
+                          ),
+                        )
+                      else if (notification.disputeUpheld)
+                        Text(
+                          'Dispute reviewed · flag upheld',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.muted,
+                          ),
+                        ),
+                      if (notification.canAppealNow && onAppeal != null) ...[
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'notification-appeal-${notification.id}',
+                          ),
+                          onPressed: onAppeal,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tokens.accentText,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                          ),
+                          icon: const Icon(Icons.replay_rounded, size: 15),
+                          label: const Text('Appeal'),
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -497,29 +672,34 @@ class _NotificationTile extends StatelessWidget {
                                 ),
                               if (time.isNotEmpty) const SizedBox(width: 8),
                               Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: unread ? tokens.mint : tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: tokens.border, width: 1),
-                          ),
-                          child: Text(
-                            unread
-                                ? strings.notificationsUnread
-                                : strings.notificationsRead,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: unread
-                                  ? tokens.accentText
-                                  : tokens.muted,
-                            ),
-                          ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: unread
+                                      ? tokens.mint
+                                      : tokens.surfaceSoft,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: tokens.border,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  unread
+                                      ? strings.notificationsUnread
+                                      : strings.notificationsRead,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: unread
+                                        ? tokens.accentText
+                                        : tokens.muted,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -723,6 +903,112 @@ String _timeAgo(DateTime createdAt) {
   if (diff.inDays < 7) return '${diff.inDays} d ago';
   final local = createdAt;
   return '${local.day}/${local.month}/${local.year}';
+}
+
+class _DisputeChoice {
+  const _DisputeChoice({required this.reason, this.message});
+
+  final String reason;
+  final String? message;
+}
+
+/// Preset dispute and appeal reasons plus an optional note.
+class _DisputeSheet extends StatefulWidget {
+  const _DisputeSheet({this.appeal = false});
+
+  final bool appeal;
+
+  @override
+  State<_DisputeSheet> createState() => _DisputeSheetState();
+}
+
+class _DisputeSheetState extends State<_DisputeSheet> {
+  static const _reasons = <(String, String)>[
+    ('not_spam', 'This is not spam'),
+    ('wrong_photo', 'The photo does not match'),
+    ('already_fixed', 'The issue is already fixed'),
+    ('other', 'Another reason'),
+  ];
+
+  final TextEditingController _note = TextEditingController();
+  String _reason = 'not_spam';
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 18 + bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.appeal ? 'Appeal the flag' : 'Dispute the flag',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pick a reason and add a note if you want. An admin will review it.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final entry in _reasons)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: ChoiceChip(
+                  key: Key('dispute-reason-${entry.$1}'),
+                  label: Text(entry.$2),
+                  selected: _reason == entry.$1,
+                  onSelected: (_) => setState(() => _reason = entry.$1),
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('dispute-note-field'),
+              controller: _note,
+              maxLines: 3,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                hintText: 'Add a short note (optional)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('confirm-dispute'),
+              onPressed: () {
+                final note = _note.text.trim();
+                Navigator.of(context).pop(
+                  _DisputeChoice(
+                    reason: _reason,
+                    message: note.isEmpty ? null : note,
+                  ),
+                );
+              },
+              child: Text(widget.appeal ? 'Send appeal' : 'Send dispute'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Opens the notifications list from anywhere.

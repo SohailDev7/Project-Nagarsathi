@@ -1,3 +1,4 @@
+import 'package:picons/picons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
@@ -42,21 +43,21 @@ abstract final class IssueCategoryIcons {
   ];
 
   static IconData resolve(String name) => switch (name) {
-    construction => Icons.construction_rounded,
-    waste => Icons.delete_outline_rounded,
-    lightbulb => Icons.lightbulb_outline_rounded,
-    water => Icons.water_drop_outlined,
-    plumbing => Icons.plumbing_rounded,
-    park => Icons.park_outlined,
-    parking => Icons.local_parking_rounded,
-    pets => Icons.pets_rounded,
-    volume => Icons.volume_up_rounded,
-    cart => Icons.shopping_cart_outlined,
-    school => Icons.school_outlined,
-    health => Icons.health_and_safety_outlined,
-    signpost => Icons.signpost_outlined,
-    noStreetlight => Icons.dark_mode_rounded,
-    _ => Icons.report_problem_outlined,
+    construction => PiconsFill.trafficCone,
+    waste => PiconsFill.trashSimple,
+    lightbulb => PiconsFill.lightbulb,
+    water => PiconsFill.drop,
+    plumbing => PiconsFill.wrench,
+    park => PiconsFill.tree,
+    parking => PiconsFill.car,
+    pets => PiconsFill.pawPrint,
+    volume => PiconsFill.speakerHigh,
+    cart => PiconsFill.shoppingCart,
+    school => PiconsFill.graduationCap,
+    health => PiconsFill.heartbeat,
+    signpost => PiconsFill.signpost,
+    noStreetlight => PiconsFill.moonStars,
+    _ => PiconsFill.warning,
   };
 }
 
@@ -205,12 +206,18 @@ class IssueCategory {
     for (final category in builtIns) {
       if (category.key == value) return category;
     }
+    for (final category in emergencyHazards) {
+      if (category.key == value) return category;
+    }
     return null;
   }
 
   /// The parent group that owns a key; unknown keys fall back to `general`.
   static String deskOf(String key) {
     for (final category in builtIns) {
+      if (category.key == key) return category.desk;
+    }
+    for (final category in emergencyHazards) {
       if (category.key == key) return category.desk;
     }
     return 'general';
@@ -671,6 +678,50 @@ class IssueCategory {
     illegalConstruction,
     burningWaste,
   ];
+
+  // ── US-37: Restricted emergency-only hazard categories ────────────────────
+
+  static const emergencyLiveWire = IssueCategory(
+    key: 'emergency_live_wire',
+    desk: 'electricity',
+    iconName: IssueCategoryIcons.lightbulb,
+    enLabel: 'Live Wires',
+    neLabel: 'खुला बिजुली तार',
+    builtIn: true,
+    order: 1,
+  );
+
+  static const emergencyGasLeak = IssueCategory(
+    key: 'emergency_gas_leak',
+    desk: 'general',
+    iconName: IssueCategoryIcons.reportProblem,
+    enLabel: 'Gas Leaks',
+    neLabel: 'ग्यास चुहावट',
+    builtIn: true,
+    order: 2,
+  );
+
+  static const emergencyCollapse = IssueCategory(
+    key: 'emergency_collapse',
+    desk: 'roads',
+    iconName: IssueCategoryIcons.construction,
+    enLabel: 'Collapses',
+    neLabel: 'संरचना भत्किएको',
+    builtIn: true,
+    order: 3,
+  );
+
+  /// Strictly restricted list of high-risk hazards shown when Emergency Hazard
+  /// mode is enabled (US-37).
+  static const emergencyHazards = <IssueCategory>[
+    emergencyLiveWire,
+    emergencyGasLeak,
+    emergencyCollapse,
+  ];
+
+  /// True when [key] belongs to the restricted [emergencyHazards] list.
+  static bool isEmergencyKey(String? key) =>
+      emergencyHazards.any((c) => c.key == key);
 
   @override
   bool operator ==(Object other) =>

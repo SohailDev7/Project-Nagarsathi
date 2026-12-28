@@ -349,7 +349,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
 
   return ThemeData(
     useMaterial3: true,
-    fontFamily: 'Nunito',
+    fontFamily: 'Geist',
     fontFamilyFallback: const ['NotoSansDevanagari', 'sans-serif'],
     brightness: brightness,
     colorScheme: scheme,
@@ -487,7 +487,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       style: TextButton.styleFrom(
         foregroundColor: tokens.accentText,
         textStyle: const TextStyle(
-          fontFamily: 'Nunito',
+          fontFamily: 'Geist',
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -511,13 +511,13 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       selectedColor: tokens.mint,
       disabledColor: tokens.surfaceSoft,
       labelStyle: TextStyle(
-        fontFamily: 'Nunito',
+        fontFamily: 'Geist',
         fontSize: 13,
         fontWeight: FontWeight.w600,
         color: tokens.ink,
       ),
       secondaryLabelStyle: TextStyle(
-        fontFamily: 'Nunito',
+        fontFamily: 'Geist',
         fontSize: 13,
         fontWeight: FontWeight.w700,
         color: tokens.accentText,
@@ -538,7 +538,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: isDark ? tokens.surfaceSoft : AppColors.forest,
       contentTextStyle: TextStyle(
-        fontFamily: 'Nunito',
+        fontFamily: 'Geist',
         color: isDark ? tokens.heading : Colors.white,
         fontSize: 14,
         fontWeight: FontWeight.w700,

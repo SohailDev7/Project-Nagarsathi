@@ -94,7 +94,7 @@ class ThemeAuditResult {
 /// Every audit call appends here so the end-of-run report can group by screen.
 final List<ThemeAuditResult> themeAuditResults = <ThemeAuditResult>[];
 
-/// Loads Nunito and MaterialIcons once for the whole file.
+/// Loads Geist and MaterialIcons once for the whole file.
 ///
 /// Without this the test font is Ahem, which changes text metrics and makes the
 /// captured PNGs unreadable. `FLUTTER_ROOT` must point at a Flutter SDK that
@@ -102,9 +102,9 @@ final List<ThemeAuditResult> themeAuditResults = <ThemeAuditResult>[];
 Future<void> loadAuditFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final nunito = FontLoader('Nunito');
+  final nunito = FontLoader('Geist');
   for (final weight in <int>[400, 600, 700, 800, 900]) {
-    final file = File('assets/fonts/Nunito-$weight.ttf');
+    final file = File('assets/fonts/Geist-$weight.ttf');
     if (!file.existsSync()) continue;
     nunito.addFont(
       Future<ByteData>.value(ByteData.sublistView(file.readAsBytesSync())),
