@@ -138,6 +138,10 @@ CitizenAvatarColor feedDeterministicColor(String seed) {
       strings.reportStatusResolved,
       tokens.accentText,
     ),
+    SubmittedReport.statusDisputed => (
+      strings.reportStatusDisputed,
+      AppColors.error,
+    ),
     SubmittedReport.statusRejected => (
       strings.reportStatusRejected,
       AppColors.error,

@@ -514,6 +514,7 @@ class _WorkerJobTile extends StatelessWidget {
     SubmittedReport.statusInProgress => 'In progress',
     SubmittedReport.statusResolvedPending => 'Awaiting approval',
     SubmittedReport.statusResolved => 'Resolved',
+    SubmittedReport.statusDisputed => 'Disputed / Re-opened',
     SubmittedReport.statusRejected => 'Rejected',
     _ => 'Reported',
   };

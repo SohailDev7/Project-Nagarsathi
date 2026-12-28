@@ -593,6 +593,7 @@ abstract class AppStrings {
   String get reportStatusRejected;
   String get reportStatusAssigned;
   String get reportStatusResolved;
+  String get reportStatusDisputed;
   String get reportStatusCancelled;
   String get reportEdit;
   String get reportWithdraw;
@@ -620,6 +621,20 @@ abstract class AppStrings {
   String get reportRestoreExpired;
   String get reportRestored;
   String get reportRestoreFailed;
+  String get reportReopen;
+  String get reportReopenHint;
+  String get reportReopenTitle;
+  String get reportReopenHelp;
+  String get reportReopenPhotoLabel;
+  String get reportReopenAddPhoto;
+  String get reportReopenPhotoRequired;
+  String get reportReopenExplanationLabel;
+  String get reportReopenExplanationHint;
+  String get reportReopenExplanationShort;
+  String get reportReopenConfirm;
+  String get reportReopened;
+  String get reportReopenFailed;
+  String get reportReopenExpired;
   String reportEditedNote(String when);
   String get profileActivityOpen;
   String get profileActivityHint;
@@ -760,6 +775,8 @@ abstract class AppStrings {
   String wardNoticeAwaitingBody(String ward);
   String wardNoticeResolvedBadge(String ward);
   String wardNoticeResolvedBody(String ward);
+  String wardNoticeDisputedBadge(String ward);
+  String wardNoticeDisputedBody(String ward);
   String wardNoticeRejectedBadge(String ward);
   String wardNoticeRejectedBody(String ward, String reason);
   String get wardNoticeNoReason;
@@ -1895,6 +1912,8 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportStatusResolved => 'Resolved';
   @override
+  String get reportStatusDisputed => 'Disputed / Re-opened';
+  @override
   String get reportStatusCancelled => 'Cancelled';
   @override
   String get reportEdit => 'Edit';
@@ -2051,6 +2070,43 @@ class EnglishStrings extends AppStrings {
   @override
   String get reportRestoreFailed =>
       "Couldn't restore the report. Please try again.";
+  @override
+  String get reportReopen => 'Re-open Issue';
+  @override
+  String get reportReopenHint =>
+      'Problem not fixed? Re-open within the time limit.';
+  @override
+  String get reportReopenTitle => 'Re-open this issue';
+  @override
+  String get reportReopenHelp =>
+      'Add a fresh photo that shows the problem is still there, and explain why the resolution is not enough.';
+  @override
+  String get reportReopenPhotoLabel => 'Fresh photo';
+  @override
+  String get reportReopenAddPhoto => 'Add fresh photo';
+  @override
+  String get reportReopenPhotoRequired =>
+      'Add a fresh photo that shows the problem remains.';
+  @override
+  String get reportReopenExplanationLabel =>
+      'Why is this still unresolved?';
+  @override
+  String get reportReopenExplanationHint =>
+      'Briefly explain what is still wrong…';
+  @override
+  String get reportReopenExplanationShort =>
+      'Please explain in at least 10 characters.';
+  @override
+  String get reportReopenConfirm => 'Re-open issue';
+  @override
+  String get reportReopened =>
+      'Report re-opened and returned to the ward priority queue.';
+  @override
+  String get reportReopenFailed =>
+      "Couldn't re-open the report. Please try again.";
+  @override
+  String get reportReopenExpired =>
+      'The re-open window for this report has ended.';
   @override
   String reportEditedNote(String when) => 'Edited $when';
   @override
@@ -2340,6 +2396,11 @@ class EnglishStrings extends AppStrings {
   @override
   String wardNoticeResolvedBody(String ward) =>
       '$ward has resolved and closed this report.';
+  @override
+  String wardNoticeDisputedBadge(String ward) => 'Disputed · $ward';
+  @override
+  String wardNoticeDisputedBody(String ward) =>
+      'The citizen re-opened this report. $ward will check it again.';
   @override
   String wardNoticeRejectedBadge(String ward) => 'Rejected · $ward';
   @override
@@ -3810,6 +3871,8 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportStatusResolved => 'समाधान भएको';
   @override
+  String get reportStatusDisputed => 'विवादित / पुनः खोलिएको';
+  @override
   String get reportStatusCancelled => 'रद्द गरिएको';
   @override
   String get reportEdit => 'सम्पादन';
@@ -3969,6 +4032,43 @@ class NepaliStrings extends AppStrings {
   @override
   String get reportRestoreFailed =>
       'रिपोर्ट फर्काउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportReopen => 'समस्या पुनः खोल्नुहोस्';
+  @override
+  String get reportReopenHint =>
+      'समस्या समाधान भएन? समय सीमाभित्र यो रिपोर्ट पुनः खोल्नुहोस्।';
+  @override
+  String get reportReopenTitle => 'यो समस्या पुनः खोल्ने';
+  @override
+  String get reportReopenHelp =>
+      'समस्या अझै बाँकी छ भन्ने नयाँ फोटो थप्नुहोस् र समाधान किन पर्याप्त छैन भनेर लेख्नुहोस्।';
+  @override
+  String get reportReopenPhotoLabel => 'नयाँ फोटो';
+  @override
+  String get reportReopenAddPhoto => 'नयाँ फोटो थप्नुहोस्';
+  @override
+  String get reportReopenPhotoRequired =>
+      'समस्या अझै बाँकी छ भन्ने नयाँ फोटो थप्नुहोस्।';
+  @override
+  String get reportReopenExplanationLabel =>
+      'यो अझै समाधान किन भएन?';
+  @override
+  String get reportReopenExplanationHint =>
+      'अझै के कमी छ, छोटकरीमा लेख्नुहोस्…';
+  @override
+  String get reportReopenExplanationShort =>
+      'कृपया कम्तीमा १० अक्षरमा कारण लेख्नुहोस्।';
+  @override
+  String get reportReopenConfirm => 'समस्या पुनः खोल्नुहोस्';
+  @override
+  String get reportReopened =>
+      'रिपोर्ट पुनः खोलियो र वडा कार्यालयको प्राथमिकतामा पठाइयो।';
+  @override
+  String get reportReopenFailed =>
+      'रिपोर्ट पुनः खोल्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+  @override
+  String get reportReopenExpired =>
+      'यो रिपोर्ट पुनः खोल्ने समय सकियो।';
   @override
   String reportEditedNote(String when) => '$when मा सम्पादित';
   @override
@@ -4260,6 +4360,11 @@ class NepaliStrings extends AppStrings {
   @override
   String wardNoticeResolvedBody(String ward) =>
       '$ward ले यो समस्या समाधान गरी प्रतिवेदन बन्द गरेको छ।';
+  @override
+  String wardNoticeDisputedBadge(String ward) => 'विवादित · $ward';
+  @override
+  String wardNoticeDisputedBody(String ward) =>
+      'नागरिकले यो रिपोर्ट पुनः खोलेका छन्। $ward ले फेरि जाँच गर्नेछ।';
   @override
   String wardNoticeRejectedBadge(String ward) => 'अस्वीकृत · $ward';
   @override

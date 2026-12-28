@@ -6,7 +6,15 @@ import '../constants/app_theme.dart';
 import 'ns_chip.dart';
 
 /// A choice made from a report's ⋯ menu.
-enum ReportAction { details, share, edit, withdraw, restore, deleteNow }
+enum ReportAction {
+  details,
+  share,
+  edit,
+  withdraw,
+  restore,
+  deleteNow,
+  reopen,
+}
 
 /// Shows the author's menu for [report] in a rounded sheet.
 ///
@@ -18,6 +26,7 @@ Future<ReportAction?> showReportActionsSheet(
   required SubmittedReport report,
   bool showDetails = false,
   bool showShare = false,
+  bool isMine = true,
 }) {
   return showModalBottomSheet<ReportAction>(
     context: context,
@@ -28,6 +37,7 @@ Future<ReportAction?> showReportActionsSheet(
       report: report,
       showDetails: showDetails,
       showShare: showShare,
+      isMine: isMine,
     ),
   );
 }
@@ -37,11 +47,13 @@ class _ReportActionsSheet extends StatelessWidget {
     required this.report,
     required this.showDetails,
     required this.showShare,
+    required this.isMine,
   });
 
   final SubmittedReport report;
   final bool showDetails;
   final bool showShare;
+  final bool isMine;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +62,8 @@ class _ReportActionsSheet extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final editable = report.canEditOrWithdraw;
     final restorable = report.canRestore;
+    // US-41: only the author can re-open a resolved report inside its window.
+    final reopenable = isMine && report.canReopen;
     final place = report.locationLabel ?? report.coordinates;
     final created = report.createdAt.toLocal();
     final dateLabel = '${created.day}/${created.month}/${created.year}';
@@ -154,7 +168,7 @@ class _ReportActionsSheet extends StatelessWidget {
                               icon: Icons.block_rounded,
                               text: strings.reportRestoreExpired,
                             ),
-                        ] else if (showDetails || showShare) ...[
+                        ] else if ((showDetails || showShare) && !reopenable) ...[
                           const SizedBox(height: 10),
                           Padding(
                             padding: const EdgeInsets.symmetric(
@@ -170,6 +184,20 @@ class _ReportActionsSheet extends StatelessWidget {
                                 color: tokens.muted,
                               ),
                             ),
+                          ),
+                        ],
+                        if (reopenable) ...[
+                          const SizedBox(height: 14),
+                          _ActionTile(
+                            key: Key('report-reopen-${report.id}'),
+                            icon: Icons.restart_alt_rounded,
+                            title: strings.reportReopen,
+                            subtitle: strings.reportReopenHint,
+                            foreground: tokens.amberText,
+                            tint: tokens.amberSurface,
+                            border: tokens.amberText.withValues(alpha: 0.42),
+                            onTap: () =>
+                                Navigator.of(context).pop(ReportAction.reopen),
                           ),
                         ],
                         if (showDetails || showShare) ...[
@@ -395,6 +423,10 @@ class _ReportActionsSheet extends StatelessWidget {
       SubmittedReport.statusResolved => (
         strings.reportStatusResolved,
         NsChipTone.green,
+      ),
+      SubmittedReport.statusDisputed => (
+        strings.reportStatusDisputed,
+        NsChipTone.sun,
       ),
       SubmittedReport.statusRejected => (
         strings.reportStatusRejected,

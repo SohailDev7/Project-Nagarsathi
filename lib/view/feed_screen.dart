@@ -33,6 +33,7 @@ import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
+import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
 
 /// The community feed: a large title, one row of filters, then a stack of
@@ -168,6 +169,7 @@ class _FeedViewState extends State<_FeedView> {
       context,
       report: fresh,
       showDetails: true,
+      isMine: vm.isMine(fresh),
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -177,12 +179,33 @@ class _FeedViewState extends State<_FeedView> {
         await _editReport(vm, fresh);
       case ReportAction.withdraw:
         await _withdrawReport(vm, fresh);
+      case ReportAction.reopen:
+        await _reopenReport(vm, fresh);
       case ReportAction.share:
       case ReportAction.restore:
       case ReportAction.deleteNow:
         // Withdrawn reports are not part of the feed; restoring and deleting
         // happen in My reports. Share is not offered from the feed.
         break;
+    }
+  }
+
+  /// Lets the author re-open a resolved report within its window (US-41).
+  Future<void> _reopenReport(
+    FeedViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    if (!report.canReopen) {
+      _showMessage(context.l10n.reportReopenExpired);
+      return;
+    }
+    final reopened = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ReopenReportScreen(report: report)),
+    );
+    if (reopened == true && mounted) {
+      _showMessage(context.l10n.reportReopened);
+      await vm.load();
     }
   }
 
@@ -392,6 +415,10 @@ class _FeedViewState extends State<_FeedView> {
         onWithdraw: () {
           Navigator.of(sheetContext).pop();
           _withdrawReport(vm, fresh);
+        },
+        onReopen: () {
+          Navigator.of(sheetContext).pop();
+          _reopenReport(vm, fresh);
         },
         onOpenTimeline: () {
           Navigator.of(sheetContext).pop();

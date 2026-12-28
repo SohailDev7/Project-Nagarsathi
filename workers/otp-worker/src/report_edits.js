@@ -22,6 +22,17 @@ const CLOUDINARY_HOST = "res.cloudinary.com";
 
 const STATUS_REPORTED = "reported";
 const STATUS_CANCELLED = "cancelled";
+const STATUS_RESOLVED = "resolved";
+const STATUS_DISPUTED = "disputed";
+
+// US-41: a resolved report can be re-opened by its author for this long after
+// `resolvedAt`. Testing value: 10 minutes. Change to 48 hours
+// (48 * 60 * 60 * 1000) after the flow is confirmed, and keep it in step with
+// `SubmittedReport.reopenWindow` in lib/model/civic_report.dart.
+const REOPEN_WINDOW_MINUTES = 10;
+const REOPEN_WINDOW_MS = REOPEN_WINDOW_MINUTES * 60 * 1000;
+const MIN_REOPEN_EXPLANATION = 10;
+const MAX_REOPEN_EXPLANATION = 500;
 
 // A withdrawn report stays restorable from My reports for this long. The app
 // shows the same window, and this is the side that actually enforces it.
@@ -129,6 +140,24 @@ function httpsCloudinaryUrl(value) {
   if (parsed.protocol !== "https:") return null;
   if (parsed.hostname !== CLOUDINARY_HOST) return null;
   return trimmed;
+}
+
+function readSinglePhoto(raw) {
+  if (!raw || typeof raw !== "object") {
+    return {
+      photo: null,
+      error: "Add a fresh photo that shows the problem remains.",
+    };
+  }
+  const url = httpsCloudinaryUrl(raw.url);
+  const thumbnailUrl = httpsCloudinaryUrl(raw.thumbnailUrl ?? raw.url);
+  if (!url || !thumbnailUrl) {
+    return {
+      photo: null,
+      error: "One of the photos is not a NagarSathi upload.",
+    };
+  }
+  return { photo: { url, thumbnailUrl }, error: null };
 }
 
 function readPhotos(raw) {
@@ -734,5 +763,143 @@ export function createReportEditHandlers({
     });
   }
 
-  return { editReport, withdrawReport, restoreReport, deleteReport };
+  // US-41: the author re-opens a resolved report inside the re-open window
+  // with a fresh photo and an explanation. The report returns to the ward
+  // officer's priority queue with status `disputed`.
+  async function reopenReport(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The change could not be read." }, 400);
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const explanation =
+      typeof body.explanation === "string" ? body.explanation.trim() : "";
+    if (explanation.length < MIN_REOPEN_EXPLANATION) {
+      return json(
+        {
+          error: `Please explain why the resolution is unsatisfactory (at least ${MIN_REOPEN_EXPLANATION} characters).`,
+        },
+        400,
+      );
+    }
+    if (explanation.length > MAX_REOPEN_EXPLANATION) {
+      return json(
+        {
+          error: `The explanation must be at most ${MAX_REOPEN_EXPLANATION} characters.`,
+        },
+        400,
+      );
+    }
+
+    const { photo, error: photoError } = readSinglePhoto(body.photo);
+    if (photoError) return json({ error: photoError }, 400);
+
+    const loaded = await loadReport(caller, reportId);
+    if (loaded.missing) {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (!loaded.data) {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+
+    if (!(await isAuthor(loaded.data, caller.uid, env))) {
+      return json({ error: "This report is not yours." }, 403);
+    }
+    if (loaded.data.status !== STATUS_RESOLVED) {
+      return json(
+        {
+          error: "Only a resolved report can be re-opened.",
+          code: "not_resolved",
+        },
+        409,
+      );
+    }
+
+    const resolvedAtMs = Date.parse(
+      loaded.data.resolvedAt || loaded.data.updatedAt || "",
+    );
+    if (!Number.isFinite(resolvedAtMs)) {
+      return json(
+        {
+          error: "The re-open window for this report has ended.",
+          code: "expired",
+        },
+        409,
+      );
+    }
+    if (now() - resolvedAtMs > REOPEN_WINDOW_MS) {
+      return json(
+        {
+          error: "The re-open window for this report has ended.",
+          code: "expired",
+        },
+        409,
+      );
+    }
+
+    const reopenedAt = new Date(now()).toISOString();
+    const revision = Number(loaded.data.revision || 0) + 1;
+    const reopenCount = Number(loaded.data.reopenCount || 0) + 1;
+    const fields = {
+      status: { stringValue: STATUS_DISPUTED },
+      reopenPhotos: stringArray([photo.url]),
+      reopenThumbnails: stringArray([photo.thumbnailUrl]),
+      reopenExplanation: { stringValue: explanation },
+      reopenedAt: { timestampValue: reopenedAt },
+      reopenCount: { integerValue: String(reopenCount) },
+      revision: { integerValue: String(revision) },
+    };
+
+    let written;
+    try {
+      written = await writeReport(
+        env,
+        caller,
+        reportId,
+        loaded.document,
+        fields,
+      );
+    } catch (error) {
+      logger.error("Report reopen failed.", {
+        code: String(error?.message || error),
+      });
+      return json({ error: "Could not save the change. Try again." }, 502);
+    }
+    if (written.conflict) {
+      return json(
+        {
+          error: "This report changed. Refresh and try again.",
+          code: "conflict",
+        },
+        409,
+      );
+    }
+
+    return json({
+      report: {
+        id: reportId,
+        status: STATUS_DISPUTED,
+        revision,
+        updatedAt: written.updatedAt,
+        reopenPhotos: [photo.url],
+        reopenExplanation: explanation,
+        reopenedAt,
+        reopenCount,
+      },
+    });
+  }
+
+  return {
+    editReport,
+    withdrawReport,
+    restoreReport,
+    deleteReport,
+    reopenReport,
+  };
 }

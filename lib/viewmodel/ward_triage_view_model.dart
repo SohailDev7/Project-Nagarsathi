@@ -74,6 +74,7 @@ class WardTriageViewModel extends ChangeNotifier {
 
   final List<SubmittedReport> _allWardReports = [];
   final Set<String> _knownReportIds = {};
+  final Map<String, String> _knownStatuses = {};
   final Set<String> _unreadIds = {};
   final Set<String> _updatingReportIds = {};
   String? _actionError;
@@ -108,6 +109,10 @@ class WardTriageViewModel extends ChangeNotifier {
         case WardTriageSort.mostRecent:
           return b.createdAt.compareTo(a.createdAt);
         case WardTriageSort.priority:
+          // US-41: a re-opened report goes to the top of the priority queue.
+          final byDisputed =
+              (b.isDisputed ? 1 : 0).compareTo(a.isDisputed ? 1 : 0);
+          if (byDisputed != 0) return byDisputed;
           final byPriority = b.priority.rank.compareTo(a.priority.rank);
           if (byPriority != 0) return byPriority;
           final byUpvotes = b.upvoteCount.compareTo(a.upvoteCount);
@@ -135,6 +140,7 @@ class WardTriageViewModel extends ChangeNotifier {
     _initialSnapshotLoaded = false;
     _allWardReports.clear();
     _knownReportIds.clear();
+    _knownStatuses.clear();
     _unreadIds.clear();
     _error = null;
 
@@ -175,6 +181,12 @@ class WardTriageViewModel extends ChangeNotifier {
         if (!_knownReportIds.contains(report.id)) {
           _unreadIds.add(report.id);
           hasNewReport = true;
+        } else if (report.isDisputed &&
+            _knownStatuses[report.id] != SubmittedReport.statusDisputed) {
+          // US-41: a citizen re-opened a resolved report, so it needs a fresh
+          // look in the ward queue.
+          _unreadIds.add(report.id);
+          hasNewReport = true;
         }
       }
     }
@@ -182,6 +194,11 @@ class WardTriageViewModel extends ChangeNotifier {
     _knownReportIds
       ..clear()
       ..addAll(strictlyWard.map((report) => report.id));
+    _knownStatuses
+      ..clear()
+      ..addEntries(
+        strictlyWard.map((report) => MapEntry(report.id, report.status)),
+      );
     _allWardReports
       ..clear()
       ..addAll(strictlyWard);

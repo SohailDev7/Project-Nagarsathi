@@ -130,6 +130,13 @@ class NsWardAcknowledgementBanner extends StatelessWidget {
             strings.wardNoticeResolvedBadge(wardName),
             strings.wardNoticeResolvedBody(wardName),
           ),
+          SubmittedReport.statusDisputed => (
+            Icons.restart_alt_rounded,
+            tokens.amberText,
+            tokens.amberSurface,
+            strings.wardNoticeDisputedBadge(wardName),
+            strings.wardNoticeDisputedBody(wardName),
+          ),
           SubmittedReport.statusResolvedPending => (
             Icons.fact_check_rounded,
             tokens.skyText,

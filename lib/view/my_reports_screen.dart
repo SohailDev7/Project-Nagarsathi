@@ -14,6 +14,7 @@ import '../widgets/ns_route.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'edit_report_screen.dart';
+import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
 
 /// The citizen's full report history: every report they filed, filtered by
@@ -82,6 +83,8 @@ class _MyReportsView extends StatelessWidget {
         await _restore(context, vm, fresh);
       case ReportAction.deleteNow:
         await _deleteNow(context, vm, fresh);
+      case ReportAction.reopen:
+        await _reopen(context, vm, fresh);
       case ReportAction.details:
       case ReportAction.share:
         break;
@@ -132,6 +135,25 @@ class _MyReportsView extends StatelessWidget {
       MyReportsResult.locked => context.l10n.reportLockedHint,
       MyReportsResult.failed => context.l10n.reportRestoreFailed,
     });
+  }
+
+  Future<void> _reopen(
+    BuildContext context,
+    MyReportsViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    if (!report.canReopen) {
+      _showMessage(context, context.l10n.reportReopenExpired);
+      return;
+    }
+    final reopened = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ReopenReportScreen(report: report)),
+    );
+    if (reopened == true && context.mounted) {
+      _showMessage(context, context.l10n.reportReopened);
+      await vm.load();
+    }
   }
 
   Future<void> _deleteNow(
@@ -256,7 +278,8 @@ class _MyReportsView extends StatelessWidget {
                                   onTap: () => _openTimeline(context, report),
                                   onMenu:
                                       report.canEditOrWithdraw ||
-                                          report.canRestore
+                                          report.canRestore ||
+                                          report.canReopen
                                       ? () => _openMenu(context, vm, report)
                                       : null,
                                 ),
@@ -961,6 +984,10 @@ class _EmptyState extends StatelessWidget {
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       NsChipTone.green,
+    ),
+    SubmittedReport.statusDisputed => (
+      strings.reportStatusDisputed,
+      NsChipTone.sun,
     ),
     SubmittedReport.statusRejected => (
       strings.reportStatusRejected,

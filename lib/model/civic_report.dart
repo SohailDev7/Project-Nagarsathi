@@ -575,6 +575,10 @@ class SubmittedReport {
     this.resolutionNote,
     this.resolvedPendingAt,
     this.resolvedAt,
+    this.reopenedAt,
+    this.reopenPhotos = const [],
+    this.reopenExplanation,
+    this.reopenCount = 0,
     this.progressNotes = const [],
     this.slaHours = 48,
     this.slaExtendedUntil,
@@ -605,6 +609,10 @@ class SubmittedReport {
   /// The ward approved the work and closed the report.
   static const statusResolved = 'resolved';
 
+  /// US-41: the citizen disputed the resolution and re-opened the report. It
+  /// goes back to the ward officer's priority queue.
+  static const statusDisputed = 'disputed';
+
   /// The author withdrew the report before a ward accepted it.
   static const statusCancelled = 'cancelled';
 
@@ -620,6 +628,7 @@ class SubmittedReport {
     statusInProgress,
     statusResolvedPending,
     statusResolved,
+    statusDisputed,
     statusCancelled,
   };
 
@@ -766,6 +775,18 @@ class SubmittedReport {
   /// When the ward approved the work and closed the report.
   final DateTime? resolvedAt;
 
+  /// When the citizen last re-opened this report (US-41).
+  final DateTime? reopenedAt;
+
+  /// Photo URLs the citizen uploaded as proof the problem remains (US-41).
+  final List<String> reopenPhotos;
+
+  /// The citizen's explanation for re-opening the report (US-41).
+  final String? reopenExplanation;
+
+  /// How many times the citizen has re-opened this report (US-41).
+  final int reopenCount;
+
   /// Public progress notes the ward posted, newest first.
   final List<ReportProgressNote> progressNotes;
 
@@ -797,6 +818,7 @@ class SubmittedReport {
       status == statusInProgress ||
       status == statusResolvedPending ||
       status == statusResolved ||
+      status == statusDisputed ||
       status == statusRejected;
 
   /// First photo, kept so existing single-photo readers keep working.
@@ -839,6 +861,32 @@ class SubmittedReport {
 
   /// True once the ward approved the work and closed the report.
   bool get isResolved => status == statusResolved;
+
+  /// True when the citizen re-opened a resolved report (US-41).
+  bool get isDisputed => status == statusDisputed;
+
+  /// True when the citizen attached a fresh photo to their dispute.
+  bool get hasReopenPhotos => reopenPhotos.isNotEmpty;
+
+  /// How long after resolution the author may re-open a report (US-41).
+  ///
+  /// Testing value: 10 minutes. Change to `Duration(hours: 48)` after the flow
+  /// is confirmed. Keep it in step with `REOPEN_WINDOW_MS` in the OTP worker
+  /// (`workers/otp-worker/src/report_edits.js`).
+  static const reopenWindow = Duration(minutes: 10);
+
+  /// The last moment the author can re-open this resolved report, or null.
+  DateTime? get reopenDeadline {
+    if (!isResolved) return null;
+    final at = resolvedAt ?? updatedAt;
+    return at?.add(reopenWindow);
+  }
+
+  /// True while the resolved report is still inside its re-open window.
+  bool get canReopen {
+    final deadline = reopenDeadline;
+    return isResolved && deadline != null && DateTime.now().isBefore(deadline);
+  }
 
   /// True when the worker uploaded at least one photo of the finished work.
   bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
@@ -952,6 +1000,10 @@ class SubmittedReport {
     String? resolutionNote,
     DateTime? resolvedPendingAt,
     DateTime? resolvedAt,
+    DateTime? reopenedAt,
+    List<String>? reopenPhotos,
+    String? reopenExplanation,
+    int? reopenCount,
     List<ReportProgressNote>? progressNotes,
     int? slaHours,
     DateTime? slaExtendedUntil,
@@ -1013,6 +1065,10 @@ class SubmittedReport {
       resolutionNote: resolutionNote ?? this.resolutionNote,
       resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
       resolvedAt: resolvedAt ?? this.resolvedAt,
+      reopenedAt: reopenedAt ?? this.reopenedAt,
+      reopenPhotos: reopenPhotos ?? this.reopenPhotos,
+      reopenExplanation: reopenExplanation ?? this.reopenExplanation,
+      reopenCount: reopenCount ?? this.reopenCount,
       progressNotes: progressNotes ?? this.progressNotes,
       slaHours: slaHours ?? this.slaHours,
       slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
@@ -1075,6 +1131,11 @@ class SubmittedReport {
     if (resolvedPendingAt != null)
       'resolvedPendingAt': resolvedPendingAt!.toUtc().toIso8601String(),
     if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
+    if (reopenedAt != null)
+      'reopenedAt': reopenedAt!.toUtc().toIso8601String(),
+    if (reopenPhotos.isNotEmpty) 'reopenPhotos': reopenPhotos,
+    if (reopenExplanation != null) 'reopenExplanation': reopenExplanation,
+    if (reopenCount > 0) 'reopenCount': reopenCount,
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
     'slaHours': slaHours,
@@ -1232,6 +1293,16 @@ class SubmittedReport {
           : null,
       resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
       resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
+      reopenedAt: DateTime.tryParse('${raw['reopenedAt']}'),
+      reopenPhotos: _stringList(raw['reopenPhotos']),
+      reopenExplanation:
+          raw['reopenExplanation'] is String &&
+              (raw['reopenExplanation'] as String).trim().isNotEmpty
+          ? (raw['reopenExplanation'] as String).trim()
+          : null,
+      reopenCount: raw['reopenCount'] is num
+          ? (raw['reopenCount'] as num).toInt()
+          : 0,
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
       slaHours: raw['slaHours'] is num && (raw['slaHours'] as num).toInt() > 0
           ? (raw['slaHours'] as num).toInt()

@@ -457,3 +457,108 @@ test("a missing report answers not found on delete", async () => {
   assert.equal(response.status, 404);
   assert.equal(f.commits.length, 0);
 });
+
+function resolvedReportFields(overrides = {}) {
+  return reportFields({
+    status: { stringValue: "resolved" },
+    resolvedAt: { timestampValue: "2026-11-30T09:59:00.000Z" },
+    revision: { integerValue: "1" },
+    ...overrides,
+  });
+}
+
+const reopenBody = {
+  reportId: "rep_1",
+  explanation: "The pothole is still open after the work was marked done.",
+  photo: { url: PHOTO, thumbnailUrl: THUMB },
+};
+
+test("US-41: the author can re-open a resolved report inside the window", async () => {
+  const f = fixture({
+    fields: resolvedReportFields({
+      resolvedAt: { timestampValue: "2026-11-30T09:51:00.000Z" },
+    }),
+  });
+  const response = await f.reopenReport(
+    request("/reports/reopen", reopenBody),
+    {},
+  );
+  assert.equal(response.status, 200);
+
+  const payload = await response.json();
+  assert.equal(payload.report.status, "disputed");
+  assert.equal(payload.report.revision, 2);
+  assert.equal(payload.report.reopenCount, 1);
+  assert.equal(payload.report.reopenExplanation, reopenBody.explanation);
+  assert.deepEqual(payload.report.reopenPhotos, [PHOTO]);
+
+  const write = f.commits[0].writes[0];
+  const fields = write.update.fields;
+  assert.equal(fields.status.stringValue, "disputed");
+  assert.equal(fields.reopenExplanation.stringValue, reopenBody.explanation);
+  assert.equal(fields.reopenPhotos.arrayValue.values[0].stringValue, PHOTO);
+  assert.equal(fields.reopenCount.integerValue, "1");
+  assert.equal(fields.revision.integerValue, "2");
+  assert.equal(write.updateMask.fieldPaths.includes("reopenedAt"), true);
+  assert.equal(write.updateTransforms[0].fieldPath, "updatedAt");
+});
+
+test("US-41: re-open is refused after the 10-minute testing window", async () => {
+  const f = fixture({
+    fields: resolvedReportFields({
+      resolvedAt: { timestampValue: "2026-11-30T09:49:00.000Z" },
+    }),
+  });
+  const response = await f.reopenReport(
+    request("/reports/reopen", reopenBody),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "expired");
+  assert.equal(f.commits.length, 0);
+});
+
+test("US-41: only a resolved report can be re-opened", async () => {
+  const f = fixture({
+    fields: reportFields({ status: { stringValue: "in_progress" } }),
+  });
+  const response = await f.reopenReport(
+    request("/reports/reopen", reopenBody),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "not_resolved");
+  assert.equal(f.commits.length, 0);
+});
+
+test("US-41: a re-open needs a fresh photo and an explanation", async () => {
+  for (const body of [
+    { ...reopenBody, photo: undefined },
+    { ...reopenBody, photo: { url: "https://example.com/a.jpg" } },
+    { ...reopenBody, explanation: "too short" },
+  ]) {
+    const f = fixture({ fields: resolvedReportFields() });
+    const response = await f.reopenReport(
+      request("/reports/reopen", body),
+      {},
+    );
+    assert.equal(response.status, 400);
+    assert.equal(f.commits.length, 0);
+  }
+});
+
+test("US-41: another citizen cannot re-open the report", async () => {
+  const f = fixture({
+    fields: resolvedReportFields({
+      reporterId: { stringValue: "citizen-2" },
+      userId: { stringValue: "citizen-2" },
+      authorId: { stringValue: "citizen-2" },
+    }),
+  });
+  const response = await f.reopenReport(
+    request("/reports/reopen", reopenBody),
+    {},
+  );
+  assert.equal(response.status, 403);
+  assert.equal(f.commits.length, 0);
+});

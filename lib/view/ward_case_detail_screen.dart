@@ -523,6 +523,12 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         ),
         const SizedBox(height: 10),
         _Evidence(report: report),
+        if (report.isDisputed ||
+            report.hasReopenPhotos ||
+            (report.reopenExplanation ?? '').trim().isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _ReopenComplaintCard(report: report),
+        ],
         const SizedBox(height: 22),
         _SectionTitle(
           label: 'Location',
@@ -720,7 +726,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                 ),
               )
             else if (report.status == SubmittedReport.statusUnderReview ||
-                report.status == SubmittedReport.statusAccepted)
+                report.status == SubmittedReport.statusAccepted ||
+                report.status == SubmittedReport.statusDisputed)
               SizedBox(
                 height: 48,
                 child: FilledButton.icon(
@@ -952,6 +959,10 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
   ),
   SubmittedReport.statusRejected => (label: 'Rejected', tone: NsChipTone.sun),
   SubmittedReport.statusResolved => (label: 'Resolved', tone: NsChipTone.green),
+  SubmittedReport.statusDisputed => (
+    label: 'Disputed / Re-opened',
+    tone: NsChipTone.sun,
+  ),
   _ => (label: 'Reported', tone: NsChipTone.muted),
 };
 
@@ -970,7 +981,9 @@ caseNextAction(String status) => switch (status) {
     icon: Icons.verified_rounded,
     successMessage: 'Report approved and moved to Under review.',
   ),
-  SubmittedReport.statusUnderReview || SubmittedReport.statusAccepted => (
+  SubmittedReport.statusUnderReview ||
+  SubmittedReport.statusAccepted ||
+  SubmittedReport.statusDisputed => (
     buttonKey: const Key('triage-assign-btn'),
     nextStatus: SubmittedReport.statusAssigned,
     label: 'Assign to field worker',
@@ -1454,7 +1467,8 @@ class _StatusTracker extends StatelessWidget {
   ];
 
   int get _current {
-    if (status == SubmittedReport.statusResolvedPending) {
+    if (status == SubmittedReport.statusResolvedPending ||
+        status == SubmittedReport.statusDisputed) {
       return _steps.length - 2;
     }
     for (var index = 0; index < _steps.length; index++) {
@@ -2357,6 +2371,96 @@ class _CasePhoto extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// US-41: the citizen's dispute evidence, shown to the ward officer after a
+/// resolved report is re-opened.
+class _ReopenComplaintCard extends StatelessWidget {
+  const _ReopenComplaintCard({required this.report});
+
+  final SubmittedReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final photos = report.reopenPhotos;
+    final note = (report.reopenExplanation ?? '').trim();
+
+    return Container(
+      key: const Key('case-reopen-complaint'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.amberSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.amberText.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.restart_alt_rounded, size: 18, color: tokens.amberText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Citizen re-opened this report',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (photos.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 124,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: photos.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    photos[index],
+                    key: Key('case-reopen-photo-$index'),
+                    width: 148,
+                    height: 124,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 148,
+                      height: 124,
+                      color: tokens.surfaceSoft,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_rounded,
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              note,
+              key: const Key('case-reopen-explanation'),
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+                color: tokens.ink,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

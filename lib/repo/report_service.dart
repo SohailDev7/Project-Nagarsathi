@@ -87,6 +87,10 @@ class ReportService {
   /// SharedPreferences key holding submissions that still need a connection.
   static const queueKey = 'pending_reports_v1';
 
+  /// US-41: length limits for the citizen's reason to re-open a report.
+  static const int minReopenExplanationLength = 10;
+  static const int maxReopenExplanationLength = 500;
+
   /// Trusted backend for the author's edit and withdrawal.
   ///
   /// The Firebase project is on the Spark plan, so Cloud Functions cannot be
@@ -729,6 +733,12 @@ class ReportService {
       resolutionNote: _nonEmpty(data['resolutionNote']),
       resolvedPendingAt: _parseDate(data['resolvedPendingAt']),
       resolvedAt: _parseDate(data['resolvedAt']),
+      reopenedAt: _parseDate(data['reopenedAt']),
+      reopenPhotos: _stringList(data['reopenPhotos']),
+      reopenExplanation: _nonEmpty(data['reopenExplanation']),
+      reopenCount: data['reopenCount'] is num
+          ? (data['reopenCount'] as num).toInt()
+          : 0,
       progressNotes: ReportProgressNote.listFrom(data['progressNotes']),
       slaHours:
           data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
@@ -1023,6 +1033,87 @@ class ReportService {
       clearCancellationReason: true,
       clearCancelledAt: true,
     );
+  }
+
+  /// Re-opens a resolved report within its re-open window (US-41).
+  ///
+  /// The citizen must attach a fresh photo and explain why the resolution is
+  /// unsatisfactory. The trusted backend verifies ownership and the window
+  /// against the stored `resolvedAt`, then moves the report to `disputed`, so
+  /// it returns to the ward officer's priority queue with the new evidence.
+  Future<SubmittedReport> reopenReport({
+    required String id,
+    required String explanation,
+    required Uint8List photoBytes,
+  }) async {
+    final trimmed = explanation.trim();
+    if (trimmed.length < minReopenExplanationLength) {
+      throw const ReportActionException(
+        'Please explain why the resolution is unsatisfactory.',
+      );
+    }
+    if (trimmed.length > maxReopenExplanationLength) {
+      throw const ReportActionException('The explanation is too long.');
+    }
+    if (photoBytes.isEmpty) {
+      throw const ReportActionException(
+        'Add a fresh photo that shows the problem remains.',
+      );
+    }
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to re-open a report.');
+    }
+
+    final snapshot = await _firestore().collection('reports').doc(id).get();
+    final data = snapshot.data();
+    final current = snapshot.exists ? _fromDocument(snapshot.id, data!) : null;
+    if (current == null || data == null) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!(await _ownsReportData(data, uid))) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!current.isResolved) {
+      throw const ReportActionException(
+        'Only a resolved report can be re-opened.',
+      );
+    }
+    if (!current.canReopen) {
+      throw const ReportActionException(
+        'The re-open window for this report has ended.',
+      );
+    }
+
+    final uploaded = await _cloudinary.uploadReportPhoto(
+      photoBytes,
+      reportId: id,
+    );
+
+    try {
+      final result = await _postAuthorAction('/reports/reopen', {
+        'reportId': id,
+        'explanation': trimmed,
+        'photo': {
+          'url': uploaded.url,
+          'thumbnailUrl': uploaded.thumbnailUrl,
+        },
+      });
+      reportsChanged.value++;
+      return current.copyWith(
+        status: result.status,
+        revision: result.revision,
+        updatedAt: result.updatedAt,
+        reopenPhotos: [uploaded.url],
+        reopenExplanation: trimmed,
+        reopenedAt: DateTime.now().toUtc(),
+        reopenCount: current.reopenCount + 1,
+      );
+    } catch (_) {
+      // The report was not re-opened, so the fresh photo is now unreferenced.
+      await deleteUploadedMedia([uploaded.url]);
+      rethrow;
+    }
   }
 
   /// Permanently deletes one of the citizen's own reports.

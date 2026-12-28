@@ -1001,6 +1001,10 @@ class _Bar extends StatelessWidget {
       strings.reportStatusResolved,
       NsChipTone.green,
     ),
+    SubmittedReport.statusDisputed => (
+      strings.reportStatusDisputed,
+      NsChipTone.sun,
+    ),
     SubmittedReport.statusRejected => (
       strings.reportStatusRejected,
       NsChipTone.sun,

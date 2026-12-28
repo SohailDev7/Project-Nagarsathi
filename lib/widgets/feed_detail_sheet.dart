@@ -21,6 +21,7 @@ class FeedDetailSheet extends StatelessWidget {
     required this.onOpenPhoto,
     required this.onEdit,
     required this.onWithdraw,
+    this.onReopen,
     this.onOpenTimeline,
   });
 
@@ -31,6 +32,7 @@ class FeedDetailSheet extends StatelessWidget {
   final ValueChanged<int> onOpenPhoto;
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
+  final VoidCallback? onReopen;
   final VoidCallback? onOpenTimeline;
 
   @override
@@ -124,6 +126,80 @@ class FeedDetailSheet extends StatelessWidget {
                 color: tokens.ink,
               ),
             ),
+            if (report.isDisputed &&
+                ((report.reopenExplanation ?? '').trim().isNotEmpty ||
+                    report.reopenPhotos.isNotEmpty)) ...[
+              const SizedBox(height: 16),
+              Container(
+                key: const Key('feed-detail-reopen-info'),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSoft,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.errorBorder.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.restart_alt_rounded,
+                          size: 16,
+                          color: tokens.amberText,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            strings.reportReopen,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if ((report.reopenExplanation ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        report.reopenExplanation!.trim(),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.4,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.ink,
+                        ),
+                      ),
+                    ],
+                    if (report.reopenPhotos.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 10,
+                          child: Image.network(
+                            report.reopenPhotos.first,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: tokens.mint,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                Icons.broken_image_rounded,
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             if (report.hasWardAcknowledgement ||
                 report.isSlaExtended ||
                 report.progressNotes.isNotEmpty) ...[
@@ -207,6 +283,17 @@ class FeedDetailSheet extends StatelessWidget {
                 ],
               ),
             ),
+            if (isMine && report.canReopen && onReopen != null) ...[
+              const SizedBox(height: 16),
+              _PillButton(
+                key: const Key('feed-detail-reopen-btn'),
+                label: strings.reportReopen,
+                icon: Icons.restart_alt_rounded,
+                background: tokens.amberSurface,
+                foreground: tokens.amberText,
+                onPressed: busy ? null : onReopen,
+              ),
+            ],
             if (isMine && report.canEditOrWithdraw) ...[
               const SizedBox(height: 16),
               Row(
@@ -331,6 +418,7 @@ class _StatusPill extends StatelessWidget {
 /// Flat capsule button used inside sheets.
 class _PillButton extends StatelessWidget {
   const _PillButton({
+    super.key,
     required this.label,
     required this.background,
     required this.foreground,

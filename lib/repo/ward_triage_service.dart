@@ -48,6 +48,7 @@ class WardTriageService {
               'assignedAt',
               'resolvedPendingAt',
               'resolvedAt',
+              'reopenedAt',
             ]) {
               if (raw[field] is Timestamp) {
                 raw[field] = (raw[field] as Timestamp)

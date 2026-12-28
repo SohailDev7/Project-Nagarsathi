@@ -2649,6 +2649,9 @@ export default {
     if (url.pathname === "/reports/delete") {
       return reportEdits.deleteReport(request, env);
     }
+    if (url.pathname === "/reports/reopen") {
+      return reportEdits.reopenReport(request, env);
+    }
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
     }

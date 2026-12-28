@@ -17,6 +17,7 @@ Firebase custom token so the app can call `signInWithCustomToken`.
 | `GET /data-export/download?token=...` | Encrypted AES-256-GCM token (`&format=zip\|json\|pdf`) | Encrypted-at-rest ZIP (JSON + PDF), JSON, or PDF download; expires in 48 hours |
 | `POST /reports/edit` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "category", "description", "photos": [{ "url", "thumbnailUrl" }] }` | `{ report: { id, status, revision, updatedAt, photoUrls, photoThumbnails } }` |
 | `POST /reports/withdraw` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "reason"? }` | `{ report: { id, status: "cancelled", revision, updatedAt, cancellationReason } }` |
+| `POST /reports/reopen` | `Authorization: Bearer <firebaseIdToken>`, `{ "reportId", "explanation", "photo": { "url", "thumbnailUrl" } }` | `{ report: { id, status: "disputed", revision, updatedAt, reopenPhotos, reopenExplanation, reopenedAt, reopenCount } }` — US-41: the author re-opens a resolved report inside the re-open window (testing: 10 minutes after `resolvedAt`). |
 | `POST /ai/classify-issue` | `Authorization: Bearer <firebaseIdToken>`, `{ "image": "<base64 JPEG>", "mimeType": "image/jpeg", "language": "en\|ne", "categories": [{ "key", "label" }] }` | `{ category, confidence, severity, provider, latencyMs }`, or `{ unclear: true, reason }` when the photo cannot be classified — the app then keeps manual selection. Needs `GEMINI_API_KEY` and/or `GROQ_API_KEY`; without a key it answers `503` and the app continues. |
 | `POST /reports/delete-media` | `Authorization: Bearer <firebaseIdToken>`, `{ "urls": ["https://res.cloudinary.com/..."] }` | `{ deleted, failed }` — destroys report photos/clips that no report references any more (a replaced picture, or uploads from a filing that never saved). Only the citizen who filed the report may remove its media. Needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`; without them it answers 503 and the app carries on. |
 | `POST /anonymous/identity` | `Authorization: Bearer <firebaseIdToken>`, `{ "kind": "report\|comment\|owner", "id", "reportId"? }` | `{ identityCipher, identityTag }` for an anonymous report or comment, or `{ identityTag }` for `owner`. `identityCipher` is AES-256-GCM ciphertext bound to the document path; `identityTag` is a keyed HMAC of the UID. |
@@ -34,6 +35,8 @@ identity, keyed by `ANONYMOUS_IDENTITY_KEY`, falling back to
 `EXPORT_ENCRYPTION_KEY` or `OTP_PEPPER`) and `identityTag` (HMAC-SHA256 of the
 UID). Backend ownership checks, account deletion and data export use the tag;
 abuse auditing uses `/anonymous/reveal`, which only a super admin may call.
+
+`/reports/reopen` implements US-41. The author adds a fresh photo and an explanation inside the re-open window after the ward resolved the report. The window is measured on the stored `resolvedAt` (testing value: 10 minutes; change `REOPEN_WINDOW_MINUTES` in `src/report_edits.js` and `SubmittedReport.reopenWindow` in the app to 48 hours once confirmed). The report changes to `disputed` so it returns to the ward officer's priority queue with the new photo and explanation attached.
 
 `/reports/edit` and `/reports/withdraw` implement US-19. Firestore rules refuse
 every client update of `reports`, so these endpoints are the only way an author
