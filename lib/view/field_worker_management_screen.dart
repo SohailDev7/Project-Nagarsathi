@@ -10,6 +10,7 @@ import '../repo/staff_auth_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_text_field.dart';
 
@@ -19,10 +20,7 @@ import '../widgets/ns_text_field.dart';
 /// dashboard. Any ward officer assigns reports to the worker by worker ID.
 /// A worker is not tied to a ward.
 class FieldWorkerManagementScreen extends StatefulWidget {
-  const FieldWorkerManagementScreen({
-    super.key,
-    this.service,
-  });
+  const FieldWorkerManagementScreen({super.key, this.service});
 
   final AdminOfficerService? service;
 
@@ -114,9 +112,8 @@ class _FieldWorkerManagementScreenState
       final message = error is AdminOfficerException
           ? error.message
           : 'Could not update the field worker.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _busyUid = null);
     }
@@ -156,9 +153,8 @@ class _FieldWorkerManagementScreenState
       final message = error is AdminOfficerException
           ? error.message
           : 'Could not delete the field worker.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _busyUid = null);
     }
@@ -186,7 +182,7 @@ class _FieldWorkerManagementScreenState
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
                 child: Row(
                   children: [
                     NsBackButton(
@@ -199,9 +195,11 @@ class _FieldWorkerManagementScreenState
                         children: [
                           Text(
                             'Field workers',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 18,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -210,7 +208,7 @@ class _FieldWorkerManagementScreenState
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: tokens.muted,
                             ),
@@ -233,44 +231,41 @@ class _FieldWorkerManagementScreenState
                 ),
               ),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [
-                      if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else if (_error != null)
-                        Text(
-                          _error!,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else if (_workers.isEmpty)
-                        Text(
-                          'No field workers yet. Add one with the + button.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else
-                        for (final worker in _workers)
-                          _WorkerCard(
-                            worker: worker,
-                            busy: _busyUid == worker.uid,
-                            onToggle: () => _toggle(worker),
-                            onDelete: () => _delete(worker),
-                          ),
-                    ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        children: [
+                          if (_loading)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 40),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else if (_error != null)
+                            _Message(text: _error!)
+                          else if (_workers.isEmpty)
+                            _Message(
+                              text: 'No field workers yet. Add one with the + button.',
+                            )
+                          else
+                            NsIosGroup(
+                              children: [
+                                for (final worker in _workers)
+                                  _WorkerRow(
+                                    worker: worker,
+                                    busy: _busyUid == worker.uid,
+                                    onToggle: () => _toggle(worker),
+                                    onDelete: () => _delete(worker),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -282,8 +277,31 @@ class _FieldWorkerManagementScreenState
   }
 }
 
-class _WorkerCard extends StatelessWidget {
-  const _WorkerCard({
+class _Message extends StatelessWidget {
+  const _Message({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: tokens.muted,
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkerRow extends StatelessWidget {
+  const _WorkerRow({
     required this.worker,
     required this.busy,
     required this.onToggle,
@@ -298,91 +316,79 @@ class _WorkerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final name = worker.fullName.isEmpty ? worker.email : worker.fullName;
 
     return Container(
       key: Key('field-worker-${worker.workerId}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.hairline, width: 1),
-      ),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  worker.fullName.isEmpty ? worker.email : worker.fullName,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    NsChip(
+                      label: worker.active ? 'Active' : 'Suspended',
+                      tone: worker.active ? NsChipTone.green : NsChipTone.sun,
+                      compact: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'ID ${worker.workerId} · ${worker.email}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: tokens.muted,
                   ),
                 ),
-              ),
-              NsChip(
-                label: worker.active ? 'Active' : 'Suspended',
-                tone: worker.active ? NsChipTone.green : NsChipTone.sun,
-                compact: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              NsChip(
-                label: 'Worker ID: ${worker.workerId}',
-                tone: NsChipTone.sky,
-                compact: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            worker.email,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
-            ),
-          ),
-          if (worker.phoneNumber.trim().isNotEmpty)
-            Text(
-              worker.phoneNumber,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                key: Key('delete-field-worker-${worker.workerId}'),
-                onPressed: busy ? null : onDelete,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                ),
-                child: const Text('Delete'),
-              ),
-              TextButton(
-                onPressed: busy ? null : onToggle,
-                child: Text(
+                Text(
                   busy
                       ? 'Working…'
                       : worker.active
-                      ? 'Suspend'
-                      : 'Reactivate',
+                      ? 'Tap to suspend'
+                      : 'Tap to reactivate',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            value: worker.active,
+            onChanged: busy ? null : (_) => onToggle(),
+          ),
+          IconButton(
+            key: Key('delete-field-worker-${worker.workerId}'),
+            tooltip: 'Delete field worker',
+            onPressed: busy ? null : onDelete,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 20,
+              color: AppColors.error,
+            ),
           ),
         ],
       ),
@@ -462,8 +468,8 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
               Text(
                 'Add field worker',
                 style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
                   color: tokens.heading,
                 ),
               ),
@@ -485,9 +491,7 @@ class _AddWorkerSheetState extends State<_AddWorkerSheet> {
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.next,
                 maxLength: FieldWorker.idLength,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                ],
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 validator: (value) => FieldWorker.idError(value ?? ''),
               ),
               const SizedBox(height: 12),

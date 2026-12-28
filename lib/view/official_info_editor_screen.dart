@@ -68,7 +68,8 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
   Future<void> _openMunicipality(MunicipalityOfficialInfo info) async {
     final saved = await Navigator.of(context).push<bool>(
       NsPageRoute<bool>(
-        builder: (_) => _MunicipalityEditorScreen(info: info, service: _service),
+        builder: (_) =>
+            _MunicipalityEditorScreen(info: info, service: _service),
       ),
     );
     if (saved == true && mounted) await _load(force: true);
@@ -143,7 +144,6 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
     OfficialInfoData data,
     AppStrings strings,
   ) {
-    final tokens = NsColors.of(context);
     final codes = data.municipalities.keys.toList()..sort();
     if (!codes.contains(_selectedCode) && codes.isNotEmpty) {
       _selectedCode = codes.first;
@@ -158,16 +158,6 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
           children: [
-            Text(
-              strings.officialInfoEditorDesc,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: tokens.muted,
-              ),
-            ),
-            const SizedBox(height: 14),
             Wrap(
               spacing: 8,
               children: [
@@ -191,7 +181,8 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
                     title: municipality.nameEn.isNotEmpty
                         ? municipality.nameEn
                         : municipality.nameNe,
-                    subtitle: '${strings.yourMunicipalityInfo} · ${municipality.code}',
+                    subtitle:
+                        '${strings.yourMunicipalityInfo} · ${municipality.code}',
                     chevron: true,
                     onTap: () => _openMunicipality(municipality),
                   ),
@@ -199,13 +190,16 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
               ),
               const SizedBox(height: 20),
             ],
-            NsIosSectionTitle('${strings.allWardsTitle} (${wardNumbers.length})'),
+            NsIosSectionTitle(
+              '${strings.allWardsTitle} (${wardNumbers.length})',
+            ),
             NsIosGroup(
               children: [
                 for (final number in wardNumbers)
                   NsIosRow(
                     icon: Icons.location_on_outlined,
-                    title: '${strings.wardTitle(number)} — ${wards[number]!.chairperson.name(nepali: false)}',
+                    title:
+                        '${strings.wardTitle(number)} — ${wards[number]!.chairperson.name(nepali: false)}',
                     subtitle: wards[number]!.addressEn,
                     chevron: true,
                     onTap: () => _openWard(wards[number]!),
@@ -323,7 +317,11 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
     final label = switch (key) {
       'mayor' => _t(context, 'Mayor', 'नगर प्रमुख'),
       'deputyMayor' => _t(context, 'Deputy Mayor', 'उपप्रमुख'),
-      'ceo' => _t(context, 'Chief Administrative Officer', 'प्रमुख प्रशासकीय अधिकृत'),
+      'ceo' => _t(
+        context,
+        'Chief Administrative Officer',
+        'प्रमुख प्रशासकीय अधिकृत',
+      ),
       _ => _t(context, 'Spokesperson', 'प्रवक्ता'),
     };
     final current = switch (key) {
@@ -364,11 +362,11 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
     });
   }
 
-  Future<void> _addDepartment({
-    OfficialDepartment? initial,
-    int? index,
-  }) async {
-    final result = await showOfficialDepartmentEditor(context, initial: initial);
+  Future<void> _addDepartment({OfficialDepartment? initial, int? index}) async {
+    final result = await showOfficialDepartmentEditor(
+      context,
+      initial: initial,
+    );
     if (result == null || !mounted) return;
     setState(() {
       if (index == null) {
@@ -415,7 +413,9 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
     try {
       await widget.service.saveMunicipality(updated);
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(strings.officialInfoSaved)));
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.officialInfoSaved)),
+      );
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
@@ -429,9 +429,6 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
-    final tokens = NsColors.of(context);
-    final nepali = strings.languageCode == 'ne';
-
     return Scaffold(
       body: NsBackground(
         staff: true,
@@ -453,42 +450,78 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                         _EditorSection(
                           title: _t(context, 'Names & address', 'नाम र ठेगाना'),
                           children: [
-                            _field(_nameEn, _t(context, 'Name (English)', 'नाम (अंग्रेजी)')),
-                            _field(_nameNe, _t(context, 'Name (Nepali)', 'नाम (नेपाली)')),
+                            _field(
+                              _nameEn,
+                              _t(context, 'Name (English)', 'नाम (अंग्रेजी)'),
+                            ),
+                            _field(
+                              _nameNe,
+                              _t(context, 'Name (Nepali)', 'नाम (नेपाली)'),
+                            ),
                             _field(
                               _addressEn,
-                              _t(context, 'Office address (English)', 'कार्यालय ठेगाना (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Office address (English)',
+                                'कार्यालय ठेगाना (अंग्रेजी)',
+                              ),
                               maxLines: 2,
                             ),
                             _field(
                               _addressNe,
-                              _t(context, 'Office address (Nepali)', 'कार्यालय ठेगाना (नेपाली)'),
+                              _t(
+                                context,
+                                'Office address (Nepali)',
+                                'कार्यालय ठेगाना (नेपाली)',
+                              ),
                               maxLines: 2,
                             ),
                           ],
                         ),
                         const SizedBox(height: 16),
                         _EditorSection(
-                          title: _t(context, 'Contact & hours', 'सम्पर्क र समय'),
+                          title: _t(
+                            context,
+                            'Contact & hours',
+                            'सम्पर्क र समय',
+                          ),
                           children: [
-                            _field(_phone, _t(context, 'Office phone', 'कार्यालय फोन')),
-                            _field(_email, _t(context, 'Office email', 'कार्यालय इमेल')),
+                            _field(
+                              _phone,
+                              _t(context, 'Office phone', 'कार्यालय फोन'),
+                            ),
+                            _field(
+                              _email,
+                              _t(context, 'Office email', 'कार्यालय इमेल'),
+                            ),
                             _field(_website, _t(context, 'Website', 'वेबसाइट')),
                             _field(
                               _hoursEn,
-                              _t(context, 'Office hours (English)', 'कार्यालय समय (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Office hours (English)',
+                                'कार्यालय समय (अंग्रेजी)',
+                              ),
                               maxLines: 3,
                             ),
                             _field(
                               _hoursNe,
-                              _t(context, 'Office hours (Nepali)', 'कार्यालय समय (नेपाली)'),
+                              _t(
+                                context,
+                                'Office hours (Nepali)',
+                                'कार्यालय समय (नेपाली)',
+                              ),
                               maxLines: 3,
                             ),
                           ],
                         ),
                         const SizedBox(height: 16),
                         _PersonRows(
-                          title: _t(context, 'Key officials', 'प्रमुख पदाधिकारी'),
+                          title: _t(
+                            context,
+                            'Key officials',
+                            'प्रमुख पदाधिकारी',
+                          ),
                           rows: [
                             _PersonRowData(
                               label: _t(context, 'Mayor', 'नगर प्रमुख'),
@@ -501,7 +534,11 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                               onTap: () => _editPerson('deputyMayor'),
                             ),
                             _PersonRowData(
-                              label: _t(context, 'Chief Administrative Officer', 'प्रमुख प्रशासकीय अधिकृत'),
+                              label: _t(
+                                context,
+                                'Chief Administrative Officer',
+                                'प्रमुख प्रशासकीय अधिकृत',
+                              ),
                               person: _ceo,
                               onTap: () => _editPerson('ceo'),
                             ),
@@ -517,10 +554,12 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                           title: strings.notices,
                           notices: _notices,
                           onAdd: () => _addNotice(),
-                          onEdit: (i) => _addNotice(initial: _notices[i], index: i),
+                          onEdit: (i) =>
+                              _addNotice(initial: _notices[i], index: i),
                           onDelete: (i) => setState(
-                            () => _notices = List<OfficialNotice>.from(_notices)
-                              ..removeAt(i),
+                            () =>
+                                _notices = List<OfficialNotice>.from(_notices)
+                                  ..removeAt(i),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -528,12 +567,14 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                           title: strings.departments,
                           departments: _departments,
                           onAdd: () => _addDepartment(),
-                          onEdit: (i) =>
-                              _addDepartment(initial: _departments[i], index: i),
+                          onEdit: (i) => _addDepartment(
+                            initial: _departments[i],
+                            index: i,
+                          ),
                           onDelete: (i) => setState(
-                            () => _departments =
-                                List<OfficialDepartment>.from(_departments)
-                                  ..removeAt(i),
+                            () => _departments = List<OfficialDepartment>.from(
+                              _departments,
+                            )..removeAt(i),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -542,16 +583,30 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                           children: [
                             _field(
                               _budgetTitleEn,
-                              _t(context, 'Budget title (English)', 'बजेट शीर्षक (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Budget title (English)',
+                                'बजेट शीर्षक (अंग्रेजी)',
+                              ),
                               maxLines: 2,
                             ),
                             _field(
                               _budgetTitleNe,
-                              _t(context, 'Budget title (Nepali)', 'बजेट शीर्षक (नेपाली)'),
+                              _t(
+                                context,
+                                'Budget title (Nepali)',
+                                'बजेट शीर्षक (नेपाली)',
+                              ),
                               maxLines: 2,
                             ),
-                            _field(_budgetUrl, _t(context, 'Budget URL', 'बजेट लिङ्क')),
-                            _field(_projectsUrl, _t(context, 'Projects URL', 'आयोजना लिङ्क')),
+                            _field(
+                              _budgetUrl,
+                              _t(context, 'Budget URL', 'बजेट लिङ्क'),
+                            ),
+                            _field(
+                              _projectsUrl,
+                              _t(context, 'Projects URL', 'आयोजना लिङ्क'),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -585,16 +640,6 @@ class _MunicipalityEditorScreenState extends State<_MunicipalityEditorScreen> {
                         FilledButton(
                           onPressed: _saving ? null : _save,
                           child: Text(_saving ? '…' : strings.save),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${widget.info.code} · ${nepali ? 'नेपाली' : 'English'} · Firestore override',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
                         ),
                       ],
                     ),
@@ -784,7 +829,9 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
     try {
       await widget.service.saveWard(updated);
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(strings.officialInfoSaved)));
+      messenger.showSnackBar(
+        SnackBar(content: Text(strings.officialInfoSaved)),
+      );
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
@@ -824,24 +871,46 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
                           children: [
                             _field(
                               _addressEn,
-                              _t(context, 'Address (English)', 'ठेगाना (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Address (English)',
+                                'ठेगाना (अंग्रेजी)',
+                              ),
                               maxLines: 2,
                             ),
                             _field(
                               _addressNe,
-                              _t(context, 'Address (Nepali)', 'ठेगाना (नेपाली)'),
+                              _t(
+                                context,
+                                'Address (Nepali)',
+                                'ठेगाना (नेपाली)',
+                              ),
                               maxLines: 2,
                             ),
-                            _field(_phone, _t(context, 'Office phone', 'कार्यालय फोन')),
-                            _field(_email, _t(context, 'Office email', 'कार्यालय इमेल')),
+                            _field(
+                              _phone,
+                              _t(context, 'Office phone', 'कार्यालय फोन'),
+                            ),
+                            _field(
+                              _email,
+                              _t(context, 'Office email', 'कार्यालय इमेल'),
+                            ),
                             _field(
                               _hoursEn,
-                              _t(context, 'Office hours (English)', 'कार्यालय समय (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Office hours (English)',
+                                'कार्यालय समय (अंग्रेजी)',
+                              ),
                               maxLines: 3,
                             ),
                             _field(
                               _hoursNe,
-                              _t(context, 'Office hours (Nepali)', 'कार्यालय समय (नेपाली)'),
+                              _t(
+                                context,
+                                'Office hours (Nepali)',
+                                'कार्यालय समय (नेपाली)',
+                              ),
                               maxLines: 3,
                             ),
                             _field(
@@ -851,17 +920,31 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
                             ),
                             _field(
                               _area,
-                              _t(context, 'Area (sq km)', 'क्षेत्रफल (वर्ग कि.मि.)'),
-                              keyboard: const TextInputType.numberWithOptions(decimal: true),
+                              _t(
+                                context,
+                                'Area (sq km)',
+                                'क्षेत्रफल (वर्ग कि.मि.)',
+                              ),
+                              keyboard: const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
                             ),
                             _field(
                               _landmarksEn,
-                              _t(context, 'Landmarks (English)', 'स्थलचिन्ह (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Landmarks (English)',
+                                'स्थलचिन्ह (अंग्रेजी)',
+                              ),
                               maxLines: 2,
                             ),
                             _field(
                               _landmarksNe,
-                              _t(context, 'Landmarks (Nepali)', 'स्थलचिन्ह (नेपाली)'),
+                              _t(
+                                context,
+                                'Landmarks (Nepali)',
+                                'स्थलचिन्ह (नेपाली)',
+                              ),
                               maxLines: 2,
                             ),
                           ],
@@ -885,26 +968,33 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
                               _PersonRowData(
                                 label: _members[i].name(nepali: nepali),
                                 person: _members[i],
-                                onTap: () => _editMember(initial: _members[i], index: i),
+                                onTap: () =>
+                                    _editMember(initial: _members[i], index: i),
                                 onDelete: () => setState(
-                                  () => _members =
-                                      List<OfficialPerson>.from(_members)
-                                        ..removeAt(i),
+                                  () => _members = List<OfficialPerson>.from(
+                                    _members,
+                                  )..removeAt(i),
                                 ),
                               ),
                           ],
                           onAdd: () => _editMember(),
-                          addLabel: _t(context, 'Add member', 'सदस्य थप्नुहोस्'),
+                          addLabel: _t(
+                            context,
+                            'Add member',
+                            'सदस्य थप्नुहोस्',
+                          ),
                         ),
                         const SizedBox(height: 16),
                         _EditableNotices(
                           title: strings.notices,
                           notices: _notices,
                           onAdd: () => _editNotice(),
-                          onEdit: (i) => _editNotice(initial: _notices[i], index: i),
+                          onEdit: (i) =>
+                              _editNotice(initial: _notices[i], index: i),
                           onDelete: (i) => setState(
-                            () => _notices = List<OfficialNotice>.from(_notices)
-                              ..removeAt(i),
+                            () =>
+                                _notices = List<OfficialNotice>.from(_notices)
+                                  ..removeAt(i),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -913,16 +1003,30 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
                           children: [
                             _field(
                               _budgetTitleEn,
-                              _t(context, 'Budget title (English)', 'बजेट शीर्षक (अंग्रेजी)'),
+                              _t(
+                                context,
+                                'Budget title (English)',
+                                'बजेट शीर्षक (अंग्रेजी)',
+                              ),
                               maxLines: 2,
                             ),
                             _field(
                               _budgetTitleNe,
-                              _t(context, 'Budget title (Nepali)', 'बजेट शीर्षक (नेपाली)'),
+                              _t(
+                                context,
+                                'Budget title (Nepali)',
+                                'बजेट शीर्षक (नेपाली)',
+                              ),
                               maxLines: 2,
                             ),
-                            _field(_budgetUrl, _t(context, 'Budget URL', 'बजेट लिङ्क')),
-                            _field(_projectsUrl, _t(context, 'Projects URL', 'आयोजना लिङ्क')),
+                            _field(
+                              _budgetUrl,
+                              _t(context, 'Budget URL', 'बजेट लिङ्क'),
+                            ),
+                            _field(
+                              _projectsUrl,
+                              _t(context, 'Projects URL', 'आयोजना लिङ्क'),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -930,7 +1034,10 @@ class _WardEditorScreenState extends State<_WardEditorScreen> {
                           title: strings.mapAndDirections,
                           children: [
                             _field(_mapLat, _t(context, 'Latitude', 'अक्षांश')),
-                            _field(_mapLng, _t(context, 'Longitude', 'देशान्तर')),
+                            _field(
+                              _mapLng,
+                              _t(context, 'Longitude', 'देशान्तर'),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -1013,26 +1120,17 @@ class _EditorSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         NsIosSectionTitle(title),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.hairline),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const SizedBox(height: 10),
-                children[i],
-              ],
+        Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              children[i],
             ],
-          ),
+          ],
         ),
       ],
     );
@@ -1048,7 +1146,8 @@ Widget _field(
   return TextField(
     controller: controller,
     maxLines: maxLines,
-    keyboardType: keyboard ??
+    keyboardType:
+        keyboard ??
         (maxLines > 1 ? TextInputType.multiline : TextInputType.text),
     decoration: InputDecoration(
       labelText: label,
@@ -1349,13 +1448,17 @@ Future<OfficialPerson?> showOfficialPersonEditor(
               _dialogField(party, t('Party', 'दल')),
               _dialogField(phone, t('Phone', 'फोन')),
               _dialogField(email, t('Email', 'इमेल')),
+              _dialogField(photoUrl, t('Photo URL', 'फोटो लिङ्क'), maxLines: 2),
               _dialogField(
-                photoUrl,
-                t('Photo URL', 'फोटो लिङ्क'),
+                noteEn,
+                t('Note (English)', 'टिप्पणी (अंग्रेजी)'),
                 maxLines: 2,
               ),
-              _dialogField(noteEn, t('Note (English)', 'टिप्पणी (अंग्रेजी)'), maxLines: 2),
-              _dialogField(noteNe, t('Note (Nepali)', 'टिप्पणी (नेपाली)'), maxLines: 2),
+              _dialogField(
+                noteNe,
+                t('Note (Nepali)', 'टिप्पणी (नेपाली)'),
+                maxLines: 2,
+              ),
             ],
           ),
         ),
@@ -1425,8 +1528,16 @@ Future<OfficialNotice?> showOfficialNoticeEditor(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _dialogField(titleEn, t('Title (English)', 'शीर्षक (अंग्रेजी)'), maxLines: 2),
-              _dialogField(titleNe, t('Title (Nepali)', 'शीर्षक (नेपाली)'), maxLines: 2),
+              _dialogField(
+                titleEn,
+                t('Title (English)', 'शीर्षक (अंग्रेजी)'),
+                maxLines: 2,
+              ),
+              _dialogField(
+                titleNe,
+                t('Title (Nepali)', 'शीर्षक (नेपाली)'),
+                maxLines: 2,
+              ),
               _dialogField(url, t('Link URL', 'लिङ्क'), maxLines: 2),
             ],
           ),
