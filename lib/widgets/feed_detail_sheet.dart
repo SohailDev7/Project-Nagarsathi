@@ -25,6 +25,7 @@ class FeedDetailSheet extends StatelessWidget {
     required this.onEdit,
     required this.onWithdraw,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -39,6 +40,7 @@ class FeedDetailSheet extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -63,6 +65,7 @@ class FeedDetailSheet extends StatelessWidget {
           onEdit: onEdit,
           onWithdraw: onWithdraw,
           onOpenTimeline: onOpenTimeline,
+          onViewResolution: onViewResolution,
           padding: EdgeInsets.zero,
         ),
       ),
@@ -84,6 +87,7 @@ class FeedDetailContent extends StatelessWidget {
     required this.onEdit,
     required this.onWithdraw,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -99,6 +103,7 @@ class FeedDetailContent extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -402,6 +407,46 @@ class FeedDetailContent extends StatelessWidget {
               ],
             ),
           ),
+          if (report.isResolved && onViewResolution != null) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: tokens.mint,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const Key('feed-detail-view-resolution'),
+                onTap: onViewResolution,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.compare_rounded,
+                        size: 18,
+                        color: tokens.accentText,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'View resolution · Before & After',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.accentText,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: tokens.accentText,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (isMine && report.canEditOrWithdraw) ...[
             const SizedBox(height: 12),
             Row(
