@@ -3959,7 +3959,6 @@ class _EmergencyHazardCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ReportWizardPalette.of(context);
     final active = vm.isEmergency;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       key: const Key('report-emergency-card'),
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
