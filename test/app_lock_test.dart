@@ -763,10 +763,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const Key('staff-open-account')));
+      await tester.pumpAndSettle();
+
       final settingsButton = find.byKey(const Key('staff-open-settings'));
       expect(settingsButton, findsOneWidget);
-      await tester.ensureVisible(settingsButton);
-      await tester.pumpAndSettle();
       await tester.tap(settingsButton);
       await tester.pumpAndSettle();
 

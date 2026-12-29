@@ -14,7 +14,6 @@ import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import 'category_management_screen.dart';
 import 'feed_post_delete_screen.dart';
-import 'field_worker_management_screen.dart';
 import 'official_info_editor_screen.dart';
 import 'report_moderation_screen.dart';
 import 'settings_screen.dart';
@@ -204,13 +203,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
       NsPageRoute<void>(
         builder: (_) => WardOfficerManagementScreen(initialTab: tab),
       ),
-    );
-  }
-
-  void _openFieldWorkers() {
-    HapticFeedback.selectionClick();
-    Navigator.of(context).push(
-      NsPageRoute<void>(builder: (_) => const FieldWorkerManagementScreen()),
     );
   }
 
@@ -468,13 +460,6 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                             title: strings.wardOfficerManagement,
                             chevron: true,
                             onTap: _openOfficers,
-                          ),
-                          NsIosRow(
-                            key: const Key('open-field-workers'),
-                            icon: Icons.engineering_rounded,
-                            title: 'Field worker accounts',
-                            chevron: true,
-                            onTap: _openFieldWorkers,
                           ),
                           NsIosRow(
                             icon: Icons.receipt_long_rounded,

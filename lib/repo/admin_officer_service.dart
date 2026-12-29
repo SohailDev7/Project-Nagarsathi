@@ -7,7 +7,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../model/field_worker.dart';
 import '../model/municipality.dart';
 import '../model/ward_officer.dart';
 import '../constants/password_utils.dart';
@@ -107,7 +106,6 @@ class AdminOfficerService {
   );
 
   static const String officersCollection = 'ward_officers';
-  static const String fieldWorkersCollection = 'field_workers';
   static const String auditLogsCollection = 'officer_audit_logs';
   static const String notificationsCollection = 'notifications';
 
@@ -199,174 +197,6 @@ class AdminOfficerService {
         return b.id.compareTo(a.id);
       });
       return logs;
-    });
-  }
-
-  /// Lists every field worker account, sorted by worker ID.
-  Future<List<FieldWorker>> getFieldWorkers() {
-    return _guard('Could not load field workers.', () async {
-      final snapshot = await _firestore
-          .collection(fieldWorkersCollection)
-          .get();
-      final workers = [
-        for (final doc in snapshot.docs)
-          FieldWorker.fromFirestore(doc.data(), id: doc.id),
-      ];
-      workers.sort((a, b) => a.workerId.compareTo(b.workerId));
-      return workers;
-    });
-  }
-
-  /// Creates a field worker sign-in account and its worker record.
-  ///
-  /// The account has `role: worker` in the `staff` mirror, so it signs in
-  /// through the staff portal and lands on the worker dashboard.
-  Future<FieldWorker> createFieldWorker({
-    required String workerId,
-    required String fullName,
-    required String email,
-    String phoneNumber = '',
-  }) {
-    return _guard('Could not create the field worker.', () async {
-      final idError = FieldWorker.idError(workerId);
-      if (idError != null) throw AdminOfficerException(idError);
-      final cleanWorkerId = FieldWorker.normalizeId(workerId);
-      final name = fullName.trim();
-      final emailValue = email.trim();
-      final phone = phoneNumber.trim();
-
-      if (name.isEmpty) {
-        throw const AdminOfficerException("Enter the worker's full name.");
-      }
-      if (!_emailPattern.hasMatch(emailValue)) {
-        throw const AdminOfficerException('Enter a valid email address.');
-      }
-      await StaffAuthService.loadSuperAdminEmails();
-      if (StaffAuthService.isSuperAdminEmail(emailValue)) {
-        throw const AdminOfficerException(
-          'That email belongs to a super admin account. '
-          'Use the worker\'s own email address.',
-        );
-      }
-      // Phone is optional for now; validate it only when the admin enters one.
-      if (phone.isNotEmpty) {
-        final phoneDigits = phone.replaceAll(RegExp(r'[^\d]'), '');
-        if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-          throw const AdminOfficerException('Enter a valid phone number.');
-        }
-      }
-      final workers = _firestore.collection(fieldWorkersCollection);
-      final duplicateId = await workers
-          .where('workerIdLower', isEqualTo: cleanWorkerId.toLowerCase())
-          .limit(1)
-          .get();
-      if (duplicateId.docs.isNotEmpty) {
-        throw const AdminOfficerException(
-          'A field worker with this worker ID already exists.',
-        );
-      }
-      final duplicateEmail = await workers
-          .where('emailLower', isEqualTo: emailValue.toLowerCase())
-          .limit(1)
-          .get();
-      if (duplicateEmail.docs.isNotEmpty) {
-        throw const AdminOfficerException(
-          'A field worker with this email already exists.',
-        );
-      }
-
-      // The worker never sees a temporary password. The account starts with a
-      // random password, and the worker gets a set-password invite link by
-      // email.
-      final randomPassword = PasswordUtils.generateTempPassword(
-        length: 24,
-        digitsOnly: false,
-      );
-
-      String? createdUid;
-      if (FirebaseBootstrap.isReady) {
-        try {
-          createdUid = await _createAuthUser(
-            email: emailValue,
-            password: randomPassword,
-          );
-        } on FirebaseAuthException catch (error) {
-          if (error.code == 'email-already-in-use') {
-            throw const AdminOfficerException(
-              'An account with this email already exists.',
-            );
-          }
-          throw AdminOfficerException(
-            'Could not create the worker sign-in account. '
-            '${error.message ?? 'Please try again.'}',
-          );
-        }
-      }
-
-      final now = DateTime.now();
-      final worker = FieldWorker(
-        uid: createdUid ?? _newId('worker', now),
-        workerId: cleanWorkerId,
-        fullName: name,
-        email: emailValue,
-        phoneNumber: phone,
-        active: true,
-        mustChangePassword: false,
-      );
-
-      await _firestore
-          .collection(fieldWorkersCollection)
-          .doc(worker.uid)
-          .set(worker.toFirestore());
-
-      // Best-effort invite link: Firebase emails the worker a link to set
-      // their own password.
-      if (FirebaseBootstrap.isReady) {
-        try {
-          await FirebaseAuth.instance.sendPasswordResetEmail(email: emailValue);
-        } catch (_) {
-          // The worker record still exists; the admin can delete and re-add it.
-        }
-      }
-
-      return worker;
-    });
-  }
-
-  /// Suspends or reactivates a field worker account.
-  Future<void> setFieldWorkerActive(String workerUid, bool active) {
-    return _guard('Could not update the field worker.', () async {
-      final now = DateTime.now();
-      await _firestore.collection(fieldWorkersCollection).doc(workerUid).update(
-        {
-          'active': active,
-          'status': active ? 'active' : 'suspended',
-          'updatedAt': Timestamp.fromDate(now),
-        },
-      );
-    });
-  }
-
-  /// Permanently removes a field worker: the worker record, the staff mirror
-  /// and the sign-in account. Reports assigned to the worker stay in the feed.
-  Future<void> deleteFieldWorker(FieldWorker worker) {
-    return _guard('Could not delete the field worker.', () async {
-      await _firestore
-          .collection(fieldWorkersCollection)
-          .doc(worker.uid)
-          .delete();
-      // Best-effort: remove an old staff mirror copy if one still exists.
-      try {
-        await _firestore.collection('staff').doc(worker.uid).delete();
-      } catch (_) {}
-
-      // Best-effort: remove the Firebase Auth account so the email can be used
-      // again and the worker can no longer sign in.
-      try {
-        await _deleteStaffAuthAccount(uid: worker.uid, email: worker.email);
-      } catch (_) {
-        // The worker record is already gone, so the dashboard cannot load.
-      }
     });
   }
 

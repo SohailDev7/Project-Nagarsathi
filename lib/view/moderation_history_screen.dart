@@ -5,6 +5,7 @@ import '../repo/moderation_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Moderation history with action, admin and date filters.
 ///
@@ -321,9 +322,9 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                         children: [
                           if (_loading)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 40),
-                              child: Center(child: CircularProgressIndicator()),
+                            const NsShimmer(
+                              key: Key('history-loading'),
+                              child: NsSkeletonListCard(rows: 5),
                             )
                           else if (_error != null)
                             Text(

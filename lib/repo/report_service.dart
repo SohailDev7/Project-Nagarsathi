@@ -976,9 +976,6 @@ class ReportService {
           : null,
       transferNote: _nonEmpty(data['transferNote']),
       assignedTeam: _nonEmpty(data['assignedTeam']),
-      assignedStaff: _nonEmpty(data['assignedStaff']),
-      assignedWorkerId: _nonEmpty(data['assignedWorkerId']),
-      assignedAt: _parseDate(data['assignedAt']),
       resolutionPhotos: _stringList(data['resolutionPhotos']),
       resolutionNote: _nonEmpty(data['resolutionNote']),
       resolvedPendingAt: _parseDate(data['resolvedPendingAt']),
@@ -989,6 +986,16 @@ class ReportService {
       reopenCount: data['reopenCount'] is num
           ? (data['reopenCount'] as num).toInt()
           : 0,
+      officerResponse: _nonEmpty(data['officerResponse']),
+      officerResponsePhotos: _stringList(data['officerResponsePhotos']),
+      officerRespondedAt: _parseDate(data['officerRespondedAt']),
+      reinspectionDate: _nonEmpty(data['reinspectionDate']),
+      reinspectionTime: _nonEmpty(data['reinspectionTime']),
+      reinspectionNote: _nonEmpty(data['reinspectionNote']),
+      reinspectionScheduledAt: _parseDate(data['reinspectionScheduledAt']),
+      escalationReason: _nonEmpty(data['escalationReason']),
+      escalationNote: _nonEmpty(data['escalationNote']),
+      escalatedAt: _parseDate(data['escalatedAt']),
       progressNotes: ReportProgressNote.listFrom(data['progressNotes']),
       slaHours:
           data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0

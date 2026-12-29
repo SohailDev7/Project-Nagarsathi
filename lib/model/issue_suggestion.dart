@@ -13,6 +13,7 @@ class AiSuggestion {
     required this.severity,
     this.provider,
     this.description,
+    this.quickTagKeys = const [],
   });
 
   /// Catalog key the model picked (`pothole`, `waste`, …).
@@ -32,19 +33,31 @@ class AiSuggestion {
   /// in which case the field is left to the citizen.
   final String? description;
 
-  /// A suggestion below this is treated as no suggestion at all, which is the
-  /// AC's "fallback to manual selection" path.
+  /// Quick tag keys the model read from the photo, from the list the app sent.
+  /// The wizard applies only the tags that fit the chosen category.
+  final List<String> quickTagKeys;
+
+  /// At or above this the suggestion is shown as confident. Below it the wizard
+  /// shows a "best guess" and asks the citizen to confirm.
   static const minConfidence = 0.55;
+
+  /// Below this the answer is not shown at all.
+  static const bestGuessFloor = 0.25;
 
   int get confidencePercent => (confidence * 100).round();
 
   bool get isConfident => confidence >= minConfidence;
+
+  /// True when the photo was too unclear for a confident pick, so the citizen
+  /// must confirm the best guess before it counts as their choice.
+  bool get isBestGuess => !isConfident;
 
   Map<String, Object?> toJson() => {
     'category': categoryKey,
     'confidence': confidence,
     'severity': severity.key,
     if (provider != null) 'provider': provider,
+    if (quickTagKeys.isNotEmpty) 'tags': quickTagKeys,
   };
 
   static AiSuggestion? tryFromJson(Object? raw) {
@@ -62,6 +75,20 @@ class AiSuggestion {
         final String text when text.trim().isNotEmpty => text.trim(),
         _ => null,
       },
+      quickTagKeys: _readTags(raw['tags']),
     );
+  }
+
+  static List<String> _readTags(Object? raw) {
+    if (raw is! List) return const [];
+    final tags = <String>[];
+    for (final value in raw) {
+      if (value is! String) continue;
+      final key = value.trim();
+      if (key.isEmpty || tags.contains(key)) continue;
+      tags.add(key);
+      if (tags.length >= 2) break;
+    }
+    return tags;
   }
 }

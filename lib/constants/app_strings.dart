@@ -515,6 +515,13 @@ abstract class AppStrings {
   String get reportYetiStatusReading;
   String get reportYetiStatusMatching;
   String get reportYetiStatusSummarizing;
+  String get reportAiNotCivic;
+  String get reportAiFailed;
+  String get reportAiRetry;
+  String get reportAiUncertain;
+  String get reportAiConfirm;
+  String get reportAiWasRight;
+  String get reportAiPickPhoto;
   String reportSmartCaptureSuggestion(String category, int confidence);
   String reportSmartCaptureReviewTag(int confidence);
   String get reportCategoryOther;
@@ -1760,6 +1767,22 @@ class EnglishStrings extends AppStrings {
   String get reportYetiStatusMatching => 'Matching the category…';
   @override
   String get reportYetiStatusSummarizing => 'Writing a short summary…';
+  @override
+  String get reportAiNotCivic =>
+      'This photo does not look like a civic issue. Choose the category yourself.';
+  @override
+  String get reportAiFailed =>
+      "Yeti AI couldn't answer. Check your connection and try again.";
+  @override
+  String get reportAiRetry => 'Retry';
+  @override
+  String get reportAiUncertain => 'Best guess. Check it, then confirm.';
+  @override
+  String get reportAiConfirm => 'Confirm';
+  @override
+  String get reportAiWasRight => 'Was this right?';
+  @override
+  String get reportAiPickPhoto => 'Photo to analyze';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
       'Yeti AI suggests $category · $confidence% confident';
@@ -3873,6 +3896,22 @@ class NepaliStrings extends AppStrings {
   String get reportYetiStatusMatching => 'वर्ग मिलाउँदैछ…';
   @override
   String get reportYetiStatusSummarizing => 'छोटो विवरण लेख्दैछ…';
+  @override
+  String get reportAiNotCivic =>
+      'यो फोटो नागरिक समस्याको जस्तो देखिँदैन। वर्ग आफैं छान्नुहोस्।';
+  @override
+  String get reportAiFailed =>
+      'Yeti AI ले जवाफ दिन सकेन। इन्टरनेट जाँच गरी फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get reportAiRetry => 'फेरि प्रयास';
+  @override
+  String get reportAiUncertain => 'अनुमान मात्र। जाँच गरी पुष्टि गर्नुहोस्।';
+  @override
+  String get reportAiConfirm => 'पुष्टि गर्नुहोस्';
+  @override
+  String get reportAiWasRight => 'यो सही थियो?';
+  @override
+  String get reportAiPickPhoto => 'विश्लेषण गर्ने फोटो';
   @override
   String reportSmartCaptureSuggestion(String category, int confidence) =>
       'Yeti AI सुझाव: $category · $confidence% विश्वास';

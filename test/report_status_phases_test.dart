@@ -18,13 +18,21 @@ void main() {
     expect(reported?.nextStatus, SubmittedReport.statusUnderReview);
 
     final review = caseNextAction(SubmittedReport.statusUnderReview);
-    expect(review?.buttonKey, const Key('triage-assign-btn'));
-    expect(review?.nextStatus, SubmittedReport.statusAssigned);
+    expect(review?.buttonKey, const Key('triage-start-btn'));
+    expect(review?.nextStatus, SubmittedReport.statusInProgress);
+    expect(
+      caseNextAction(SubmittedReport.statusAccepted)?.nextStatus,
+      SubmittedReport.statusInProgress,
+    );
 
-    // The ward officer only approves and assigns. The assigned field worker
-    // starts and resolves the work from the worker dashboard.
-    expect(caseNextAction(SubmittedReport.statusAssigned), isNull);
-    expect(caseNextAction(SubmittedReport.statusInProgress), isNull);
+    // The ward starts the work, then closes the report with proof photos.
+    final working = caseNextAction(SubmittedReport.statusInProgress);
+    expect(working?.buttonKey, const Key('triage-resolve-btn'));
+    expect(working?.nextStatus, SubmittedReport.statusResolved);
+    expect(
+      caseNextAction(SubmittedReport.statusAssigned)?.nextStatus,
+      SubmittedReport.statusResolved,
+    );
     expect(caseNextAction(SubmittedReport.statusResolved), isNull);
   });
 

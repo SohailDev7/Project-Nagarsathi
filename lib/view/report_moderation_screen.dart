@@ -9,6 +9,7 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 import 'duplicate_scan_screen.dart';
 import 'moderation_history_screen.dart';
 
@@ -1007,9 +1008,9 @@ class _ReportModerationScreenState extends State<ReportModerationScreen> {
                           ),
                           const SizedBox(height: 14),
                           if (_loading)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 40),
-                              child: Center(child: CircularProgressIndicator()),
+                            const NsShimmer(
+                              key: Key('moderation-loading'),
+                              child: NsSkeletonListCard(rows: 5),
                             )
                           else if (_error != null)
                             Text(

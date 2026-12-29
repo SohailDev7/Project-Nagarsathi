@@ -7,6 +7,64 @@ import '../repo/report_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_shimmer.dart';
+
+/// Shimmer cards that match the scan control and a duplicate group.
+class _ScanSkeleton extends StatelessWidget {
+  const _ScanSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('duplicate-scan-loading'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const NsSkeletonCard(
+            radius: 18,
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NsSkeletonLine(widthFactor: 0.5),
+                SizedBox(height: 10),
+                NsSkeletonLine(widthFactor: 0.9, height: 10),
+                SizedBox(height: 14),
+                NsSkeletonBox(height: 44, radius: 12),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            const NsSkeletonCard(
+              radius: 18,
+              padding: EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NsSkeletonLine(widthFactor: 0.45),
+                  SizedBox(height: 10),
+                  Row(
+                    children: [
+                      NsSkeletonBox(width: 52, height: 52, radius: 10),
+                      SizedBox(width: 8),
+                      NsSkeletonBox(width: 52, height: 52, radius: 10),
+                      SizedBox(width: 8),
+                      NsSkeletonBox(width: 52, height: 52, radius: 10),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  NsSkeletonLine(widthFactor: 0.75, height: 10),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /// Super admin screen that scans reports for possible duplicates and lists the
 /// duplicate groups so the admin can merge them.
@@ -430,10 +488,7 @@ class _DuplicateScanScreenState extends State<DuplicateScanScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                       children: [
                         if (_loading)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 40),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
+                          const _ScanSkeleton()
                         else ...[
                           _buildScanCard(tokens),
                           const SizedBox(height: 16),

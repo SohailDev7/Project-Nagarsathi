@@ -15,7 +15,24 @@ import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_segmented_control.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/ns_text_field.dart';
+
+/// Shimmer rows that match the officer list while the first load runs.
+class _OfficerListSkeleton extends StatelessWidget {
+  const _OfficerListSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const NsShimmer(
+      key: Key('officers-loading'),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 32),
+        child: NsSkeletonListCard(rows: 5),
+      ),
+    );
+  }
+}
 
 abstract final class _AdminColors {
   static const suspended = Color(0xFFB25E09);
@@ -255,7 +272,7 @@ class _WardOfficerManagementViewState
               const SizedBox(height: 10),
               Expanded(
                 child: vm.isLoading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const _OfficerListSkeleton()
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 720),

@@ -2,19 +2,21 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/app_strings.dart';
 import '../constants/app_theme.dart';
+import '../constants/image_compress.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
 import '../model/report_progress.dart';
 import '../model/ward_sla.dart';
 import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
-import '../repo/field_worker_service.dart';
 import '../repo/location_service.dart';
+import '../repo/report_summary_service.dart';
 import '../repo/ward_triage_service.dart';
 import '../repo/ward_zone_service.dart';
 import '../viewmodel/ward_triage_view_model.dart';
@@ -48,7 +50,6 @@ class WardCaseDetailScreen extends StatefulWidget {
     this.locationService = const LocationService(),
     this.wardZoneService,
     this.triageService = const WardTriageService(),
-    this.workerService = const FieldWorkerService(),
   });
 
   final SubmittedReport report;
@@ -56,7 +57,6 @@ class WardCaseDetailScreen extends StatefulWidget {
   final LocationService locationService;
   final WardZoneService? wardZoneService;
   final WardTriageService triageService;
-  final FieldWorkerService workerService;
 
   @override
   State<WardCaseDetailScreen> createState() => _WardCaseDetailScreenState();
@@ -412,9 +412,10 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                 canTriage: canTriage,
                 onExtendSla: () => _openExtendSla(report),
                 onPostNotice: () => _jumpToNotices(focusComposer: true),
-                onAssign: () => _openAssign(report),
-                onApprove: () => _approve(report),
+                quickAction: _quickActionFor(report),
               ),
+              const SizedBox(height: 12),
+              _CaseAiSummary(report: report, strings: context.l10n),
               const SizedBox(height: 16),
               _SectionSegmentedControl(
                 value: _section,
@@ -460,8 +461,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                   canTriage: canTriage,
                   onExtendSla: () => _openExtendSla(report),
                   onPostNotice: () => _jumpToNotices(focusComposer: true),
-                  onAssign: () => _openAssign(report),
-                  onApprove: () => _approve(report),
+                  quickAction: _quickActionFor(report),
                 ),
               ],
             ),
@@ -474,6 +474,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _CaseAiSummary(report: report, strings: context.l10n),
+                const SizedBox(height: 12),
                 _SectionSegmentedControl(
                   value: _section,
                   noticeCount: report.progressNotes.length,
@@ -529,7 +531,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           const SizedBox(height: 16),
           _ReopenComplaintCard(report: report),
         ],
-        const SizedBox(height: 22),
+        const SizedBox(height: 18),
         _SectionTitle(
           label: 'Location',
           icon: Icons.map_rounded,
@@ -547,7 +549,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           zone: _zone,
           landmarks: _landmarks,
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 18),
         _SectionTitle(
           label: 'Citizen',
           icon: Icons.person_rounded,
@@ -588,36 +590,35 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
   }
 
   Widget _buildTeamSection(SubmittedReport report) {
+    final hasProof =
+        report.hasResolutionPhotos ||
+        (report.resolutionNote ?? '').trim().isNotEmpty;
+    if (!hasProof) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: NsColors.of(context).surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: NsColors.of(context).hairline.withValues(alpha: 0.6),
+          ),
+        ),
+        child: Text(
+          'No resolution proof yet. Add photos and a note when you mark the '
+          'report resolved.',
+          key: const Key('case-proof-empty'),
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.4,
+            fontWeight: FontWeight.w500,
+            color: NsColors.of(context).muted,
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _StatusTracker(
-          key: const Key('case-status-timeline'),
-          status: report.status,
-        ),
-        const SizedBox(height: 20),
-        _SectionTitle(
-          label: 'Field assignment',
-          icon: Icons.engineering_rounded,
-          trailing: report.hasFieldAssignment
-              ? _SectionAction(
-                  label: 'Change',
-                  icon: Icons.edit_rounded,
-                  onTap: () => _openAssign(report),
-                )
-              : null,
-        ),
-        const SizedBox(height: 10),
-        WardFieldAssignmentCard(
-          report: report,
-          onAssign: () => _openAssign(report),
-        ),
-        if (report.hasResolutionPhotos ||
-            (report.resolutionNote ?? '').trim().isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _ResolutionProofCard(report: report),
-        ],
-      ],
+      children: [_ResolutionProofCard(report: report)],
     );
   }
 
@@ -706,48 +707,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                   label: const Text('Reopen report'),
                 ),
               ),
-            ] else if (report.status == SubmittedReport.statusReported)
-              SizedBox(
-                height: 48,
-                child: FilledButton.icon(
-                  key: const Key('triage-approve-btn'),
-                  onPressed: updating || action == null
-                      ? null
-                      : () => _advance(report, action),
-                  icon: updating
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          action?.icon ?? Icons.verified_rounded,
-                          size: 18,
-                        ),
-                  label: Text(
-                    action?.label ?? 'Approve (Under review)',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              )
-            else if (report.status == SubmittedReport.statusUnderReview ||
-                report.status == SubmittedReport.statusAccepted)
-              SizedBox(
-                height: 48,
-                child: FilledButton.icon(
-                  key: const Key('triage-assign-btn'),
-                  onPressed: updating ? null : () => _openAssign(report),
-                  icon: const Icon(Icons.engineering_rounded, size: 18),
-                  label: const Text(
-                    'Assign to Field Worker',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              )
-            else if (action != null)
+            ] else if (action != null)
               SizedBox(
                 height: 48,
                 child: FilledButton.icon(
@@ -762,7 +722,10 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       : Icon(action.icon, size: 18),
                   label: Text(
                     action.label,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -810,6 +773,28 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     );
   }
 
+  /// Top-strip quick action: Approve a new report, start work, or resolve.
+  ({String label, IconData icon, VoidCallback onTap})? _quickActionFor(
+    SubmittedReport report,
+  ) {
+    final action = caseNextAction(report.status);
+    if (action == null) return null;
+    if (report.status == SubmittedReport.statusReported) {
+      return (
+        label: 'Approve',
+        icon: Icons.verified_rounded,
+        onTap: () => _approve(report),
+      );
+    }
+    return (
+      label: action.nextStatus == SubmittedReport.statusResolved
+          ? 'Resolve'
+          : 'Start work',
+      icon: action.icon,
+      onTap: () => _advance(report, action),
+    );
+  }
+
   Future<void> _advance(
     SubmittedReport report,
     ({
@@ -821,6 +806,10 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     })
     action,
   ) async {
+    if (action.nextStatus == SubmittedReport.statusResolved) {
+      await _openResolve(report);
+      return;
+    }
     final ok = await widget.viewModel.updateReportStatus(
       report.id,
       action.nextStatus,
@@ -860,23 +849,26 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     if (ok && close) Navigator.of(context).maybePop();
   }
 
-  Future<void> _openAssign(SubmittedReport report) async {
+  Future<void> _openResolve(SubmittedReport report) async {
     HapticFeedback.selectionClick();
-    final result = await showWardAssignSheet(
-      context,
-      category: report.category,
-      currentTeam: MaintenanceTeam.tryFromKey(report.assignedTeam),
-      currentWorkerId: report.assignedWorkerId ?? '',
-      workerService: widget.workerService,
-    );
+    final result =
+        await showModalBottomSheet<({List<Uint8List> photos, String note})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: NsColors.of(context).surface,
+          showDragHandle: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => const _ResolveReportSheet(),
+        );
     if (result == null || !mounted) return;
-    final ok = await widget.viewModel.assignToField(
+    final ok = await widget.viewModel.resolveReport(
       reportId: report.id,
-      team: result.team,
-      workerId: result.workerId,
+      photos: result.photos,
       note: result.note,
     );
-    await _finish(ok, 'Report assigned. The citizen was told.');
+    await _finish(ok, 'Report marked as resolved. The citizen was told.');
   }
 
   Future<void> _openReject(SubmittedReport report) async {
@@ -991,11 +983,19 @@ caseNextAction(String status) => switch (status) {
   ),
   SubmittedReport.statusUnderReview ||
   SubmittedReport.statusAccepted => (
-    buttonKey: const Key('triage-assign-btn'),
-    nextStatus: SubmittedReport.statusAssigned,
-    label: 'Assign to field worker',
-    icon: Icons.engineering_rounded,
-    successMessage: 'Report assigned to field team.',
+    buttonKey: const Key('triage-start-btn'),
+    nextStatus: SubmittedReport.statusInProgress,
+    label: 'Start work',
+    icon: Icons.construction_rounded,
+    successMessage: 'Work started. The citizen was told.',
+  ),
+  SubmittedReport.statusAssigned ||
+  SubmittedReport.statusInProgress => (
+    buttonKey: const Key('triage-resolve-btn'),
+    nextStatus: SubmittedReport.statusResolved,
+    label: 'Mark as resolved',
+    icon: Icons.task_alt_rounded,
+    successMessage: 'Report marked as resolved. The citizen was told.',
   ),
   _ => null,
 };
@@ -1013,6 +1013,168 @@ String? _evidenceCountLabel(SubmittedReport report) {
 
 // ── Hero & Signature SLA Docket Strip ────────────────────────────────────────
 
+/// Short Yeti AI briefing for the ward officer. On demand: the officer taps
+/// Summarize and gets two short lines about the problem and the first action.
+class _CaseAiSummary extends StatefulWidget {
+  const _CaseAiSummary({required this.report, required this.strings});
+
+  final SubmittedReport report;
+  final AppStrings strings;
+
+  @override
+  State<_CaseAiSummary> createState() => _CaseAiSummaryState();
+}
+
+class _CaseAiSummaryState extends State<_CaseAiSummary> {
+  final ReportSummaryService _service = ReportSummaryService.instance;
+  bool _loading = false;
+  bool _failed = false;
+  String? _summary;
+
+  Future<void> _load() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final report = widget.report;
+    final summary = await _service.summarize(
+      description: report.description,
+      categoryLabel: report.category.label(widget.strings),
+      priority: report.priority.key,
+      ward: report.ward,
+      location: report.locationLabel,
+      language: widget.strings.languageCode,
+    );
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _summary = summary;
+      _failed = summary == null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final summary = _summary;
+    final hasSummary = summary != null && !_loading;
+    return Container(
+      key: const Key('case-ai-summary'),
+      padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline, width: 0.75),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.mint,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 13,
+                  color: tokens.accentText,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Yeti AI summary',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: tokens.heading,
+                  ),
+                ),
+              ),
+              if (_loading)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.accentText,
+                  ),
+                )
+              else if (hasSummary)
+                _action(
+                  key: const Key('case-ai-refresh'),
+                  label: 'Refresh',
+                  onTap: _load,
+                )
+              else
+                _action(
+                  key: const Key('case-ai-summarize'),
+                  label: _failed ? 'Retry' : 'Summarize',
+                  onTap: _load,
+                ),
+            ],
+          ),
+          if (_loading) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Writing a short summary…',
+              key: const Key('case-ai-summary-loading'),
+              style: TextStyle(fontSize: 12.5, color: tokens.muted),
+            ),
+          ] else if (hasSummary) ...[
+            const SizedBox(height: 6),
+            Text(
+              summary,
+              key: const Key('case-ai-summary-text'),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+                color: tokens.ink,
+              ),
+            ),
+          ] else if (_failed) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Summary is not available right now.',
+              key: const Key('case-ai-summary-failed'),
+              style: TextStyle(fontSize: 12.5, color: tokens.muted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _action({
+    required Key key,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final tokens = NsColors.of(context);
+    return TextButton(
+      key: key,
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 30),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        foregroundColor: tokens.accentText,
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+      ),
+      child: Text(label),
+    );
+  }
+}
+
 class _CaseHero extends StatelessWidget {
   const _CaseHero({required this.report});
 
@@ -1024,32 +1186,25 @@ class _CaseHero extends StatelessWidget {
 
     return Container(
       key: const Key('case-hero'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.hairline.withValues(alpha: 0.6)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color: tokens.mint,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   report.category.icon,
-                  size: 22,
+                  size: 19,
                   color: tokens.accentText,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1057,11 +1212,13 @@ class _CaseHero extends StatelessWidget {
                     Text(
                       report.category.label(context.l10n),
                       key: const Key('case-category'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 19,
                         height: 1.2,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.35,
+                        letterSpacing: -0.4,
                         color: tokens.heading,
                       ),
                     ),
@@ -1073,6 +1230,8 @@ class _CaseHero extends StatelessWidget {
                         _filedOn(report.createdAt),
                         if (report.ward != null) 'Ward ${report.ward}',
                       ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -1090,18 +1249,18 @@ class _CaseHero extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             report.description,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 14.5,
               height: 1.45,
               fontWeight: FontWeight.w500,
               color: tokens.ink,
             ),
           ),
           if (report.quickTags.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1140,8 +1299,7 @@ class _SlaDocketStrip extends StatelessWidget {
     required this.canTriage,
     required this.onExtendSla,
     required this.onPostNotice,
-    required this.onAssign,
-    required this.onApprove,
+    this.quickAction,
   });
 
   final SubmittedReport report;
@@ -1149,8 +1307,7 @@ class _SlaDocketStrip extends StatelessWidget {
   final bool canTriage;
   final VoidCallback onExtendSla;
   final VoidCallback onPostNotice;
-  final VoidCallback onAssign;
-  final VoidCallback onApprove;
+  final ({String label, IconData icon, VoidCallback onTap})? quickAction;
 
   @override
   Widget build(BuildContext context) {
@@ -1195,17 +1352,10 @@ class _SlaDocketStrip extends StatelessWidget {
                 strings.slaOnTrackBadge,
               );
 
-    return Container(
+    return Column(
       key: const Key('case-sla-docket'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.hairline.withValues(alpha: 0.6)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
           Row(
             children: [
               Container(
@@ -1250,11 +1400,11 @@ class _SlaDocketStrip extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           NsSlaProgressBar(
             progress: progress,
             color: fg,
-            height: 6,
+            height: 5,
             semanticLabel: 'SLA progress',
           ),
           if (report.isSlaExtended &&
@@ -1272,7 +1422,7 @@ class _SlaDocketStrip extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
             children: [
               if (canTriage) ...[
@@ -1298,33 +1448,26 @@ class _SlaDocketStrip extends StatelessWidget {
                   onTap: onPostNotice,
                 ),
               ),
-              if (canTriage) ...[
+              if (canTriage && quickAction != null) ...[
                 const SizedBox(width: 8),
                 Expanded(
-                  child: report.status == SubmittedReport.statusReported
-                      ? _QuickActionPill(
-                          key: const Key('case-quick-approve-btn'),
-                          icon: Icons.verified_rounded,
-                          label: 'Approve',
-                          tint: tokens.accentText,
-                          background: tokens.mint,
-                          onTap: onApprove,
-                        )
-                      : _QuickActionPill(
-                          icon: Icons.engineering_rounded,
-                          label: report.hasFieldAssignment
-                              ? 'Reassign'
-                              : 'Assign',
-                          tint: tokens.accentText,
-                          background: tokens.mint,
-                          onTap: onAssign,
-                        ),
+                  child: _QuickActionPill(
+                    key: Key(
+                      report.status == SubmittedReport.statusReported
+                          ? 'case-quick-approve-btn'
+                          : 'case-quick-next-btn',
+                    ),
+                    icon: quickAction!.icon,
+                    label: quickAction!.label,
+                    tint: tokens.accentText,
+                    background: tokens.mint,
+                    onTap: quickAction!.onTap,
+                  ),
                 ),
               ],
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -1432,7 +1575,7 @@ class _SectionSegmentedControl extends StatelessWidget {
             _CaseSection.notices,
             noticeCount > 0 ? 'Notices ($noticeCount)' : 'Notices',
           ),
-          _CaseSection.team: segment(_CaseSection.team, 'Team'),
+          _CaseSection.team: segment(_CaseSection.team, 'Proof'),
         },
       ),
     );
@@ -1440,212 +1583,6 @@ class _SectionSegmentedControl extends StatelessWidget {
 }
 
 // ── Section Content Widgets ──────────────────────────────────────────────────
-
-class _StatusTracker extends StatelessWidget {
-  const _StatusTracker({super.key, required this.status});
-
-  final String status;
-
-  static const _steps = <({String status, String label, IconData icon})>[
-    (
-      status: SubmittedReport.statusReported,
-      label: 'Reported',
-      icon: Icons.flag_rounded,
-    ),
-    (
-      status: SubmittedReport.statusUnderReview,
-      label: 'Review',
-      icon: Icons.search_rounded,
-    ),
-    (
-      status: SubmittedReport.statusAssigned,
-      label: 'Assigned',
-      icon: Icons.engineering_rounded,
-    ),
-    (
-      status: SubmittedReport.statusInProgress,
-      label: 'Working',
-      icon: Icons.construction_rounded,
-    ),
-    (
-      status: SubmittedReport.statusResolved,
-      label: 'Resolved',
-      icon: Icons.task_alt_rounded,
-    ),
-  ];
-
-  int get _current {
-    if (status == SubmittedReport.statusResolvedPending ||
-        status == SubmittedReport.statusDisputed) {
-      return _steps.length - 2;
-    }
-    for (var index = 0; index < _steps.length; index++) {
-      if (_steps[index].status == status) return index;
-    }
-    return 0;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final current = _current;
-    final closed = current == _steps.length - 1;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.hairline.withValues(alpha: 0.6)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.route_rounded, size: 17, color: tokens.accentText),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'Progress',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.heading,
-                  ),
-                ),
-              ),
-              NsChip(
-                label: closed
-                    ? 'Closed'
-                    : 'Step ${current + 1} of ${_steps.length}',
-                compact: true,
-                tone: closed ? NsChipTone.green : NsChipTone.muted,
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var index = 0; index < _steps.length; index++)
-                Expanded(
-                  child: _StepNode(
-                    step: _steps[index],
-                    index: index,
-                    current: current,
-                    last: index == _steps.length - 1,
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepNode extends StatelessWidget {
-  const _StepNode({
-    required this.step,
-    required this.index,
-    required this.current,
-    required this.last,
-  });
-
-  final ({String status, String label, IconData icon}) step;
-  final int index;
-  final int current;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final done = index < current;
-    final active = index == current;
-
-    return Column(
-      children: [
-        SizedBox(
-          height: 30,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: index == 0
-                        ? const SizedBox.shrink()
-                        : Container(
-                            height: 3,
-                            color: index <= current
-                                ? tokens.accentText
-                                : tokens.hairline,
-                          ),
-                  ),
-                  const SizedBox(width: 28),
-                  Expanded(
-                    child: last
-                        ? const SizedBox.shrink()
-                        : Container(
-                            height: 3,
-                            color: index < current
-                                ? tokens.accentText
-                                : tokens.hairline,
-                          ),
-                  ),
-                ],
-              ),
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: done
-                      ? AppColors.primary
-                      : active
-                      ? tokens.mint
-                      : tokens.surfaceSoft,
-                  border: Border.all(
-                    color: done
-                        ? AppColors.primaryDark
-                        : active
-                        ? tokens.accentText
-                        : tokens.hairline,
-                    width: active ? 2 : 1.2,
-                  ),
-                ),
-                child: Icon(
-                  done ? Icons.check_rounded : step.icon,
-                  size: 14,
-                  color: done
-                      ? AppColors.forest
-                      : active
-                      ? tokens.accentText
-                      : tokens.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          step.label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11,
-            height: 1.15,
-            fontWeight: active || done ? FontWeight.w700 : FontWeight.w500,
-            color: active || done ? tokens.heading : tokens.muted,
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _Evidence extends StatelessWidget {
   const _Evidence({required this.report});
@@ -1677,7 +1614,7 @@ class _Evidence extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(16),
@@ -1689,7 +1626,7 @@ class _Evidence extends StatelessWidget {
           if (report.photoUrls.isNotEmpty) ...[
             SizedBox(
               key: const Key('case-photo-gallery'),
-              height: 148,
+              height: 120,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -1702,7 +1639,7 @@ class _Evidence extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'Tap a photo to zoom full screen.',
               style: TextStyle(
@@ -1811,7 +1748,7 @@ class _LocationCard extends StatelessWidget {
             zone: zone,
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1936,7 +1873,7 @@ class _CitizenCard extends StatelessWidget {
 
     return Container(
       key: const Key('case-citizen-contact'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(16),
@@ -2334,8 +2271,8 @@ class _CasePhoto extends StatelessWidget {
     return GestureDetector(
       onTap: () => _open(context),
       child: SizedBox(
-        width: 192,
-        height: 148,
+        width: 156,
+        height: 120,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: Stack(
@@ -2474,6 +2411,208 @@ class _ReopenComplaintCard extends StatelessWidget {
   }
 }
 
+/// Collects 1-5 proof photos and a required note before the ward marks a
+/// report resolved. The central worker checks the same rules on the server.
+class _ResolveReportSheet extends StatefulWidget {
+  const _ResolveReportSheet();
+
+  @override
+  State<_ResolveReportSheet> createState() => _ResolveReportSheetState();
+}
+
+class _ResolveReportSheetState extends State<_ResolveReportSheet> {
+  final _note = TextEditingController();
+  final List<Uint8List> _photos = [];
+  bool _picking = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(ImageSource source) async {
+    final remaining = WardTriageService.maxResolutionPhotos - _photos.length;
+    if (remaining <= 0 || _picking) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final picker = ImagePicker();
+      final List<XFile> picked;
+      if (source == ImageSource.camera) {
+        final shot = await picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+        );
+        picked = shot == null ? const <XFile>[] : <XFile>[shot];
+      } else {
+        picked = await picker.pickMultiImage(
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+          limit: remaining,
+        );
+      }
+      for (final file in picked.take(remaining)) {
+        final raw = await file.readAsBytes();
+        if (raw.isEmpty) continue;
+        _photos.add(compressReportImage(raw));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not read the photo.');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final note = _note.text.trim();
+    final noteValid =
+        note.length >= kMinProgressNoteLength &&
+        note.length <= WardTriageService.maxResolutionNoteLength;
+    final canSubmit =
+        _photos.isNotEmpty && noteValid && !_picking;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Mark report resolved',
+              style: TextStyle(
+                fontSize: 20,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Add 1-${WardTriageService.maxResolutionPhotos} proof photos '
+              'and a note. The report closes right away and the citizen is told.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('resolve-add-gallery'),
+                    onPressed: _picking
+                        ? null
+                        : () => _pick(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_rounded, size: 18),
+                    label: const Text('Gallery'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('resolve-add-camera'),
+                    onPressed: _picking
+                        ? null
+                        : () => _pick(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                    label: const Text('Camera'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Photos: ${_photos.length}/${WardTriageService.maxResolutionPhotos}'
+              ' · tap a photo to remove it',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            if (_photos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 90,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _photos.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, index) => GestureDetector(
+                    key: Key('resolve-photo-$index'),
+                    onTap: () => setState(() => _photos.removeAt(index)),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        _photos[index],
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('resolve-note'),
+              controller: _note,
+              maxLength: WardTriageService.maxResolutionNoteLength,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Resolution note (required)',
+                helperText:
+                    'Min $kMinProgressNoteLength characters. Visible to the '
+                    'citizen in Feed and Timeline.',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('resolve-confirm'),
+              onPressed: canSubmit
+                  ? () => Navigator.of(context).pop((
+                      photos: List<Uint8List>.unmodifiable(_photos),
+                      note: note,
+                    ))
+                  : null,
+              child: const Text('Mark as resolved'),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ResolutionProofCard extends StatelessWidget {
   const _ResolutionProofCard({required this.report});
 
@@ -2506,7 +2645,7 @@ class _ResolutionProofCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Worker resolution proof',
+                  'Resolution proof',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -2774,14 +2913,14 @@ class _RejectReportSheetState extends State<_RejectReportSheet> {
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
+                      horizontal: 12,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
                       color: _reason == reason
                           ? tokens.mint
                           : tokens.surfaceSoft.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _reason == reason
                             ? Theme.of(context).colorScheme.primary

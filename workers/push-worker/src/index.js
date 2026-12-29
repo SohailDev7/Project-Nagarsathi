@@ -796,8 +796,8 @@ async function handleNotify(request, env) {
   });
 }
 
-// Development moved staff records from `staff` to `ward_officers` and added
-// `field_workers`. Either active account may notify a citizen about a report.
+// Staff records live in `ward_officers`. Only an active ward staff account
+// (or super admin) may notify another citizen about a report.
 async function canNotifyOtherCitizens(uid, accessToken) {
   try {
     const officerDoc = await getDocument("ward_officers", uid, accessToken);
@@ -815,19 +815,7 @@ async function canNotifyOtherCitizens(uid, accessToken) {
       }
     }
   } catch {
-    // Try the field worker record below.
-  }
-  try {
-    const workerDoc = await getDocument("field_workers", uid, accessToken);
-    const fields = workerDoc?.fields;
-    if (fields) {
-      const active =
-        fields.active?.booleanValue === true ||
-        fields.status?.stringValue === "active";
-      if (active) return true;
-    }
-  } catch {
-    // Not an active worker.
+    // Not an active staff account.
   }
   return false;
 }

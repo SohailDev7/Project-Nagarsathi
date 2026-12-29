@@ -95,6 +95,11 @@ class ReportIssueViewModel extends ChangeNotifier {
   bool _scanning = false;
   bool _suggestionApplied = false;
   bool _scanUnclear = false;
+  bool _scanNotCivic = false;
+  bool _scanFailed = false;
+  bool _suggestionConfirmed = false;
+  int? _scanMediaIndex;
+  String? _feedbackVote;
 
   /// Off by default; the whole Yeti AI section stays hidden until the citizen
   /// turns it on in Settings.
@@ -176,6 +181,22 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// stands (US-24's fallback).
   bool get scanUnclear => _scanUnclear;
 
+  /// True when the last photo does not look like a civic issue at all.
+  bool get scanNotCivic => _scanNotCivic;
+
+  /// True when the last scan failed, so the citizen can retry.
+  bool get scanFailed => _scanFailed;
+
+  /// True when a low-confidence best guess is waiting for the citizen's OK.
+  bool get suggestionNeedsConfirm =>
+      _suggestionApplied &&
+      _suggestion != null &&
+      _suggestion!.isBestGuess &&
+      !_suggestionConfirmed;
+
+  /// 'up' or 'down' after the citizen rated the current suggestion.
+  String? get feedbackVote => _feedbackVote;
+
   /// Severity the report will carry; Emergency Hazard forces [ReportPriority.critical].
   ReportPriority get priority {
     if (_isEmergency) return ReportPriority.critical;
@@ -236,9 +257,22 @@ class ReportIssueViewModel extends ChangeNotifier {
     return null;
   }
 
+  /// Index in [media] of the photo Yeti AI reads, or null for the newest.
+  int? get scanMediaIndex => _scanMediaIndex;
+
+  /// The photo Yeti AI reads next: the one the citizen picked, or the newest.
+  ReportMedia? get scanTargetPhoto {
+    final index = _scanMediaIndex;
+    if (index != null && index >= 0 && index < _media.length) {
+      final item = _media[index];
+      if (item.isPhoto && (item.bytes?.isNotEmpty ?? false)) return item;
+    }
+    return latestPhoto;
+  }
+
   /// True when Yeti AI has a photo it can analyze right now.
   bool get canAnalyzePhoto =>
-      _smartCaptureEnabled && !_scanning && latestPhoto != null;
+      _smartCaptureEnabled && !_scanning && scanTargetPhoto != null;
 
   ReportMedia? get voiceNote => ReportMediaPolicy.voiceNote(_media);
   bool get canAddVoiceNote => ReportMediaPolicy.canAddVoiceNote(_media);
@@ -328,6 +362,11 @@ class ReportIssueViewModel extends ChangeNotifier {
     _suggestionApplied = false;
     _scanning = false;
     _scanUnclear = false;
+    _scanNotCivic = false;
+    _scanFailed = false;
+    _suggestionConfirmed = false;
+    _scanMediaIndex = null;
+    _feedbackVote = null;
     _priority = null;
     _isEmergency = false;
     _step = 0;
@@ -561,13 +600,26 @@ class ReportIssueViewModel extends ChangeNotifier {
     return status;
   }
 
-  /// Reads the latest attached photo, for the citizen who added the picture
-  /// first and then tapped "Analyze with Yeti AI".
-  void scanAttachedPhoto() {
+  /// Picks which attached photo Yeti AI reads. A pending suggestion is dropped
+  /// so an answer about another photo never stays on the form.
+  void chooseScanPhoto(int mediaIndex) {
+    if (mediaIndex < 0 || mediaIndex >= _media.length) return;
+    if (!_media[mediaIndex].isPhoto) return;
+    if (_scanMediaIndex == mediaIndex) return;
+    _resetAnalysis();
+    _scanMediaIndex = mediaIndex;
+    notifyListeners();
+  }
+
+  /// Reads the chosen photo (or the newest one), for the citizen who added the
+  /// picture first and then tapped "Analyze with Yeti AI".
+  ///
+  /// [language] is the app language, so the written summary matches the app.
+  void scanAttachedPhoto({String language = 'en'}) {
     if (!_smartCaptureEnabled || _scanning) return;
-    final bytes = latestPhoto?.bytes;
+    final bytes = scanTargetPhoto?.bytes;
     if (bytes == null || bytes.isEmpty) return;
-    unawaited(_classify(bytes));
+    unawaited(_classify(bytes, language: language));
   }
 
   /// Drops any pending or finished analysis so a fresh photo never inherits an
@@ -578,12 +630,40 @@ class ReportIssueViewModel extends ChangeNotifier {
     _suggestion = null;
     _suggestionApplied = false;
     _scanUnclear = false;
+    _scanNotCivic = false;
+    _scanFailed = false;
+    _suggestionConfirmed = false;
+    _scanMediaIndex = null;
+    _feedbackVote = null;
   }
 
-  Future<void> _classify(Uint8List bytes) async {
+  /// The citizen agrees with a low-confidence best guess.
+  void confirmSuggestion() {
+    if (_suggestion == null || _suggestionConfirmed) return;
+    _suggestionConfirmed = true;
+    notifyListeners();
+  }
+
+  /// Sends a quick thumbs up or down on the current suggestion. Tapping the
+  /// same thumb again does nothing.
+  void sendSuggestionFeedback(String vote) {
+    final suggestion = _suggestion;
+    if (suggestion == null || _scanning) return;
+    if (vote != 'up' && vote != 'down') return;
+    if (_feedbackVote == vote) return;
+    _feedbackVote = vote;
+    notifyListeners();
+    unawaited(_classifier.sendFeedback(vote: vote, suggestion: suggestion));
+  }
+
+  Future<void> _classify(Uint8List bytes, {String language = 'en'}) async {
     final token = ++_scanToken;
     _scanning = true;
     _scanUnclear = false;
+    _scanNotCivic = false;
+    _scanFailed = false;
+    _suggestionConfirmed = false;
+    _feedbackVote = null;
     notifyListeners();
 
     final catalogue = _isEmergency
@@ -609,9 +689,11 @@ class ReportIssueViewModel extends ChangeNotifier {
       locationHint = null;
     }
 
-    final suggestion = await _classifier.classify(
+    final result = await _classifier.classify(
       photo: bytes,
       categories: catalogue,
+      quickTags: ReportQuickTag.values,
+      language: language,
       location: locationHint,
       latitude: _latitude,
       longitude: _longitude,
@@ -619,6 +701,24 @@ class ReportIssueViewModel extends ChangeNotifier {
     if (_disposed || token != _scanToken) return;
 
     _scanning = false;
+    switch (result.status) {
+      case AiScanStatus.failed:
+        _scanFailed = true;
+        notifyListeners();
+        return;
+      case AiScanStatus.notCivic:
+        _scanNotCivic = true;
+        notifyListeners();
+        return;
+      case AiScanStatus.unclear:
+        _scanUnclear = true;
+        notifyListeners();
+        return;
+      case AiScanStatus.suggestion:
+        break;
+    }
+
+    final suggestion = result.suggestion;
     IssueCategory? match;
     for (final category in catalogue) {
       if (category.key == suggestion?.categoryKey) {
@@ -627,7 +727,7 @@ class ReportIssueViewModel extends ChangeNotifier {
       }
     }
     if (suggestion == null || match == null) {
-      // Blurry, unrelated or unanswered: manual selection is the answer.
+      // Blurry or unanswered: manual selection is the answer.
       _scanUnclear = true;
       notifyListeners();
       return;
@@ -635,11 +735,30 @@ class ReportIssueViewModel extends ChangeNotifier {
 
     _suggestion = suggestion;
     _suggestionApplied = true;
+    _suggestionConfirmed = suggestion.isConfident;
     _priority = suggestion.severity;
     _category = match;
     _showErrors = false;
     _applySuggestedDescription(suggestion);
+    _applySuggestedQuickTags(suggestion, match);
     notifyListeners();
+  }
+
+  /// Adds the quick tags the model read from the photo, but only the ones the
+  /// chosen category offers and never more than the wizard allows.
+  void _applySuggestedQuickTags(AiSuggestion suggestion, IssueCategory match) {
+    if (suggestion.quickTagKeys.isEmpty) return;
+    final allowed = {
+      for (final tag in ReportQuickTag.forCategory(match)) tag.key: tag.label,
+    };
+    final next = List<String>.of(_quickTags);
+    for (final key in suggestion.quickTagKeys) {
+      final label = allowed[key];
+      if (label == null || next.contains(label)) continue;
+      if (next.length >= ReportDraft.maxQuickTags) break;
+      next.add(label);
+    }
+    if (next.length != _quickTags.length) _quickTags = next;
   }
 
   /// Pre-fills "What is wrong?" with the model's short summary of the photo, so

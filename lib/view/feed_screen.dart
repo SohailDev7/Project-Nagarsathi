@@ -22,6 +22,7 @@ import '../widgets/feed_story_card.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
@@ -598,18 +599,7 @@ class _FeedViewState extends State<_FeedView> {
                             padding: const EdgeInsets.only(top: 6, bottom: 28),
                             children: [
                               if (vm.loading)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 56),
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: 28,
-                                      height: 28,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.6,
-                                      ),
-                                    ),
-                                  ),
-                                )
+                                const _FeedSkeleton()
                               else if (vm.failed && vm.reports.isEmpty)
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
@@ -715,6 +705,77 @@ class _FeedViewState extends State<_FeedView> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Shimmer cards that match a feed post while the first page loads.
+class _FeedSkeleton extends StatelessWidget {
+  const _FeedSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('feed-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) const _FeedCardSkeleton(),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedCardSkeleton extends StatelessWidget {
+  const _FeedCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: NsSkeletonCard(
+        radius: 18,
+        padding: EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            NsSkeletonBox(width: 30, height: 58, radius: 15),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      NsSkeletonBox(width: 28, height: 28, circle: true),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: NsSkeletonLine(widthFactor: 0.5, height: 10),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  NsSkeletonLine(widthFactor: 0.92),
+                  SizedBox(height: 7),
+                  NsSkeletonLine(widthFactor: 0.68),
+                  SizedBox(height: 10),
+                  NsSkeletonBox(height: 150, radius: 14),
+                  SizedBox(height: 10),
+                  Row(
+                    children: [
+                      NsSkeletonBox(width: 56, height: 18, radius: 9),
+                      Spacer(),
+                      NsSkeletonBox(width: 34, height: 18, radius: 9),
+                      SizedBox(width: 8),
+                      NsSkeletonBox(width: 34, height: 18, radius: 9),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

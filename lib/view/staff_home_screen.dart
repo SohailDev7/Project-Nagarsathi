@@ -15,17 +15,11 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_entrance.dart';
 import '../widgets/ns_ios_widgets.dart';
-import '../widgets/ns_logo.dart';
-import '../widgets/ns_settings_sheet.dart';
 import '../widgets/ns_user_avatar.dart';
-import '../repo/developer_mode_service.dart';
-import '../widgets/ns_dev_switch_sheet.dart';
 import '../repo/account_switcher_service.dart';
 import '../widgets/ns_remember_me_notification.dart';
-import '../widgets/ns_rotating_line.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ward_triage_dashboard.dart';
-import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'staff_login_screen.dart';
 
@@ -91,13 +85,9 @@ class _StaffHomeView extends StatefulWidget {
 }
 
 class _StaffHomeViewState extends State<_StaffHomeView> {
-  /// Developer mode flag, cached for the account sheet.
-  bool _devMode = DeveloperModeService.cachedEnabled;
-
   @override
   void initState() {
     super.initState();
-    unawaited(_refreshDevMode());
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
@@ -127,18 +117,6 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
     vm.selectTab(index);
   }
 
-  void _comingSoon() {
-    HapticFeedback.selectionClick();
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearSnackBars();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(context.l10n.comingSoon),
-        duration: const Duration(milliseconds: 1600),
-      ),
-    );
-  }
-
   Future<void> _signOut(StaffHomeViewModel vm) async {
     await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
@@ -153,24 +131,9 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context)
-        .push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
-    await _refreshDevMode();
-  }
-
-  Future<void> _refreshDevMode() async {
-    await const DeveloperModeService().refresh();
-    if (!mounted) return;
-    final enabled = DeveloperModeService.cachedEnabled;
-    if (enabled != _devMode) setState(() => _devMode = enabled);
-  }
-
-  void _openProfile() {
-    Navigator.of(context).push(
-      NsPageRoute<void>(
-        builder: (_) => const ProfileScreen(showWardPreferences: false),
-      ),
-    );
+    await Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
   Future<void> _showAccountSheet(StaffHomeViewModel vm) async {
@@ -185,10 +148,6 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       builder: (sheetContext) => _StaffAccountSheet(
         identifier: widget.staffIdentifier,
         isPhone: widget.isPhone,
-        onOpenProfile: () {
-          Navigator.of(sheetContext).pop();
-          _openProfile();
-        },
         onOpenSettings: () {
           Navigator.of(sheetContext).pop();
           _openSettings();
@@ -197,12 +156,6 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           Navigator.of(sheetContext).pop();
           _signOut(vm);
         },
-        onSwitchAccount: _devMode
-            ? () {
-                Navigator.of(sheetContext).pop();
-                showDevSwitchSheet(context);
-              }
-            : null,
       ),
     );
   }
@@ -225,8 +178,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           child: NsEntrance(
             child: switch (vm.tab) {
               1 => _buildReports(context, vm),
-              2 => _buildProgress(context),
-              3 => _buildProfile(context, vm),
+              2 => _buildProfile(context, vm),
               _ => _buildHome(context, vm),
             },
           ),
@@ -240,7 +192,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 430),
@@ -259,131 +211,100 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   Widget _buildHome(BuildContext context, StaffHomeViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
+    final triage = context.watch<WardTriageViewModel>();
+    final queueCount = triage.totalWardReports;
+    final unread = triage.unreadCount;
 
     return _page([
-      _StaffTopBar(onProfile: () => _showAccountSheet(vm)),
-      const SizedBox(height: 18),
-      NsIosLargeTitle(
+      _StaffTopBar(
         title: strings.staffWorkspace,
-        subtitleWidget: NsRotatingLine(
-          lines: strings.staffTips,
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.4,
-            fontWeight: FontWeight.w500,
-            color: tokens.muted,
+        onAccount: () => _showAccountSheet(vm),
+      ),
+      const SizedBox(height: 18),
+      _WardPills(
+        ward: _wardText(vm, strings),
+        badge: strings.staffBadgeShort,
+      ),
+      const SizedBox(height: 26),
+      const NsIosSectionTitle('Ward queue'),
+      NsIosGroup(
+        children: [
+          NsIosRow(
+            key: const Key('staff-home-reports'),
+            icon: Icons.assignment_rounded,
+            title: strings.staffWardReports,
+            trailing: Text(
+              '$queueCount',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            chevron: true,
+            onTap: () => _selectTab(vm, 1),
           ),
-        ),
+          if (unread > 0)
+            NsIosRow(
+              key: const Key('staff-home-unread'),
+              icon: Icons.mark_email_unread_rounded,
+              title: 'New reports',
+              trailing: NsChip(
+                label: '$unread new',
+                tone: NsChipTone.sun,
+                compact: true,
+              ),
+              chevron: true,
+              onTap: () => _selectTab(vm, 1),
+            ),
+        ],
       ),
-      const SizedBox(height: 14),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: _WardPill(label: _wardText(vm, strings)),
-      ),
-      const SizedBox(height: 20),
-      _WardHeroCard(onOpenQueue: () => _selectTab(vm, 1)),
-      const SizedBox(height: 26),
-      _SectionTitle(strings.staffWardSnapshot),
-      const SizedBox(height: 12),
-      const _StatsRow(),
-      const SizedBox(height: 26),
-      _SectionTitle(strings.quickActions),
-      const SizedBox(height: 12),
-      _QuickActionRow(
-        onReports: () => _selectTab(vm, 1),
-        onProgress: () => _selectTab(vm, 2),
-        onQueue: () => _selectTab(vm, 1),
-        onSettings: _openSettings,
-      ),
-      const SizedBox(height: 26),
-      _SectionTitle(
-        strings.aroundYou,
-        action: strings.seeAll,
-        onAction: () => _selectTab(vm, 1),
-      ),
-      const SizedBox(height: 12),
-      _ReportList(onTap: () => _selectTab(vm, 1)),
     ]);
   }
 
   Widget _buildReports(BuildContext context, StaffHomeViewModel vm) {
     final strings = context.l10n;
-    final triageViewModel = context.watch<WardTriageViewModel>();
+    final triage = context.watch<WardTriageViewModel>();
 
     return _page([
-      _StaffTopBar(onProfile: () => _showAccountSheet(vm)),
-      const SizedBox(height: 24),
-      _TabHeading(
+      _StaffTopBar(
         title: strings.staffWardReports,
-        subtitle: strings.todaysQueue,
-        icon: Icons.assignment_rounded,
+        onAccount: () => _showAccountSheet(vm),
       ),
       const SizedBox(height: 18),
-      WardTriageDashboard(viewModel: triageViewModel, wardLabel: vm.wardLabel),
-    ]);
-  }
-
-  Widget _buildProgress(BuildContext context) {
-    final strings = context.l10n;
-
-    return _page([
-      const _StaffTopBar(),
-      const SizedBox(height: 24),
-      _TabHeading(
-        title: strings.staffProgress,
-        subtitle: strings.staffWardSnapshot,
-        icon: Icons.trending_up_rounded,
-      ),
-      const SizedBox(height: 18),
-      const _StatsRow(),
-      const SizedBox(height: 18),
-      const _ProgressCard(),
-      const SizedBox(height: 18),
-      _SectionTitle(strings.staffWardSnapshot),
-      const SizedBox(height: 12),
-      _ReportList(onTap: _comingSoon),
+      WardTriageDashboard(viewModel: triage, wardLabel: vm.wardLabel),
     ]);
   }
 
   Widget _buildProfile(BuildContext context, StaffHomeViewModel vm) {
     final tokens = NsColors.of(context);
     final strings = context.l10n;
+    final valueStyle = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      color: tokens.muted,
+    );
 
     return _page([
-      const _StaffTopBar(),
-      const SizedBox(height: 18),
-      NsIosLargeTitle(
+      _StaffTopBar(
         title: strings.staffProfileTitle,
-        subtitle: strings.staffWardSnapshot,
+        onAccount: () => _showAccountSheet(vm),
       ),
-      const SizedBox(height: 16),
-      _WardHeroCard(onOpenQueue: () => _selectTab(vm, 1)),
-      const SizedBox(height: 26),
-      NsIosSectionTitle(strings.staffSignedInLabel),
+      const SizedBox(height: 22),
+      const NsIosSectionTitle('Account'),
       NsIosGroup(
         children: [
           NsIosRow(
             icon: Icons.badge_rounded,
             title: strings.staffAccessLevel,
-            trailing: Text(
-              strings.staffBadge,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: tokens.muted,
-              ),
-            ),
+            trailing: _TrailingValue(strings.staffBadge, style: valueStyle),
           ),
           NsIosRow(
             icon: Icons.location_on_rounded,
             title: strings.staffAssignedWard,
-            trailing: Text(
+            trailing: _TrailingValue(
               _wardText(vm, strings),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: tokens.muted,
-              ),
+              style: valueStyle,
             ),
           ),
           NsIosRow(
@@ -391,13 +312,9 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
                 ? Icons.phone_android_rounded
                 : Icons.alternate_email_rounded,
             title: strings.staffSignedInLabel,
-            trailing: Text(
+            trailing: _TrailingValue(
               widget.staffIdentifier,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: tokens.muted,
-              ),
+              style: valueStyle,
             ),
           ),
         ],
@@ -406,7 +323,6 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       NsIosGroup(
         children: [
           NsIosRow(
-            key: const Key('staff-open-settings'),
             icon: Icons.tune_rounded,
             title: strings.settings,
             chevron: true,
@@ -424,10 +340,32 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   }
 }
 
-class _StaffTopBar extends StatelessWidget {
-  const _StaffTopBar({this.onProfile});
+class _TrailingValue extends StatelessWidget {
+  const _TrailingValue(this.value, {required this.style});
 
-  final VoidCallback? onProfile;
+  final String value;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 170),
+      child: Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.right,
+        style: style,
+      ),
+    );
+  }
+}
+
+class _StaffTopBar extends StatelessWidget {
+  const _StaffTopBar({required this.title, this.onAccount});
+
+  final String title;
+  final VoidCallback? onAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -435,33 +373,36 @@ class _StaffTopBar extends StatelessWidget {
 
     return Row(
       children: [
-        const NsLogo(size: 32, depth: 0),
-        const SizedBox(width: 9),
         Expanded(
           child: Text(
-            'NagarSathi',
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 16.5,
-              height: 1.05,
+              fontSize: 28,
+              height: 1.1,
               fontWeight: FontWeight.w700,
               color: tokens.heading,
-              letterSpacing: -0.5,
+              letterSpacing: -0.6,
             ),
           ),
         ),
         const SizedBox(width: 8),
-        const NsSettingsButton(),
-        const SizedBox(width: 8),
-        _StaffAvatarButton(onTap: onProfile ?? () {}),
+        Semantics(
+          button: true,
+          label: 'Account',
+          child: _StaffAvatarButton(
+            key: const Key('staff-open-account'),
+            onTap: onAccount ?? () {},
+          ),
+        ),
       ],
     );
   }
 }
 
 class _StaffAvatarButton extends StatelessWidget {
-  const _StaffAvatarButton({required this.onTap});
+  const _StaffAvatarButton({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -479,10 +420,10 @@ class _StaffAvatarButton extends StatelessWidget {
             onTap: onTap,
             customBorder: const CircleBorder(),
             child: profile?.hasCustomAvatar == true
-                ? NsUserAvatar(profile: profile, size: 40)
+                ? NsUserAvatar(profile: profile, size: 44)
                 : Container(
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: isDark ? tokens.mint : AppColors.forest,
@@ -496,7 +437,7 @@ class _StaffAvatarButton extends StatelessWidget {
                     ),
                     child: Icon(
                       Icons.badge_rounded,
-                      size: 19,
+                      size: 20,
                       color: isDark ? tokens.accentText : Colors.white,
                     ),
                   ),
@@ -507,453 +448,77 @@ class _StaffAvatarButton extends StatelessWidget {
   }
 }
 
-class _WardPill extends StatelessWidget {
-  const _WardPill({required this.label});
+/// Ward and role labels under the page title.
+class _WardPills extends StatelessWidget {
+  const _WardPills({required this.ward, required this.badge});
 
-  final String label;
+  final String ward;
+  final String badge;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final wardBorder = AppColors.primary.withValues(
+      alpha: isDark ? 0.65 : 0.35,
+    );
+
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: NsIosPill(icon: Icons.location_on_rounded, label: label),
-        ),
-        const SizedBox(width: 6),
-        NsIosPill(label: context.l10n.staffBadgeShort),
-      ],
-    );
-  }
-}
-
-class _WardHeroCard extends StatelessWidget {
-  const _WardHeroCard({required this.onOpenQueue});
-
-  final VoidCallback onOpenQueue;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final strings = context.l10n;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.hairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: tokens.mint,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.engineering_rounded,
-                    size: 13,
-                    color: tokens.accentText,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    strings.staffSignedInLabel,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.accentText,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ],
-              ),
+          child: Container(
+            key: const Key('staff-ward-pill'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: tokens.mint,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: wardBorder),
             ),
-            const SizedBox(height: 13),
-            Text(
-              strings.staffWelcomeTitle,
-              style: TextStyle(
-                fontSize: 21,
-                height: 1.18,
-                fontWeight: FontWeight.w700,
-                color: tokens.heading,
-                letterSpacing: -0.6,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              strings.staffClearedBody,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.45,
-                fontWeight: FontWeight.w500,
-                color: tokens.muted,
-              ),
-            ),
-            const SizedBox(height: 16),
-            NsIosTintedButton(
-              label: strings.staffUpdateQueue,
-              icon: Icons.assignment_rounded,
-              onPressed: onOpenQueue,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TabHeading extends StatelessWidget {
-  const _TabHeading({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-  });
-
-  final String title;
-  final String subtitle;
-
-  /// Kept so the call sites stay short. iOS titles have no icon.
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return NsIosLargeTitle(title: title, subtitle: subtitle);
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.label, {this.action, this.onAction});
-
-  final String label;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return NsIosSectionTitle(label, action: action, onAction: onAction);
-  }
-}
-
-class _FilterRow extends StatefulWidget {
-  const _FilterRow({required this.onSelected});
-
-  final ValueChanged<int> onSelected;
-
-  @override
-  State<_FilterRow> createState() => _FilterRowState();
-}
-
-class _FilterRowState extends State<_FilterRow> {
-  int _selected = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final labels = [
-      strings.allStatuses,
-      strings.statusNew,
-      strings.statusInProgress,
-      strings.statResolved,
-    ];
-
-    return Row(
-      children: [
-        for (var index = 0; index < labels.length; index++) ...[
-          if (index > 0) const SizedBox(width: 8),
-          Expanded(
-            child: _FilterPill(
-              label: labels[index],
-              selected: _selected == index,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _selected = index);
-                widget.onSelected(index);
-              },
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? tokens.mint : tokens.surface,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected ? AppColors.primary : tokens.border,
-              width: 1.4,
-            ),
-          ),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w700,
-                  color: selected ? tokens.accentText : tokens.muted,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickActionRow extends StatelessWidget {
-  const _QuickActionRow({
-    required this.onReports,
-    required this.onProgress,
-    required this.onQueue,
-    required this.onSettings,
-  });
-
-  final VoidCallback onReports;
-  final VoidCallback onProgress;
-  final VoidCallback onQueue;
-  final VoidCallback onSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final actions = <(IconData, String, VoidCallback)>[
-      (Icons.assignment_rounded, strings.staffWardReports, onReports),
-      (Icons.trending_up_rounded, strings.staffProgress, onProgress),
-      (Icons.schedule_rounded, strings.todaysQueue, onQueue),
-      (Icons.tune_rounded, strings.settings, onSettings),
-    ];
-
-    return NsIosGroup(
-      children: [
-        for (var index = 0; index < actions.length; index++)
-          _QuickActionTile(
-            key: index == 3
-                ? const Key('staff-open-settings')
-                : ValueKey<int>(index),
-            icon: actions[index].$1,
-            label: actions[index].$2,
-            onTap: actions[index].$3,
-          ),
-      ],
-    );
-  }
-}
-
-class _QuickActionTile extends StatelessWidget {
-  const _QuickActionTile({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return NsIosRow(icon: icon, title: label, chevron: true, onTap: onTap);
-  }
-}
-
-class _StatsRow extends StatelessWidget {
-  const _StatsRow();
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    return NsIosStatGroup(
-      stats: [
-        NsIosStat(value: '12', label: strings.statOpen),
-        NsIosStat(value: '8', label: strings.statResolved),
-        NsIosStat(value: '2.4h', label: strings.statAvgTime),
-      ],
-    );
-  }
-}
-
-class _ProgressCard extends StatelessWidget {
-  const _ProgressCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    final strings = context.l10n;
-
-    final rows = <(String, double, Color)>[
-      (strings.statResolved, 0.68, AppColors.primary),
-      (strings.statusInProgress, 0.24, AppColors.sky),
-      (strings.statOpen, 0.08, AppColors.sun),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            strings.staffProgress,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: tokens.heading,
-            ),
-          ),
-          const SizedBox(height: 14),
-          for (var index = 0; index < rows.length; index++) ...[
-            if (index > 0) const SizedBox(height: 14),
-            Row(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
+                Icon(
+                  Icons.location_on_rounded,
+                  size: 15,
+                  color: tokens.accentText,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
                   child: Text(
-                    rows[index].$1,
+                    ward,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: tokens.ink,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                      color: tokens.accentText,
                     ),
-                  ),
-                ),
-                Text(
-                  '${(rows[index].$2 * 100).round()}%',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.muted,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: rows[index].$2,
-                minHeight: 9,
-                backgroundColor: tokens.surfaceSoft,
-                valueColor: AlwaysStoppedAnimation<Color>(rows[index].$3),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ReportList extends StatelessWidget {
-  const _ReportList({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final reports = [
-      (
-        Icons.construction_rounded,
-        strings.queueRoadRepair,
-        strings.queueRoadRepairMeta,
-        strings.statusPriority,
-        NsChipTone.sun,
-      ),
-      (
-        Icons.lightbulb_outline_rounded,
-        strings.queueStreetlight,
-        strings.queueStreetlightMeta,
-        strings.statusNew,
-        NsChipTone.sky,
-      ),
-      (
-        Icons.delete_outline_rounded,
-        strings.queueWaste,
-        strings.queueWasteMeta,
-        strings.statusOpen,
-        NsChipTone.green,
-      ),
-    ];
-
-    return NsIosGroup(
-      children: [
-        for (var index = 0; index < reports.length; index++)
-          _ReportRow(
-            icon: reports[index].$1,
-            title: reports[index].$2,
-            subtitle: reports[index].$3,
-            status: reports[index].$4,
-            tone: reports[index].$5,
-            onTap: onTap,
           ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tokens.hairline),
+          ),
+          child: Text(
+            badge,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: tokens.muted,
+            ),
+          ),
+        ),
       ],
-    );
-  }
-}
-
-class _ReportRow extends StatelessWidget {
-  const _ReportRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.status,
-    required this.tone,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String status;
-  final NsChipTone tone;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return NsIosRow(
-      icon: icon,
-      title: title,
-      subtitle: subtitle,
-      trailing: NsChip(label: status, tone: tone, compact: true),
-      onTap: onTap,
     );
   }
 }
@@ -976,49 +541,39 @@ class _StaffNavBar extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: EdgeInsets.zero,
-        child: Container(
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            border: Border(
-              top: BorderSide(color: tokens.hairline, width: 0.66),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          border: Border(
+            top: BorderSide(color: tokens.hairline, width: 0.66),
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+        child: Row(
+          children: [
+            _NavItem(
+              icon: Icons.home_outlined,
+              activeIcon: Icons.home_rounded,
+              label: strings.navHome,
+              active: index == 0,
+              onTap: () => onSelected(0),
             ),
-          ),
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-          child: Row(
-            children: [
-              _NavItem(
-                icon: Icons.home_outlined,
-                activeIcon: Icons.home_rounded,
-                label: strings.navHome,
-                active: index == 0,
-                onTap: () => onSelected(0),
-              ),
-              _NavItem(
-                icon: Icons.assignment_outlined,
-                activeIcon: Icons.assignment_rounded,
-                label: strings.navReports,
-                active: index == 1,
-                badgeCount: unreadCount,
-                onTap: () => onSelected(1),
-              ),
-              _NavItem(
-                icon: Icons.trending_up_rounded,
-                activeIcon: Icons.show_chart_rounded,
-                label: strings.navProgress,
-                active: index == 2,
-                onTap: () => onSelected(2),
-              ),
-              _NavItem(
-                icon: Icons.person_outline_rounded,
-                activeIcon: Icons.person_rounded,
-                label: strings.navProfile,
-                active: index == 3,
-                onTap: () => onSelected(3),
-              ),
-            ],
-          ),
+            _NavItem(
+              icon: Icons.assignment_outlined,
+              activeIcon: Icons.assignment_rounded,
+              label: strings.navReports,
+              active: index == 1,
+              badgeCount: unreadCount,
+              onTap: () => onSelected(1),
+            ),
+            _NavItem(
+              icon: Icons.person_outline_rounded,
+              activeIcon: Icons.person_rounded,
+              label: strings.navProfile,
+              active: index == 2,
+              onTap: () => onSelected(2),
+            ),
+          ],
         ),
       ),
     );
@@ -1046,9 +601,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = active
-        ? (isDark ? tokens.accentText : tokens.accentText)
-        : tokens.muted;
+    final color = active ? tokens.accentText : tokens.muted;
 
     return Expanded(
       child: Semantics(
@@ -1126,7 +679,7 @@ class _NavItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w700,
+                      fontWeight: FontWeight.w700,
                       color: color,
                       letterSpacing: 0.1,
                     ),
@@ -1145,18 +698,14 @@ class _StaffAccountSheet extends StatelessWidget {
   const _StaffAccountSheet({
     required this.identifier,
     required this.isPhone,
-    required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onSignOut,
-    this.onSwitchAccount,
   });
 
   final String identifier;
   final bool isPhone;
-  final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
   final VoidCallback onSignOut;
-  final VoidCallback? onSwitchAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1229,32 +778,18 @@ class _StaffAccountSheet extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                NsChip(label: strings.staffBadge, compact: true),
               ],
             ),
             const SizedBox(height: 18),
             NsIosGroup(
               children: [
                 NsIosRow(
-                  icon: Icons.person_outline_rounded,
-                  title: 'Edit profile',
-                  chevron: true,
-                  onTap: onOpenProfile,
-                ),
-                NsIosRow(
+                  key: const Key('staff-open-settings'),
                   icon: Icons.tune_rounded,
                   title: strings.settings,
                   chevron: true,
                   onTap: onOpenSettings,
                 ),
-                if (onSwitchAccount != null)
-                  NsIosRow(
-                    icon: Icons.switch_account_rounded,
-                    title: 'Switch Account',
-                    chevron: true,
-                    onTap: onSwitchAccount,
-                  ),
                 NsIosRow(
                   icon: Icons.logout_rounded,
                   title: strings.signOutOfStaff,

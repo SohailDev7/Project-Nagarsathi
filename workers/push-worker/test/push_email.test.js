@@ -499,7 +499,7 @@ test("push email: authentication and ward officer/worker authorization are prese
   }
 });
 
-test("push email: active ward officers and field workers can notify citizens", async () => {
+test("push email: active ward officers can notify citizens", async () => {
   const officerFixture = createFixture({
     user: userFields(),
     officer: {
@@ -532,7 +532,7 @@ test("push email: active ward officers and field workers can notify citizens", a
       { event: "report_update", toUid: "citizen-1", reportId: "rep_1" },
       { token: idToken("worker-1") },
     );
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 403);
   } finally {
     workerFixture.restore();
   }

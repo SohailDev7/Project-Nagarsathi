@@ -13,13 +13,22 @@ per-citizen rate limit.
 
 | Route | Method | Purpose |
 | --- | --- | --- |
-| `/ai/classify-issue` | POST | `{ image: base64, mimeType, language, categories, location?, latitude?, longitude? }` with `Authorization: Bearer <Firebase ID token>` |
+| `/ai/classify-issue` | POST | `{ image: base64, mimeType, language, categories, quickTags?, location?, latitude?, longitude? }` with `Authorization: Bearer <Firebase ID token>` |
+| `/ai/summarize-report` | POST | `{ description, categoryLabel, priority?, ward?, location?, language }` — a short staff briefing on one report |
+| `/ai/feedback` | POST | `{ vote: "up"\|"down", category, confidence, severity, provider? }` — a thumbs up or down on a suggestion |
 | `/health` | GET | Which provider keys this deployment actually has (names only) |
 
-Answers are `{ category, confidence, severity, description?, provider, latencyMs }`,
-or `{ unclear: true, reason }` when the photo cannot be read — the app then keeps
-manual selection. Failures are `401` (no or bad sign-in), `429` (too many scans
-this hour), `503` (no provider configured).
+A scan answers `{ category, confidence, severity, description?, tags?, uncertain,
+provider, latencyMs }`. `uncertain: true` means a best guess below 0.55 that the
+app asks the citizen to confirm. `{ unclear: true, reason }` means no usable
+answer: `not-civic` (the photo is not a civic issue), `not-sure` (too blurry or
+too low confidence) or `unavailable` (every provider failed — the app offers
+Retry). Failures are `401` (no or bad sign-in), `429` (too many calls this hour),
+`503` (no provider configured).
+
+A summary answers `{ summary, provider, latencyMs }`, or `503` so the app can
+offer Retry. Feedback answers `{ ok: true }`; votes are stored in D1
+(`ai_feedback`) for quality review.
 
 ## The map pin
 

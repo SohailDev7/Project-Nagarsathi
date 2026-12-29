@@ -178,13 +178,13 @@ void main() {
     final service = _FakeAdminOfficerService(officers: [_officer()]);
 
     await _pumpScreen(tester, service);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byKey(const Key('officers-loading')), findsOneWidget);
 
     await tester.pumpAndSettle();
 
     expect(find.text('Anita Sharma'), findsOneWidget);
     expect(find.text('App admin · admin_001'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('officers-loading')), findsNothing);
   });
 
   testWidgets('maps Firestore permission failures to a friendly SnackBar', (

@@ -9,6 +9,44 @@ import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
+
+/// Shimmer cards that match the editor form while the first load runs.
+class _EditorSkeleton extends StatelessWidget {
+  const _EditorSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('official-info-loading'),
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(height: 12),
+            const NsSkeletonCard(
+              radius: 16,
+              padding: EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NsSkeletonLine(widthFactor: 0.4, height: 10),
+                  SizedBox(height: 12),
+                  NsSkeletonBox(height: 44, radius: 12),
+                  SizedBox(height: 10),
+                  NsSkeletonLine(widthFactor: 0.85),
+                  SizedBox(height: 7),
+                  NsSkeletonLine(widthFactor: 0.6),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /// Super-admin editor for official ward and municipality information.
 ///
@@ -123,7 +161,7 @@ class _OfficialInfoEditorScreenState extends State<OfficialInfoEditorScreen> {
               ),
               Expanded(
                 child: _loading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const _EditorSkeleton()
                     : _failed || _data == null
                     ? _EditorMessage(
                         message: strings.officialInfoLoadFailed,

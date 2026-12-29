@@ -117,14 +117,14 @@ void main() {
     expect(find.byKey(const Key('case-extend-sla-btn')), findsOneWidget);
     expect(find.byKey(const Key('triage-approve-btn')), findsOneWidget);
 
-    // Segmented controls switch to Notices and Team cleanly.
+    // Segmented controls switch to Notices and Proof cleanly.
     await tester.tap(find.byKey(const Key('case-tab-notices')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('case-updates-card')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('case-tab-team')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('case-assignment-card')), findsOneWidget);
+    expect(find.byKey(const Key('case-proof-empty')), findsOneWidget);
   });
 
   testWidgets('shows anonymous status instead of contact details', (

@@ -8,6 +8,65 @@ import '../constants/app_theme.dart';
 import 'ns_card.dart';
 import 'ns_chip.dart';
 import 'ns_route.dart';
+import 'ns_shimmer.dart';
+
+/// Shimmer cards that match a triage report card while the ward reports load.
+class _TriageSkeletonList extends StatelessWidget {
+  const _TriageSkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('triage-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            const _TriageCardSkeleton(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TriageCardSkeleton extends StatelessWidget {
+  const _TriageCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const NsSkeletonCard(
+      radius: 18,
+      padding: EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              NsSkeletonBox(width: 32, height: 32, radius: 8),
+              SizedBox(width: 10),
+              Expanded(child: NsSkeletonLine(widthFactor: 0.55)),
+              SizedBox(width: 8),
+              NsSkeletonBox(width: 50, height: 20, radius: 10),
+            ],
+          ),
+          SizedBox(height: 12),
+          NsSkeletonLine(widthFactor: 0.95, height: 10),
+          SizedBox(height: 6),
+          NsSkeletonLine(widthFactor: 0.65, height: 10),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              NsSkeletonBox(width: 64, height: 20, radius: 10),
+              SizedBox(width: 6),
+              NsSkeletonBox(width: 64, height: 20, radius: 10),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Ward Officer triage dashboard (US-21):
 /// - Strictly filtered to the officer's assigned ward.
@@ -155,6 +214,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-sort-${sort.name}'),
                       label: Text(sort.label),
                       selected: viewModel.sort == sort,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (_) => viewModel.setSort(sort),
                     ),
                     const SizedBox(width: 6),
@@ -173,6 +234,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-cat-${cat.name}'),
                       label: Text(cat.label),
                       selected: viewModel.categoryFilter == cat,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (_) => viewModel.setCategoryFilter(cat),
                     ),
                     const SizedBox(width: 6),
@@ -190,6 +253,8 @@ class WardTriageDashboard extends StatelessWidget {
                     key: const Key('triage-priority-all'),
                     label: const Text('All urgencies'),
                     selected: viewModel.priorityFilter == null,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onSelected: (_) => viewModel.setPriorityFilter(null),
                   ),
                   const SizedBox(width: 6),
@@ -198,6 +263,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-priority-${p.key}'),
                       label: Text(p.label),
                       selected: viewModel.priorityFilter == p,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (selected) =>
                           viewModel.setPriorityFilter(selected ? p : null),
                     ),
@@ -208,10 +275,7 @@ class WardTriageDashboard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             if (viewModel.isLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const _TriageSkeletonList()
             else if (viewModel.error != null)
               NsCard(
                 padding: const EdgeInsets.all(16),

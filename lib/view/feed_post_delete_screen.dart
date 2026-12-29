@@ -7,6 +7,7 @@ import '../repo/report_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Super admin screen that lists feed posts so the admin can pick one and
 /// delete it. The worker removes the report, its comments and its media.
@@ -205,9 +206,13 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                         children: [
                           if (_loading)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 40),
-                              child: Center(child: CircularProgressIndicator()),
+                            const NsShimmer(
+                              key: Key('feed-posts-loading'),
+                              child: NsSkeletonListCard(
+                                rows: 5,
+                                leadingSize: 34,
+                                trailing: false,
+                              ),
                             )
                           else if (_error != null)
                             _Message(text: _error!)

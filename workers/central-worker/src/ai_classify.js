@@ -44,9 +44,22 @@ const GEOCODE_USER_AGENT =
 /// summary is cut to something that fits it.
 const MAX_DESCRIPTION_LENGTH = 240;
 
-/// Below this the answer is treated as "not sure" instead of a suggestion, so a
-/// guess never pre-fills a report.
+/// At or above this the answer is a confident suggestion. Below it the answer
+/// still comes back as a "best guess" the citizen confirms.
 const MIN_CONFIDENCE = 0.55;
+
+/// Below this the answer is treated as "not sure" instead of a guess, so junk
+/// never pre-fills a report.
+const BEST_GUESS_FLOOR = 0.25;
+
+/// At most this many quick tags are suggested with one photo.
+const MAX_QUICK_TAGS = 2;
+const MAX_QUICK_TAG_OPTIONS = 40;
+
+/// A staff summary reads a whole report description, so it gets a bigger cap
+/// than the short photo summary.
+const MAX_REPORT_TEXT_LENGTH = 2000;
+const SUMMARY_PER_UID_PER_HOUR = 60;
 
 /// A citizen scans a photo at most this many times an hour. One filing needs
 /// one call, so this is generous for a person and cheap for the project.
@@ -106,6 +119,26 @@ function readCatalogue(raw) {
     if (catalogue.length >= MAX_CATEGORIES) break;
   }
   return catalogue;
+}
+
+/// Quick tags the app can attach to a report for the chosen category. Keys stay
+/// short and unique, same rules as the category catalogue.
+function readQuickTags(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const tags = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const key = typeof entry.key === "string" ? entry.key.trim() : "";
+    const label = typeof entry.label === "string" ? entry.label.trim() : key;
+    if (!key || key.length > MAX_KEY_LENGTH) continue;
+    if (!label || label.length > MAX_LABEL_LENGTH) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push({ key, label });
+    if (tags.length >= MAX_QUICK_TAG_OPTIONS) break;
+  }
+  return tags;
 }
 
 /// The exact spot the citizen pinned on the map, when the app sent one.
@@ -194,7 +227,7 @@ function locationLines(location) {
   ].filter(Boolean);
 }
 
-function buildPrompt(catalogue, locale, location) {
+function buildPrompt(catalogue, locale, location, quickTags = []) {
   const list = catalogue.map((item) => `- ${item.key}: ${item.label}`).join("\n");
   return [
     "You are an expert civic infrastructure inspector triaging municipal issues for a reporting app serving Kathmandu, Nepal.",
@@ -205,6 +238,14 @@ function buildPrompt(catalogue, locale, location) {
     "CATEGORIZATION RULES:",
     "Pick ONE category that best matches the issue in the photo:",
     list,
+    "",
+    ...(quickTags.length
+      ? [
+          "QUICK TAGS (pick 0 to 2 keys from this exact list; only tags clearly visible in the photo):",
+          quickTags.map((item) => `- ${item.key}: ${item.label}`).join("\n"),
+          'Reply with the chosen tag keys in "tags". An empty list is fine.',
+        ]
+      : ['Reply with an empty "tags" list.']),
     "",
     "SPECIFIC DETECTION GUIDANCE:",
     "- pothole: Cracked, damaged, or missing road surface; pits, holes, or uneven pavement",
@@ -257,23 +298,24 @@ function buildPrompt(catalogue, locale, location) {
     "",
     "CONFIDENCE SCORING:",
     "Rate your confidence that this is truly the category and issue you identified (0.0 to 1.0):",
-    "- 0.95-1.0: Crystal clear, unambiguous issue visible in the photo",
-    "- 0.80-0.94: Very clear; minor visual obstruction but issue is obvious",
-    "- 0.65-0.79: Fairly clear; could identify issue but photo quality is moderate or angle is not ideal",
-    "- 0.50-0.64: Borderline; issue visible but could be misidentified due to unclear photo",
-    "- Below 0.50: Too unclear; refuse the classification (return category 'unclear' and confidence 0)",
+    "- 0.90-1.00: Crystal clear, unambiguous issue visible in the photo",
+    "- 0.75-0.89: Very clear; minor visual obstruction but issue is obvious",
+    "- 0.55-0.74: Fairly clear; photo quality or angle is not ideal but the issue is likely",
+    "- 0.25-0.54: Rough guess from a poor photo; give your best guess with this lower score",
+    '- Below 0.25: Too unclear to guess; return category "unclear" and confidence 0',
     "",
-    'REJECTION RULES (respond with category "unclear" and confidence 0):',
-    "- Photo is blurry, too dark, too bright, or has poor visibility",
-    "- No civic infrastructure issue is visible (e.g., just a street scene with no problem)",
-    "- Multiple conflicting issues visible and you cannot determine primary one",
-    "- Photo is unrelated to civil infrastructure (e.g., person, animal, food)",
-    "- Photo quality makes accurate categorization impossible",
+    'NOT A CIVIC ISSUE (respond with category "not-civic" and confidence 0):',
+    "- Photo shows a person, a selfie, an animal, food, a document, an indoor room, or any subject that is not a public civic problem",
+    "- A normal street, building or object with no visible problem at all",
+    "",
+    'UNCLEAR PHOTO (respond with category "unclear" and confidence 0):',
+    "- Photo is blurry, too dark or too bright to read the issue",
+    "- Multiple conflicting issues are visible and no single one is the main problem",
     "",
     locale === "ne"
       ? "Reply with JSON ONLY. Do not translate the category keys. Use Nepali for the description field."
       : "Reply with JSON ONLY.",
-    'Format: {"category":"<key or \\"unclear\\">","confidence":<0.0-1.0>,"severity":"low|medium|high|critical","description":"<1-2 sentences naming the place, max 240 chars>"}',
+    'Format: {"category":"<key or \\"unclear\\" or \\"not-civic\\">","confidence":<0.0-1.0>,"severity":"low|medium|high|critical","description":"<1-2 sentences naming the place, max 240 chars>","tags":["<quick tag key>"]}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -297,7 +339,7 @@ function parseAnswer(text) {
 
 /// Keeps only an answer the app can use: a real catalogue key, a confidence the
 /// citizen should see, and a severity the ward triage understands.
-function normalizeAnswer(answer, catalogue) {
+function normalizeAnswer(answer, catalogue, quickTags = []) {
   if (!answer || typeof answer !== "object") return null;
 
   const category = String(answer.category ?? "").trim();
@@ -309,20 +351,72 @@ function normalizeAnswer(answer, catalogue) {
   // Some providers answer 92 instead of 0.92 even with a number schema.
   if (confidence > 1 && confidence <= 100) confidence /= 100;
   confidence = Math.min(1, Math.max(0, confidence));
-  if (confidence < MIN_CONFIDENCE) return null;
+  if (confidence < BEST_GUESS_FLOOR) return null;
 
   const severity = String(answer.severity ?? "")
     .trim()
     .toLowerCase();
   const description = readDescription(answer.description);
+  const tags = readTagKeys(answer.tags, quickTags);
   return {
     category,
     confidence: Math.round(confidence * 100) / 100,
     severity: SEVERITIES.has(severity) ? severity : "medium",
+    // Below the confident line the app shows this as a "best guess" and asks
+    // the citizen to confirm it.
+    uncertain: confidence < MIN_CONFIDENCE,
     // Omitted when the model wrote nothing usable, so the app leaves the
     // citizen's own words alone instead of clearing the field.
     ...(description ? { description } : {}),
+    ...(tags.length ? { tags } : {}),
   };
+}
+
+/// Keeps only quick tags the app sent, without repeats, at most two.
+function readTagKeys(raw, quickTags) {
+  if (!Array.isArray(raw) || !quickTags.length) return [];
+  const allowed = new Set(quickTags.map((item) => item.key));
+  const tags = [];
+  for (const value of raw) {
+    if (typeof value !== "string") continue;
+    const key = value.trim();
+    if (!key || !allowed.has(key) || tags.includes(key)) continue;
+    tags.push(key);
+    if (tags.length >= MAX_QUICK_TAGS) break;
+  }
+  return tags;
+}
+
+/// A staff summary reads a whole report description, cleaned and capped.
+function readReportText(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_REPORT_TEXT_LENGTH);
+}
+
+function buildSummaryPrompt(input) {
+  const lines = [
+    "You help a ward officer triage a citizen's civic report in Kathmandu, Nepal.",
+    "Read the report and write a short briefing for the officer.",
+    "Write TWO short sentences, 220 characters at most:",
+    "1. What the problem is and where, using only the report details.",
+    "2. The first action the ward office should take.",
+    "Rules:",
+    "- Use only facts in the report. Never invent a place, cause or extra damage.",
+    "- Plain, direct words. No greeting, no request, no emotion.",
+    "- Do not write coordinates, distances or compass directions.",
+    `- Category: ${input.category}`,
+  ];
+  if (input.priority) lines.push(`- Priority: ${input.priority}`);
+  if (input.ward) lines.push(`- Ward: ${input.ward}`);
+  if (input.location) lines.push(`- Place: ${input.location}`);
+  lines.push(`- Report: ${input.description}`);
+  lines.push(
+    input.locale === "ne"
+      ? "- Write in simple Nepali. Keep place names as they are."
+      : "- Write in clear English.",
+  );
+  lines.push('Reply with JSON ONLY: {"summary":"<two sentences, max 220 chars>"}');
+  return lines.join("\n");
 }
 
 /// The model's summary, cleaned into the one paragraph the app's text field
@@ -363,37 +457,50 @@ function decodeImage(raw) {
 // Metering lives in D1 so one client cannot spend the project's credits. A
 // database hiccup must never break the feature, so a failed meter allows the
 // call.
-let tableReady = false;
+const tablesReady = new Set();
 
-async function ensureTable(env) {
-  if (tableReady) return;
+async function ensureTable(env, table = "ai_classify_calls") {
+  if (tablesReady.has(table)) return;
   await env.DB.batch([
     env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS ai_classify_calls (uid TEXT NOT NULL, created_at INTEGER NOT NULL)",
+      `CREATE TABLE IF NOT EXISTS ${table} (uid TEXT NOT NULL, created_at INTEGER NOT NULL)`,
     ),
     env.DB.prepare(
-      "CREATE INDEX IF NOT EXISTS ai_classify_calls_uid ON ai_classify_calls (uid, created_at)",
+      `CREATE INDEX IF NOT EXISTS ${table}_uid ON ${table} (uid, created_at)`,
     ),
   ]);
-  tableReady = true;
+  tablesReady.add(table);
 }
 
-async function allowCall(env, uid, at) {
+async function ensureFeedbackTable(env) {
+  if (tablesReady.has("ai_feedback")) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS ai_feedback (uid TEXT NOT NULL, vote TEXT NOT NULL, category TEXT, confidence REAL, severity TEXT, provider TEXT, created_at INTEGER NOT NULL)",
+  ).run();
+  tablesReady.add("ai_feedback");
+}
+
+async function allowCall(
+  env,
+  uid,
+  at,
+  { table = "ai_classify_calls", limit = PER_UID_PER_HOUR } = {},
+) {
   if (!env.DB) return true;
   try {
-    await ensureTable(env);
+    await ensureTable(env, table);
     const since = at - RATE_WINDOW_MS;
     const row = await env.DB.prepare(
-      "SELECT COUNT(*) AS total FROM ai_classify_calls WHERE uid = ? AND created_at > ?",
+      `SELECT COUNT(*) AS total FROM ${table} WHERE uid = ? AND created_at > ?`,
     )
       .bind(uid, since)
       .first();
-    if (Number(row?.total || 0) >= PER_UID_PER_HOUR) return false;
+    if (Number(row?.total || 0) >= limit) return false;
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO ai_classify_calls (uid, created_at) VALUES (?, ?)",
+        `INSERT INTO ${table} (uid, created_at) VALUES (?, ?)`,
       ).bind(uid, at),
-      env.DB.prepare("DELETE FROM ai_classify_calls WHERE created_at <= ?").bind(
+      env.DB.prepare(`DELETE FROM ${table} WHERE created_at <= ?`).bind(
         since,
       ),
     ]);
@@ -409,7 +516,10 @@ export function createIssueClassifyHandlers({
   now = Date.now,
   logger = console,
 }) {
-  async function geminiAnswer(env, { image, mimeType, catalogue, locale, location }) {
+  async function geminiAnswer(
+    env,
+    { image, mimeType, catalogue, locale, location, quickTags = [] },
+  ) {
     const response = await fetchImpl(
       `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
       {
@@ -423,14 +533,14 @@ export function createIssueClassifyHandlers({
             {
               role: "user",
               parts: [
-                { text: buildPrompt(catalogue, locale, location) },
+                { text: buildPrompt(catalogue, locale, location, quickTags) },
                 { inlineData: { mimeType, data: image } },
               ],
             },
           ],
           generationConfig: {
             temperature: 0,
-            maxOutputTokens: 320,
+            maxOutputTokens: 420,
             responseMimeType: "application/json",
             // Note: gemini-3.5-flash-lite rejects `thinkingConfig` with a 400.
             responseSchema: {
@@ -438,7 +548,11 @@ export function createIssueClassifyHandlers({
               properties: {
                 category: {
                   type: "string",
-                  enum: [...catalogue.map((item) => item.key), "unclear"],
+                  enum: [
+                    ...catalogue.map((item) => item.key),
+                    "unclear",
+                    "not-civic",
+                  ],
                 },
                 confidence: { type: "number" },
                 severity: {
@@ -446,12 +560,24 @@ export function createIssueClassifyHandlers({
                   enum: ["low", "medium", "high", "critical"],
                 },
                 description: { type: "string" },
+                ...(quickTags.length
+                  ? {
+                      tags: {
+                        type: "array",
+                        items: {
+                          type: "string",
+                          enum: quickTags.map((item) => item.key),
+                        },
+                      },
+                    }
+                  : {}),
               },
               required: [
                 "category",
                 "confidence",
                 "severity",
                 "description",
+                ...(quickTags.length ? ["tags"] : []),
               ],
             },
           },
@@ -468,7 +594,10 @@ export function createIssueClassifyHandlers({
     return parseAnswer(text);
   }
 
-  async function groqAnswer(env, { image, mimeType, catalogue, locale, location }) {
+  async function groqAnswer(
+    env,
+    { image, mimeType, catalogue, locale, location, quickTags = [] },
+  ) {
     const response = await fetchImpl(GROQ_ENDPOINT, {
       method: "POST",
       headers: {
@@ -478,13 +607,13 @@ export function createIssueClassifyHandlers({
       body: JSON.stringify({
         model: GROQ_MODEL,
         temperature: 0,
-        max_tokens: 320,
+        max_tokens: 420,
         response_format: { type: "json_object" },
         messages: [
           {
             role: "user",
             content: [
-              { type: "text", text: buildPrompt(catalogue, locale, location) },
+              { type: "text", text: buildPrompt(catalogue, locale, location, quickTags) },
               {
                 type: "image_url",
                 image_url: { url: `data:${mimeType};base64,${image}` },
@@ -549,6 +678,7 @@ export function createIssueClassifyHandlers({
     if (!catalogue.length) {
       return json({ error: "Send the category list." }, 400);
     }
+    const quickTags = readQuickTags(body.quickTags);
 
     const providers = providerList(env);
     if (!providers.length) {
@@ -574,7 +704,14 @@ export function createIssueClassifyHandlers({
       readPlace(body.location) ||
       (await placeFromCoordinates(coordinates, fetchImpl));
     const location = { place, coordinates };
-    const input = { image: image.base64, mimeType, catalogue, locale, location };
+    const input = {
+      image: image.base64,
+      mimeType,
+      catalogue,
+      locale,
+      location,
+      quickTags,
+    };
 
     for (const provider of providers) {
       const started = now();
@@ -589,7 +726,18 @@ export function createIssueClassifyHandlers({
         continue;
       }
 
-      const normalized = normalizeAnswer(answer, catalogue);
+      // A photo that is not a civic issue gets its own answer, so the app can
+      // say so instead of the generic "could not read" line.
+      if (String(answer?.category ?? "").trim().toLowerCase() === "not-civic") {
+        return json({
+          unclear: true,
+          reason: "not-civic",
+          provider: provider.name,
+          latencyMs: now() - started,
+        });
+      }
+
+      const normalized = normalizeAnswer(answer, catalogue, quickTags);
       if (!normalized) {
         // The model looked and was not sure: another provider would not see
         // more in the same photo, so the citizen gets manual selection now.
@@ -616,7 +764,190 @@ export function createIssueClassifyHandlers({
     });
   }
 
-  return { classifyIssue };
+  async function geminiSummary(env, prompt) {
+    const response = await fetchImpl(
+      `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": env.GEMINI_API_KEY,
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 300,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "object",
+              properties: { summary: { type: "string" } },
+              required: ["summary"],
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) throw new Error(`gemini-${response.status}`);
+    const payload = await response.json().catch(() => null);
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    const text = Array.isArray(parts)
+      ? parts.map((part) => part?.text || "").join("")
+      : "";
+    return parseAnswer(text);
+  }
+
+  async function groqSummary(env, prompt) {
+    const response = await fetchImpl(GROQ_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature: 0.2,
+        max_tokens: 300,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`groq-${response.status}`);
+    const payload = await response.json().catch(() => null);
+    return parseAnswer(payload?.choices?.[0]?.message?.content || "");
+  }
+
+  function summaryProviders(env) {
+    const providers = [];
+    if (env.GEMINI_API_KEY) {
+      providers.push({
+        name: "gemini",
+        ask: (prompt) => geminiSummary(env, prompt),
+      });
+    }
+    if (env.GROQ_API_KEY) {
+      providers.push({ name: "groq", ask: (prompt) => groqSummary(env, prompt) });
+    }
+    return providers;
+  }
+
+  /// A short text briefing for a ward officer on the case detail screen. It
+  /// reads the report text only; no photo is sent.
+  async function summarizeReport(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The request could not be read." }, 400);
+
+    const description = readReportText(body.description);
+    if (!description) {
+      return json({ error: "Send the report description." }, 400);
+    }
+    const category = readPlace(body.categoryLabel) || readPlace(body.category);
+    if (!category) return json({ error: "Send the report category." }, 400);
+
+    const providers = summaryProviders(env);
+    if (!providers.length) {
+      return json(
+        { error: "AI summaries are not configured.", code: "unconfigured" },
+        503,
+      );
+    }
+
+    const at = now();
+    if (
+      !(await allowCall(env, caller.uid, at, {
+        table: "ai_summary_calls",
+        limit: SUMMARY_PER_UID_PER_HOUR,
+      }))
+    ) {
+      return json(
+        { error: "Too many summaries. Try again later.", code: "rate-limited" },
+        429,
+      );
+    }
+
+    const locale = body.language === "ne" ? "ne" : "en";
+    const prompt = buildSummaryPrompt({
+      description,
+      category,
+      priority: readPlace(body.priority),
+      ward: Number.isFinite(Number(body.ward)) && Number(body.ward) > 0
+        ? Number(body.ward)
+        : null,
+      location: readPlace(body.location),
+      locale,
+    });
+
+    for (const provider of providers) {
+      const started = now();
+      let answer;
+      try {
+        answer = await provider.ask(prompt);
+      } catch (error) {
+        logger.error("Report summary failed.", {
+          provider: provider.name,
+          code: String(error?.message || error),
+        });
+        continue;
+      }
+      const summary = readDescription(answer?.summary);
+      if (!summary) continue;
+      return json({
+        summary,
+        provider: provider.name,
+        latencyMs: now() - started,
+      });
+    }
+
+    return json(
+      { error: "AI summary is not available right now.", code: "unavailable" },
+      503,
+    );
+  }
+
+  /// A quick thumbs up or down on a suggestion. Stored for quality review; a
+  /// database hiccup never fails the citizen's tap.
+  async function recordFeedback(request, env) {
+    const caller = await callerFor(request, env);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body) return json({ error: "The request could not be read." }, 400);
+
+    const vote = String(body.vote ?? "").trim().toLowerCase();
+    if (vote !== "up" && vote !== "down") {
+      return json({ error: "Send up or down." }, 400);
+    }
+
+    if (env.DB) {
+      try {
+        await ensureFeedbackTable(env);
+        const confidence = Number(body.confidence);
+        await env.DB.prepare(
+          "INSERT INTO ai_feedback (uid, vote, category, confidence, severity, provider, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+          .bind(
+            caller.uid,
+            vote,
+            readPlace(body.category),
+            Number.isFinite(confidence) ? confidence : null,
+            readPlace(body.severity),
+            readPlace(body.provider),
+            now(),
+          )
+          .run();
+      } catch {
+        // Feedback is a nice-to-have; never fail the tap.
+      }
+    }
+    return json({ ok: true });
+  }
+
+  return { classifyIssue, summarizeReport, recordFeedback };
 }
 
 /// Reads the bearer token of a request. Exported so the worker entry point can
