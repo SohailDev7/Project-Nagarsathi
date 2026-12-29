@@ -3957,22 +3957,16 @@ class _EmergencyHazardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
     final active = vm.isEmergency;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       key: const Key('report-emergency-card'),
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
       decoration: BoxDecoration(
-        color: active
-            ? _red.withValues(alpha: dark ? 0.20 : 0.10)
-            : (dark
-                  ? Colors.white.withValues(alpha: 0.04)
-                  : _red.withValues(alpha: 0.05)),
+        color: p.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: active ? _red : _red.withValues(alpha: dark ? 0.50 : 0.36),
-          width: active ? 1.4 : 1,
-        ),
+        border: Border.all(color: p.hairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3995,16 +3989,31 @@ class _EmergencyHazardCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  strings.reportEmergencyToggleTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: _red,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.reportEmergencyToggleTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: p.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.reportEmergencyToggleSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                        color: p.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 4),
@@ -4027,25 +4036,26 @@ class _EmergencyHazardCard extends StatelessWidget {
               key: const Key('report-emergency-100-prompt'),
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               decoration: BoxDecoration(
-                color: _red,
+                color: p.surfaceSecondary,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.hairline, width: 1),
               ),
               child: Row(
                 children: [
                   const Icon(
                     Icons.phone_in_talk_rounded,
-                    color: Colors.white,
-                    size: 16,
+                    color: _red,
+                    size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       strings.reportEmergencyCallPrompt,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: p.heading,
                       ),
                     ),
                   ),
@@ -4054,8 +4064,8 @@ class _EmergencyHazardCard extends StatelessWidget {
                     key: const Key('report-emergency-call-100'),
                     onPressed: _dial100,
                     style: TextButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: _red,
+                      backgroundColor: _red,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 6,
