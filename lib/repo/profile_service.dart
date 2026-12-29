@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -6,10 +7,14 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../model/app_notification.dart';
 import '../model/user_profile.dart';
 import '../constants/validators.dart';
 import 'auth_service.dart';
+import 'avatar_moderation_service.dart';
 import 'cloudinary_service.dart';
+import 'notification_store.dart';
+import 'release_notification_service.dart';
 
 /// Thrown when the cropped avatar was kept on the device but could not be
 /// uploaded to Cloudinary, so the account still shows the older cloud photo.
@@ -20,6 +25,15 @@ class AvatarUploadException implements Exception {
 
   @override
   String toString() => 'AvatarUploadException: $message';
+}
+
+/// Thrown when the automatic photo check says the image does not show a
+/// person. The photo is not saved, so the previous avatar stays in place.
+class AvatarNotPersonException implements Exception {
+  const AvatarNotPersonException();
+
+  @override
+  String toString() => 'AvatarNotPersonException: not a person';
 }
 
 /// Manages the signed-in citizen's profile, local avatar file, home ward,
@@ -38,6 +52,10 @@ class ProfileService {
   /// inside this window reuses the local/disk copy instead of spending a read,
   /// which is what made Home → Profile → Home feel like a refresh.
   static const profileTtl = Duration(minutes: 5);
+
+  /// Overridable for tests so the AI check never needs the network.
+  @visibleForTesting
+  Future<AvatarCheckResult> Function(Uint8List bytes)? avatarCheckForTest;
 
   final ValueNotifier<UserProfile?> notifier = ValueNotifier<UserProfile?>(
     null,
@@ -314,6 +332,10 @@ class ProfileService {
     final prefs = await _safePrefs();
     await prefs?.setString(_uidKey('cached_local_avatar', uid), file.path);
 
+    // The person check runs after the photo is saved. A non-person photo is
+    // removed later and the citizen is told about it.
+    _startAvatarPersonCheck(croppedBytes, file.path);
+
     if (!CloudinaryService.instance.isConfigured) return updated;
 
     try {
@@ -321,6 +343,11 @@ class ProfileService {
         croppedBytes,
         uid: uid,
       );
+      // The photo was removed or replaced while the upload ran (for example
+      // by the person check). Do not bring it back.
+      if (notifier.value?.localPhotoPath != file.path) {
+        return notifier.value ?? updated;
+      }
       updated = updated.copyWith(photoUrl: url);
       notifier.value = updated;
       await prefs?.setString(_uidKey('cached_cloud_avatar', uid), url);
@@ -343,6 +370,54 @@ class ProfileService {
     }
 
     return updated;
+  }
+
+  /// Runs the automatic person check in the background and removes the photo
+  /// when it does not show a person.
+  void _startAvatarPersonCheck(Uint8List bytes, String savedPath) {
+    final check =
+        avatarCheckForTest ?? AvatarModerationService.instance.checkPerson;
+    unawaited(() async {
+      AvatarCheckResult result;
+      try {
+        result = await check(bytes);
+      } catch (_) {
+        return;
+      }
+      if (result != AvatarCheckResult.notPerson) return;
+      // Skip when the citizen changed or removed the photo in the meantime.
+      if (notifier.value?.localPhotoPath != savedPath) return;
+      try {
+        await resetAvatar();
+      } catch (_) {
+        return;
+      }
+      await _notifyAvatarRejected();
+    }());
+  }
+
+  /// Tells the citizen that the photo check removed the profile photo, using
+  /// the notification bell and a local banner.
+  Future<void> _notifyAvatarRejected() async {
+    const title = 'Profile photo removed';
+    const body =
+        'Your profile photo was removed because it does not show a person. '
+        'Please choose a photo that shows a person.';
+    try {
+      await NotificationStore.instance.add(
+        AppNotification(
+          id: 'avatar_rejected_${DateTime.now().millisecondsSinceEpoch}',
+          type: AppNotificationType.general,
+          title: title,
+          body: body,
+          createdAt: DateTime.now(),
+        ),
+      );
+    } catch (_) {}
+    try {
+      await ReleaseNotificationService.instance
+          .showLocalAvatarRejectedNotification(title: title, body: body);
+    } catch (_) {}
   }
 
   /// Resets the avatar back to the system default icon/initials.

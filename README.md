@@ -252,6 +252,13 @@ Create the preset as unsigned in Cloudinary and allow the `nagarsathi/avatars`
 folder. Without those values photos stay on the device. Removing a photo
 clears `photoUrl`; the CDN asset itself is left in place.
 
+Before a profile photo is saved or uploaded, `AvatarModerationService` sends the
+cropped image to the moderation worker (`POST /avatar-check`), which asks Gemini
+vision if it clearly shows a real person. A photo with no person is not saved:
+the old avatar stays, and the app shows a message that it is not an appropriate
+profile picture. If the check cannot run (offline, signed out or no AI key), the
+photo is allowed and the check is skipped.
+
 ### Report photos
 
 Report photos use their own unsigned preset, `nagarsathi-reports` (asset folder

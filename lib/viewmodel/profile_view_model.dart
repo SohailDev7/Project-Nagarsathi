@@ -7,7 +7,7 @@ import '../model/user_profile.dart';
 import '../repo/profile_service.dart';
 
 /// Result of an avatar change.
-enum AvatarSaveStatus { saved, cloudFailed, failed }
+enum AvatarSaveStatus { saved, notPerson, cloudFailed, failed }
 
 /// Result of saving the display name.
 enum NameSaveStatus { saved, invalid, failed }
@@ -88,6 +88,8 @@ class ProfileViewModel extends ChangeNotifier {
     try {
       await _service.saveAvatarBytes(bytes);
       return AvatarSaveStatus.saved;
+    } on AvatarNotPersonException {
+      return AvatarSaveStatus.notPerson;
     } on AvatarUploadException {
       return AvatarSaveStatus.cloudFailed;
     } catch (_) {
