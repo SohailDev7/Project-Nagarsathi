@@ -1086,6 +1086,22 @@ class SubmittedReport {
   /// True when the worker uploaded at least one photo of the finished work.
   bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
 
+  /// When the issue was closed: the approval date, the worker's completion
+  /// date, or the last update as a fallback (US-39).
+  DateTime? get resolutionDate => resolvedAt ?? resolvedPendingAt ?? updatedAt;
+
+  /// Name of the team that fixed the issue (US-39): the assigned team, or the
+  /// desk that owns the report's category when no team was stored.
+  String? get resolvingDepartmentLabel =>
+      MaintenanceTeam.tryFromKey(assignedTeam)?.label ??
+      MaintenanceTeam.tryFromKey(category.desk)?.label;
+
+  /// Officer's closing comment, trimmed, or null when none was written.
+  String? get resolutionComment {
+    final note = (resolutionNote ?? '').trim();
+    return note.isEmpty ? null : note;
+  }
+
   /// The ward named a maintenance team or a field worker for this report.
   bool get hasFieldAssignment =>
       (assignedTeam?.trim().isNotEmpty ?? false) ||
