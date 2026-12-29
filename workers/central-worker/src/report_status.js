@@ -2020,6 +2020,56 @@ ${
       });
     }
 
+    // Department quality assurance: every dispute step lands in one shared
+    // log so the admin console can report re-opened cases, officer replies,
+    // re-inspections, escalations and how fast the ward answered.
+    const qaEvent =
+      target === "disputed" && hasOfficerResponseAction
+        ? "responded"
+        : target === "reinspection_scheduled"
+          ? "reinspection_scheduled"
+          : target === "escalated"
+            ? "escalated"
+            : target === "resolved" && Number(report.reopenCount || 0) > 0
+              ? "resolved_after_dispute"
+              : "";
+    if (qaEvent) {
+      const qaId = `${reportId}_${qaEvent}_${stamp}`;
+      const reopenedAtMs = Date.parse(String(report.reopenedAt || ""));
+      const responseHours = Number.isFinite(reopenedAtMs)
+        ? Math.max(0, Math.round(((at - reopenedAtMs) / 3600000) * 100) / 100)
+        : null;
+      const qaFields = {
+        reportId: stringValue(reportId),
+        event: stringValue(qaEvent),
+        department: stringValue(report.desk || report.category || "general"),
+        category: stringValue(report.subcategory || report.category || ""),
+        ward: intValue(report.ward || 0),
+        municipality: stringValue(report.municipality || ""),
+        trackingCode: stringValue(trackingCode),
+        actorUid: stringValue(caller.uid),
+        actorEmail: stringValue(caller.email || ""),
+        createdAt: timeValue(at),
+      };
+      if (Number.isFinite(reopenedAtMs)) {
+        qaFields.reopenedAt = timeValue(reopenedAtMs);
+        qaFields.responseHours = { doubleValue: responseHours };
+        qaFields.answeredWithinWindow = {
+          booleanValue: responseHours <= 24,
+        };
+      }
+      writes.push({
+        update: {
+          name: documentName(
+            ctx.project,
+            `department_qa/${encodeURIComponent(qaId)}`,
+          ),
+          fields: qaFields,
+        },
+        currentDocument: { exists: false },
+      });
+    }
+
     const pendingJob = devices.length > 0;
     const jobFields = {
       type: stringValue("report_status"),

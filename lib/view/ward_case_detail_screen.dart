@@ -169,7 +169,6 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
             report.status != SubmittedReport.statusResolved;
         final showActionBar =
             action != null ||
-            canTriage ||
             report.isRejected ||
             widget.viewModel.actionError != null;
 
@@ -525,11 +524,17 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
         ),
         const SizedBox(height: 10),
         _Evidence(report: report),
-        if (report.isDisputed ||
-            report.hasReopenPhotos ||
-            (report.reopenExplanation ?? '').trim().isNotEmpty) ...[
+        if (report.hasDisputeHistory) ...[
           const SizedBox(height: 16),
-          _ReopenComplaintCard(report: report),
+          _DisputePanel(
+            report: report,
+            now: _now,
+            updating: widget.viewModel.isUpdating(report.id),
+            onRespond: () => _openRespondDispute(report),
+            onReinspect: () => _openReinspectDispute(report),
+            onEscalate: () => _openEscalateDispute(report),
+            onReassign: () => _openReassign(report),
+          ),
         ],
         const SizedBox(height: 18),
         _SectionTitle(
@@ -895,6 +900,75 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
     await _finish(ok, 'Report rejected. The citizen was told the reason.');
   }
 
+  Future<void> _openRespondDispute(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result =
+        await showModalBottomSheet<({String response, List<Uint8List> photos})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: NsColors.of(context).surface,
+          showDragHandle: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => const _RespondDisputeSheet(),
+        );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.respondToDispute(
+      reportId: report.id,
+      response: result.response,
+      photos: result.photos,
+    );
+    await _finish(ok, 'Reply sent to the citizen.');
+  }
+
+  Future<void> _openReinspectDispute(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result =
+        await showModalBottomSheet<
+          ({String date, String time, String note})
+        >(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: NsColors.of(context).surface,
+          showDragHandle: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => const _ReinspectDisputeSheet(),
+        );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.scheduleReinspection(
+      reportId: report.id,
+      date: result.date,
+      time: result.time,
+      note: result.note,
+    );
+    await _finish(ok, 'Re-inspection scheduled. The citizen was told.');
+  }
+
+  Future<void> _openEscalateDispute(SubmittedReport report) async {
+    HapticFeedback.selectionClick();
+    final result =
+        await showModalBottomSheet<({String reason, String note})>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: NsColors.of(context).surface,
+          showDragHandle: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => const _EscalateDisputeSheet(),
+        );
+    if (result == null || !mounted) return;
+    final ok = await widget.viewModel.escalateDispute(
+      reportId: report.id,
+      reason: result.reason,
+      note: result.note,
+    );
+    await _finish(ok, 'Dispute escalated to the admin and zone office.');
+  }
+
   Future<void> _openReassign(SubmittedReport report) async {
     final fromWard = report.ward ?? widget.viewModel.wardNumber;
     if (fromWard == null) {
@@ -963,6 +1037,14 @@ NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
     label: 'Disputed / Re-opened',
     tone: NsChipTone.sun,
   ),
+  SubmittedReport.statusReinspectionScheduled => (
+    label: 'Re-inspection scheduled',
+    tone: NsChipTone.sky,
+  ),
+  SubmittedReport.statusEscalated => (
+    label: 'Escalated',
+    tone: NsChipTone.sun,
+  ),
   _ => (label: 'Reported', tone: NsChipTone.muted),
 };
 
@@ -990,7 +1072,9 @@ caseNextAction(String status) => switch (status) {
     successMessage: 'Work started. The citizen was told.',
   ),
   SubmittedReport.statusAssigned ||
-  SubmittedReport.statusInProgress => (
+  SubmittedReport.statusInProgress ||
+  SubmittedReport.statusReinspectionScheduled ||
+  SubmittedReport.statusEscalated => (
     buttonKey: const Key('triage-resolve-btn'),
     nextStatus: SubmittedReport.statusResolved,
     label: 'Mark as resolved',
@@ -2321,33 +2405,81 @@ class _CasePhoto extends StatelessWidget {
   }
 }
 
-/// US-41: the citizen's dispute evidence, shown to the ward officer after a
-/// resolved report is re-opened.
-class _ReopenComplaintCard extends StatelessWidget {
-  const _ReopenComplaintCard({required this.report});
+/// US-41: the citizen's dispute evidence and the officer's 24-hour action
+/// panel. Shows the original issue photo, the officer's resolution photo and
+/// the citizen's new dispute photo side by side, then lets the officer
+/// respond, schedule a re-inspection, escalate, or reassign the ward.
+class _DisputePanel extends StatelessWidget {
+  const _DisputePanel({
+    required this.report,
+    required this.now,
+    required this.updating,
+    required this.onRespond,
+    required this.onReinspect,
+    required this.onEscalate,
+    required this.onReassign,
+  });
 
   final SubmittedReport report;
+  final DateTime now;
+  final bool updating;
+  final VoidCallback onRespond;
+  final VoidCallback onReinspect;
+  final VoidCallback onEscalate;
+  final VoidCallback onReassign;
+
+  static const _orange = Color(0xFFEA580C);
+  static const _orangeInk = Color(0xFF9A3412);
+
+  String _countdown() {
+    if (report.hasOfficerResponse) {
+      return 'You replied. Schedule a re-inspection or escalate if needed.';
+    }
+    final deadline = report.disputeDeadline;
+    if (deadline == null) return 'Respond within 24 hours.';
+    final left = deadline.difference(now);
+    if (left.isNegative) {
+      final over = -left;
+      return over.inHours >= 1
+          ? 'Overdue by ${over.inHours}h · answer now'
+          : 'Overdue by ${over.inMinutes}m · answer now';
+    }
+    final hours = left.inHours;
+    final minutes = left.inMinutes.remainder(60);
+    return hours >= 1
+        ? 'Respond within ${hours}h ${minutes}m'
+        : 'Respond within ${minutes}m';
+  }
+
+  String _prettyDate(String? raw) {
+    final parsed = DateTime.tryParse((raw ?? '').trim());
+    if (parsed == null) return (raw ?? '').trim();
+    return '${parsed.day}/${parsed.month}/${parsed.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final photos = report.reopenPhotos;
     final note = (report.reopenExplanation ?? '').trim();
+    final hasResponse =
+        (report.officerResponse ?? '').trim().isNotEmpty ||
+        report.officerResponsePhotos.isNotEmpty;
+    final overdue = report.isDisputeOverdueAt(now);
 
     return Container(
       key: const Key('case-reopen-complaint'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: tokens.amberSurface,
+        color: _orange.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.amberText.withValues(alpha: 0.35)),
+        border: Border.all(color: _orange, width: 1.4),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(Icons.restart_alt_rounded, size: 18, color: tokens.amberText),
+              const Icon(Icons.restart_alt_rounded, size: 19, color: _orange),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -2361,39 +2493,79 @@ class _ReopenComplaintCard extends StatelessWidget {
               ),
             ],
           ),
-          if (photos.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 124,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: photos.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, index) => ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    photos[index],
-                    key: Key('case-reopen-photo-$index'),
-                    width: 148,
-                    height: 124,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      width: 148,
-                      height: 124,
-                      color: tokens.surfaceSoft,
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.broken_image_rounded,
-                        color: tokens.muted,
-                      ),
+          if (report.isDisputed) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  overdue
+                      ? Icons.warning_amber_rounded
+                      : Icons.schedule_rounded,
+                  size: 15,
+                  color: overdue
+                      ? Theme.of(context).colorScheme.error
+                      : _orangeInk,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _countdown(),
+                    key: const Key('case-dispute-deadline'),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.3,
+                      fontWeight: FontWeight.w800,
+                      color: overdue
+                          ? Theme.of(context).colorScheme.error
+                          : _orangeInk,
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _CompareTile(
+                  label: 'Original',
+                  urls: report.photoUrls,
+                  keyPrefix: 'dispute-original',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _CompareTile(
+                  label: 'Resolution',
+                  urls: report.resolutionPhotos,
+                  keyPrefix: 'dispute-resolution',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _CompareTile(
+                  label: 'New dispute',
+                  urls: report.reopenPhotos,
+                  keyPrefix: 'dispute-reopen',
+                  highlight: true,
+                ),
+              ),
+            ],
+          ),
           if (note.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            Text(
+              'Citizen\'s dispute note',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+                color: tokens.muted,
+              ),
+            ),
+            const SizedBox(height: 4),
             Text(
               note,
               key: const Key('case-reopen-explanation'),
@@ -2405,8 +2577,322 @@ class _ReopenComplaintCard extends StatelessWidget {
               ),
             ),
           ],
+          if (hasResponse) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tokens.hairline.withValues(alpha: 0.7)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Your reply',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                      color: tokens.muted,
+                    ),
+                  ),
+                  if ((report.officerResponse ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      report.officerResponse!.trim(),
+                      key: const Key('case-officer-response'),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ],
+                  if (report.officerResponsePhotos.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 64,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: report.officerResponsePhotos.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, index) => ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            report.officerResponsePhotos[index],
+                            key: Key('case-officer-response-photo-$index'),
+                            width: 64,
+                            height: 64,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              width: 64,
+                              height: 64,
+                              color: tokens.surfaceSoft,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                Icons.broken_image_rounded,
+                                size: 18,
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (report.reinspectionDate != null ||
+              report.reinspectionTime != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('case-reinspection-info'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: tokens.skySurface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.event_available_rounded,
+                        size: 16,
+                        color: tokens.skyText,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Re-inspection scheduled: '
+                          '${_prettyDate(report.reinspectionDate)}'
+                          '${(report.reinspectionTime ?? '').trim().isEmpty ? '' : ' at ${report.reinspectionTime!.trim()}'}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.3,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.skyText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if ((report.reinspectionNote ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      report.reinspectionNote!.trim(),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (report.escalationReason != null ||
+              report.escalationNote != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('case-escalation-info'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: tokens.amberSurface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.escalator_warning_rounded,
+                        size: 16,
+                        color: tokens.amberText,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Escalated: ${(report.escalationReason ?? '').trim()}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.3,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.amberText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if ((report.escalationNote ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      report.escalationNote!.trim(),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (report.isDisputed) ...[
+            const SizedBox(height: 14),
+            if (!report.hasOfficerResponse) ...[
+              SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  key: const Key('dispute-respond-btn'),
+                  onPressed: updating ? null : onRespond,
+                  icon: const Icon(Icons.reply_rounded, size: 18),
+                  label: const Text('Respond to citizen'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            SizedBox(
+              height: 44,
+              child: OutlinedButton.icon(
+                key: const Key('dispute-reinspect-btn'),
+                onPressed: updating ? null : onReinspect,
+                icon: const Icon(Icons.event_available_rounded, size: 17),
+                label: const Text('Schedule re-inspection'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 44,
+              child: OutlinedButton.icon(
+                key: const Key('dispute-escalate-btn'),
+                onPressed: updating ? null : onEscalate,
+                icon: const Icon(Icons.escalator_warning_rounded, size: 17),
+                label: const Text('Escalate to zone office'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton.icon(
+              key: const Key('dispute-reassign-btn'),
+              onPressed: updating ? null : onReassign,
+              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+              label: const Text('Reassign to another ward'),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// One side of the dispute comparison: label plus the first photo and a count.
+class _CompareTile extends StatelessWidget {
+  const _CompareTile({
+    required this.label,
+    required this.urls,
+    required this.keyPrefix,
+    this.highlight = false,
+  });
+
+  final String label;
+  final List<String> urls;
+  final String keyPrefix;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final photo = Container(
+      height: 96,
+      decoration: BoxDecoration(
+        color: tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: highlight
+            ? Border.all(color: const Color(0xFFEA580C), width: 1.6)
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: urls.isEmpty
+          ? Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.image_not_supported_rounded, size: 20, color: tokens.muted),
+                const SizedBox(height: 3),
+                Text(
+                  'No photo',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.network(
+                  urls.first,
+                  key: Key('$keyPrefix-photo'),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    color: tokens.surfaceSoft,
+                    alignment: Alignment.center,
+                    child: Icon(Icons.broken_image_rounded, color: tokens.muted),
+                  ),
+                ),
+                if (urls.length > 1)
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '+${urls.length - 1}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: highlight ? const Color(0xFF9A3412) : tokens.muted,
+          ),
+        ),
+        const SizedBox(height: 6),
+        photo,
+      ],
     );
   }
 }
@@ -3149,6 +3635,487 @@ class _ReassignWardSheetState extends State<_ReassignWardSheet> {
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Answers a citizen's dispute with a reply and 1-5 evidence photos.
+class _RespondDisputeSheet extends StatefulWidget {
+  const _RespondDisputeSheet();
+
+  @override
+  State<_RespondDisputeSheet> createState() => _RespondDisputeSheetState();
+}
+
+class _RespondDisputeSheetState extends State<_RespondDisputeSheet> {
+  final _note = TextEditingController();
+  final List<Uint8List> _photos = [];
+  bool _picking = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(ImageSource source) async {
+    final remaining = WardTriageService.maxDisputePhotos - _photos.length;
+    if (remaining <= 0 || _picking) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final picker = ImagePicker();
+      final List<XFile> picked;
+      if (source == ImageSource.camera) {
+        final shot = await picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+        );
+        picked = shot == null ? const <XFile>[] : <XFile>[shot];
+      } else {
+        picked = await picker.pickMultiImage(
+          maxWidth: reportPhotoMaxDimension.toDouble(),
+          imageQuality: 85,
+          limit: remaining,
+        );
+      }
+      for (final file in picked.take(remaining)) {
+        final raw = await file.readAsBytes();
+        if (raw.isEmpty) continue;
+        _photos.add(compressReportImage(raw));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not read the photo.');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final note = _note.text.trim();
+    final noteValid =
+        note.length >= kMinProgressNoteLength &&
+        note.length <= WardTriageService.maxDisputeResponseLength;
+    final canSubmit = _photos.isNotEmpty && noteValid && !_picking;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Respond to citizen',
+              style: TextStyle(
+                fontSize: 20,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Add 1-${WardTriageService.maxDisputePhotos} photos and explain '
+              'what happens next. The citizen gets your reply and photos.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('dispute-respond-add-gallery'),
+                    onPressed: _picking
+                        ? null
+                        : () => _pick(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_rounded, size: 18),
+                    label: const Text('Gallery'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('dispute-respond-add-camera'),
+                    onPressed: _picking
+                        ? null
+                        : () => _pick(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                    label: const Text('Camera'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Photos: ${_photos.length}/${WardTriageService.maxDisputePhotos}'
+              ' · tap a photo to remove it',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.muted,
+              ),
+            ),
+            if (_photos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 90,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _photos.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, index) => GestureDetector(
+                    key: Key('dispute-respond-photo-$index'),
+                    onTap: () => setState(() => _photos.removeAt(index)),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        _photos[index],
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('dispute-respond-note'),
+              controller: _note,
+              maxLength: WardTriageService.maxDisputeResponseLength,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Your reply (required)',
+                helperText:
+                    'Min $kMinProgressNoteLength characters. Visible to the '
+                    'citizen in their report timeline.',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                key: const Key('dispute-respond-confirm'),
+                onPressed: canSubmit
+                    ? () => Navigator.of(context).pop((
+                        response: note,
+                        photos: List<Uint8List>.unmodifiable(_photos),
+                      ))
+                    : null,
+                child: const Text('Send reply'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Schedules a field re-inspection for a disputed report.
+class _ReinspectDisputeSheet extends StatefulWidget {
+  const _ReinspectDisputeSheet();
+
+  @override
+  State<_ReinspectDisputeSheet> createState() =>
+      _ReinspectDisputeSheetState();
+}
+
+class _ReinspectDisputeSheetState extends State<_ReinspectDisputeSheet> {
+  final _note = TextEditingController();
+  DateTime? _date;
+  TimeOfDay? _time;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  String _isoDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  String _clock24(TimeOfDay value) =>
+      '${value.hour.toString().padLeft(2, '0')}:'
+      '${value.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDate() async {
+    final today = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date ?? today.add(const Duration(days: 1)),
+      firstDate: DateTime(today.year, today.month, today.day),
+      lastDate: today.add(const Duration(days: 90)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = picked);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _time ?? const TimeOfDay(hour: 10, minute: 0),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _time = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final l10n = MaterialLocalizations.of(context);
+    final note = _note.text.trim();
+    final noteValid =
+        note.length >= kMinProgressNoteLength &&
+        note.length <= WardTriageService.maxReinspectionNoteLength;
+    final canSubmit =
+        _date != null && _time != null && noteValid;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Schedule re-inspection',
+              style: TextStyle(
+                fontSize: 20,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The citizen sees the date, time and note, and gets a notice.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('dispute-reinspect-date'),
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.calendar_today_rounded, size: 17),
+                    label: Text(
+                      _date == null
+                          ? 'Choose date'
+                          : l10n.formatMediumDate(_date!),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('dispute-reinspect-time'),
+                    onPressed: _pickTime,
+                    icon: const Icon(Icons.schedule_rounded, size: 17),
+                    label: Text(
+                      _time == null
+                          ? 'Choose time'
+                          : l10n.formatTimeOfDay(
+                              _time!,
+                              alwaysUse24HourFormat: true,
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('dispute-reinspect-note'),
+              controller: _note,
+              maxLength: WardTriageService.maxReinspectionNoteLength,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Re-inspection note (required)',
+                helperText:
+                    'Min $kMinProgressNoteLength characters. Say what will '
+                    'be checked.',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                key: const Key('dispute-reinspect-confirm'),
+                onPressed: canSubmit
+                    ? () => Navigator.of(context).pop((
+                        date: _isoDate(_date!),
+                        time: _clock24(_time!),
+                        note: note,
+                      ))
+                    : null,
+                child: const Text('Schedule re-inspection'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Escalates a disputed report to the admin and zone office.
+class _EscalateDisputeSheet extends StatefulWidget {
+  const _EscalateDisputeSheet();
+
+  @override
+  State<_EscalateDisputeSheet> createState() => _EscalateDisputeSheetState();
+}
+
+class _EscalateDisputeSheetState extends State<_EscalateDisputeSheet> {
+  static const _reasons = <String>[
+    'Staff shortage',
+    'Outside ward scope',
+    'Safety hazard',
+    'Repeat dispute',
+    'Needs zone approval',
+  ];
+
+  final _note = TextEditingController();
+  String? _reason;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    final note = _note.text.trim();
+    final noteValid =
+        note.length >= kMinProgressNoteLength &&
+        note.length <= WardTriageService.maxEscalationNoteLength;
+    final canSubmit = _reason != null && noteValid;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Escalate dispute',
+              style: TextStyle(
+                fontSize: 20,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The admin and zone office see this case. The citizen is told.',
+              style: TextStyle(fontSize: 13, height: 1.35, color: tokens.muted),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < _reasons.length; i++)
+                  ChoiceChip(
+                    key: Key('dispute-escalate-reason-$i'),
+                    label: Text(_reasons[i]),
+                    selected: _reason == _reasons[i],
+                    onSelected: (_) =>
+                        setState(() => _reason = _reasons[i]),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('dispute-escalate-note'),
+              controller: _note,
+              maxLength: WardTriageService.maxEscalationNoteLength,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Escalation note (required)',
+                helperText:
+                    'Min $kMinProgressNoteLength characters. What should the '
+                    'zone office know?',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                key: const Key('dispute-escalate-confirm'),
+                onPressed: canSubmit
+                    ? () => Navigator.of(context).pop((
+                        reason: _reason!,
+                        note: note,
+                      ))
+                    : null,
+                child: const Text('Escalate dispute'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
             ),
           ],
         ),

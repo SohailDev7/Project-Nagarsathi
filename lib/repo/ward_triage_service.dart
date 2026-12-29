@@ -255,6 +255,192 @@ class WardTriageService {
     return urls;
   }
 
+  /// Answers the citizen's dispute with a written reply and 1-5 evidence
+  /// photos. The report stays `disputed`; the worker stores the answer and
+  /// notifies the citizen. Returns the uploaded photo URLs.
+  Future<List<String>> respondToDispute({
+    required String reportId,
+    required String response,
+    required List<Uint8List> photos,
+    CloudinaryService? cloudinary,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final text = response.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        response,
+        'response',
+        'Write a reply of at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxDisputeResponseLength) {
+      throw ArgumentError.value(
+        response,
+        'response',
+        'The reply must stay under $maxDisputeResponseLength characters.',
+      );
+    }
+    if (photos.isEmpty) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at least one photo for the citizen.',
+      );
+    }
+    if (photos.length > maxDisputePhotos) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at most $maxDisputePhotos photos.',
+      );
+    }
+    final service = cloudinary ?? CloudinaryService.instance;
+    final urls = <String>[];
+    for (final bytes in photos) {
+      try {
+        final uploaded = await service.uploadReportPhoto(bytes, reportId: id);
+        urls.add(uploaded.url);
+      } on CloudinaryException {
+        throw const WardTriageException(
+          'Could not upload the response photos. Check your connection and try again.',
+        );
+      }
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusDisputed,
+        'officerResponse': text,
+        'officerResponsePhotos': urls,
+      },
+      signInMessage: 'Sign in again to answer a dispute.',
+      timeoutMessage:
+          'The reply timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not send the reply.',
+    );
+    return urls;
+  }
+
+  /// Schedules a field re-inspection for a disputed report.
+  Future<void> scheduleReinspection({
+    required String reportId,
+    required String date,
+    required String time,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final day = date.trim();
+    final clock = time.trim();
+    final text = note.trim();
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) {
+      throw ArgumentError.value(date, 'date', 'Choose a re-inspection date.');
+    }
+    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(clock)) {
+      throw ArgumentError.value(time, 'time', 'Choose a re-inspection time.');
+    }
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The re-inspection note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxReinspectionNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The re-inspection note must stay under $maxReinspectionNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusReinspectionScheduled,
+        'reinspectionDate': day,
+        'reinspectionTime': clock,
+        'reinspectionNote': text,
+      },
+      signInMessage: 'Sign in again to schedule a re-inspection.',
+      timeoutMessage:
+          'The re-inspection timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not schedule the re-inspection.',
+    );
+  }
+
+  /// Escalates a disputed report to the admin and zone office.
+  Future<void> escalateDispute({
+    required String reportId,
+    required String reason,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final reasonText = reason.trim();
+    final text = note.trim();
+    if (reasonText.length < 3 || reasonText.length > maxEscalationReasonLength) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'Choose an escalation reason up to $maxEscalationReasonLength characters.',
+      );
+    }
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The escalation note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxEscalationNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The escalation note must stay under $maxEscalationNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusEscalated,
+        'escalationReason': reasonText,
+        'escalationNote': text,
+      },
+      signInMessage: 'Sign in again to escalate a dispute.',
+      timeoutMessage:
+          'The escalation timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not escalate the dispute.',
+    );
+  }
+
   /// Posts one public progress note. Every reader of the report sees it.
   Future<void> postProgressNote({
     required String reportId,

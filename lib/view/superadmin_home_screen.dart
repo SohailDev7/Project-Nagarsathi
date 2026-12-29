@@ -13,6 +13,7 @@ import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_remember_me_notification.dart';
 import '../widgets/ns_route.dart';
 import 'category_management_screen.dart';
+import 'department_qa_screen.dart';
 import 'feed_post_delete_screen.dart';
 import 'official_info_editor_screen.dart';
 import 'report_moderation_screen.dart';
@@ -204,6 +205,13 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
         builder: (_) => WardOfficerManagementScreen(initialTab: tab),
       ),
     );
+  }
+
+  void _openDepartmentQa() {
+    HapticFeedback.selectionClick();
+    Navigator.of(
+      context,
+    ).push(NsPageRoute<void>(builder: (_) => const DepartmentQaScreen()));
   }
 
   void _openWardZones() {
@@ -466,6 +474,15 @@ class _SuperAdminHomeViewState extends State<_SuperAdminHomeView> {
                             title: strings.openAuditTrail,
                             chevron: true,
                             onTap: () => _openOfficers(tab: 1),
+                          ),
+                          NsIosRow(
+                            key: const Key('open-department-qa'),
+                            icon: Icons.fact_check_rounded,
+                            title: 'Department QA metrics',
+                            subtitle:
+                                'Re-opened reports and dispute response times',
+                            chevron: true,
+                            onTap: _openDepartmentQa,
                           ),
                         ],
                       ),

@@ -45,6 +45,12 @@ class ProfileService {
 
   String _uidKey(String base, String uid) => '${base}_$uid';
 
+  /// Drops the in-memory profile so the next signed-in account never sees the
+  /// previous account's name, avatar or ward. Called on every sign-out.
+  void clear() {
+    notifier.value = null;
+  }
+
   String _currentUid() {
     if (AuthService.isConfigured) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -60,6 +66,12 @@ class ProfileService {
     bool forceRefresh = false,
   }) async {
     final uid = _currentUid();
+    // A profile left over from another account (for example a ward officer
+    // who signed out before the citizen signed in) must never show while the
+    // new profile loads.
+    if (notifier.value != null && notifier.value!.uid != uid) {
+      notifier.value = null;
+    }
     final prefs = await _safePrefs();
     final fetchedAt = prefs?.getInt(_uidKey('cached_profile_at', uid));
     final cacheAge = fetchedAt == null

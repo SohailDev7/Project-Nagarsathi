@@ -48,6 +48,7 @@ class StaffHomeViewModel extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    ProfileService.instance.clear();
     await AccountSwitcherService.instance.clearAll();
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();

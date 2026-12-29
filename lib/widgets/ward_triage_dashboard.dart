@@ -92,12 +92,117 @@ class WardTriageDashboard extends StatelessWidget {
       listenable: viewModel,
       builder: (context, _) {
         final emergency = viewModel.emergencyReports;
+        final disputed = viewModel.disputedReports;
         final reports = viewModel.filteredReports;
         final unreadCount = viewModel.unreadCount;
+        final now = DateTime.now();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (disputed.isNotEmpty) ...[
+              Container(
+                key: const Key('triage-reopened-banner'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFEA580C),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.restart_alt_rounded,
+                          size: 18,
+                          color: Color(0xFFEA580C),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Re-opened by citizens (${disputed.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: '24H WINDOW',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Respond, schedule a re-inspection, or escalate within '
+                      '24 hours.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < disputed.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            disputed[i].isDisputeOverdueAt(now)
+                                ? Icons.warning_amber_rounded
+                                : Icons.schedule_rounded,
+                            size: 14,
+                            color: disputed[i].isDisputeOverdueAt(now)
+                                ? Theme.of(context).colorScheme.error
+                                : const Color(0xFFEA580C),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              disputeCountdownLabel(disputed[i], now),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: disputed[i].isDisputeOverdueAt(now)
+                                    ? Theme.of(context).colorScheme.error
+                                    : const Color(0xFF9A3412),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _TriageReportCard(
+                        report: disputed[i],
+                        unread: viewModel.isUnread(disputed[i].id),
+                        strings: strings,
+                        onTap: () {
+                          viewModel.markRead(disputed[i].id);
+                          Navigator.of(context).push(
+                            NsPageRoute<void>(
+                              builder: (_) => WardCaseDetailScreen(
+                                report: disputed[i],
+                                viewModel: viewModel,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (emergency.isNotEmpty) ...[
               Container(
                 key: const Key('triage-emergency-section'),
@@ -340,6 +445,27 @@ class WardTriageDashboard extends StatelessWidget {
       },
     );
   }
+}
+
+/// Countdown shown on the orange re-opened banner and on the case detail.
+String disputeCountdownLabel(SubmittedReport report, DateTime now) {
+  if (report.hasOfficerResponse) {
+    return 'Reply sent · schedule a re-inspection or escalate';
+  }
+  final deadline = report.disputeDeadline;
+  if (deadline == null) return 'Respond within 24 hours';
+  final left = deadline.difference(now);
+  if (left.isNegative) {
+    final over = -left;
+    return over.inHours >= 1
+        ? 'Overdue by ${over.inHours}h'
+        : 'Overdue by ${over.inMinutes}m';
+  }
+  final hours = left.inHours;
+  final minutes = left.inMinutes.remainder(60);
+  return hours >= 1
+      ? 'Respond within ${hours}h ${minutes}m'
+      : 'Respond within ${minutes}m';
 }
 
 class _TriageReportCard extends StatelessWidget {

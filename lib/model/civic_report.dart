@@ -1159,6 +1159,19 @@ class SubmittedReport {
   /// True when the citizen re-opened a resolved report (US-41).
   bool get isDisputed => status == statusDisputed;
 
+  /// True while the dispute still needs the officer's first answer.
+  bool get needsDisputeResponse => isDisputed && officerRespondedAt == null;
+
+  /// True when the citizen re-opened this report and the ward has any dispute
+  /// evidence or action on it (response, re-inspection or escalation).
+  bool get hasDisputeHistory =>
+      isDisputed ||
+      status == statusReinspectionScheduled ||
+      isEscalated ||
+      hasReopenPhotos ||
+      (reopenExplanation ?? '').trim().isNotEmpty ||
+      hasOfficerResponse;
+
   /// True when the ward officer scheduled a re-inspection for a dispute.
   bool get isReinspectionScheduled =>
       status == statusReinspectionScheduled;

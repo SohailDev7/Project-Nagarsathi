@@ -397,6 +397,14 @@ service cloud.firestore {
       allow read, write: if isActiveStaffManager();
     }
 
+    // Department quality assurance metrics: the trusted worker logs every
+    // citizen re-open and every ward dispute action (reply, re-inspection,
+    // escalation, close). Super admins read the log; clients never write it.
+    match /department_qa/{docId} {
+      allow read: if isActiveStaffManager();
+      allow write: if false;
+    }
+
     match /notifications/{notificationId} {
       allow read, write: if isActiveStaffManager();
     }
