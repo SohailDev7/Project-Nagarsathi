@@ -30,6 +30,7 @@ import 'edit_report_screen.dart';
 import 'map_screen.dart';
 import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
+import 'resolved_report_screen.dart';
 
 /// The community feed: a large title, one row of filters, then a stack of
 /// full-bleed story cards. Each card is a photo with its report written over
@@ -440,6 +441,14 @@ class _FeedViewState extends State<_FeedView> {
                             : 'Ward ${live.ward}',
                         initialTrackingCode: live.trackingCode,
                       ),
+                    ),
+                  );
+                },
+                onViewResolution: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context).push(
+                    NsPageRoute<void>(
+                      builder: (_) => ResolvedReportScreen(report: live),
                     ),
                   );
                 },

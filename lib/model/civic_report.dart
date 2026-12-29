@@ -1163,6 +1163,22 @@ class SubmittedReport {
   bool get isReinspectionScheduled =>
       status == statusReinspectionScheduled;
 
+  /// When the issue was closed: the approval date, the completion date, or
+  /// the last update as a fallback (US-39).
+  DateTime? get resolutionDate => resolvedAt ?? resolvedPendingAt ?? updatedAt;
+
+  /// Name of the team that fixed the issue (US-39): the assigned team, or the
+  /// desk that owns the report's category when no team was stored.
+  String? get resolvingDepartmentLabel =>
+      MaintenanceTeam.tryFromKey(assignedTeam)?.label ??
+      MaintenanceTeam.tryFromKey(category.desk)?.label;
+
+  /// Officer's closing comment, trimmed, or null when none was written.
+  String? get resolutionComment {
+    final note = (resolutionNote ?? '').trim();
+    return note.isEmpty ? null : note;
+  }
+
   /// True when a dispute was escalated to the admin / zone office.
   bool get isEscalated => status == statusEscalated;
 

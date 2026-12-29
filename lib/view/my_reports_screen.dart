@@ -17,6 +17,7 @@ import '../widgets/report_withdraw_sheet.dart';
 import 'edit_report_screen.dart';
 import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
+import 'resolved_report_screen.dart';
 
 /// The citizen's full report history: every report they filed, filtered by
 /// All, Active (Submitted / In Progress), Resolved or Closed (withdrawn).
@@ -196,6 +197,14 @@ class _MyReportsView extends StatelessWidget {
 
   void _openTimeline(BuildContext context, SubmittedReport report) {
     HapticFeedback.selectionClick();
+    if (report.isResolved) {
+      Navigator.of(context).push(
+        NsPageRoute<void>(
+          builder: (_) => ResolvedReportScreen(report: report),
+        ),
+      );
+      return;
+    }
     final rawTitle = report.description.trim();
     final title = rawTitle.isEmpty
         ? report.category.label(context.l10n)
