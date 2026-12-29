@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +12,7 @@ import '../constants/image_compress.dart';
 import '../model/civic_report.dart';
 import '../model/municipality.dart';
 import '../model/report_progress.dart';
+import '../model/resolution_verification.dart';
 import '../model/ward_sla.dart';
 import '../model/ward_triage_decision.dart';
 import '../model/ward_zone.dart';
@@ -132,7 +133,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           latitude: latitude,
           longitude: longitude,
           zone: _zone,
-          subtitle: '${report.trackingCode} · Ward ${report.ward ?? '-'}',
+          subtitle: '${report.trackingCode} Â· Ward ${report.ward ?? '-'}',
           ward: report.ward,
           address: report.locationLabel,
           landmarks: _landmarks,
@@ -302,6 +303,8 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
               icon: Icon(Icons.more_horiz_rounded, color: tokens.heading),
               onSelected: (value) {
                 switch (value) {
+                  case 'resolve':
+                    _openResolve(report);
                   case 'extend_sla':
                     _openExtendSla(report);
                   case 'reassign':
@@ -319,6 +322,19 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                 }
               },
               itemBuilder: (_) => [
+                if (canTriage &&
+                    !updating &&
+                    report.status != SubmittedReport.statusReported)
+                  const PopupMenuItem(
+                    value: 'resolve',
+                    child: ListTile(
+                      key: Key('triage-menu-resolve-btn'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.task_alt_rounded),
+                      title: Text('Mark Resolvedâ€¦'),
+                    ),
+                  ),
                 if (canTriage)
                   const PopupMenuItem(
                     value: 'extend_sla',
@@ -326,7 +342,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.update_rounded),
-                      title: Text('Extend SLA…'),
+                      title: Text('Extend SLAâ€¦'),
                     ),
                   ),
                 if (report.hasLocation)
@@ -357,7 +373,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.swap_horiz_rounded),
-                      title: Text('Reassign Ward…'),
+                      title: Text('Reassign Wardâ€¦'),
                     ),
                   ),
                   PopupMenuItem(
@@ -371,7 +387,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                       title: Text(
-                        'Reject Report…',
+                        'Reject Reportâ€¦',
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -628,7 +644,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
   }
 
   /// Slim pinned bottom bar holding ONLY the single primary triage action
-  /// (Apple `buttons.md › Style`: keep prominent actions to one per view).
+  /// (Apple `buttons.md â€º Style`: keep prominent actions to one per view).
   Widget _buildBottomActionBar(
     BuildContext context,
     SubmittedReport report,
@@ -679,7 +695,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Rejected · ${_rejectionLabel(report)}',
+                      'Rejected Â· ${_rejectionLabel(report)}',
                       key: const Key('case-rejection-reason'),
                       style: TextStyle(
                         fontSize: 13.5,
@@ -865,7 +881,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          builder: (_) => const _ResolveReportSheet(),
+          builder: (_) => _ResolveReportSheet(report: report),
         );
     if (result == null || !mounted) return;
     final ok = await widget.viewModel.resolveReport(
@@ -1005,7 +1021,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
   }
 }
 
-// ── Shared triage metadata ───────────────────────────────────────────────────
+// â”€â”€ Shared triage metadata â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 NsChipTone reportPriorityTone(ReportPriority priority) => switch (priority) {
   ReportPriority.critical => NsChipTone.sun,
@@ -1095,7 +1111,7 @@ String? _evidenceCountLabel(SubmittedReport report) {
   return '$total ${total == 1 ? 'item' : 'items'}';
 }
 
-// ── Hero & Signature SLA Docket Strip ────────────────────────────────────────
+// â”€â”€ Hero & Signature SLA Docket Strip â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /// Short Yeti AI briefing for the ward officer. On demand: the officer taps
 /// Summarize and gets two short lines about the problem and the first action.
@@ -1208,7 +1224,7 @@ class _CaseAiSummaryState extends State<_CaseAiSummary> {
           if (_loading) ...[
             const SizedBox(height: 6),
             Text(
-              'Writing a short summary…',
+              'Writing a short summaryâ€¦',
               key: const Key('case-ai-summary-loading'),
               style: TextStyle(fontSize: 12.5, color: tokens.muted),
             ),
@@ -1313,7 +1329,7 @@ class _CaseHero extends StatelessWidget {
                         '${report.downvoteCount} downvotes',
                         _filedOn(report.createdAt),
                         if (report.ward != null) 'Ward ${report.ward}',
-                      ].join(' · '),
+                      ].join(' Â· '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1666,7 +1682,7 @@ class _SectionSegmentedControl extends StatelessWidget {
   }
 }
 
-// ── Section Content Widgets ──────────────────────────────────────────────────
+// â”€â”€ Section Content Widgets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class _Evidence extends StatelessWidget {
   const _Evidence({required this.report});
@@ -1853,7 +1869,7 @@ class _LocationCard extends StatelessWidget {
                   label: 'Landmark',
                   value: landmarks.isEmpty
                       ? 'No landmark name available offline'
-                      : landmarks.join(' · '),
+                      : landmarks.join(' Â· '),
                   valueKey: const Key('case-landmark'),
                 ),
                 if (report.locationLabel != null &&
@@ -1875,7 +1891,7 @@ class _LocationCard extends StatelessWidget {
                   value: report.ward == null
                       ? 'Not set'
                       : 'Ward ${report.ward}'
-                            '${zone == null ? '' : ' · boundary drawn'}',
+                            '${zone == null ? '' : ' Â· boundary drawn'}',
                 ),
               ],
             ),
@@ -2441,8 +2457,8 @@ class _DisputePanel extends StatelessWidget {
     if (left.isNegative) {
       final over = -left;
       return over.inHours >= 1
-          ? 'Overdue by ${over.inHours}h · answer now'
-          : 'Overdue by ${over.inMinutes}m · answer now';
+          ? 'Overdue by ${over.inHours}h Â· answer now'
+          : 'Overdue by ${over.inMinutes}m Â· answer now';
     }
     final hours = left.inHours;
     final minutes = left.inMinutes.remainder(60);
@@ -2900,17 +2916,24 @@ class _CompareTile extends StatelessWidget {
 /// Collects 1-5 proof photos and a required note before the ward marks a
 /// report resolved. The central worker checks the same rules on the server.
 class _ResolveReportSheet extends StatefulWidget {
-  const _ResolveReportSheet();
+  const _ResolveReportSheet({this.report});
+
+  final SubmittedReport? report;
 
   @override
   State<_ResolveReportSheet> createState() => _ResolveReportSheetState();
 }
 
 class _ResolveReportSheetState extends State<_ResolveReportSheet> {
+  static const int _minSummaryNoteLength = 20;
+
   final _note = TextEditingController();
   final List<Uint8List> _photos = [];
+  final List<ResolutionExifResult> _verifications = [];
   bool _picking = false;
   String? _error;
+
+  bool get _hasBlockingExif => _verifications.any((v) => v.isBlocking);
 
   @override
   void dispose() {
@@ -2945,7 +2968,14 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
       for (final file in picked.take(remaining)) {
         final raw = await file.readAsBytes();
         if (raw.isEmpty) continue;
+        final verification = ResolutionExifVerifier.verifyBytes(
+          raw,
+          reportCreatedAt: widget.report?.createdAt ?? DateTime.now(),
+          reportLatitude: widget.report?.latitude,
+          reportLongitude: widget.report?.longitude,
+        );
         _photos.add(compressReportImage(raw));
+        _verifications.add(verification);
       }
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not read the photo.');
@@ -2960,10 +2990,10 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
     final insets = MediaQuery.viewInsetsOf(context);
     final note = _note.text.trim();
     final noteValid =
-        note.length >= kMinProgressNoteLength &&
+        note.length >= _minSummaryNoteLength &&
         note.length <= WardTriageService.maxResolutionNoteLength;
     final canSubmit =
-        _photos.isNotEmpty && noteValid && !_picking;
+        _photos.isNotEmpty && noteValid && !_hasBlockingExif && !_picking;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(22, 4, 22, 20 + insets.bottom),
@@ -3017,7 +3047,7 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
             const SizedBox(height: 8),
             Text(
               'Photos: ${_photos.length}/${WardTriageService.maxResolutionPhotos}'
-              ' · tap a photo to remove it',
+              ' Â· tap a photo to remove it',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -3034,7 +3064,12 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (_, index) => GestureDetector(
                     key: Key('resolve-photo-$index'),
-                    onTap: () => setState(() => _photos.removeAt(index)),
+                    onTap: () => setState(() {
+                      _photos.removeAt(index);
+                      if (index < _verifications.length) {
+                        _verifications.removeAt(index);
+                      }
+                    }),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.memory(
@@ -3047,6 +3082,20 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
                   ),
                 ),
               ),
+              if (_verifications.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (final v in _verifications)
+                  Text(
+                    v.message,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: v.isBlocking
+                          ? Theme.of(context).colorScheme.error
+                          : tokens.muted,
+                    ),
+                  ),
+              ],
             ],
             if (_error != null) ...[
               const SizedBox(height: 8),
@@ -3071,7 +3120,7 @@ class _ResolveReportSheetState extends State<_ResolveReportSheet> {
               decoration: InputDecoration(
                 labelText: 'Resolution note (required)',
                 helperText:
-                    'Min $kMinProgressNoteLength characters. Visible to the '
+                    '${note.length}/$_minSummaryNoteLength min characters. Visible to the '
                     'citizen in Feed and Timeline.',
                 border: const OutlineInputBorder(),
               ),
@@ -3191,7 +3240,7 @@ class _ResolutionProofCard extends StatelessWidget {
   }
 }
 
-// ── Bottom Sheets ────────────────────────────────────────────────────────────
+// â”€â”€ Bottom Sheets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class _ExtendSlaSheet extends StatefulWidget {
   const _ExtendSlaSheet({required this.currentDeadline});
@@ -3761,7 +3810,7 @@ class _RespondDisputeSheetState extends State<_RespondDisputeSheet> {
             const SizedBox(height: 8),
             Text(
               'Photos: ${_photos.length}/${WardTriageService.maxDisputePhotos}'
-              ' · tap a photo to remove it',
+              ' Â· tap a photo to remove it',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -4151,3 +4200,4 @@ Future<void> _openContactUri(BuildContext context, String uri) async {
     }
   }
 }
+
