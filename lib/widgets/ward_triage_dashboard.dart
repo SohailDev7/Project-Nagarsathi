@@ -208,11 +208,11 @@ class WardTriageDashboard extends StatelessWidget {
                 key: const Key('triage-emergency-section'),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  color: tokens.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: const Color(0xFFDC2626),
-                    width: 1.5,
+                    color: tokens.hairline,
+                    width: 1,
                   ),
                 ),
                 child: Column(
@@ -220,19 +220,27 @@ class WardTriageDashboard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: Color(0xFFDC2626),
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
                         ),
-                        const SizedBox(width: 7),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Rapid-Response Emergency (${emergency.length})',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w900,
-                              color: Color(0xFFDC2626),
+                              color: tokens.heading,
                             ),
                           ),
                         ),

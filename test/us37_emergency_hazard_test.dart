@@ -46,6 +46,25 @@ void main() {
       expect(vm.priority, ReportPriority.medium);
     });
 
+    test('setEmergency disables and clears postAnonymously', () {
+      final vm = ReportIssueViewModel();
+      addTearDown(vm.dispose);
+
+      vm.setPostAnonymously(true);
+      expect(vm.postAnonymously, isTrue);
+
+      vm.setEmergency(true);
+      expect(vm.postAnonymously, isFalse);
+
+      // Attempting to enable anonymous posting while emergency is active is ignored.
+      vm.setPostAnonymously(true);
+      expect(vm.postAnonymously, isFalse);
+
+      vm.setEmergency(false);
+      vm.setPostAnonymously(true);
+      expect(vm.postAnonymously, isTrue);
+    });
+
     test('ReportDraft and SubmittedReport round-trip isEmergency', () {
       const draft = ReportDraft(
         category: IssueCategory.emergencyGasLeak,

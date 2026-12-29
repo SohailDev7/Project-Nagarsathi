@@ -479,7 +479,11 @@ class ReportIssueViewModel extends ChangeNotifier {
   );
 
   /// Turns the "Post anonymously" toggle on or off (US-35).
+  ///
+  /// Disabled when [isEmergency] is true so emergency response teams can
+  /// reach the reporter.
   void setPostAnonymously(bool value) {
+    if (_isEmergency && value) return;
     if (_anonymous == value) return;
     _anonymous = value;
     notifyListeners();
@@ -488,11 +492,13 @@ class ReportIssueViewModel extends ChangeNotifier {
   /// Toggles Emergency Hazard mode (US-37).
   ///
   /// Restricts the category selection strictly to [IssueCategory.emergencyHazards]
-  /// when enabled, clearing any incompatible category.
+  /// when enabled, clearing any incompatible category and disabling anonymous
+  /// posting so contact info is available to response teams.
   void setEmergency(bool value) {
     if (_isEmergency == value) return;
     _isEmergency = value;
     if (_isEmergency) {
+      _anonymous = false;
       if (_category != null && !IssueCategory.isEmergencyKey(_category!.key)) {
         _category = null;
         _quickTags = const [];
