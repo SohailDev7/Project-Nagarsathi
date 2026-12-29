@@ -33,6 +33,7 @@ class FeedReportSheet extends StatefulWidget {
     required this.onWithdraw,
     this.onReopen,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -51,6 +52,7 @@ class FeedReportSheet extends StatefulWidget {
   final VoidCallback onWithdraw;
   final VoidCallback? onReopen;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -256,6 +258,7 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
                     onWithdraw: widget.onWithdraw,
                     onReopen: widget.onReopen,
                     onOpenTimeline: widget.onOpenTimeline,
+                    onViewResolution: widget.onViewResolution,
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                   ),
                   if (service != null)

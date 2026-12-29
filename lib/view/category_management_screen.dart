@@ -9,8 +9,6 @@ import '../constants/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_ios_widgets.dart';
-import '../widgets/ns_card.dart';
-import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_text_field.dart';
 
@@ -217,171 +215,126 @@ class _CategoryManagementView extends StatelessWidget {
         ambientGlow: true,
         child: SafeArea(
           bottom: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            children: [
-              const Row(children: [NsBackButton()]),
-              const SizedBox(height: 10),
-              NsIosLargeTitle(
-                title: strings.categoryManagementTitle,
-                subtitle: strings.categoryManagementSubtitle,
-                trailing: NsChip(
-                  label: '${vm.activeCount}/${categories.length}',
-                  compact: true,
-                  tone: NsChipTone.green,
-                ),
-              ),
-              if (vm.message != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(
-                      vm.messageIsError
-                          ? Icons.error_outline_rounded
-                          : Icons.check_circle_outline_rounded,
-                      size: 17,
-                      color: vm.messageIsError
-                          ? Theme.of(context).colorScheme.error
-                          : AppColors.primary,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        vm.message!,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.heading,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  Row(
+                    children: [
+                      NsBackButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              strings.categoryManagementTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.heading,
+                              ),
+                            ),
+                            Text(
+                              '${vm.activeCount} of ${categories.length} active',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: vm.busy
-                      ? null
-                      : () => _add(context, vm, 'general'),
-                  icon: const Icon(Icons.add_rounded, size: 17),
-                  label: Text(strings.categoryAddSubcategory),
-                ),
-              ),
-              const SizedBox(height: 8),
-              for (final category in categories)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _CategoryTile(
-                    category: category,
-                    busy: vm.busy,
-                    onRename: () => _rename(context, vm, category),
-                    onActiveChanged: (active) => vm.setActive(category, active),
-                  ),
-                ),
-              const SizedBox(height: 14),
-              const SizedBox(height: 4),
-              NsOutlineButton(
-                label: strings.categoryReset,
-                icon: Icons.restore_rounded,
-                onPressed: vm.busy ? null : () => _reset(context, vm),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
-    required this.category,
-    required this.busy,
-    required this.onRename,
-    required this.onActiveChanged,
-  });
-
-  final IssueCategory category;
-  final bool busy;
-  final VoidCallback onRename;
-  final ValueChanged<bool> onActiveChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return NsCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      radius: 16,
-      depth: 1,
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: category.active ? tokens.mint : tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              category.icon,
-              size: 17,
-              color: category.active ? tokens.accentText : tokens.muted,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  category.label(strings),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: category.active ? tokens.heading : tokens.muted,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Text(
-                      category.key,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.muted,
-                      ),
-                    ),
-                    if (category.builtIn) ...[
-                      const SizedBox(width: 6),
-                      NsChip(
-                        label: strings.categoryBuiltIn,
-                        compact: true,
-                        tone: NsChipTone.muted,
+                      TextButton.icon(
+                        onPressed: vm.busy
+                            ? null
+                            : () => _add(context, vm, 'general'),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(strings.categoryAddSubcategory),
                       ),
                     ],
+                  ),
+                  if (vm.message != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          vm.messageIsError
+                              ? Icons.error_outline_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 17,
+                          color: vm.messageIsError
+                              ? Theme.of(context).colorScheme.error
+                              : AppColors.primary,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            vm.message!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  NsIosGroup(
+                    children: [
+                      for (final category in categories)
+                        NsIosRow(
+                          icon: category.icon,
+                          title: category.label(strings),
+                          subtitle: category.builtIn
+                              ? '${category.key} · ${strings.categoryBuiltIn}'
+                              : category.key,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                onPressed: vm.busy
+                                    ? null
+                                    : () => _rename(context, vm, category),
+                                tooltip: strings.categoryRenameSubcategory,
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  size: 18,
+                                  color: tokens.muted,
+                                ),
+                              ),
+                              Switch(
+                                value: category.active,
+                                onChanged: vm.busy
+                                    ? null
+                                    : (active) =>
+                                          vm.setActive(category, active),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  NsOutlineButton(
+                    label: strings.categoryReset,
+                    icon: Icons.restore_rounded,
+                    onPressed: vm.busy ? null : () => _reset(context, vm),
+                  ),
+                ],
+              ),
             ),
           ),
-          IconButton(
-            onPressed: busy ? null : onRename,
-            tooltip: strings.categoryRenameSubcategory,
-            icon: Icon(Icons.edit_outlined, size: 18, color: tokens.muted),
-          ),
-          Switch(
-            value: category.active,
-            onChanged: busy ? null : onActiveChanged,
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -123,5 +123,3 @@ const int kMinProgressNoteLength = 5;
 /// Longest progress note a ward officer may post.
 const int kMaxProgressNoteLength = 280;
 
-/// Shortest name accepted for a named field worker.
-const int kMinFieldWorkerNameLength = 2;

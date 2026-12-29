@@ -573,9 +573,8 @@ export function createCitizenDeletionHandlers({
     const claims = caller.claims || {};
 
     const officer = await firestoreProbe(env, token, `ward_officers/${uid}`);
-    const worker = await firestoreProbe(env, token, `field_workers/${uid}`);
     const profile = await firestoreProbe(env, token, `users/${uid}`);
-    if (officer.exists === null || worker.exists === null || profile.exists === null) {
+    if (officer.exists === null || profile.exists === null) {
       return json(
         { error: "Could not verify your account. Please try again later." },
         500,
@@ -584,7 +583,6 @@ export function createCitizenDeletionHandlers({
     const role = profile.document?.fields?.role?.stringValue;
     if (
       officer.exists ||
-      worker.exists ||
       claims.admin === true ||
       claims.staff === true ||
       (claims.role && claims.role !== "citizen") ||

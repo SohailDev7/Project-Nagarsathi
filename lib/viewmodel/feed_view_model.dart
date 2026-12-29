@@ -119,7 +119,15 @@ class FeedViewModel extends ChangeNotifier {
         _notify();
       }),
     );
-    if (ProfileService.instance.notifier.value == null) {
+    // Load the profile when it is missing or still belongs to another account
+    // (for example a ward officer who signed out before the citizen signed
+    // in), so the feed never shows the previous account's name.
+    final currentUid = _service.currentUserId;
+    final liveProfile = ProfileService.instance.notifier.value;
+    if (liveProfile == null ||
+        (currentUid != null &&
+            liveProfile.uid.isNotEmpty &&
+            liveProfile.uid != currentUid)) {
       unawaited(ProfileService.instance.loadProfile());
     }
     unawaited(load());

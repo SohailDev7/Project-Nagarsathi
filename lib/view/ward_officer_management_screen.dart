@@ -13,11 +13,26 @@ import '../constants/validators.dart';
 import '../constants/app_theme.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
-import '../widgets/ns_ios_widgets.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_segmented_control.dart';
-import '../widgets/ns_settings_sheet.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/ns_text_field.dart';
+
+/// Shimmer rows that match the officer list while the first load runs.
+class _OfficerListSkeleton extends StatelessWidget {
+  const _OfficerListSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const NsShimmer(
+      key: Key('officers-loading'),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 32),
+        child: NsSkeletonListCard(rows: 5),
+      ),
+    );
+  }
+}
 
 abstract final class _AdminColors {
   static const suspended = Color(0xFFB25E09);
@@ -227,7 +242,7 @@ class _WardOfficerManagementViewState
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
                 child: _buildHeader(context, vm),
               ),
               Padding(
@@ -257,7 +272,7 @@ class _WardOfficerManagementViewState
               const SizedBox(height: 10),
               Expanded(
                 child: vm.isLoading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const _OfficerListSkeleton()
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 720),
@@ -276,26 +291,43 @@ class _WardOfficerManagementViewState
 
   Widget _buildHeader(BuildContext context, WardOfficerManagementViewModel vm) {
     final strings = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final tokens = NsColors.of(context);
+    return Row(
       children: [
-        Row(
-          children: [
-            NsBackButton(onPressed: () => Navigator.of(context).maybePop()),
-            const Spacer(),
-            const NsSettingsButton(),
-            const SizedBox(width: 8),
-            _CircleAction(
-              icon: Icons.person_add_alt_1_rounded,
-              tooltip: strings.addOfficer,
-              onPressed: () => _openAddOfficer(vm),
-            ),
-          ],
+        NsBackButton(onPressed: () => Navigator.of(context).maybePop()),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                strings.wardOfficersTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.heading,
+                ),
+              ),
+              Text(
+                strings.appAdminSubtitle(vm.adminLabel),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.muted,
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
-        NsIosLargeTitle(
-          title: strings.wardOfficersTitle,
-          subtitle: strings.appAdminSubtitle(vm.adminLabel),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: strings.addOfficer,
+          onPressed: () => _openAddOfficer(vm),
+          icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
         ),
       ],
     );
@@ -316,8 +348,6 @@ class _WardOfficerManagementViewState
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          _StatsRow(officers: vm.officers),
-          const SizedBox(height: 18),
           TextField(
             controller: _searchController,
             onChanged: vm.setQuery,
@@ -440,37 +470,7 @@ class _WardOfficerManagementViewState
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: tokens.mint,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: tokens.border),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.verified_user_outlined,
-                  size: 20,
-                  color: tokens.accentText,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    strings.auditInfo,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.45,
-                      fontWeight: FontWeight.w500,
-                      color: tokens.ink.withValues(alpha: 0.85),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           TextField(
             key: const Key('audit-search'),
             controller: _auditSearchController,
@@ -557,129 +557,6 @@ class _WardOfficerManagementViewState
               _AuditLogCard(log: log),
               const SizedBox(height: 10),
             ],
-        ],
-      ),
-    );
-  }
-}
-
-class _CircleAction extends StatelessWidget {
-  const _CircleAction({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return Container(
-      width: 46,
-      height: 46,
-      decoration: BoxDecoration(
-        color: tokens.primaryStrong,
-        shape: BoxShape.circle,
-      ),
-      child: IconButton(
-        onPressed: onPressed,
-        tooltip: tooltip,
-        icon: Icon(icon, size: 21, color: Colors.white),
-      ),
-    );
-  }
-}
-
-class _StatsRow extends StatelessWidget {
-  const _StatsRow({required this.officers});
-
-  final List<WardOfficer> officers;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = officers.where((officer) => officer.isActive).length;
-    final suspended = officers.length - active;
-    final strings = context.l10n;
-    final tokens = NsColors.of(context);
-
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            label: strings.totalLabel,
-            value: officers.length,
-            color: tokens.accentText,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            label: strings.activeLabel,
-            value: active,
-            color: tokens.accentText,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            label: strings.suspendedLabel,
-            value: suspended,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? tokens.errorBorder
-                : _AdminColors.suspended,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final int value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$value',
-            style: TextStyle(
-              fontSize: 22,
-              height: 1.1,
-              fontWeight: FontWeight.w700,
-              color: color,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
-            ),
-          ),
         ],
       ),
     );
@@ -837,72 +714,62 @@ class _OfficerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-    final strings = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final statusColor = officer.isActive
         ? tokens.accentText
         : (isDark ? tokens.errorBorder : _AdminColors.suspended);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      key: Key('officer-${officer.id}'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: tokens.hairline),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color: tokens.mint,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   _initialsFor(officer.fullName),
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: tokens.accentText,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            officer.fullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.ink,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _Pill(label: officer.status.label, color: statusColor),
-                      ],
+                    Text(
+                      officer.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.ink,
+                      ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     _ContactLine(
                       icon: Icons.mail_outline_rounded,
                       text: officer.email,
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     _ContactLine(
                       icon: Icons.phone_outlined,
                       text: officer.phoneNumber,
@@ -910,114 +777,48 @@ class _OfficerCard extends StatelessWidget {
                   ],
                 ),
               ),
+              Switch.adaptive(
+                value: officer.isActive,
+                onChanged: isBusy ? null : (_) => onToggle(),
+              ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 4),
           Row(
             children: [
+              Icon(Icons.place_outlined, size: 14, color: tokens.muted),
+              const SizedBox(width: 4),
               Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.mint,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: tokens.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.place_outlined,
-                        size: 14,
-                        color: tokens.accentText,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          officer.wardLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.accentText,
-                          ),
-                        ),
-                      ),
-                    ],
+                child: Text(
+                  officer.wardLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
+              _Pill(label: officer.status.label, color: statusColor),
               const Spacer(),
               if (isBusy)
                 const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  padding: EdgeInsets.symmetric(horizontal: 6),
                   child: SizedBox(
-                    width: 16,
-                    height: 16,
+                    width: 14,
+                    height: 14,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-              OutlinedButton.icon(
+              TextButton.icon(
                 onPressed: isBusy ? null : onDelete,
                 icon: const Icon(Icons.delete_outline_rounded, size: 17),
                 label: const Text('Delete'),
-                style: OutlinedButton.styleFrom(
+                style: TextButton.styleFrom(
                   foregroundColor: AppColors.error,
-                  side: BorderSide(
-                    color: isBusy
-                        ? AppColors.border
-                        : AppColors.error.withValues(alpha: 0.45),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  minimumSize: const Size(0, 40),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Divider(height: 1, color: tokens.hairline),
-          ),
-          Row(
-            children: [
-              Icon(
-                officer.isActive
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.pause_circle_outline_rounded,
-                size: 18,
-                color: statusColor,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                officer.isActive
-                    ? strings.accountActive
-                    : strings.accountSuspended,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: statusColor,
-                ),
-              ),
-              const Spacer(),
-              Semantics(
-                label: officer.isActive
-                    ? 'Suspend ${officer.fullName}'
-                    : 'Reactivate ${officer.fullName}',
-                child: Switch.adaptive(
-                  value: officer.isActive,
-                  onChanged: isBusy ? null : (_) => onToggle(),
+                  visualDensity: VisualDensity.compact,
                 ),
               ),
             ],
@@ -1104,11 +905,11 @@ class _AuditLogCard extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.border),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1123,7 +924,7 @@ class _AuditLogCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: tokens.ink,
                   ),
@@ -1145,85 +946,23 @@ class _AuditLogCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _MetaChip(
-                icon: Icons.admin_panel_settings_outlined,
-                label: log.adminId,
-              ),
-              Text(
-                log.previousValue ?? '—',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.muted,
-                ),
-              ),
-              Icon(Icons.arrow_forward_rounded, size: 14, color: tokens.muted),
-              Text(
-                log.newValue,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.ink,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '${strings.reasonLabel}: ${log.reason}',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
-                color: tokens.ink,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetaChip extends StatelessWidget {
-  const _MetaChip({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: tokens.mint,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: tokens.accentText),
-          const SizedBox(width: 4),
+          const SizedBox(height: 6),
           Text(
-            label,
+            '${log.adminId} · ${log.previousValue ?? '—'} → ${log.newValue}',
             style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: tokens.accentText,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: tokens.muted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${strings.reasonLabel}: ${log.reason}',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              fontWeight: FontWeight.w500,
+              color: tokens.ink,
             ),
           ),
         ],

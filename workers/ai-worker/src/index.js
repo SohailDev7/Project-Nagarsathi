@@ -59,6 +59,20 @@ export default {
       return classifier.classifyIssue(request, env);
     }
 
+    if (url.pathname === "/ai/summarize-report") {
+      if (request.method !== "POST") {
+        return json({ error: "Use POST." }, 405);
+      }
+      return classifier.summarizeReport(request, env);
+    }
+
+    if (url.pathname === "/ai/feedback") {
+      if (request.method !== "POST") {
+        return json({ error: "Use POST." }, 405);
+      }
+      return classifier.recordFeedback(request, env);
+    }
+
     return json({ error: "Not found." }, 404);
   },
 };

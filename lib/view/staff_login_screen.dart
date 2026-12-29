@@ -22,7 +22,6 @@ import '../widgets/ns_text_field.dart';
 import 'login_screen.dart';
 import 'staff_home_screen.dart';
 import 'superadmin_home_screen.dart';
-import 'worker_home_screen.dart';
 
 class StaffLoginScreen extends StatelessWidget {
   const StaffLoginScreen({super.key});
@@ -198,12 +197,6 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
           child: session.isSuperAdmin
               ? SuperAdminHomeScreen(
                   staffIdentifier: session.identifier,
-                  showRememberMePrompt: true,
-                )
-              : session.isWorker
-              ? WorkerHomeScreen(
-                  staffIdentifier: session.identifier,
-                  isPhone: session.isPhone,
                   showRememberMePrompt: true,
                 )
               : StaffHomeScreen(

@@ -31,13 +31,30 @@ const DEVICES_COLLECTION = "devices";
 // ward may make next. A skip, a backwards move, `cancelled` or an unknown
 // stored status is refused. The legacy `under_review` status stays supported.
 const STATUS_FLOW = new Map([
-  ["reported", ["under_review", "accepted", "rejected"]],
-  ["under_review", ["accepted", "rejected", "assigned", "in_progress"]],
-  ["accepted", ["assigned", "in_progress"]],
+  ["reported", ["under_review", "accepted", "rejected", "resolved"]],
+  [
+    "under_review",
+    ["accepted", "rejected", "assigned", "in_progress", "resolved"],
+  ],
+  ["accepted", ["assigned", "in_progress", "resolved"]],
   ["rejected", ["under_review", "accepted"]],
   ["assigned", ["in_progress", "resolved"]],
   ["in_progress", ["resolved", "assigned"]],
+  ["resolved_pending", ["resolved", "assigned", "in_progress"]],
   ["resolved", ["in_progress", "assigned"]],
+  [
+    "disputed",
+    [
+      "disputed",
+      "assigned",
+      "in_progress",
+      "reinspection_scheduled",
+      "escalated",
+      "resolved",
+    ],
+  ],
+  ["reinspection_scheduled", ["in_progress", "assigned", "resolved"]],
+  ["escalated", ["in_progress", "assigned", "resolved"]],
 ]);
 
 // Status -> timeline phase. The destination timeline has four phases:
@@ -48,6 +65,10 @@ const STATUS_PHASE = new Map([
   ["accepted", "assigned"],
   ["assigned", "assigned"],
   ["in_progress", "in_progress"],
+  ["resolved_pending", "in_progress"],
+  ["disputed", "in_progress"],
+  ["reinspection_scheduled", "in_progress"],
+  ["escalated", "in_progress"],
   ["resolved", "resolved"],
   ["rejected", "submitted"],
 ]);
@@ -56,6 +77,13 @@ const PHASE_NOTE = new Map([
   ["assigned", "Report accepted by the ward."],
   ["in_progress", "Field work started on this report."],
   ["resolved", "Report marked as resolved."],
+]);
+
+const STATUS_NOTE = new Map([
+  ["disputed", "Citizen re-opened this report; ward review restarted."],
+  ["reinspection_scheduled", "Ward scheduled a field re-inspection."],
+  ["escalated", "Dispute escalated to the admin and zone office."],
+  ["resolved_pending", "Field work finished; awaiting ward approval."],
 ]);
 
 // How often a failed device is retried, in seconds. The cron runs every five
@@ -85,8 +113,6 @@ const COMMENT_EXCERPT_LENGTH = 120;
 // worker writes them in the same service-account commit as the status, so the
 // app never needs a direct Firestore write that security rules could reject.
 const ASSIGNED_TEAM = /^[a-z][a-z0-9_]{1,31}$/;
-const ASSIGNED_WORKER_ID = /^\d{6}$/;
-const ASSIGNED_STAFF_MAX = 80;
 const PROGRESS_NOTE_MIN = 5;
 const PROGRESS_NOTE_MAX = 280;
 
@@ -118,8 +144,22 @@ const EMAIL_STATUS_TRANSITIONS = new Set([
   "rejected",
   "assigned",
   "in_progress",
+  "resolved_pending",
+  "disputed",
+  "reinspection_scheduled",
+  "escalated",
   "resolved",
 ]);
+
+const DISPUTE_RESPONSE_MAX = 1000;
+const REINSPECTION_NOTE_MAX = 300;
+const ESCALATION_REASON_MAX = 120;
+const ESCALATION_NOTE_MAX = 500;
+const RESOLUTION_NOTE_MIN = 5;
+const RESOLUTION_NOTE_MAX = 1000;
+const MAX_RESOLUTION_PHOTOS = 5;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // A staff record must say exactly `staff`. `admin` is refused on purpose:
 // this endpoint advances a ward's work, not staff administration. Super admins
@@ -490,13 +530,36 @@ export function createReportStatusHandlers({
   function officialResponseText(progressNote, report, status) {
     const note = String(progressNote || "").trim();
     if (note) return note;
+    if (status === "disputed") {
+      const response = String(report?.officerResponse || "").trim();
+      if (response) return response;
+    }
+    if (status === "reinspection_scheduled") {
+      const date = String(report?.reinspectionDate || "").trim();
+      const time = String(report?.reinspectionTime || "").trim();
+      const text = String(report?.reinspectionNote || "").trim();
+      if (date && time && text) {
+        return `Re-inspection scheduled for ${date} at ${time}: ${text}`;
+      }
+    }
+    if (status === "escalated") {
+      const reason = String(report?.escalationReason || "").trim();
+      const text = String(report?.escalationNote || "").trim();
+      if (reason || text) {
+        return [reason, text].filter(Boolean).join(": ");
+      }
+    }
+    if (status === "resolved") {
+      const resolution = String(report?.resolutionNote || "").trim();
+      if (resolution) return resolution;
+    }
     const notes = Array.isArray(report?.progressNotes)
       ? report.progressNotes
       : [];
     const last = notes.length ? notes[notes.length - 1] : null;
     const body = String(last?.body || last?.text || "").trim();
     if (body) return body;
-    return PHASE_NOTE.get(status) || statusLabelFor(status);
+    return PHASE_NOTE.get(status) || STATUS_NOTE.get(status) || statusLabelFor(status);
   }
 
   function trackingLinkFor(request, reportId) {
@@ -1074,6 +1137,8 @@ ${
 
   function statusLabelFor(status) {
     switch (status) {
+      case "reported":
+        return "reported";
       case "under_review":
         return "under review";
       case "accepted":
@@ -1084,8 +1149,18 @@ ${
         return "assigned to a field team";
       case "in_progress":
         return "in progress";
-      default:
+      case "resolved_pending":
+        return "awaiting ward approval";
+      case "disputed":
+        return "re-opened by the citizen";
+      case "reinspection_scheduled":
+        return "re-inspection scheduled";
+      case "escalated":
+        return "escalated to the zone office";
+      case "resolved":
         return "resolved";
+      default:
+        return "updated";
     }
   }
 
@@ -1108,10 +1183,20 @@ ${
           : "A report you supported got a new official comment.",
       };
     }
+    const line = String(excerpt || "").trim();
+    if (type === "report_status" && status === "disputed" && line) {
+      return {
+        title: `Report ${trackingCode} update`,
+        body: `Ward response: ${line}`,
+      };
+    }
     if (type === "report_status_supporter") {
       return {
         title: `Report ${trackingCode} update`,
-        body: `A report you supported is now ${statusLabelFor(status)}.`,
+        body:
+          status === "disputed" && line
+            ? `A report you supported got a ward response: ${line}`
+            : `A report you supported is now ${statusLabelFor(status)}.`,
       };
     }
     return {
@@ -1377,14 +1462,60 @@ ${
 
     const assignedTeam =
       typeof body.assignedTeam === "string" ? body.assignedTeam.trim() : "";
-    const assignedStaff =
-      typeof body.assignedStaff === "string" ? body.assignedStaff.trim() : "";
-    const assignedWorkerId =
-      typeof body.assignedWorkerId === "string"
-        ? body.assignedWorkerId.trim()
-        : "";
     const progressNote =
       typeof body.progressNote === "string" ? body.progressNote.trim() : "";
+    const officerResponse =
+      typeof body.officerResponse === "string" ? body.officerResponse.trim() : "";
+    const hasOfficerResponseAction =
+      body.officerResponse !== undefined ||
+      body.officerResponsePhotos !== undefined;
+    let officerResponsePhotos = [];
+    if (body.officerResponsePhotos !== undefined) {
+      if (!Array.isArray(body.officerResponsePhotos)) {
+        return json({ error: "Response photos must be a list." }, 400);
+      }
+      officerResponsePhotos = body.officerResponsePhotos.map((value) =>
+        typeof value === "string" ? value.trim() : "",
+      );
+    }
+    const reinspectionDate =
+      typeof body.reinspectionDate === "string"
+        ? body.reinspectionDate.trim()
+        : "";
+    const reinspectionTime =
+      typeof body.reinspectionTime === "string"
+        ? body.reinspectionTime.trim()
+        : "";
+    const reinspectionNote =
+      typeof body.reinspectionNote === "string"
+        ? body.reinspectionNote.trim()
+        : "";
+    const hasReinspectionAction =
+      body.reinspectionDate !== undefined ||
+      body.reinspectionTime !== undefined ||
+      body.reinspectionNote !== undefined;
+    const escalationReason =
+      typeof body.escalationReason === "string"
+        ? body.escalationReason.trim()
+        : "";
+    const escalationNote =
+      typeof body.escalationNote === "string" ? body.escalationNote.trim() : "";
+    const hasEscalationAction =
+      body.escalationReason !== undefined || body.escalationNote !== undefined;
+    const resolutionNote =
+      typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
+    let resolutionPhotos = [];
+    if (body.resolutionPhotos !== undefined) {
+      if (!Array.isArray(body.resolutionPhotos)) {
+        return json({ error: "Resolution photos must be a list." }, 400);
+      }
+      resolutionPhotos = body.resolutionPhotos.map((value) =>
+        typeof value === "string" ? value.trim() : "",
+      );
+    }
+    const hasResolutionProof =
+      body.resolutionNote !== undefined || body.resolutionPhotos !== undefined;
+
     if (assignedTeam && target !== "assigned") {
       return json(
         { error: "Assignment details only apply when assigning a report." },
@@ -1393,24 +1524,6 @@ ${
     }
     if (assignedTeam && !ASSIGNED_TEAM.test(assignedTeam)) {
       return json({ error: "Choose a valid maintenance team." }, 400);
-    }
-    if (assignedStaff && target !== "assigned") {
-      return json(
-        { error: "Assignment details only apply when assigning a report." },
-        400,
-      );
-    }
-    if (assignedStaff.length > ASSIGNED_STAFF_MAX) {
-      return json({ error: "The worker name is too long." }, 400);
-    }
-    if (assignedWorkerId && target !== "assigned") {
-      return json(
-        { error: "Assignment details only apply when assigning a report." },
-        400,
-      );
-    }
-    if (assignedWorkerId && !ASSIGNED_WORKER_ID.test(assignedWorkerId)) {
-      return json({ error: "Choose a valid field worker ID." }, 400);
     }
     if (progressNote) {
       if (target !== "assigned" && target !== "in_progress") {
@@ -1433,6 +1546,142 @@ ${
           400,
         );
       }
+    }
+
+    if (hasOfficerResponseAction) {
+      if (target !== "disputed") {
+        return json(
+          { error: "A dispute response only applies to a disputed report." },
+          400,
+        );
+      }
+      if (
+        officerResponse.length < 5 ||
+        officerResponse.length > DISPUTE_RESPONSE_MAX
+      ) {
+        return json(
+          {
+            error: `Write a response between 5 and ${DISPUTE_RESPONSE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        officerResponsePhotos.length < 1 ||
+        officerResponsePhotos.length > 5 ||
+        officerResponsePhotos.some((value) => !/^https:\/\//i.test(value))
+      ) {
+        return json(
+          {
+            error:
+              "Attach 1-5 photo links with an https address to answer a dispute.",
+          },
+          400,
+        );
+      }
+    }
+
+    if (hasReinspectionAction) {
+      if (target !== "reinspection_scheduled") {
+        return json(
+          {
+            error:
+              "Re-inspection details only apply when scheduling a re-inspection.",
+          },
+          400,
+        );
+      }
+      if (!ISO_DATE.test(reinspectionDate) ||
+        !Number.isFinite(Date.parse(`${reinspectionDate}T00:00:00Z`))) {
+        return json({ error: "Choose a valid re-inspection date." }, 400);
+      }
+      if (!TIME_24H.test(reinspectionTime)) {
+        return json({ error: "Choose a valid re-inspection time." }, 400);
+      }
+      if (
+        reinspectionNote.length < 5 ||
+        reinspectionNote.length > REINSPECTION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `A re-inspection note must be 5-${REINSPECTION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+    } else if (target === "reinspection_scheduled") {
+      return json(
+        { error: "Re-inspection date, time and note are required." },
+        400,
+      );
+    }
+
+    if (hasEscalationAction) {
+      if (target !== "escalated") {
+        return json(
+          { error: "Escalation details only apply when escalating a report." },
+          400,
+        );
+      }
+      if (
+        escalationReason.length < 3 ||
+        escalationReason.length > ESCALATION_REASON_MAX
+      ) {
+        return json(
+          {
+            error: `Choose an escalation reason up to ${ESCALATION_REASON_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        escalationNote.length < 5 ||
+        escalationNote.length > ESCALATION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `An escalation note must be 5-${ESCALATION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+    } else if (target === "escalated") {
+      return json(
+        { error: "An escalation reason and note are required." },
+        400,
+      );
+    }
+
+    if (target === "resolved") {
+      if (
+        resolutionNote.length < RESOLUTION_NOTE_MIN ||
+        resolutionNote.length > RESOLUTION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `Add a resolution note between ${RESOLUTION_NOTE_MIN} and ${RESOLUTION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        resolutionPhotos.length < 1 ||
+        resolutionPhotos.length > MAX_RESOLUTION_PHOTOS ||
+        resolutionPhotos.some((value) => !/^https:\/\//i.test(value))
+      ) {
+        return json(
+          {
+            error:
+              "Attach 1-5 resolution photos with an https address to resolve a report.",
+          },
+          400,
+        );
+      }
+    } else if (hasResolutionProof) {
+      return json(
+        { error: "Resolution proof only applies when resolving a report." },
+        400,
+      );
     }
 
     const loaded = await readDocument(ctx, `reports/${reportId}`);
@@ -1467,7 +1716,9 @@ ${
       );
     }
 
-    if (current === target) {
+    // A dispute response keeps the report in `disputed`; the action fields
+    // still need to be written even though current === target.
+    if (current === target && !hasOfficerResponseAction) {
       logStatusEmailDiagnostic(current, target, { reason: "unchanged" });
       return json({
         report: { id: reportId, status: current, trackingCode },
@@ -1520,6 +1771,11 @@ ${
     const jobId = `report_status_${reportId}_${target}_${stamp}`;
     const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
 
+    const responseExcerpt =
+      target === "disputed" && hasOfficerResponseAction && officerResponse
+        ? safeExcerpt(officerResponse)
+        : undefined;
+
     // Supporter fan-out rides on the same outbox. The job id is fixed per
     // event, so the same status event can never queue two fan-outs.
     let ownerHistoryWrite = null;
@@ -1529,6 +1785,7 @@ ${
           type: "report_status",
           trackingCode,
           status: target,
+          excerpt: responseExcerpt,
         }),
         data: {
           type: "report_status",
@@ -1556,6 +1813,7 @@ ${
         status: target,
         phase,
         trackingCode,
+        excerpt: responseExcerpt,
         ownerUid,
         totalSupporters: supporters.length,
         snapshotChunks: snapshotWrites.length,
@@ -1575,22 +1833,73 @@ ${
     const reportTransforms = [
       { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
     ];
+    if (target === "disputed" && hasOfficerResponseAction) {
+      reportFields.officerResponse = stringValue(officerResponse);
+      reportFields.officerResponsePhotos = {
+        arrayValue: {
+          values: officerResponsePhotos.map((value) => stringValue(value)),
+        },
+      };
+      reportFields.officerRespondedAt = timeValue(at);
+      reportMask.push(
+        "officerResponse",
+        "officerResponsePhotos",
+        "officerRespondedAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(officerResponse, caller.email, at),
+      );
+    }
+    if (target === "reinspection_scheduled") {
+      reportFields.reinspectionDate = stringValue(reinspectionDate);
+      reportFields.reinspectionTime = stringValue(reinspectionTime);
+      reportFields.reinspectionNote = stringValue(reinspectionNote);
+      reportFields.reinspectionScheduledAt = timeValue(at);
+      reportMask.push(
+        "reinspectionDate",
+        "reinspectionTime",
+        "reinspectionNote",
+        "reinspectionScheduledAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(
+          `Re-inspection scheduled for ${reinspectionDate} at ${reinspectionTime}: ${reinspectionNote}`,
+          caller.email,
+          at,
+        ),
+      );
+    }
+    if (target === "escalated") {
+      reportFields.escalationReason = stringValue(escalationReason);
+      reportFields.escalationNote = stringValue(escalationNote);
+      reportFields.escalatedAt = timeValue(at);
+      reportMask.push(
+        "escalationReason",
+        "escalationNote",
+        "escalatedAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(
+          `Escalated: ${escalationReason}. ${escalationNote}`,
+          caller.email,
+          at,
+        ),
+      );
+    }
+    if (target === "resolved") {
+      reportFields.resolutionNote = stringValue(resolutionNote);
+      reportFields.resolutionPhotos = {
+        arrayValue: {
+          values: resolutionPhotos.map((value) => stringValue(value)),
+        },
+      };
+      reportFields.resolvedAt = timeValue(at);
+      reportMask.push("resolutionNote", "resolutionPhotos", "resolvedAt");
+    }
     if (target === "assigned") {
       if (assignedTeam) {
         reportFields.assignedTeam = stringValue(assignedTeam);
         reportMask.push("assignedTeam");
-      }
-      if (assignedWorkerId) {
-        reportFields.assignedWorkerId = stringValue(assignedWorkerId);
-        reportMask.push("assignedWorkerId");
-      } else {
-        reportMask.push("assignedWorkerId");
-      }
-      if (assignedStaff) {
-        reportFields.assignedStaff = stringValue(assignedStaff);
-        reportMask.push("assignedStaff");
-      } else {
-        reportMask.push("assignedStaff");
       }
       reportTransforms.push({
         fieldPath: "assignedAt",
@@ -1614,6 +1923,17 @@ ${
       }
     }
 
+    const timelineNote =
+      target === "disputed" && hasOfficerResponseAction
+        ? officerResponse
+        : target === "reinspection_scheduled"
+          ? `Re-inspection scheduled for ${reinspectionDate} at ${reinspectionTime}: ${reinspectionNote}`
+          : target === "escalated"
+            ? `Escalated: ${escalationReason}. ${escalationNote}`
+            : target === "resolved"
+              ? resolutionNote
+              : STATUS_NOTE.get(target) || PHASE_NOTE.get(phase) || "";
+
     const milestoneWrite = {
       update: {
         name: documentName(
@@ -1624,7 +1944,7 @@ ${
           phase: stringValue(phase),
           occurredAt: timeValue(at),
           officerDesignation: stringValue("Ward Officer"),
-          note: stringValue(PHASE_NOTE.get(phase) || ""),
+          note: stringValue(timelineNote),
         },
       },
       updateMask: {
@@ -1672,6 +1992,84 @@ ${
       });
     }
 
+    if (target === "escalated") {
+      const alertPath = `admin_alerts/${reportId}`;
+      const existingAlert = await readDocument(ctx, alertPath);
+      const alertFields = {
+        reportId: stringValue(reportId),
+        status: stringValue("open"),
+        ward: intValue(report.ward || 0),
+        municipality: stringValue(report.municipality || ""),
+        trackingCode: stringValue(trackingCode),
+        reason: stringValue(escalationReason),
+        note: stringValue(escalationNote),
+        escalatedBy: stringValue(caller.uid),
+        escalatedByEmail: stringValue(caller.email || ""),
+        ownerUid: stringValue(ownerUid),
+        createdAt: timeValue(at),
+      };
+      writes.push({
+        update: {
+          name: documentName(ctx.project, alertPath),
+          fields: alertFields,
+        },
+        updateMask: { fieldPaths: Object.keys(alertFields) },
+        ...(existingAlert.state === "found" && existingAlert.document.updateTime
+          ? { currentDocument: { updateTime: existingAlert.document.updateTime } }
+          : { currentDocument: { exists: false } }),
+      });
+    }
+
+    // Department quality assurance: every dispute step lands in one shared
+    // log so the admin console can report re-opened cases, officer replies,
+    // re-inspections, escalations and how fast the ward answered.
+    const qaEvent =
+      target === "disputed" && hasOfficerResponseAction
+        ? "responded"
+        : target === "reinspection_scheduled"
+          ? "reinspection_scheduled"
+          : target === "escalated"
+            ? "escalated"
+            : target === "resolved" && Number(report.reopenCount || 0) > 0
+              ? "resolved_after_dispute"
+              : "";
+    if (qaEvent) {
+      const qaId = `${reportId}_${qaEvent}_${stamp}`;
+      const reopenedAtMs = Date.parse(String(report.reopenedAt || ""));
+      const responseHours = Number.isFinite(reopenedAtMs)
+        ? Math.max(0, Math.round(((at - reopenedAtMs) / 3600000) * 100) / 100)
+        : null;
+      const qaFields = {
+        reportId: stringValue(reportId),
+        event: stringValue(qaEvent),
+        department: stringValue(report.desk || report.category || "general"),
+        category: stringValue(report.subcategory || report.category || ""),
+        ward: intValue(report.ward || 0),
+        municipality: stringValue(report.municipality || ""),
+        trackingCode: stringValue(trackingCode),
+        actorUid: stringValue(caller.uid),
+        actorEmail: stringValue(caller.email || ""),
+        createdAt: timeValue(at),
+      };
+      if (Number.isFinite(reopenedAtMs)) {
+        qaFields.reopenedAt = timeValue(reopenedAtMs);
+        qaFields.responseHours = { doubleValue: responseHours };
+        qaFields.answeredWithinWindow = {
+          booleanValue: responseHours <= 24,
+        };
+      }
+      writes.push({
+        update: {
+          name: documentName(
+            ctx.project,
+            `department_qa/${encodeURIComponent(qaId)}`,
+          ),
+          fields: qaFields,
+        },
+        currentDocument: { exists: false },
+      });
+    }
+
     const pendingJob = devices.length > 0;
     const jobFields = {
       type: stringValue("report_status"),
@@ -1685,6 +2083,7 @@ ${
       createdAt: timeValue(at),
       devices: devicesMapValue(devices),
     };
+    if (responseExcerpt) jobFields.excerpt = stringValue(responseExcerpt);
     // Only a pending job carries a retry time. A done job carries neither
     // timestamp; a sending job later gets only `leaseUntil`.
     if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
@@ -1727,6 +2126,7 @@ ${
           status: target,
           phase,
           trackingCode,
+          ...(responseExcerpt ? { excerpt: responseExcerpt } : {}),
           ownerUid,
           state: "pending",
           attempts: 0,
@@ -1774,9 +2174,19 @@ ${
         } else {
           emailDiag.recipientFound = true;
           const photoUrl = firstReportPhoto(report);
+          const reportForCopy = {
+            ...report,
+            status: target,
+            ...(officerResponse ? { officerResponse } : {}),
+            ...(reinspectionDate
+              ? { reinspectionDate, reinspectionTime, reinspectionNote }
+              : {}),
+            ...(escalationReason ? { escalationReason, escalationNote } : {}),
+            ...(resolutionNote ? { resolutionNote, resolutionPhotos } : {}),
+          };
           const responseText = officialResponseText(
             progressNote,
-            report,
+            reportForCopy,
             target,
           );
           const link = trackingLinkFor(request, reportId);

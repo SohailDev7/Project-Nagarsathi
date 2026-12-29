@@ -86,8 +86,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // One record per person: ward_officers for ward staff, field_workers for
-    // field workers. There is no separate staff copy.
+    // One record per person: ward_officers for ward staff. There is no
+    // separate staff copy.
     function isActiveStaffManager() {
       return isVerifiedSuperAdmin() ||
         (request.auth != null &&
@@ -203,14 +203,6 @@ service cloud.firestore {
           && !('contactPhone' in request.resource.data)
           && !('contactEmail' in request.resource.data);
       }
-      // The assigned field worker: an active `field_workers` account whose
-      // worker ID matches the report's `assignedWorkerId`.
-      function isAssignedWorker() {
-        return request.auth != null
-          && exists(/databases/$(database)/documents/field_workers/$(request.auth.uid))
-          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.active == true
-          && get(/databases/$(database)/documents/field_workers/$(request.auth.uid)).data.workerId == resource.data.assignedWorkerId;
-      }
       // A community feed shows every report, so any signed-in citizen or
       // ward officer may read one. Writes stay locked down below.
       allow read: if request.auth != null;
@@ -248,21 +240,30 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectedBy',
             'rejectionReason', 'rejectionNote', 'reopenedAt',
+            'reopenPhotos', 'reopenExplanation', 'reopenCount',
             'ward', 'reassignedFromWard', 'reassignedAt', 'transferNote',
             // US-32: the field assignment and the public progress notes.
             'assignedTeam', 'assignedStaff', 'assignedWorkerId',
             'assignedAt', 'inProgressAt', 'progressNotes',
-            // The ward officer's approval of the worker's finished work.
-            'resolvedAt',
+            // The ward officer's approval of the worker's finished work and
+            // the officer's own resolution proof.
+            'resolvedAt', 'resolvedPendingAt', 'resolutionPhotos',
+            'resolutionNote',
+            // Dispute handling: officer response, re-inspection, escalation.
+            'officerResponse', 'officerResponsePhotos', 'officerRespondedAt',
+            'reinspectionDate', 'reinspectionTime', 'reinspectionNote',
+            'reinspectionScheduledAt', 'escalationReason', 'escalationNote',
+            'escalatedAt',
             // US-29: formal SLA extension notice by ward staff.
             'slaExtendedUntil', 'slaExtensionReason', 'slaExtendedAt',
             'slaExtendedBy'
           ])
-          // The ward officer moves a report through triage. The worker
-          // closes finished work directly; no approval step.
+          // The ward officer moves a report through triage, including the
+          // final resolved status with its proof photos and note.
           && request.resource.data.status in [
-            'reported', 'accepted', 'under_review', 'assigned', 'resolved',
-            'rejected'
+            'reported', 'accepted', 'under_review', 'assigned',
+            'in_progress', 'resolved_pending', 'disputed',
+            'reinspection_scheduled', 'escalated', 'resolved', 'rejected'
           ]
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['progressNotes'])
             || (request.resource.data.progressNotes is list
@@ -270,22 +271,7 @@ service cloud.firestore {
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['ward'])
             || (request.resource.data.ward is int
               && request.resource.data.ward >= 1
-              && request.resource.data.ward <= 40)))
-        // The assigned field worker starts the job (assigned -> in_progress),
-        // then closes it with proof photos (in_progress -> resolved).
-        || (isAssignedWorker()
-          && resource.data.status != 'cancelled'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'updatedAt', 'inProgressAt', 'resolvedAt',
-            'resolvedByWorkerId', 'resolutionPhotos', 'resolutionNote'
-          ])
-          && ((resource.data.status == 'assigned'
-              && request.resource.data.status == 'in_progress')
-            || (resource.data.status == 'in_progress'
-              && request.resource.data.status == 'resolved'
-              && request.resource.data.resolutionPhotos is list
-              && request.resource.data.resolutionPhotos.size() >= 1
-              && request.resource.data.resolutionPhotos.size() <= 5)));
+              && request.resource.data.ward <= 40)));
       allow delete: if false;
 
       // Comments live with the report they discuss. Any signed-in citizen may
@@ -407,40 +393,16 @@ service cloud.firestore {
           ]));
     }
 
-    // Field worker accounts (US-32). Super admins create and manage them; a
-    // worker may read their own record so the worker dashboard can load it.
-    // Any active ward staff may read workers, because any ward can assign a
-    // worker to a report.
-    match /field_workers/{workerUid} {
-      function isOwnWorkerRecord() {
-        return request.auth != null && (
-          request.auth.uid == workerUid
-          || ('email' in request.auth.token
-            && request.auth.token.email is string
-            && resource.data.emailLower == request.auth.token.email.lower())
-        );
-      }
-      allow get: if isActiveStaffManager()
-        || isActiveStaff()
-        || (isOwnWorkerRecord() && resource.data.active == true);
-      allow list: if isActiveStaffManager()
-        || isActiveStaff()
-        || (request.auth != null
-          && 'email' in request.auth.token
-          && request.auth.token.email is string
-          && resource.data.emailLower == request.auth.token.email.lower()
-          && resource.data.active == true);
-      allow create, delete: if isActiveStaffManager();
-      allow update: if isActiveStaffManager()
-        || (isOwnWorkerRecord()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'mustChangePassword',
-            'tempPassword'
-          ]));
-    }
-
     match /officer_audit_logs/{logId} {
       allow read, write: if isActiveStaffManager();
+    }
+
+    // Department quality assurance metrics: the trusted worker logs every
+    // citizen re-open and every ward dispute action (reply, re-inspection,
+    // escalation, close). Super admins read the log; clients never write it.
+    match /department_qa/{docId} {
+      allow read: if isActiveStaffManager();
+      allow write: if false;
     }
 
     match /notifications/{notificationId} {

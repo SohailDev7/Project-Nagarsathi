@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
@@ -8,10 +9,9 @@ import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
 import '../model/official_comment.dart';
-import '../model/field_worker.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
-import 'field_worker_service.dart';
+import 'cloudinary_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_sender.dart';
 
@@ -29,12 +29,7 @@ class WardTriageException implements Exception {
 /// Reads live report snapshots for a ward and writes the ward office's triage
 /// decisions; presentation state belongs to the staff feature's ViewModel.
 class WardTriageService {
-  const WardTriageService({
-    this.client,
-    this.idToken,
-    this.baseUrl,
-    this.workerService,
-  });
+  const WardTriageService({this.client, this.idToken, this.baseUrl});
 
   /// Injectable for tests; production uses the default client.
   final http.Client? client;
@@ -45,9 +40,6 @@ class WardTriageService {
   /// Injectable for tests; production uses [backendUrl].
   final String? baseUrl;
 
-  /// Injectable for tests; production reads the live worker roster.
-  final FieldWorkerService? workerService;
-
   /// Trusted backend for report status changes.
   static const backendUrl = String.fromEnvironment(
     'CENTRAL_WORKER_URL',
@@ -57,6 +49,13 @@ class WardTriageService {
   static const reportsCollection = 'reports';
   static const officialCommentsCollection = 'official_comments';
   static const commentMaxLength = 1000;
+  static const maxDisputePhotos = 5;
+  static const maxDisputeResponseLength = 1000;
+  static const maxReinspectionNoteLength = 300;
+  static const maxEscalationReasonLength = 120;
+  static const maxEscalationNoteLength = 500;
+  static const maxResolutionNoteLength = 1000;
+  static const maxResolutionPhotos = 5;
 
   Stream<List<SubmittedReport>>? watchWardReports(int? wardNumber) {
     if (!FirebaseBootstrap.isReady || wardNumber == null) return null;
@@ -78,6 +77,9 @@ class WardTriageService {
               'resolvedPendingAt',
               'resolvedAt',
               'reopenedAt',
+              'officerRespondedAt',
+              'reinspectionScheduledAt',
+              'escalatedAt',
             ]) {
               if (raw[field] is Timestamp) {
                 raw[field] = (raw[field] as Timestamp)
@@ -109,9 +111,9 @@ class WardTriageService {
     }
     const allowed = <String>{
       SubmittedReport.statusUnderReview,
+      SubmittedReport.statusAccepted,
       SubmittedReport.statusAssigned,
       SubmittedReport.statusInProgress,
-      SubmittedReport.statusResolved,
     };
     if (!allowed.contains(status)) {
       throw ArgumentError.value(status, 'status', 'Unsupported triage status.');
@@ -175,39 +177,73 @@ class WardTriageService {
     );
   }
 
-  /// Hands the report to a maintenance team and one active field worker
-  /// account, located by worker ID (US-32). The report starts from the
-  /// `assigned` status.
-  Future<FieldWorker> assignToField({
+  /// The ward closes the report as resolved. It needs a resolution note and
+  /// 1-5 proof photos of the finished work; the photos are uploaded first and
+  /// the central worker stores the resulting URLs with the new status.
+  ///
+  /// Returns the uploaded photo URLs.
+  Future<List<String>> resolveReport({
     required String reportId,
-    required MaintenanceTeam team,
-    required String workerId,
-    String? note,
+    required String note,
+    required List<Uint8List> photos,
+    CloudinaryService? cloudinary,
   }) async {
     final id = reportId.trim();
     if (id.isEmpty) {
-      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
-    }
-    final worker = await (workerService ?? const FieldWorkerService())
-        .findActiveByWorkerId(workerId);
-    if (worker == null) {
       throw ArgumentError.value(
-        workerId,
-        'workerId',
-        'No active field worker account matches this worker ID.',
+        reportId,
+        'reportId',
+        'A report id is required.',
       );
     }
-    final text = (note ?? '').trim();
-    if (text.isNotEmpty) _checkNote(text);
+    final text = note.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The resolution note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxResolutionNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The resolution note must stay under $maxResolutionNoteLength characters.',
+      );
+    }
+    if (photos.isEmpty) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at least one photo of the finished work.',
+      );
+    }
+    if (photos.length > maxResolutionPhotos) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at most $maxResolutionPhotos photos.',
+      );
+    }
+    final service = cloudinary ?? CloudinaryService.instance;
+    final urls = <String>[];
+    for (final bytes in photos) {
+      try {
+        final uploaded = await service.uploadReportPhoto(bytes, reportId: id);
+        urls.add(uploaded.url);
+      } on CloudinaryException {
+        throw const WardTriageException(
+          'Could not upload the proof photos. Check your connection and try again.',
+        );
+      }
+    }
     await _postJson(
       path: '/reports/status',
       body: {
         'reportId': id,
-        'status': SubmittedReport.statusAssigned,
-        'assignedTeam': team.key,
-        'assignedWorkerId': worker.workerId,
-        'assignedStaff': worker.fullName,
-        if (text.isNotEmpty) 'progressNote': text,
+        'status': SubmittedReport.statusResolved,
+        'resolutionNote': text,
+        'resolutionPhotos': urls,
       },
       signInMessage: 'Sign in again to change a report.',
       timeoutMessage:
@@ -216,31 +252,192 @@ class WardTriageService {
           'Could not reach NagarSathi. Check your connection and try again.',
       defaultFailure: 'Could not update report status.',
     );
-    return worker;
+    return urls;
   }
 
-  /// The field team starts the work. The citizen and the supporters hear it at
-  /// once, so the reporter sees progress without opening the app (US-32).
-  Future<void> startWork({required String reportId, String? note}) async {
+  /// Answers the citizen's dispute with a written reply and 1-5 evidence
+  /// photos. The report stays `disputed`; the worker stores the answer and
+  /// notifies the citizen. Returns the uploaded photo URLs.
+  Future<List<String>> respondToDispute({
+    required String reportId,
+    required String response,
+    required List<Uint8List> photos,
+    CloudinaryService? cloudinary,
+  }) async {
     final id = reportId.trim();
     if (id.isEmpty) {
-      throw ArgumentError.value(reportId, 'reportId', 'A report id is required.');
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
     }
-    final text = (note ?? '').trim();
-    if (text.isNotEmpty) _checkNote(text);
+    final text = response.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        response,
+        'response',
+        'Write a reply of at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxDisputeResponseLength) {
+      throw ArgumentError.value(
+        response,
+        'response',
+        'The reply must stay under $maxDisputeResponseLength characters.',
+      );
+    }
+    if (photos.isEmpty) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at least one photo for the citizen.',
+      );
+    }
+    if (photos.length > maxDisputePhotos) {
+      throw ArgumentError.value(
+        photos,
+        'photos',
+        'Add at most $maxDisputePhotos photos.',
+      );
+    }
+    final service = cloudinary ?? CloudinaryService.instance;
+    final urls = <String>[];
+    for (final bytes in photos) {
+      try {
+        final uploaded = await service.uploadReportPhoto(bytes, reportId: id);
+        urls.add(uploaded.url);
+      } on CloudinaryException {
+        throw const WardTriageException(
+          'Could not upload the response photos. Check your connection and try again.',
+        );
+      }
+    }
     await _postJson(
       path: '/reports/status',
       body: {
         'reportId': id,
-        'status': SubmittedReport.statusInProgress,
-        if (text.isNotEmpty) 'progressNote': text,
+        'status': SubmittedReport.statusDisputed,
+        'officerResponse': text,
+        'officerResponsePhotos': urls,
       },
-      signInMessage: 'Sign in again to change a report.',
+      signInMessage: 'Sign in again to answer a dispute.',
       timeoutMessage:
-          'The status change timed out. Check your connection and try again.',
+          'The reply timed out. Check your connection and try again.',
       networkMessage:
           'Could not reach NagarSathi. Check your connection and try again.',
-      defaultFailure: 'Could not update report status.',
+      defaultFailure: 'Could not send the reply.',
+    );
+    return urls;
+  }
+
+  /// Schedules a field re-inspection for a disputed report.
+  Future<void> scheduleReinspection({
+    required String reportId,
+    required String date,
+    required String time,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final day = date.trim();
+    final clock = time.trim();
+    final text = note.trim();
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) {
+      throw ArgumentError.value(date, 'date', 'Choose a re-inspection date.');
+    }
+    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(clock)) {
+      throw ArgumentError.value(time, 'time', 'Choose a re-inspection time.');
+    }
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The re-inspection note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxReinspectionNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The re-inspection note must stay under $maxReinspectionNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusReinspectionScheduled,
+        'reinspectionDate': day,
+        'reinspectionTime': clock,
+        'reinspectionNote': text,
+      },
+      signInMessage: 'Sign in again to schedule a re-inspection.',
+      timeoutMessage:
+          'The re-inspection timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not schedule the re-inspection.',
+    );
+  }
+
+  /// Escalates a disputed report to the admin and zone office.
+  Future<void> escalateDispute({
+    required String reportId,
+    required String reason,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final reasonText = reason.trim();
+    final text = note.trim();
+    if (reasonText.length < 3 || reasonText.length > maxEscalationReasonLength) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'Choose an escalation reason up to $maxEscalationReasonLength characters.',
+      );
+    }
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The escalation note needs at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxEscalationNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'The escalation note must stay under $maxEscalationNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusEscalated,
+        'escalationReason': reasonText,
+        'escalationNote': text,
+      },
+      signInMessage: 'Sign in again to escalate a dispute.',
+      timeoutMessage:
+          'The escalation timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not escalate the dispute.',
     );
   }
 

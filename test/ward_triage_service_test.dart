@@ -1,43 +1,21 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:projectnagarsathi/model/civic_report.dart';
-import 'package:projectnagarsathi/model/field_worker.dart';
-import 'package:projectnagarsathi/model/report_progress.dart';
-import 'package:projectnagarsathi/repo/field_worker_service.dart';
+import 'package:projectnagarsathi/repo/cloudinary_service.dart';
 import 'package:projectnagarsathi/repo/ward_triage_service.dart';
-
-class _FakeFieldWorkerService extends FieldWorkerService {
-  const _FakeFieldWorkerService(this.worker);
-
-  final FieldWorker? worker;
-
-  @override
-  Future<FieldWorker?> findActiveByWorkerId(String workerId) async {
-    if (worker == null || worker!.workerId != workerId.trim()) return null;
-    return worker;
-  }
-}
-
-const _worker = FieldWorker(
-  uid: 'worker-1',
-  workerId: '102345',
-  fullName: 'Ram Bahadur',
-  email: 'ram@example.com',
-);
 
 WardTriageService _service(
   Future<http.Response> Function(http.Request request) respond, {
   Future<String?> Function()? idToken,
-  FieldWorkerService workerService = const _FakeFieldWorkerService(_worker),
 }) {
   return WardTriageService(
     client: MockClient(respond),
     idToken: idToken ?? () async => 'id-token',
     baseUrl: 'https://worker.test',
-    workerService: workerService,
   );
 }
 
@@ -270,35 +248,62 @@ void main() {
       );
     });
 
-    test('assignToField posts an assigned status change', () async {
-      late http.Request captured;
-      final service = _service((request) async {
-        captured = request;
-        return _json({'report': {'id': 'rep_1', 'status': 'assigned'}}, 200);
+    test('resolveReport uploads proof photos and posts resolved with note',
+        () async {
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        if (request.url.host == 'api.cloudinary.com') {
+          return http.Response(
+            jsonEncode({
+              'public_id': 'report_rep_1_done',
+              'version': 42,
+              'format': 'jpg',
+              'secure_url':
+                  'https://res.cloudinary.com/demo/image/upload/v42/report_rep_1_done.jpg',
+            }),
+            200,
+          );
+        }
+        return _json({'report': {'id': 'rep_1', 'status': 'resolved'}}, 200);
       });
+      final cloudinary = CloudinaryService(
+        cloudName: 'demo',
+        reportUploadPreset: 'nagarsathi-reports',
+        client: client,
+      );
+      final service = WardTriageService(
+        client: client,
+        idToken: () async => 'id-token',
+        baseUrl: 'https://worker.test',
+      );
 
-      final worker = await service.assignToField(
+      final urls = await service.resolveReport(
         reportId: 'rep_1',
-        team: MaintenanceTeam.roads,
-        workerId: '102345',
-        note: 'Roads crew starts tomorrow.',
+        note: 'The road is fixed.',
+        photos: [
+          Uint8List.fromList([1, 2, 3]),
+        ],
+        cloudinary: cloudinary,
       );
 
-      expect(worker.workerId, '102345');
-      expect(captured.method, 'POST');
-      expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(captured.headers['Authorization'], 'Bearer id-token');
-      expect(jsonDecode(captured.body), {
-        'reportId': 'rep_1',
-        'status': SubmittedReport.statusAssigned,
-        'assignedTeam': 'roads',
-        'assignedWorkerId': '102345',
-        'assignedStaff': 'Ram Bahadur',
-        'progressNote': 'Roads crew starts tomorrow.',
-      });
+      expect(urls, hasLength(1));
+      final post = requests.last;
+      expect(post.url.toString(), 'https://worker.test/reports/status');
+      expect(post.headers['Authorization'], 'Bearer id-token');
+      final body = jsonDecode(post.body) as Map<String, dynamic>;
+      expect(body['reportId'], 'rep_1');
+      expect(body['status'], 'resolved');
+      expect(body['resolutionNote'], 'The road is fixed.');
+      final photos = body['resolutionPhotos'] as List;
+      expect(
+        photos.single,
+        contains('res.cloudinary.com/demo/image/upload'),
+      );
     });
 
-    test('assignToField rejects a worker ID with no active account', () async {
+    test('resolveReport needs a note and at least one photo before any request',
+        () async {
       var calls = 0;
       final service = _service((request) async {
         calls++;
@@ -306,50 +311,39 @@ void main() {
       });
 
       await expectLater(
-        service.assignToField(
+        service.resolveReport(
           reportId: 'rep_1',
-          team: MaintenanceTeam.roads,
-          workerId: '999999',
-        ),
-        throwsArgumentError,
-      );
-      expect(calls, 0);
-    });
-
-    test('assignToField validates the note before any request', () async {
-      var calls = 0;
-      final service = _service((request) async {
-        calls++;
-        return _json({}, 200);
-      });
-
-      await expectLater(
-        service.assignToField(
-          reportId: 'rep_1',
-          team: MaintenanceTeam.roads,
-          workerId: '102345',
           note: 'no',
+          photos: [Uint8List.fromList([1])],
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        service.resolveReport(
+          reportId: 'rep_1',
+          note: 'The road is fixed.',
+          photos: const [],
         ),
         throwsArgumentError,
       );
       expect(calls, 0);
     });
 
-    test('startWork posts an in progress status change', () async {
-      late http.Request captured;
+    test('updateReportStatus refuses resolved without proof', () async {
+      var calls = 0;
       final service = _service((request) async {
-        captured = request;
-        return _json({'report': {'id': 'rep_1', 'status': 'in_progress'}}, 200);
+        calls++;
+        return _json({}, 200);
       });
 
-      await service.startWork(reportId: 'rep_1', note: 'Crew reached the site.');
-
-      expect(captured.url.toString(), 'https://worker.test/reports/status');
-      expect(jsonDecode(captured.body), {
-        'reportId': 'rep_1',
-        'status': SubmittedReport.statusInProgress,
-        'progressNote': 'Crew reached the site.',
-      });
+      await expectLater(
+        service.updateReportStatus(
+          reportId: 'rep_1',
+          status: SubmittedReport.statusResolved,
+        ),
+        throwsArgumentError,
+      );
+      expect(calls, 0);
     });
 
     test('unsupported status is rejected before any request', () async {

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../model/ward_officer.dart';
 import '../repo/account_switcher_service.dart';
 import '../repo/admin_officer_service.dart';
+import '../repo/profile_service.dart';
 import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
 
@@ -60,6 +61,7 @@ class SuperAdminHomeViewModel extends ChangeNotifier {
       _service.deleteFeedPost(reportId: reportId, trackingCode: trackingCode);
 
   Future<void> signOut() async {
+    ProfileService.instance.clear();
     await AccountSwitcherService.instance.clearAll();
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();

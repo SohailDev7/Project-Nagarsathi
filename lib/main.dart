@@ -15,7 +15,6 @@ import 'view/staff_home_screen.dart';
 import 'view/superadmin_home_screen.dart';
 import 'view/ward_officer_management_screen.dart';
 import 'repo/account_switcher_service.dart';
-import 'view/worker_home_screen.dart';
 import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
@@ -131,26 +130,26 @@ Future<_Startup> _resolveStartup() async {
           StaffAuthService.isSuperAdminEmail(liveEmail) ||
           StaffAuthService.isSuperAdminEmail(identifier) ||
           await const StaffAuthService().hasSuperAdminRecord();
-      final isWorker =
-          !isSuperAdmin &&
-          (staffSession.isWorker ||
-              await const StaffAuthService().hasWorkerRecord());
-      if (identifier != staffSession.identifier ||
+      if (!isSuperAdmin &&
+          !await const StaffAuthService().hasOfficerRecord()) {
+        // A remembered session that is no longer an active ward officer (for
+        // example a removed field worker account) must not open the console.
+        await StaffAuthService.signOut();
+        await const SessionService().clearStaffSession();
+        staffSession = null;
+      } else if (identifier != staffSession.identifier ||
           isPhone != staffSession.isPhone ||
-          isSuperAdmin != staffSession.isSuperAdmin ||
-          isWorker != staffSession.isWorker) {
+          isSuperAdmin != staffSession.isSuperAdmin) {
         staffSession = StaffSession(
           identifier: identifier,
           isPhone: isPhone,
           mustChangePassword: staffSession.mustChangePassword,
           isSuperAdmin: isSuperAdmin,
-          isWorker: isWorker,
         );
         await const SessionService().saveStaffSession(
           identifier: identifier,
           isPhone: isPhone,
           isSuperAdmin: isSuperAdmin,
-          isWorker: isWorker,
         );
       }
     }
@@ -338,11 +337,6 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
         ? const HomeScreen()
         : staffSession.isSuperAdmin
         ? SuperAdminHomeScreen(staffIdentifier: staffSession.identifier)
-        : staffSession.isWorker
-        ? WorkerHomeScreen(
-            staffIdentifier: staffSession.identifier,
-            isPhone: staffSession.isPhone,
-          )
         : StaffHomeScreen(
             staffIdentifier: staffSession.identifier,
             isPhone: staffSession.isPhone,

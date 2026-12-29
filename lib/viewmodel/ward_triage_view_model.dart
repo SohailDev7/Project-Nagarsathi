@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../model/civic_report.dart';
-import '../model/field_worker.dart';
 import '../model/official_comment.dart';
 import '../model/issue_category.dart';
 import '../model/report_progress.dart';
@@ -119,6 +118,22 @@ class WardTriageViewModel extends ChangeNotifier {
       return true;
     }).toList();
     items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
+
+  /// Active reports the citizen re-opened (US-41). The queue shows these in a
+  /// prominent orange banner, most urgent (earliest deadline) first.
+  List<SubmittedReport> get disputedReports {
+    final items = _allWardReports.where((report) {
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      if (report.isCancelled || report.isRejected) return false;
+      return report.isDisputed;
+    }).toList();
+    items.sort((a, b) {
+      final left = a.disputeDeadline ?? DateTime.now();
+      final right = b.disputeDeadline ?? DateTime.now();
+      return left.compareTo(right);
+    });
     return items;
   }
 
@@ -280,8 +295,8 @@ class WardTriageViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Approves or advances a report's triage status (`under_review`,
-  /// `assigned`, or `resolved`).
+  /// Approves or advances a report's triage status (`under_review` or
+  /// `in_progress`). Resolving goes through [resolveReport] so proof is saved.
   Future<bool> updateReportStatus(String reportId, String nextStatus) async {
     if (_updatingReportIds.contains(reportId)) return false;
     _updatingReportIds.add(reportId);
@@ -294,9 +309,6 @@ class WardTriageViewModel extends ChangeNotifier {
       if (index != -1) {
         _allWardReports[index] = _allWardReports[index].copyWith(
           status: nextStatus,
-          resolvedAt: nextStatus == SubmittedReport.statusResolved
-              ? DateTime.now().toUtc()
-              : null,
           updatedAt: DateTime.now().toUtc(),
         );
       }
@@ -411,87 +423,112 @@ class WardTriageViewModel extends ChangeNotifier {
     );
   }
 
-  /// Hands the report to a maintenance team and an active field worker
-  /// account, located by worker ID (US-32).
-  Future<bool> assignToField({
+  /// The ward marks the report resolved with a note and proof photos.
+  Future<bool> resolveReport({
     required String reportId,
-    required MaintenanceTeam team,
-    required String workerId,
-    String? note,
+    required List<Uint8List> photos,
+    required String note,
   }) async {
-    final id = FieldWorker.normalizeId(workerId);
-    final text = (note ?? '').trim();
-    if (_updatingReportIds.contains(reportId)) return false;
-    _updatingReportIds.add(reportId);
-    _actionError = null;
-    notifyListeners();
-
-    try {
-      final worker = await _service.assignToField(
-        reportId: reportId,
-        team: team,
-        workerId: id,
-        note: text,
-      );
-      final index = _allWardReports.indexWhere((r) => r.id == reportId);
-      if (index != -1) {
-        _allWardReports[index] = _allWardReports[index].copyWith(
-          status: SubmittedReport.statusAssigned,
-          assignedTeam: team.key,
-          assignedWorkerId: worker.workerId,
-          assignedStaff: worker.fullName,
-          assignedAt: DateTime.now().toUtc(),
-          progressNotes: text.isEmpty
-              ? null
-              : [
-                  ReportProgressNote(
-                    id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
-                    body: text,
-                    createdAt: DateTime.now().toUtc(),
-                  ),
-                  ..._allWardReports[index].progressNotes,
-                ],
-          updatedAt: DateTime.now().toUtc(),
-        );
-      }
-      _unreadIds.remove(reportId);
-      return true;
-    } on FirebaseException catch (error) {
-      _actionError = error.code == 'permission-denied'
-          ? 'Permission denied by Firestore rules. Deploy firestore.rules and ensure your staff record is active.'
-          : (error.message ?? 'Could not assign the report.');
-      return false;
-    } on ArgumentError catch (error) {
-      _actionError = '${error.message}';
-      return false;
-    } catch (_) {
-      _actionError = 'Could not assign the report.';
-      return false;
-    } finally {
-      _updatingReportIds.remove(reportId);
-      notifyListeners();
-    }
-  }
-
-  /// The field team starts the work, so the status becomes In Progress.
-  Future<bool> startWork(String reportId, {String? note}) {
-    final text = (note ?? '').trim();
+    final text = note.trim();
+    final now = DateTime.now().toUtc();
+    var urls = const <String>[];
     return _runDecision(
       reportId,
-      () => _service.startWork(reportId: reportId, note: text),
+      () async {
+        urls = await _service.resolveReport(
+          reportId: reportId,
+          note: text,
+          photos: photos,
+        );
+      },
       (report) => report.copyWith(
-        status: SubmittedReport.statusInProgress,
-        progressNotes: text.isEmpty
-            ? report.progressNotes
-            : [
-                ReportProgressNote(
-                  id: '${DateTime.now().toUtc().microsecondsSinceEpoch}',
-                  body: text,
-                  createdAt: DateTime.now().toUtc(),
-                ),
-                ...report.progressNotes,
-              ],
-        updatedAt: DateTime.now().toUtc(),
+        status: SubmittedReport.statusResolved,
+        resolutionNote: text,
+        resolutionPhotos: urls,
+        resolvedAt: now,
+        updatedAt: now,
+      ),
+    );
+  }
+
+  /// Answers the citizen's dispute with a reply and evidence photos.
+  Future<bool> respondToDispute({
+    required String reportId,
+    required String response,
+    required List<Uint8List> photos,
+  }) async {
+    final text = response.trim();
+    final now = DateTime.now().toUtc();
+    var urls = const <String>[];
+    return _runDecision(
+      reportId,
+      () async {
+        urls = await _service.respondToDispute(
+          reportId: reportId,
+          response: text,
+          photos: photos,
+        );
+      },
+      (report) => report.copyWith(
+        status: SubmittedReport.statusDisputed,
+        officerResponse: text,
+        officerResponsePhotos: urls,
+        officerRespondedAt: now,
+        updatedAt: now,
+      ),
+    );
+  }
+
+  /// Schedules a field re-inspection for a disputed report.
+  Future<bool> scheduleReinspection({
+    required String reportId,
+    required String date,
+    required String time,
+    required String note,
+  }) {
+    final text = note.trim();
+    final now = DateTime.now().toUtc();
+    return _runDecision(
+      reportId,
+      () => _service.scheduleReinspection(
+        reportId: reportId,
+        date: date,
+        time: time,
+        note: text,
+      ),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusReinspectionScheduled,
+        reinspectionDate: date,
+        reinspectionTime: time,
+        reinspectionNote: text,
+        reinspectionScheduledAt: now,
+        updatedAt: now,
+      ),
+    );
+  }
+
+  /// Escalates a disputed report to the admin and zone office.
+  Future<bool> escalateDispute({
+    required String reportId,
+    required String reason,
+    required String note,
+  }) {
+    final reasonText = reason.trim();
+    final text = note.trim();
+    final now = DateTime.now().toUtc();
+    return _runDecision(
+      reportId,
+      () => _service.escalateDispute(
+        reportId: reportId,
+        reason: reasonText,
+        note: text,
+      ),
+      (report) => report.copyWith(
+        status: SubmittedReport.statusEscalated,
+        escalationReason: reasonText,
+        escalationNote: text,
+        escalatedAt: now,
+        updatedAt: now,
       ),
     );
   }
@@ -600,6 +637,12 @@ class WardTriageViewModel extends ChangeNotifier {
       return true;
     } on WardTriageException catch (error) {
       _actionError = error.message;
+      return false;
+    } on ArgumentError catch (error) {
+      final message = error.message;
+      _actionError = message is String && message.trim().isNotEmpty
+          ? message.trim()
+          : 'Could not update report status.';
       return false;
     } on FirebaseException catch (error) {
       _actionError = error.code == 'permission-denied'

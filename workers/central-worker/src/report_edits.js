@@ -298,7 +298,14 @@ export function createReportEditHandlers({
     return null;
   }
 
-  async function writeReport(env, caller, reportId, document, fields) {
+  async function writeReport(
+    env,
+    caller,
+    reportId,
+    document,
+    fields,
+    extraWrites = [],
+  ) {
     const write = {
       update: {
         name: `projects/${caller.projectId}/databases/(default)/documents/reports/${reportId}`,
@@ -321,7 +328,7 @@ export function createReportEditHandlers({
           Authorization: `Bearer ${caller.accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ writes: [write] }),
+        body: JSON.stringify({ writes: [write, ...extraWrites] }),
       },
     );
     if (!response.ok) {
@@ -909,6 +916,28 @@ export function createReportEditHandlers({
       revision: { integerValue: String(revision) },
     };
 
+    // Department quality assurance: log the citizen's re-open so the admin
+    // console can track dispute volume and the ward's 24-hour response time.
+    const qaWrite = {
+      update: {
+        name: `projects/${caller.projectId}/databases/(default)/documents/department_qa/${encodeURIComponent(`${reportId}_reopened_${reopenCount}`)}`,
+        fields: {
+          reportId: { stringValue: reportId },
+          event: { stringValue: "reopened" },
+          department: { stringValue: String(loaded.data.desk || loaded.data.category || "general") },
+          category: { stringValue: String(loaded.data.subcategory || loaded.data.category || "") },
+          ward: { integerValue: String(Math.trunc(Number(loaded.data.ward || 0))) },
+          municipality: { stringValue: String(loaded.data.municipality || "") },
+          reopenCount: { integerValue: String(reopenCount) },
+          actorUid: { stringValue: caller.uid },
+          actorRole: { stringValue: "citizen" },
+          createdAt: { timestampValue: reopenedAt },
+          reopenedAt: { timestampValue: reopenedAt },
+        },
+      },
+      currentDocument: { exists: false },
+    };
+
     let written;
     try {
       written = await writeReport(
@@ -917,6 +946,7 @@ export function createReportEditHandlers({
         reportId,
         loaded.document,
         fields,
+        [qaWrite],
       );
     } catch (error) {
       logger.error("Report reopen failed.", {

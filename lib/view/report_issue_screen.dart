@@ -1616,7 +1616,7 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
   void _analyze() {
     if (!widget.vm.canAnalyzePhoto) return;
     HapticFeedback.selectionClick();
-    widget.vm.scanAttachedPhoto();
+    widget.vm.scanAttachedPhoto(language: widget.strings.languageCode);
   }
 
   @override
@@ -1627,6 +1627,19 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
     final suggestion = vm.suggestion;
     final applied = vm.suggestionApplied && suggestion != null && !vm.scanning;
     final label = vm.category?.label(strings) ?? '';
+    final photoEntries = <MapEntry<int, ReportMedia>>[
+      for (var i = 0; i < vm.media.length; i++)
+        if (vm.media[i].isPhoto && (vm.media[i].bytes?.isNotEmpty ?? false))
+          MapEntry(i, vm.media[i]),
+    ];
+    final chosen = vm.scanMediaIndex;
+    final selectedPhotoIndex =
+        chosen != null &&
+            chosen >= 0 &&
+            chosen < vm.media.length &&
+            vm.media[chosen].isPhoto
+        ? chosen
+        : (photoEntries.isEmpty ? null : photoEntries.last.key);
     final statuses = [
       strings.reportYetiStatusReading,
       strings.reportYetiStatusMatching,
@@ -1659,6 +1672,48 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
               Icon(Icons.check_circle_rounded, size: 18, color: p.accent),
           ],
         ),
+        if (photoEntries.length > 1) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(
+                strings.reportAiPickPhoto,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                  color: p.muted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: photoEntries.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final entry = photoEntries[index];
+                      return _YetiPhotoChoice(
+                        key: Key('report-ai-photo-${entry.key}'),
+                        bytes: entry.value.bytes!,
+                        selected: entry.key == selectedPhotoIndex,
+                        onTap: vm.scanning
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                vm.chooseScanPhoto(entry.key);
+                              },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (vm.scanning) ...[
           const SizedBox(height: 6),
           Row(
@@ -1689,6 +1744,37 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
             ],
           ),
         ] else if (applied) ...[
+          if (vm.suggestionNeedsConfirm) ...[
+            const SizedBox(height: 6),
+            Row(
+              key: const Key('report-ai-confirm-hint'),
+              children: [
+                Icon(Icons.help_outline_rounded, size: 15, color: p.muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    strings.reportAiUncertain,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.25,
+                      fontWeight: FontWeight.w600,
+                      color: p.heading,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _YetiAnalyzeButton(
+                  key: const Key('report-ai-confirm'),
+                  label: strings.reportAiConfirm,
+                  enabled: true,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    vm.confirmSuggestion();
+                  },
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           Text(
             strings.reportSmartCaptureSuggestion(
@@ -1733,16 +1819,57 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                strings.reportAiWasRight,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: p.muted,
+                ),
+              ),
+              const Spacer(),
+              _YetiFeedbackButton(
+                key: const Key('report-ai-up'),
+                icon: Icons.thumb_up_alt_rounded,
+                selected: vm.feedbackVote == 'up',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  vm.sendSuggestionFeedback('up');
+                },
+              ),
+              const SizedBox(width: 6),
+              _YetiFeedbackButton(
+                key: const Key('report-ai-down'),
+                icon: Icons.thumb_down_alt_rounded,
+                selected: vm.feedbackVote == 'down',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  vm.sendSuggestionFeedback('down');
+                },
+              ),
+            ],
+          ),
         ] else ...[
           const SizedBox(height: 6),
           Row(
             children: [
-              if (vm.scanUnclear) ...[
+              if (vm.scanFailed || vm.scanNotCivic || vm.scanUnclear) ...[
                 Expanded(
                   child: Text(
-                    strings.reportSmartCaptureUnclear,
-                    key: const Key('report-ai-unclear'),
-                    maxLines: 2,
+                    vm.scanFailed
+                        ? strings.reportAiFailed
+                        : vm.scanNotCivic
+                        ? strings.reportAiNotCivic
+                        : strings.reportSmartCaptureUnclear,
+                    key: vm.scanFailed
+                        ? const Key('report-ai-failed')
+                        : vm.scanNotCivic
+                        ? const Key('report-ai-not-civic')
+                        : const Key('report-ai-unclear'),
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
@@ -1756,8 +1883,12 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
               ] else
                 const Spacer(),
               _YetiAnalyzeButton(
-                key: const Key('report-scan-attached'),
-                label: strings.reportSmartCaptureScanPhoto,
+                key: vm.scanFailed
+                    ? const Key('report-ai-retry')
+                    : const Key('report-scan-attached'),
+                label: vm.scanFailed
+                    ? strings.reportAiRetry
+                    : strings.reportSmartCaptureScanPhoto,
                 enabled: vm.canAnalyzePhoto,
                 onTap: _analyze,
               ),
@@ -2005,7 +2136,94 @@ class _YetiOrbPainter extends CustomPainter {
   }
 }
 
-/// The single Yeti AI action: analyze the latest attached photo on demand.
+/// One small photo in the Yeti AI picker. The selected photo is the one the
+/// scan reads.
+class _YetiPhotoChoice extends StatelessWidget {
+  const _YetiPhotoChoice({
+    super.key,
+    required this.bytes,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Uint8List bytes;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: selected ? p.yetiIndigo : p.hairline,
+              width: selected ? 2 : 0.75,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: p.surfaceSecondary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small thumbs up or down on the suggestion.
+class _YetiFeedbackButton extends StatelessWidget {
+  const _YetiFeedbackButton({
+    super.key,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? p.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.hairline, width: 0.75),
+            ),
+            child: Icon(icon, size: 14, color: selected ? p.accent : p.muted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The single Yeti AI action: analyze the chosen attached photo on demand.
 class _YetiAnalyzeButton extends StatelessWidget {
   const _YetiAnalyzeButton({
     super.key,
@@ -3739,22 +3957,15 @@ class _EmergencyHazardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
     final active = vm.isEmergency;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       key: const Key('report-emergency-card'),
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
       decoration: BoxDecoration(
-        color: active
-            ? _red.withValues(alpha: dark ? 0.20 : 0.10)
-            : (dark
-                  ? Colors.white.withValues(alpha: 0.04)
-                  : _red.withValues(alpha: 0.05)),
+        color: p.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: active ? _red : _red.withValues(alpha: dark ? 0.50 : 0.36),
-          width: active ? 1.4 : 1,
-        ),
+        border: Border.all(color: p.hairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3777,16 +3988,31 @@ class _EmergencyHazardCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  strings.reportEmergencyToggleTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: _red,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.reportEmergencyToggleTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: p.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.reportEmergencyToggleSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                        color: p.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 4),
@@ -3809,25 +4035,26 @@ class _EmergencyHazardCard extends StatelessWidget {
               key: const Key('report-emergency-100-prompt'),
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               decoration: BoxDecoration(
-                color: _red,
+                color: p.surfaceSecondary,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.hairline, width: 1),
               ),
               child: Row(
                 children: [
                   const Icon(
                     Icons.phone_in_talk_rounded,
-                    color: Colors.white,
-                    size: 16,
+                    color: _red,
+                    size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       strings.reportEmergencyCallPrompt,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: p.heading,
                       ),
                     ),
                   ),
@@ -3836,8 +4063,8 @@ class _EmergencyHazardCard extends StatelessWidget {
                     key: const Key('report-emergency-call-100'),
                     onPressed: _dial100,
                     style: TextButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: _red,
+                      backgroundColor: _red,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 6,

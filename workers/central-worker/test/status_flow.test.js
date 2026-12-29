@@ -193,8 +193,6 @@ test("all five phases transition, notify and persist without id collisions", asy
       reportId: "rep_1",
       status: "assigned",
       assignedTeam: "roads",
-      assignedWorkerId: "102345",
-      assignedStaff: "Ram Bahadur",
       progressNote: "Roads crew starts tomorrow morning.",
     },
     {
@@ -202,7 +200,12 @@ test("all five phases transition, notify and persist without id collisions", asy
       status: "in_progress",
       progressNote: "Crew reached the site.",
     },
-    { reportId: "rep_1", status: "resolved" },
+    {
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "The road is fixed.",
+      resolutionPhotos: ["https://example.com/done.jpg"],
+    },
   ];
 
   for (const body of steps) {
@@ -216,8 +219,7 @@ test("all five phases transition, notify and persist without id collisions", asy
   const report = f.docs.get(`${BASE}reports/rep_1`);
   assert.equal(report.fields.status.stringValue, "resolved");
   assert.equal(report.fields.assignedTeam.stringValue, "roads");
-  assert.equal(report.fields.assignedWorkerId.stringValue, "102345");
-  assert.equal(report.fields.assignedStaff.stringValue, "Ram Bahadur");
+  assert.equal(report.fields.resolutionNote.stringValue, "The road is fixed.");
   assert.ok(report.fields.assignedAt.timestampValue);
   assert.ok(report.fields.inProgressAt.timestampValue);
   const notes = report.fields.progressNotes.arrayValue.values.map(
@@ -291,10 +293,12 @@ test("re-entering a phase updates its milestone and queues a fresh event", async
     "resolved",
   ];
   for (const status of statuses) {
-    const response = await f.handlers.updateStatus(
-      request({ reportId: "rep_1", status }),
-      {},
-    );
+    const body = { reportId: "rep_1", status };
+    if (status === "resolved") {
+      body.resolutionNote = "The road is fixed.";
+      body.resolutionPhotos = ["https://example.com/done.jpg"];
+    }
+    const response = await f.handlers.updateStatus(request(body), {});
     assert.equal(response.status, 200, `transition to ${status} failed`);
   }
 
@@ -322,9 +326,13 @@ test("assignment metadata is validated before any write", async () => {
   const cases = [
     { reportId: "rep_1", status: "in_progress", assignedTeam: "roads" },
     { reportId: "rep_1", status: "assigned", assignedTeam: "bad team!" },
-    { reportId: "rep_1", status: "in_progress", assignedWorkerId: "102345" },
-    { reportId: "rep_1", status: "assigned", assignedWorkerId: "12345" },
     { reportId: "rep_1", status: "under_review", progressNote: "Too early" },
+    { reportId: "rep_1", status: "resolved" },
+    {
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "The road is fixed.",
+    },
     {
       reportId: "rep_1",
       status: "assigned",

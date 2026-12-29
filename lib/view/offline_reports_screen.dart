@@ -11,6 +11,48 @@ import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_primary_button.dart';
+import '../widgets/ns_shimmer.dart';
+
+/// Shimmer cards that match a queued report card while the queue loads.
+class _OfflineSkeleton extends StatelessWidget {
+  const _OfflineSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('offline-reports-loading'),
+      child: ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        itemCount: 3,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, _) => const NsSkeletonCard(
+          radius: 16,
+          padding: EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NsSkeletonBox(width: 66, height: 66, radius: 12),
+              SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NsSkeletonLine(widthFactor: 0.55),
+                    SizedBox(height: 8),
+                    NsSkeletonLine(widthFactor: 0.95, height: 10),
+                    SizedBox(height: 6),
+                    NsSkeletonLine(widthFactor: 0.45, height: 9),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Reports that were filed without a connection and are still waiting on this
 /// phone.
@@ -174,7 +216,7 @@ class _OfflineReportsView extends StatelessWidget {
     NsColors tokens,
     OfflineReportsViewModel vm,
   ) {
-    if (vm.loading) return const Center(child: CircularProgressIndicator());
+    if (vm.loading) return const _OfflineSkeleton();
 
     if (vm.items.isEmpty) {
       return ListView(

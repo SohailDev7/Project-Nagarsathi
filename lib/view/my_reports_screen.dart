@@ -11,11 +11,13 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'edit_report_screen.dart';
 import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
+import 'resolved_report_screen.dart';
 
 /// The citizen's full report history: every report they filed, filtered by
 /// All, Active (Submitted / In Progress), Resolved or Closed (withdrawn).
@@ -195,6 +197,14 @@ class _MyReportsView extends StatelessWidget {
 
   void _openTimeline(BuildContext context, SubmittedReport report) {
     HapticFeedback.selectionClick();
+    if (report.isResolved) {
+      Navigator.of(context).push(
+        NsPageRoute<void>(
+          builder: (_) => ResolvedReportScreen(report: report),
+        ),
+      );
+      return;
+    }
     final rawTitle = report.description.trim();
     final title = rawTitle.isEmpty
         ? report.category.label(context.l10n)
@@ -801,85 +811,48 @@ class _MenuButton extends StatelessWidget {
   }
 }
 
-/// Three placeholder cards whose blocks breathe while the list loads.
-class _LoadingList extends StatefulWidget {
+/// Three shimmer cards that match a report row while the list loads.
+class _LoadingList extends StatelessWidget {
   const _LoadingList();
-
-  @override
-  State<_LoadingList> createState() => _LoadingListState();
-}
-
-class _LoadingListState extends State<_LoadingList>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1000),
-    lowerBound: 0.45,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pulse.value = 1;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
 
-    return FadeTransition(
-      opacity: _pulse,
-      child: ExcludeSemantics(
-        child: Column(
-          children: [
-            for (var index = 0; index < 3; index++) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: tokens.hairline, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _Bar(widthFactor: 0.85, tokens: tokens),
-                          const SizedBox(height: 8),
-                          _Bar(widthFactor: 0.5, tokens: tokens),
-                          const SizedBox(height: 12),
-                          _Bar(widthFactor: 0.3, tokens: tokens, height: 16),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    return NsShimmer(
+      key: const Key('my-reports-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: tokens.hairline, width: 1),
               ),
-              const SizedBox(height: 10),
-            ],
+              child: Row(
+                children: [
+                  const NsSkeletonBox(width: 72, height: 72, radius: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _Bar(widthFactor: 0.85, tokens: tokens),
+                        const SizedBox(height: 8),
+                        _Bar(widthFactor: 0.5, tokens: tokens),
+                        const SizedBox(height: 12),
+                        _Bar(widthFactor: 0.3, tokens: tokens, height: 16),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
           ],
-        ),
+        ],
       ),
     );
   }
