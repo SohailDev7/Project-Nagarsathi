@@ -82,6 +82,7 @@ class ReleaseNotificationService {
       );
 
   static const int _notificationId = 4107;
+  static const int _avatarRejectedNotificationId = 4108;
   static const String _lastNotifiedTagKey = 'github_update_last_notified_tag';
   // Matches pushEnabledKey in push_service.dart without a circular import.
   static const String _pushEnabledPrefsKey = 'notif_push_enabled';
@@ -438,6 +439,33 @@ class ReleaseNotificationService {
       );
     } catch (error) {
       debugPrint('Could not show report notification: $error');
+    }
+  }
+
+  /// Shows a local banner when the profile photo check removes a photo that
+  /// does not show a person.
+  Future<void> showLocalAvatarRejectedNotification({
+    required String title,
+    required String body,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_localReady) {
+      await _initLocalNotifications(background: true);
+    }
+    if (!_localReady) return;
+
+    try {
+      await _localNotifications.show(
+        id: _avatarRejectedNotificationId,
+        title: title,
+        body: body,
+        notificationDetails: const NotificationDetails(
+          android: _androidDetails,
+        ),
+        payload: 'avatar_rejected',
+      );
+    } catch (error) {
+      debugPrint('Could not show avatar notification: $error');
     }
   }
 

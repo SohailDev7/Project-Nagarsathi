@@ -3,12 +3,19 @@
 // Firestore writes, the Firebase service account, Gmail warning emails and the
 // admin checks live in the central worker
 // (`workers/central-worker/src/moderation.js`).
-// This worker only asks Gemini (or Groq as fallback) for duplicate suggestions,
-// so it needs just GEMINI_API_KEY and/or GROQ_API_KEY as secrets.
+// This worker only asks Gemini (or Groq as fallback) for duplicate suggestions
+// and checks profile photos, so it needs just GEMINI_API_KEY and/or
+// GROQ_API_KEY as secrets.
 
-import { createDuplicateSuggestionHandler, geminiApiKeys, json } from "./ai.js";
+import {
+  createAvatarCheckHandler,
+  createDuplicateSuggestionHandler,
+  geminiApiKeys,
+  json,
+} from "./ai.js";
 
 const suggestDuplicates = createDuplicateSuggestionHandler({ logger: console });
+const checkAvatar = createAvatarCheckHandler({ logger: console });
 
 export default {
   async fetch(request, env) {
@@ -30,6 +37,9 @@ export default {
 
     if (url.pathname === "/duplicate-candidates") {
       return suggestDuplicates(request, env);
+    }
+    if (url.pathname === "/avatar-check") {
+      return checkAvatar(request, env);
     }
     return json({ error: "Not found." }, 404);
   },

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createAvatarCheckHandler,
   createDuplicateSuggestionHandler,
+  decodeAvatarImage,
   geminiApiKeys,
   verifyFirebaseIdToken,
 } from "../src/ai.js";
@@ -449,4 +451,126 @@ test("token check rejects a malformed token without network calls", async () => 
   );
   assert.equal(rejected, null);
   assert.equal(fetched, 0);
+});
+
+// ─── Profile photo person check ──────────────────────────────────────────────
+
+const PNG_BASE64 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0,
+]).toString("base64");
+
+function avatarFixture({ answer, geminiStatus = 200, envOverrides = {}, caller = { uid: "citizen-1" } } = {}) {
+  const calls = [];
+  const fetchImpl = (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.includes("generativelanguage.googleapis.com")) {
+      if (geminiStatus !== 200) {
+        return Promise.resolve(new Response("", { status: geminiStatus }));
+      }
+      return Promise.resolve(
+        Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify(answer ?? { person: true, confidence: 0.95 }) }],
+              },
+            },
+          ],
+        }),
+      );
+    }
+    return Promise.resolve(new Response("", { status: 404 }));
+  };
+  const checkAvatar = createAvatarCheckHandler({
+    fetch: fetchImpl,
+    verifyToken: async () => caller,
+    logger: { error() {} },
+  });
+  const env = { GEMINI_API_KEY: "gemini-key", ...envOverrides };
+  return { checkAvatar, env, calls };
+}
+
+function avatarRequest(body, { token = "citizen-token" } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new Request("https://moderation.test/avatar-check", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+test("avatar check keeps a photo that clearly shows a person", async () => {
+  const f = avatarFixture();
+  const response = await f.checkAvatar(
+    avatarRequest({ imageBase64: PNG_BASE64 }),
+    f.env,
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.person, true);
+  assert.equal(payload.provider, "gemini");
+
+  const sent = JSON.parse(f.calls[0].init.body);
+  const parts = sent.contents[0].parts;
+  assert.match(parts[0].text, /human person/);
+  assert.equal(parts[1].inlineData.mimeType, "image/png");
+  assert.equal(parts[1].inlineData.data, PNG_BASE64);
+});
+
+test("avatar check rejects a photo with no person or low confidence", async () => {
+  const noPerson = avatarFixture({ answer: { person: false, confidence: 0.97 } });
+  const first = await noPerson.checkAvatar(
+    avatarRequest({ imageBase64: `data:image/png;base64,${PNG_BASE64}` }),
+    noPerson.env,
+  );
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).person, false);
+
+  const unsure = avatarFixture({ answer: { person: true, confidence: 0.4 } });
+  const second = await unsure.checkAvatar(
+    avatarRequest({ imageBase64: PNG_BASE64 }),
+    unsure.env,
+  );
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).person, false);
+});
+
+test("avatar check needs a sign-in, a real image and a Gemini key", async () => {
+  const f = avatarFixture();
+  const signedOut = await f.checkAvatar(
+    avatarRequest({ imageBase64: PNG_BASE64 }, { token: "" }),
+    f.env,
+  );
+  assert.equal(signedOut.status, 401);
+
+  const notImage = await f.checkAvatar(
+    avatarRequest({ imageBase64: Buffer.from("hello world").toString("base64") }),
+    f.env,
+  );
+  assert.equal(notImage.status, 400);
+  assert.equal(f.calls.length, 0);
+
+  const noKey = await f.checkAvatar(
+    avatarRequest({ imageBase64: PNG_BASE64 }),
+    {},
+  );
+  assert.equal(noKey.status, 503);
+  assert.equal((await noKey.json()).code, "unconfigured");
+
+  assert.equal(decodeAvatarImage("not-base64!!"), null);
+  assert.equal(
+    decodeAvatarImage(Buffer.from([1, 2, 3, 4]).toString("base64")),
+    null,
+  );
+});
+
+test("avatar check reports an unavailable AI instead of guessing", async () => {
+  const f = avatarFixture({ geminiStatus: 500 });
+  const response = await f.checkAvatar(
+    avatarRequest({ imageBase64: PNG_BASE64 }),
+    f.env,
+  );
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, "unavailable");
 });
