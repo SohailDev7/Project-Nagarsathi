@@ -1157,41 +1157,58 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(24),
-                  onTap: vm.submitting
+                  onTap: (vm.submitting || vm.isEmergency)
                       ? null
                       : () {
                           HapticFeedback.selectionClick();
                           vm.setPostAnonymously(!vm.postAnonymously);
                         },
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.visibility_off_rounded,
-                          size: 19,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            strings.postAnonymously,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.2,
-                              color: p.heading,
+                  child: Opacity(
+                    opacity: vm.isEmergency ? 0.55 : 1,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.visibility_off_rounded,
+                            size: 19,
+                            color: p.accent,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  strings.postAnonymously,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.2,
+                                    color: p.heading,
+                                  ),
+                                ),
+                                if (vm.isEmergency)
+                                  Text(
+                                    'Contact info required for emergency response',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: p.muted,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                        Switch.adaptive(
-                          key: const Key('report-anonymous-toggle'),
-                          value: vm.postAnonymously,
-                          onChanged: vm.submitting
-                              ? null
-                              : vm.setPostAnonymously,
-                        ),
-                      ],
+                          Switch.adaptive(
+                            key: const Key('report-anonymous-toggle'),
+                            value: vm.postAnonymously,
+                            onChanged: (vm.submitting || vm.isEmergency)
+                                ? null
+                                : vm.setPostAnonymously,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
