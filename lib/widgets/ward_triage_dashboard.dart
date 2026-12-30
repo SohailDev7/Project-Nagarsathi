@@ -447,6 +447,225 @@ class WardTriageDashboard extends StatelessWidget {
   }
 }
 
+/// Ward Priority tab: reports that need a quick look, re-opened reports first,
+/// then High and Critical priority reports. It uses the same live ward stream
+/// as the Reports tab, so a new priority report appears here on its own.
+class WardPriorityDashboard extends StatelessWidget {
+  const WardPriorityDashboard({super.key, required this.viewModel});
+
+  final WardTriageViewModel viewModel;
+
+  void _openCase(BuildContext context, SubmittedReport report) {
+    viewModel.markRead(report.id);
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) =>
+            WardCaseDetailScreen(report: report, viewModel: viewModel),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        final disputed = viewModel.disputedReports;
+        final high = [
+          for (final report in viewModel.highPriorityReports)
+            if (!report.isDisputed) report,
+        ];
+        final now = DateTime.now();
+
+        if (viewModel.isLoading) return const _TriageSkeletonList();
+        if (viewModel.error != null) {
+          return NsCard(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              viewModel.error!,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+          );
+        }
+        if (disputed.isEmpty && high.isEmpty) {
+          return NsCard(
+            key: const Key('priority-empty'),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Icon(Icons.bolt_rounded, size: 36, color: tokens.muted),
+                const SizedBox(height: 8),
+                Text(
+                  'No priority reports right now',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.heading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Re-opened reports and High or Critical reports from your '
+                  'ward will appear here automatically.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (disputed.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-reopened-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFEA580C),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.restart_alt_rounded,
+                          size: 18,
+                          color: Color(0xFFEA580C),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Re-opened by citizens (${disputed.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: '24H WINDOW',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < disputed.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            disputed[i].isDisputeOverdueAt(now)
+                                ? Icons.warning_amber_rounded
+                                : Icons.schedule_rounded,
+                            size: 14,
+                            color: disputed[i].isDisputeOverdueAt(now)
+                                ? Theme.of(context).colorScheme.error
+                                : const Color(0xFFEA580C),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              disputeCountdownLabel(disputed[i], now),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: disputed[i].isDisputeOverdueAt(now)
+                                    ? Theme.of(context).colorScheme.error
+                                    : const Color(0xFF9A3412),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _TriageReportCard(
+                        report: disputed[i],
+                        unread: viewModel.isUnread(disputed[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, disputed[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (high.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-high-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFDC2626),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.bolt_rounded,
+                          size: 18,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'High and Critical priority (${high.length})',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < high.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _TriageReportCard(
+                        report: high[i],
+                        unread: viewModel.isUnread(high[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, high[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// Countdown shown on the orange re-opened banner and on the case detail.
 String disputeCountdownLabel(SubmittedReport report, DateTime now) {
   if (report.hasOfficerResponse) {

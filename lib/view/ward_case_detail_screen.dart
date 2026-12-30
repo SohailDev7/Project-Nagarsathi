@@ -966,7 +966,7 @@ class _WardCaseDetailScreenState extends State<WardCaseDetailScreen> {
       reason: result.reason,
       note: result.note,
     );
-    await _finish(ok, 'Dispute escalated to the admin and zone office.');
+    await _finish(ok, 'Dispute escalated to the municipality.');
   }
 
   Future<void> _openReassign(SubmittedReport report) async {

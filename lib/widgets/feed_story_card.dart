@@ -102,7 +102,6 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
       if (widget.distanceLabel != null) widget.distanceLabel!,
     ];
     final metaLine = metaParts.join(' · ');
-    final showMenu = widget.isMine && report.canEditOrWithdraw;
     final hasPhotos = report.photoUrls.isNotEmpty;
     final commentLabel = widget.commentCount > 0
         ? '${strings.feedComments} ${widget.commentCount}'
@@ -235,11 +234,12 @@ class _FeedStoryCardState extends State<FeedStoryCard> {
                                     ],
                                   ),
                                 ),
-                                if (showMenu)
-                                  _CardMenuButton(
-                                    tooltip: strings.feedFilters,
-                                    onTap: widget.onMore,
-                                  ),
+                                _CardMenuButton(
+                                  tooltip: MaterialLocalizations.of(
+                                    context,
+                                  ).showMenuTooltip,
+                                  onTap: widget.onMore,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 7),

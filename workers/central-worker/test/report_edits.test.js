@@ -503,10 +503,27 @@ test("US-41: the author can re-open a resolved report inside the window", async 
   assert.equal(write.updateTransforms[0].fieldPath, "updatedAt");
 });
 
-test("US-41: re-open is refused after the 10-minute testing window", async () => {
+test("US-41: a report already re-opened once cannot be re-opened again", async () => {
   const f = fixture({
     fields: resolvedReportFields({
-      resolvedAt: { timestampValue: "2026-11-30T09:49:00.000Z" },
+      resolvedAt: { timestampValue: "2026-11-30T09:51:00.000Z" },
+      reopenedAt: { timestampValue: "2026-11-30T09:52:00.000Z" },
+      reopenCount: { integerValue: "1" },
+    }),
+  });
+  const response = await f.reopenReport(
+    request("/reports/reopen", reopenBody),
+    {},
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "already_reopened");
+  assert.equal(f.commits.length, 0);
+});
+
+test("US-41: re-open is refused after the 48-hour window", async () => {
+  const f = fixture({
+    fields: resolvedReportFields({
+      resolvedAt: { timestampValue: "2026-11-28T09:49:00.000Z" },
     }),
   });
   const response = await f.reopenReport(

@@ -694,7 +694,7 @@ class SubmittedReport {
   /// The ward officer scheduled a field re-inspection after a dispute.
   static const statusReinspectionScheduled = 'reinspection_scheduled';
 
-  /// The dispute was escalated to the admin / zone office.
+  /// The dispute was escalated to the municipality dashboard.
   static const statusEscalated = 'escalated';
 
   /// The author withdrew the report before a ward accepted it.
@@ -1192,7 +1192,7 @@ class SubmittedReport {
     return note.isEmpty ? null : note;
   }
 
-  /// True when a dispute was escalated to the admin / zone office.
+  /// True when a dispute was escalated to the municipality dashboard.
   bool get isEscalated => status == statusEscalated;
 
   /// True while the report still needs ward work and may be resolved.
@@ -1234,22 +1234,28 @@ class SubmittedReport {
 
   /// How long after resolution the author may re-open a report (US-41).
   ///
-  /// Testing value: 10 minutes. Change to `Duration(hours: 48)` after the flow
-  /// is confirmed. Keep it in step with `REOPEN_WINDOW_MS` in the OTP worker
-  /// (`workers/otp-worker/src/report_edits.js`).
-  static const reopenWindow = Duration(minutes: 10);
+  /// Keep it in step with `REOPEN_WINDOW_MS` in the central worker
+  /// (`workers/central-worker/src/report_edits.js`).
+  static const reopenWindow = Duration(hours: 48);
+
+  /// True when the report was already re-opened once.
+  bool get wasReopened => reopenCount > 0 || reopenedAt != null;
 
   /// The last moment the author can re-open this resolved report, or null.
   DateTime? get reopenDeadline {
-    if (!isResolved) return null;
+    if (!isResolved || wasReopened) return null;
     final at = resolvedAt ?? updatedAt;
     return at?.add(reopenWindow);
   }
 
   /// True while the resolved report is still inside its re-open window.
+  ///
+  /// A report can be re-opened only once. After it is resolved again, it
+  /// cannot be re-opened a second time.
   bool get canReopen {
     final deadline = reopenDeadline;
-    return isResolved && deadline != null && DateTime.now().isBefore(deadline);
+    return isResolved && !wasReopened && deadline != null &&
+        DateTime.now().isBefore(deadline);
   }
 
   /// True when the ward uploaded at least one photo of the finished work.

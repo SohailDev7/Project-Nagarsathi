@@ -53,6 +53,7 @@ class StaffSession {
     required this.isPhone,
     this.mustChangePassword = false,
     this.isSuperAdmin = false,
+    this.municipality,
   });
 
   final String identifier;
@@ -62,6 +63,12 @@ class StaffSession {
   /// A super admin manages ward officer accounts and the audit trail; ward
   /// staff work the citizen reports instead.
   final bool isSuperAdmin;
+
+  /// The municipality this account oversees, when it is a municipality
+  /// dashboard account instead of a ward officer.
+  final Municipality? municipality;
+
+  bool get isMunicipality => municipality != null;
 }
 
 class StaffAuthService {
@@ -102,6 +109,19 @@ class StaffAuthService {
 
   static bool isSuperAdminEmail(String? email) =>
       email != null && _superAdminEmails.contains(email.trim().toLowerCase());
+
+  /// Built-in municipality dashboard accounts. They open the municipality
+  /// dashboard and need no ward_officers record.
+  static const _municipalityEmails = <String, Municipality>{
+    'kmcmunicipality@nagarsathi.com': Municipality.kmc,
+    'lmcmunicipality@nagarsathi.com': Municipality.lmc,
+  };
+
+  /// Returns the municipality for a municipality dashboard email, or null.
+  static Municipality? municipalityForEmail(String? email) {
+    if (email == null) return null;
+    return _municipalityEmails[email.trim().toLowerCase()];
+  }
 
   /// Refreshes the super-admin allowlist from `config/admins`.
   ///
@@ -256,6 +276,7 @@ class StaffAuthService {
       if (await _findOfficerByUid(user.uid) != null) return true;
       final email = user.email?.trim().toLowerCase();
       if (email == null || email.isEmpty) return false;
+      if (municipalityForEmail(email) != null) return true;
       return await _findActiveOfficerByEmail(email) != null;
     } catch (_) {
       return true;
@@ -302,13 +323,20 @@ class StaffAuthService {
     final save = await service.capturePasswordAccount(
       email: normalizedEmail,
       password: password,
-      role: session.isSuperAdmin ? AccountRole.superAdmin : AccountRole.staff,
+      role: session.isMunicipality
+          ? AccountRole.municipality
+          : session.isSuperAdmin
+          ? AccountRole.superAdmin
+          : AccountRole.staff,
       fallbackName: result.user?.displayName,
     );
     if (save.limitReached && service.addingAccount) {
       await signOut();
       throw AuthFailure(
-        session.isSuperAdmin
+        session.isMunicipality
+            ? 'You already have the maximum number of municipality accounts '
+                  'on this device. Remove one before adding another.'
+            : session.isSuperAdmin
             ? 'You already have 1 super admin account on this device. '
                   'Remove it before adding another.'
             : 'You already have 1 staff account on this device. '
@@ -499,6 +527,34 @@ class StaffAuthService {
         await signOut();
         throw const AuthFailure(
           'We could not verify the administrator account.',
+        );
+      }
+    }
+
+    final municipality = municipalityForEmail(email);
+    if (municipality != null) {
+      try {
+        await user.reload();
+        final refreshedUser = FirebaseAuth.instance.currentUser;
+        final refreshedEmail = refreshedUser?.email?.trim().toLowerCase();
+        if (refreshedEmail != email) {
+          await signOut();
+          throw const AuthFailure(
+            'We could not verify the municipality account.',
+          );
+        }
+        await refreshedUser!.getIdToken(true);
+        return StaffSession(
+          identifier: email,
+          isPhone: false,
+          municipality: municipality,
+        );
+      } on AuthFailure {
+        rethrow;
+      } catch (_) {
+        await signOut();
+        throw const AuthFailure(
+          'We could not verify the municipality account.',
         );
       }
     }

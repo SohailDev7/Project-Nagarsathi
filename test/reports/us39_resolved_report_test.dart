@@ -199,11 +199,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final row = find.byKey(const Key('feed-detail-view-resolution'));
-      await tester.ensureVisible(row);
+      expect(find.byKey(const Key('feed-detail-view-resolution')), findsNothing);
+      await tester.tap(find.byKey(const Key('feed-detail-more')));
       await tester.pumpAndSettle();
+      final row = find.byKey(const Key('feed-detail-view-resolution'));
       expect(row, findsOneWidget);
       await tester.tap(row);
+      await tester.pumpAndSettle();
       expect(opened, 1);
 
       await tester.pumpWidget(
@@ -226,7 +228,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(row, findsNothing);
+      expect(find.byKey(const Key('feed-detail-more')), findsNothing);
+      expect(find.byKey(const Key('feed-detail-view-resolution')), findsNothing);
     });
   });
 }

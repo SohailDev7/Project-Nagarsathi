@@ -70,7 +70,7 @@ identity, keyed by `ANONYMOUS_IDENTITY_KEY`, falling back to
 UID). Backend ownership checks, account deletion and data export use the tag;
 abuse auditing uses `/anonymous/reveal`, which only a super admin may call.
 
-`/reports/reopen` implements US-41. The author adds a fresh photo and an explanation inside the re-open window after the ward resolved the report. The window is measured on the stored `resolvedAt` (testing value: 10 minutes; change `REOPEN_WINDOW_MINUTES` in `src/report_edits.js` and `SubmittedReport.reopenWindow` in the app to 48 hours once confirmed). The report changes to `disputed` so it returns to the ward officer's priority queue with the new photo and explanation attached.
+`/reports/reopen` implements US-41. The author adds a fresh photo and an explanation inside the re-open window after the ward resolved the report. The window is measured on the stored `resolvedAt` (48 hours; change `REOPEN_WINDOW_HOURS` in `src/report_edits.js` and `SubmittedReport.reopenWindow` in the app together). The report changes to `disputed` so it returns to the ward officer's priority queue with the new photo and explanation attached.
 
 `/reports/edit` and `/reports/withdraw` implement US-19. Firestore rules refuse
 every client update of `reports`, so these endpoints are the only way an author

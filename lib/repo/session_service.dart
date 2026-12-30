@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../model/municipality.dart';
 import 'staff_auth_service.dart';
 
 /// Remembers whether the user (citizen, staff, or admin) chose to stay
@@ -17,6 +18,7 @@ class SessionService {
   static const staffIdentifierKey = 'staff_identifier';
   static const staffIsPhoneKey = 'staff_is_phone';
   static const staffIsSuperAdminKey = 'staff_is_super_admin';
+  static const staffMunicipalityKey = 'staff_municipality';
   static const locationPromptedKey = 'location_prompted';
   static const smartCaptureKey = 'smart_capture_enabled';
 
@@ -114,10 +116,16 @@ class SessionService {
       if (identifier == null || identifier.isEmpty) return null;
       final isPhone = prefs.getBool(staffIsPhoneKey) ?? false;
       final isSuperAdmin = prefs.getBool(staffIsSuperAdminKey) ?? false;
+      final municipalityCode = prefs.getString(staffMunicipalityKey) ?? '';
+      Municipality? municipality;
+      for (final value in Municipality.values) {
+        if (value.code == municipalityCode) municipality = value;
+      }
       return StaffSession(
         identifier: identifier,
         isPhone: isPhone,
         isSuperAdmin: isSuperAdmin,
+        municipality: municipality,
       );
     } catch (_) {
       return null;
@@ -129,12 +137,18 @@ class SessionService {
     required String identifier,
     required bool isPhone,
     bool isSuperAdmin = false,
+    Municipality? municipality,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(staffIdentifierKey, identifier);
       await prefs.setBool(staffIsPhoneKey, isPhone);
       await prefs.setBool(staffIsSuperAdminKey, isSuperAdmin);
+      if (municipality != null) {
+        await prefs.setString(staffMunicipalityKey, municipality.code);
+      } else {
+        await prefs.remove(staffMunicipalityKey);
+      }
     } catch (_) {
       // Best effort only.
     }
@@ -147,6 +161,7 @@ class SessionService {
       await prefs.remove(staffIdentifierKey);
       await prefs.remove(staffIsPhoneKey);
       await prefs.remove(staffIsSuperAdminKey);
+      await prefs.remove(staffMunicipalityKey);
       await prefs.remove('staff_is_worker');
     } catch (_) {
       // Best effort only.

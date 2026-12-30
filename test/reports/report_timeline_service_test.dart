@@ -279,6 +279,56 @@ void main() {
       expect(timeline.milestones.last.hasNote, isFalse);
     });
 
+    test('keeps the first resolution and adds a second after re-open', () {
+      final first = DateTime(2026, 12, 2, 10);
+      final reopened = DateTime(2026, 12, 3, 10);
+      final second = DateTime(2026, 12, 4, 10);
+      final timeline = ReportTimelineService.timelineFromDocuments(
+        reportId: 'rep-reopen',
+        report: {
+          ...report(status: 'resolved'),
+          'reopenedAt': reopened,
+          'reopenExplanation': 'Pothole is still open.',
+          'firstResolvedAt': first,
+          'resolvedAt': second,
+          'resolutionNote': 'Filled with concrete.',
+        },
+        milestones: [
+          {
+            'phase': 'submitted',
+            'occurredAt': DateTime(2026, 12, 1),
+            'officerDesignation': 'Citizen',
+          },
+          {
+            'phase': 'resolved',
+            'occurredAt': first,
+            'officerDesignation': 'Ward Officer',
+          },
+          {
+            'phase': 'resolved_reopened',
+            'occurredAt': second,
+            'officerDesignation': 'Ward Officer',
+            'cycle': 2,
+            'note': 'Filled with concrete.',
+          },
+        ],
+      );
+
+      expect(
+        timeline!.milestoneFor(ReportPhase.resolved, cycle: 1)?.occurredAt,
+        first,
+      );
+      expect(
+        timeline.milestoneFor(ReportPhase.resolved, cycle: 2)?.occurredAt,
+        second,
+      );
+      expect(
+        timeline.milestoneFor(ReportPhase.reopened, cycle: 2)?.occurredAt,
+        reopened,
+      );
+      expect(timeline.hasReopenHistory, isTrue);
+    });
+
     test('returns null for a missing report or empty id', () {
       expect(ReportTimelineService.timelineFromDocuments(reportId: 'rep-11'), isNull);
       expect(

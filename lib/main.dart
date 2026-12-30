@@ -11,6 +11,7 @@ import 'constants/language_controller.dart';
 import 'view/app_lock_screen.dart';
 import 'view/home_screen.dart';
 import 'view/login_screen.dart';
+import 'view/municipality_home_screen.dart';
 import 'view/staff_home_screen.dart';
 import 'view/superadmin_home_screen.dart';
 import 'view/ward_officer_management_screen.dart';
@@ -130,7 +131,11 @@ Future<_Startup> _resolveStartup() async {
           StaffAuthService.isSuperAdminEmail(liveEmail) ||
           StaffAuthService.isSuperAdminEmail(identifier) ||
           await const StaffAuthService().hasSuperAdminRecord();
+      final municipality =
+          StaffAuthService.municipalityForEmail(liveEmail) ??
+          StaffAuthService.municipalityForEmail(identifier);
       if (!isSuperAdmin &&
+          municipality == null &&
           !await const StaffAuthService().hasOfficerRecord()) {
         // A remembered session that is no longer an active ward officer (for
         // example a removed field worker account) must not open the console.
@@ -139,17 +144,20 @@ Future<_Startup> _resolveStartup() async {
         staffSession = null;
       } else if (identifier != staffSession.identifier ||
           isPhone != staffSession.isPhone ||
-          isSuperAdmin != staffSession.isSuperAdmin) {
+          isSuperAdmin != staffSession.isSuperAdmin ||
+          municipality != staffSession.municipality) {
         staffSession = StaffSession(
           identifier: identifier,
           isPhone: isPhone,
           mustChangePassword: staffSession.mustChangePassword,
           isSuperAdmin: isSuperAdmin,
+          municipality: municipality,
         );
         await const SessionService().saveStaffSession(
           identifier: identifier,
           isPhone: isPhone,
           isSuperAdmin: isSuperAdmin,
+          municipality: municipality,
         );
       }
     }
@@ -335,6 +343,11 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
 
     final Widget signedInHome = staffSession == null
         ? const HomeScreen()
+        : staffSession.municipality != null
+        ? MunicipalityHomeScreen(
+            staffIdentifier: staffSession.identifier,
+            municipality: staffSession.municipality!,
+          )
         : staffSession.isSuperAdmin
         ? SuperAdminHomeScreen(staffIdentifier: staffSession.identifier)
         : StaffHomeScreen(

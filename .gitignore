@@ -77,6 +77,7 @@ workers/*/.dev.vars
 
 # Test failures
 test/failures/
+test/manual/failures/
 
 # Local Firebase configuration (contains the client API key).
 # Recreate with `flutterfire configure` or keep them out of the repo and use

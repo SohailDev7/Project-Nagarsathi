@@ -1,3 +1,6 @@
+@Tags(['manual'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

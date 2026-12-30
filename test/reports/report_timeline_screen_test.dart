@@ -90,6 +90,50 @@ void main() {
     expect(find.byKey(const Key('share-timeline')), findsOneWidget);
   });
 
+  testWidgets('divides the timeline and shows Resolved again after re-open', (
+    tester,
+  ) async {
+    final service = _StubReportTimelineService(
+      result: ReportTimeline(
+        reportId: 'rep-1',
+        title: 'Overflowing bin',
+        ward: 'KMC · Ward 16',
+        currentPhase: ReportPhase.resolved,
+        milestones: [
+          ReportMilestone(
+            phase: ReportPhase.submitted,
+            occurredAt: DateTime(2026, 12, 1, 9, 30),
+            officerDesignation: 'Citizen',
+          ),
+          ReportMilestone(
+            phase: ReportPhase.resolved,
+            occurredAt: DateTime(2026, 12, 2, 11, 15),
+            officerDesignation: 'Ward Officer',
+          ),
+          ReportMilestone(
+            phase: ReportPhase.reopened,
+            occurredAt: DateTime(2026, 12, 3, 10),
+            officerDesignation: '',
+            cycle: 2,
+          ),
+          ReportMilestone(
+            phase: ReportPhase.resolved,
+            occurredAt: DateTime(2026, 12, 4, 12),
+            officerDesignation: 'Ward Officer',
+            cycle: 2,
+          ),
+        ],
+      ),
+    );
+    await _pump(tester, service);
+
+    expect(find.byKey(const Key('timeline-reopened-divider')), findsOneWidget);
+    expect(find.text('Reopened issue'), findsOneWidget);
+    expect(find.text('Re-opened'), findsOneWidget);
+    expect(find.text('Resolved again'), findsOneWidget);
+    expect(find.byKey(const Key('timeline-step-resolved-2')), findsOneWidget);
+  });
+
   testWidgets('shows the empty state when no report is returned', (
     tester,
   ) async {

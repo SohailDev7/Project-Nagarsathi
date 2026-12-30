@@ -665,6 +665,33 @@ test("resolving writes the resolved milestone", async () => {
   );
 });
 
+test("resolving a re-opened report writes a second resolved milestone", async () => {
+  const f = fixture({
+    report: reportFields({
+      status: str("disputed"),
+      reopenCount: int(1),
+      firstResolvedAt: ts(Date.UTC(2026, 11, 2, 9, 0, 0)),
+    }),
+  });
+  const response = await f.updateStatus(
+    request({
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "Pothole filled and road cleaned.",
+      resolutionPhotos: ["https://example.com/proof.jpg"],
+    }),
+    {},
+  );
+  assert.equal(response.status, 200);
+  const second = timelineWrite(f.commits[0], "resolved_reopened");
+  assert.ok(second);
+  assert.equal(second.update.fields.phase.stringValue, "resolved");
+  assert.equal(second.update.fields.cycle.integerValue, "2");
+  assert.equal(timelineWrite(f.commits[0], "resolved"), undefined);
+  const reportWrite = atomicWrite(f.commits[0]);
+  assert.equal(reportWrite.updateMask.fieldPaths.includes("firstResolvedAt"), false);
+});
+
 // ── US-27 Phase 3: official staff comments ────────────────────────────────
 
 test("an active ward officer adds an official comment and one job is queued", async () => {

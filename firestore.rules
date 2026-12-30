@@ -106,6 +106,18 @@ service cloud.firestore {
         get(/databases/$(database)/documents/ward_officers/$(request.auth.uid)).data.status == 'active';
     }
 
+    // Municipality dashboard accounts may read the officer roster to show the
+    // ward officer of a report. Keep the emails in step with
+    // StaffAuthService._municipalityEmails in lib/repo/staff_auth_service.dart.
+    function isMunicipalityAccount() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'kmcmunicipality@nagarsathi.com',
+          'lmcmunicipality@nagarsathi.com'
+        ];
+    }
+
     // Each citizen may read and update only their own profile.
     // A handle is only accepted when this citizen holds its `usernames`
     // reservation, so a modified client cannot claim or duplicate one.
@@ -383,7 +395,7 @@ service cloud.firestore {
           && request.auth.token.email is string
           && resource.data.emailLower == request.auth.token.email.lower();
       }
-      allow get, list: if isActiveStaffManager() || isOwnOfficerRecord();
+      allow get, list: if isActiveStaffManager() || isOwnOfficerRecord() || isMunicipalityAccount();
       allow create, delete: if isActiveStaffManager();
       allow update: if isActiveStaffManager()
         || (isOwnOfficerRecord()

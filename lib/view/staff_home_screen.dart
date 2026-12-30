@@ -168,6 +168,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       bottomNavigationBar: _StaffNavBar(
         index: vm.tab,
         unreadCount: triageViewModel.unreadCount,
+        priorityCount: triageViewModel.priorityReports.length,
         onSelected: (index) => _selectTab(vm, index),
       ),
       body: NsBackground(
@@ -178,7 +179,8 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
           child: NsEntrance(
             child: switch (vm.tab) {
               1 => _buildReports(context, vm),
-              2 => _buildProfile(context, vm),
+              2 => _buildPriority(context, vm),
+              3 => _buildProfile(context, vm),
               _ => _buildHome(context, vm),
             },
           ),
@@ -273,6 +275,20 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
       ),
       const SizedBox(height: 18),
       WardTriageDashboard(viewModel: triage, wardLabel: vm.wardLabel),
+    ]);
+  }
+
+  Widget _buildPriority(BuildContext context, StaffHomeViewModel vm) {
+    final strings = context.l10n;
+    final triage = context.watch<WardTriageViewModel>();
+
+    return _page([
+      _StaffTopBar(
+        title: strings.navPriority,
+        onAccount: () => _showAccountSheet(vm),
+      ),
+      const SizedBox(height: 18),
+      WardPriorityDashboard(viewModel: triage),
     ]);
   }
 
@@ -528,11 +544,13 @@ class _StaffNavBar extends StatelessWidget {
     required this.index,
     required this.onSelected,
     this.unreadCount = 0,
+    this.priorityCount = 0,
   });
 
   final int index;
   final ValueChanged<int> onSelected;
   final int unreadCount;
+  final int priorityCount;
 
   @override
   Widget build(BuildContext context) {
@@ -567,11 +585,20 @@ class _StaffNavBar extends StatelessWidget {
               onTap: () => onSelected(1),
             ),
             _NavItem(
+              icon: Icons.bolt_outlined,
+              activeIcon: Icons.bolt_rounded,
+              label: strings.navPriority,
+              active: index == 2,
+              badgeCount: priorityCount,
+              badgeKey: const Key('staff-priority-badge'),
+              onTap: () => onSelected(2),
+            ),
+            _NavItem(
               icon: Icons.person_outline_rounded,
               activeIcon: Icons.person_rounded,
               label: strings.navProfile,
-              active: index == 2,
-              onTap: () => onSelected(2),
+              active: index == 3,
+              onTap: () => onSelected(3),
             ),
           ],
         ),
@@ -588,6 +615,7 @@ class _NavItem extends StatelessWidget {
     required this.onTap,
     this.activeIcon,
     this.badgeCount = 0,
+    this.badgeKey = const Key('staff-reports-unread-badge'),
   });
 
   final IconData icon;
@@ -596,6 +624,7 @@ class _NavItem extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final int badgeCount;
+  final Key badgeKey;
 
   @override
   Widget build(BuildContext context) {
@@ -650,7 +679,7 @@ class _NavItem extends StatelessWidget {
                             top: -5,
                             right: -9,
                             child: Container(
-                              key: const Key('staff-reports-unread-badge'),
+                              key: badgeKey,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 5,
                                 vertical: 1,

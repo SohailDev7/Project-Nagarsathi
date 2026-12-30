@@ -164,13 +164,44 @@ class _FeedViewState extends State<_FeedView> {
     final action = await showReportActionsSheet(
       context,
       report: fresh,
-      showDetails: true,
+      // Other people's reports get only View resolution and View timeline.
+      showDetails: vm.isMine(fresh),
+      showResolution: fresh.isResolved,
+      showTimeline: true,
       isMine: vm.isMine(fresh),
     );
     if (!mounted || action == null) return;
     switch (action) {
       case ReportAction.details:
         _openDetail(vm, fresh, liveProfile);
+      case ReportAction.viewResolution:
+        if (fresh.isResolved) {
+          await Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => ResolvedReportScreen(
+                report: fresh,
+                canReopen: vm.isMine(fresh) && fresh.canReopen,
+              ),
+            ),
+          );
+          if (mounted) await vm.load();
+        }
+      case ReportAction.viewTimeline:
+        final rawTitle = fresh.description.trim();
+        final title = rawTitle.isEmpty
+            ? fresh.category.label(context.l10n)
+            : rawTitle;
+        await Navigator.of(context).push(
+          NsPageRoute<void>(
+            builder: (_) => ReportTimelineScreen(
+              reportId: fresh.id,
+              initialTitle: title,
+              initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
+              initialTrackingCode: fresh.trackingCode,
+            ),
+          ),
+        );
+        if (mounted) await vm.load();
       case ReportAction.edit:
         await _editReport(vm, fresh);
       case ReportAction.withdraw:
@@ -193,7 +224,11 @@ class _FeedViewState extends State<_FeedView> {
   ) async {
     HapticFeedback.selectionClick();
     if (!report.canReopen) {
-      _showMessage(context.l10n.reportReopenExpired);
+      _showMessage(
+        report.wasReopened
+            ? context.l10n.reportReopenOnceOnly
+            : context.l10n.reportReopenExpired,
+      );
       return;
     }
     final reopened = await Navigator.of(context).push<bool>(
@@ -446,11 +481,16 @@ class _FeedViewState extends State<_FeedView> {
                 },
                 onViewResolution: () {
                   Navigator.of(sheetContext).pop();
-                  Navigator.of(context).push(
-                    NsPageRoute<void>(
-                      builder: (_) => ResolvedReportScreen(report: live),
-                    ),
-                  );
+                  Navigator.of(context)
+                      .push(
+                        NsPageRoute<void>(
+                          builder: (_) => ResolvedReportScreen(
+                            report: live,
+                            canReopen: mine && live.canReopen,
+                          ),
+                        ),
+                      )
+                      .then((_) => vm.load());
                 },
               );
             },

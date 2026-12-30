@@ -27,7 +27,7 @@ jobs:
         run: flutter analyze
 
       - name: Test
-        run: flutter test
+        run: flutter test --no-pub
 
   workers:
     name: Workers syntax check
@@ -47,3 +47,9 @@ jobs:
           node --check central-worker/src/index.js
           node --check admin-mail-worker/src/index.js
           node --check release-proxy-worker/src/index.js
+
+      - name: Test workers
+        run: |
+          node --test ai-worker/test/*.test.js
+          node --test moderation-worker/test/*.test.js
+          node --test push-worker/test/*.js

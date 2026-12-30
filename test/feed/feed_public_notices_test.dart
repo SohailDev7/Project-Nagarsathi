@@ -143,10 +143,12 @@ void main() {
 
       expect(find.byKey(const Key('ward-acknowledgement-banner')), findsOneWidget);
       expect(find.text('Engineer assigned for site survey.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('feed-detail-more')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('feed-detail-open-timeline')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('feed-detail-open-timeline')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(openedTimeline, isTrue);
     });
   });

@@ -1,3 +1,6 @@
+@Tags(['manual'])
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projectnagarsathi/model/app_update.dart';
@@ -14,7 +17,7 @@ import 'package:projectnagarsathi/repo/location_service.dart';
 import 'package:projectnagarsathi/repo/update_service.dart';
 import 'package:projectnagarsathi/widgets/update_dialog.dart';
 
-import 'support/contrast_audit.dart';
+import '../support/contrast_audit.dart';
 
 const _ward16 = CitizenLocation(
   latitude: 27.6896,

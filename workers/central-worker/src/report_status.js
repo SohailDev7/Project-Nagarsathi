@@ -82,7 +82,7 @@ const PHASE_NOTE = new Map([
 const STATUS_NOTE = new Map([
   ["disputed", "Citizen re-opened this report; ward review restarted."],
   ["reinspection_scheduled", "Ward scheduled a field re-inspection."],
-  ["escalated", "Dispute escalated to the admin and zone office."],
+  ["escalated", "Dispute escalated to the municipality."],
   ["resolved_pending", "Field work finished; awaiting ward approval."],
 ]);
 
@@ -165,6 +165,23 @@ const TIME_24H = /^([01]\d|2[0-3]):[0-5]\d$/;
 // this endpoint advances a ward's work, not staff administration. Super admins
 // are recognised by their verified email plus `config/admins` instead.
 const OFFICER_ROLE = "staff";
+
+// Municipality dashboard accounts. Keep in step with the app's
+// StaffAuthService municipality email list.
+const MUNICIPALITY_ACCOUNT_EMAILS = new Map([
+  ["kmcmunicipality@nagarsathi.com", "KMC"],
+  ["lmcmunicipality@nagarsathi.com", "LMC"],
+]);
+
+function municipalityAccountFor(email) {
+  return (
+    MUNICIPALITY_ACCOUNT_EMAILS.get(
+      String(email || "")
+        .trim()
+        .toLowerCase(),
+    ) || ""
+  );
+}
 
 // Known spellings of the two municipalities. Ward numbers stay strict.
 function municipalityKey(value) {
@@ -1156,7 +1173,7 @@ ${
       case "reinspection_scheduled":
         return "re-inspection scheduled";
       case "escalated":
-        return "escalated to the zone office";
+        return "escalated to the municipality";
       case "resolved":
         return "resolved";
       default:
@@ -1446,6 +1463,7 @@ ${
 
     const caller = await callerFor(request, ctx);
     if (caller.response) return caller.response;
+    const callerMunicipality = municipalityAccountFor(caller.email);
 
     const body = await parseJson(request);
     if (!body) return json({ error: "The change could not be read." }, 400);
@@ -1458,6 +1476,12 @@ ${
     const target = String(body.status || "").trim();
     if (!STATUS_PHASE.has(target)) {
       return json({ error: "Choose a valid report status." }, 400);
+    }
+    if (callerMunicipality && target !== "resolved") {
+      return json(
+        { error: "A municipality account can only close an escalated report." },
+        403,
+      );
     }
 
     const assignedTeam =
@@ -1665,9 +1689,10 @@ ${
         );
       }
       if (
-        resolutionPhotos.length < 1 ||
-        resolutionPhotos.length > MAX_RESOLUTION_PHOTOS ||
-        resolutionPhotos.some((value) => !/^https:\/\//i.test(value))
+        !callerMunicipality &&
+        (resolutionPhotos.length < 1 ||
+          resolutionPhotos.length > MAX_RESOLUTION_PHOTOS ||
+          resolutionPhotos.some((value) => !/^https:\/\//i.test(value)))
       ) {
         return json(
           {
@@ -1697,7 +1722,21 @@ ${
       .toLowerCase();
 
     const admin = await isSuperAdmin(ctx, caller.email);
-    if (!admin) {
+    if (callerMunicipality) {
+      const reportMunicipality = municipalityKey(report.municipality) || "KMC";
+      if (reportMunicipality !== callerMunicipality) {
+        return json({ error: "This report belongs to another municipality." }, 403);
+      }
+      if (current !== "escalated") {
+        return json(
+          {
+            error: "Only an escalated report can be closed by the municipality.",
+            code: "invalid_transition",
+          },
+          409,
+        );
+      }
+    } else if (!admin) {
       const staff = await readDocument(ctx, `ward_officers/${caller.uid}`);
       if (staff.state !== "found") {
         return json({ error: "Your staff record was not found." }, 403);
@@ -1760,9 +1799,14 @@ ${
     const hasSubmitted = timelineRows.some(
       (row) => String(row.data?.phase || "") === "submitted",
     );
-    const existingMilestone = timelineRows.find(
-      (row) => String(row.data?.phase || "") === phase,
-    );
+    // After the citizen re-opens a report, the ward's next steps belong to a
+    // second timeline cycle. They use their own milestone documents so the
+    // first resolution and the re-opened resolution stay as separate nodes.
+    const reopenCount = Number(report.reopenCount || 0);
+    const inReopenCycle = reopenCount > 0;
+    const milestoneCycle = inReopenCycle ? 2 : 1;
+    const milestoneId = inReopenCycle ? `${phase}_reopened` : phase;
+    const existingMilestone = timelineRows.find((row) => row.id === milestoneId);
 
     const at = now();
     const stamp = eventStamp(loaded.document.updateTime, at);
@@ -1895,6 +1939,12 @@ ${
       };
       reportFields.resolvedAt = timeValue(at);
       reportMask.push("resolutionNote", "resolutionPhotos", "resolvedAt");
+      // Keep the first resolution time so the timeline can still show the
+      // first "Resolved" node after the report is re-opened and resolved again.
+      if (!inReopenCycle && !report.firstResolvedAt) {
+        reportFields.firstResolvedAt = timeValue(at);
+        reportMask.push("firstResolvedAt");
+      }
     }
     if (target === "assigned") {
       if (assignedTeam) {
@@ -1938,19 +1988,26 @@ ${
       update: {
         name: documentName(
           ctx.project,
-          `reports/${reportId}/timeline/${encodeURIComponent(phase)}`,
+          `reports/${reportId}/timeline/${encodeURIComponent(milestoneId)}`,
         ),
         fields: {
           phase: stringValue(phase),
           occurredAt: timeValue(at),
           officerDesignation: stringValue("Ward Officer"),
           note: stringValue(timelineNote),
+          cycle: intValue(milestoneCycle),
         },
       },
       updateMask: {
-        fieldPaths: ["phase", "occurredAt", "officerDesignation", "note"],
+        fieldPaths: [
+          "phase",
+          "occurredAt",
+          "officerDesignation",
+          "note",
+          "cycle",
+        ],
       },
-      // A repeated phase (under_review -> assigned, or a reopen cycle) updates
+      // A repeated phase in the same cycle (under_review -> assigned) updates
       // the one milestone document instead of failing the whole commit.
       ...(existingMilestone
         ? existingMilestone.updateTime
@@ -3072,6 +3129,147 @@ ${
     }
   }
 
+  /// Municipality dashboard actions: add a note for the ward, or move an
+  /// escalated report to another ward. The caller must be one of the
+  /// municipality accounts and the report must belong to that municipality.
+  async function municipalityAction(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Report changes are not available right now." }, 500);
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+    const callerMunicipality = municipalityAccountFor(caller.email);
+    if (!callerMunicipality) {
+      return json({ error: "Only a municipality account can do this." }, 403);
+    }
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The change could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const action = String(body.action || "").trim();
+    if (action !== "note" && action !== "reassign") {
+      return json({ error: "Choose a valid action." }, 400);
+    }
+
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    if (note.length < 5 || note.length > 500) {
+      return json(
+        { error: "Write a note between 5 and 500 characters." },
+        400,
+      );
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+
+    const reportMunicipality = municipalityKey(report.municipality) || "KMC";
+    if (reportMunicipality !== callerMunicipality) {
+      return json({ error: "This report belongs to another municipality." }, 403);
+    }
+    if (String(report.status || "").trim() === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+    if (action === "reassign" && String(report.status || "").trim() !== "escalated") {
+      return json(
+        {
+          error: "Only an escalated report can be moved to another ward.",
+          code: "invalid_transition",
+        },
+        409,
+      );
+    }
+
+    const at = now();
+    const fields = {};
+    const fieldPaths = [];
+    let timelineNote = note;
+    if (action === "note") {
+      fields.lastMunicipalityNoteAt = timeValue(at);
+      fieldPaths.push("lastMunicipalityNoteAt");
+    } else {
+      const toWard = Number(body.toWard);
+      const fromWard = Number(report.ward);
+      if (!Number.isInteger(toWard) || toWard < 1 || toWard > 40) {
+        return json({ error: "Choose a valid ward." }, 400);
+      }
+      if (!Number.isFinite(fromWard) || fromWard === toWard) {
+        return json({ error: "Pick a different ward." }, 400);
+      }
+      fields.status = stringValue("reported");
+      fields.ward = intValue(toWard);
+      fields.reassignedFromWard = intValue(fromWard);
+      fields.transferNote = stringValue(note);
+      fields.reassignedAt = timeValue(at);
+      fieldPaths.push(
+        "status",
+        "ward",
+        "reassignedFromWard",
+        "transferNote",
+        "reassignedAt",
+      );
+      timelineNote = `Moved to Ward ${toWard}: ${note}`;
+    }
+
+    const committed = await writeCommit(ctx, [
+      {
+        update: {
+          name: documentName(ctx.project, `reports/${reportId}`),
+          fields,
+        },
+        updateMask: { fieldPaths },
+        updateTransforms: [
+          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+          progressNoteTransform(timelineNote, caller.email, at),
+        ],
+        currentDocument: { updateTime: loaded.document.updateTime },
+      },
+    ]);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return json(
+          { error: "This report changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      return json({ error: "Could not save the change. Try again." }, 502);
+    }
+
+    return json({ ok: true, report: { id: reportId, action } });
+  }
+
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeMunicipalityAction(request, env) {
+    try {
+      return await municipalityAction(request, env);
+    } catch (error) {
+      logger.error?.("Municipality action failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
   /// Every unexpected failure becomes JSON, never an HTML worker error page.
   async function safeAddComment(request, env) {
     try {
@@ -3169,6 +3367,7 @@ ${
 
   return {
     updateStatus: safeUpdateStatus,
+    municipalityAction: safeMunicipalityAction,
     addComment: safeAddComment,
     emailPreferences: safeEmailPreferences,
     unsubscribeEmail: safeEmailPreferences,

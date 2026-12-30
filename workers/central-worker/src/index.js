@@ -2984,6 +2984,9 @@ export default {
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
     }
+    if (url.pathname === "/reports/municipality-action") {
+      return reportStatus.municipalityAction(request, env);
+    }
     if (url.pathname === "/moderation/duplicate-candidates") {
       return moderation.findDuplicateCandidates(request, env);
     }

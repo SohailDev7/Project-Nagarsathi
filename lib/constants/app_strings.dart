@@ -333,6 +333,7 @@ abstract class AppStrings {
   String get navHome;
   String get navFeed;
   String get navReports;
+  String get navPriority;
   String get navNotifications;
   String get navProfile;
   String get navMap;
@@ -713,6 +714,7 @@ abstract class AppStrings {
   String get reportReopened;
   String get reportReopenFailed;
   String get reportReopenExpired;
+  String get reportReopenOnceOnly;
   String reportEditedNote(String when);
   String get profileActivityOpen;
   String get profileActivityHint;
@@ -800,6 +802,10 @@ abstract class AppStrings {
   String get phaseAssigned;
   String get phaseInProgress;
   String get phaseResolved;
+  String get phaseReopened;
+  String get phaseReinspected;
+  String get phaseResolvedAgain;
+  String get timelineReopenedSection;
   String get shareTimeline;
   String get shareTimelineUnavailable;
   String timelineHandledBy(String officer);
@@ -1010,6 +1016,104 @@ abstract class AppStrings {
   String get downloadingUpdate;
   String get keepAppOpen;
   String get useWifi;
+
+  // ── Municipality dashboard ────────────────────────────────────────────────
+  String get muniDashboardTitle;
+  String get muniOverview;
+  String get muniSummaryTotal;
+  String get muniSummaryEscalated;
+  String get muniSummaryReopened;
+  String get muniSummaryOpen;
+  String get muniSummaryResolved;
+  String get muniQuickActions;
+  String get muniQuickEscalated;
+  String get muniQuickReopened;
+  String get muniReportsByWard;
+  String get muniNoReportsYet;
+  String get muniReportsTitle;
+  String get muniReportsSubtitle;
+  String get muniEscalatedTitle;
+  String get muniEscalatedSubtitle;
+  String get muniSearchHint;
+  String get muniSortLabel;
+  String get muniSortOldest;
+  String get muniSortNewest;
+  String get muniSortPriority;
+  String get muniSortWard;
+  String get muniFilterAll;
+  String get muniFilterStatusAll;
+  String get muniFilterEscalated;
+  String get muniFilterReopened;
+  String get muniFilterOpen;
+  String get muniFilterResolved;
+  String get muniFilterWard;
+  String get muniFilterAllWards;
+  String get muniFilterCategory;
+  String get muniFilterAllCategories;
+  String get muniFilterPriority;
+  String get muniFilterAllPriorities;
+  String get muniFilterDate;
+  String get muniFilterAnyDate;
+  String get muniClearFilters;
+  String get muniNoMatch;
+  String get muniNoMatchHint;
+  String get muniLoadError;
+  String get muniRetry;
+  String get muniNothingEscalated;
+  String get muniNothingEscalatedHint;
+  String get muniView;
+  String get muniBadgeEscalated;
+  String get muniBadgeReopened;
+  String get muniBadgeReinspection;
+  String get muniSlaOverdue;
+  String get muniSlaOnTrack;
+  String get muniSlaDone;
+  String get muniCaseTitle;
+  String get muniOriginalIssue;
+  String get muniCitizenReopen;
+  String get muniCitizenNote;
+  String get muniWardResolution;
+  String get muniResolutionNote;
+  String get muniEscalation;
+  String get muniEscalationReason;
+  String get muniEscalationNote;
+  String get muniOfficerResponse;
+  String get muniWardOfficer;
+  String get muniProgressNotes;
+  String get muniNoUpdates;
+  String get muniViewTimeline;
+  String get muniAddNote;
+  String get muniAddNoteHint;
+  String get muniSendNote;
+  String get muniNoteSent;
+  String get muniCloseReport;
+  String get muniCloseReportHint;
+  String get muniClosed;
+  String get muniReassign;
+  String get muniReassignHint;
+  String get muniReassignNoteHint;
+  String get muniReassignConfirm;
+  String get muniReassigned;
+  String get muniActionFailed;
+  String get muniNoteTooShort;
+  String get muniProfileTitle;
+  String get muniAccountSection;
+  String get muniAccessLevel;
+  String get muniAccessValue;
+  String get muniMunicipalityLabel;
+  String get muniSignedIn;
+  String get muniSignOut;
+  String get muniPickWard;
+  String get muniStatusUnderReview;
+  String get muniStatusAccepted;
+  String get muniStatusAssigned;
+  String get muniStatusRejected;
+  String get muniStatusAwaiting;
+  String muniNewEscalations(int count);
+  String muniEscalatedSection(int count);
+  String muniReopenedSection(int count);
+  String muniWaitingFor(String age);
+  String muniWardLabel(int ward);
 }
 
 /// InheritedWidget that exposes [AppStrings] down the widget tree.
@@ -1542,6 +1646,8 @@ class EnglishStrings extends AppStrings {
   String get navFeed => 'Feed';
   @override
   String get navReports => 'Reports';
+  @override
+  String get navPriority => 'Priority';
   @override
   String get navNotifications => 'Notifications';
   @override
@@ -2349,6 +2455,9 @@ class EnglishStrings extends AppStrings {
   String get reportReopenExpired =>
       'The re-open window for this report has ended.';
   @override
+  String get reportReopenOnceOnly =>
+      'This report was already re-opened once. It cannot be re-opened again.';
+  @override
   String reportEditedNote(String when) => 'Edited $when';
   @override
   String get profileActivityOpen => 'Open my reports';
@@ -2498,6 +2607,14 @@ class EnglishStrings extends AppStrings {
   String get phaseInProgress => 'In progress';
   @override
   String get phaseResolved => 'Resolved';
+  @override
+  String get phaseReopened => 'Re-opened';
+  @override
+  String get phaseReinspected => 'Re-inspected';
+  @override
+  String get phaseResolvedAgain => 'Resolved again';
+  @override
+  String get timelineReopenedSection => 'Reopened issue';
   @override
   String get shareTimeline => 'Share timeline';
   @override
@@ -3145,6 +3262,205 @@ class EnglishStrings extends AppStrings {
       'No subcategories under this group yet.';
   @override
   String get categoryGroupOff => 'Group off';
+
+  // ── Municipality dashboard ────────────────────────────────────────────────
+  @override
+  String get muniDashboardTitle => 'Municipality dashboard';
+  @override
+  String get muniOverview => 'Municipality overview';
+  @override
+  String get muniSummaryTotal => 'Total reports';
+  @override
+  String get muniSummaryEscalated => 'Escalated';
+  @override
+  String get muniSummaryReopened => 'Re-opened';
+  @override
+  String get muniSummaryOpen => 'Open';
+  @override
+  String get muniSummaryResolved => 'Resolved';
+  @override
+  String get muniQuickActions => 'Quick actions';
+  @override
+  String get muniQuickEscalated => 'Escalated reports';
+  @override
+  String get muniQuickReopened => 'Re-opened reports';
+  @override
+  String get muniReportsByWard => 'Reports by ward';
+  @override
+  String get muniNoReportsYet => 'No reports in this municipality yet.';
+  @override
+  String get muniReportsTitle => 'Reports';
+  @override
+  String get muniReportsSubtitle => 'All wards in your municipality';
+  @override
+  String get muniEscalatedTitle => 'Escalated';
+  @override
+  String get muniEscalatedSubtitle => 'Reports sent up by wards';
+  @override
+  String get muniSearchHint => 'Search code, description or ward';
+  @override
+  String get muniSortLabel => 'Sort';
+  @override
+  String get muniSortOldest => 'Oldest waiting';
+  @override
+  String get muniSortNewest => 'Newest';
+  @override
+  String get muniSortPriority => 'Priority';
+  @override
+  String get muniSortWard => 'Ward';
+  @override
+  String get muniFilterAll => 'All';
+  @override
+  String get muniFilterStatusAll => 'All statuses';
+  @override
+  String get muniFilterEscalated => 'Escalated';
+  @override
+  String get muniFilterReopened => 'Re-opened';
+  @override
+  String get muniFilterOpen => 'Open';
+  @override
+  String get muniFilterResolved => 'Resolved';
+  @override
+  String get muniFilterWard => 'Ward';
+  @override
+  String get muniFilterAllWards => 'All wards';
+  @override
+  String get muniFilterCategory => 'Category';
+  @override
+  String get muniFilterAllCategories => 'All categories';
+  @override
+  String get muniFilterPriority => 'Priority';
+  @override
+  String get muniFilterAllPriorities => 'All priorities';
+  @override
+  String get muniFilterDate => 'Date range';
+  @override
+  String get muniFilterAnyDate => 'Any date';
+  @override
+  String get muniClearFilters => 'Clear filters';
+  @override
+  String get muniNoMatch => 'No reports match these filters';
+  @override
+  String get muniNoMatchHint =>
+      'Change or clear the filters to see more reports.';
+  @override
+  String get muniLoadError => 'Could not load municipality reports.';
+  @override
+  String get muniRetry => 'Retry';
+  @override
+  String get muniNothingEscalated => 'Nothing escalated right now';
+  @override
+  String get muniNothingEscalatedHint =>
+      'When a ward escalates a re-opened report, it appears here.';
+  @override
+  String get muniView => 'View';
+  @override
+  String get muniBadgeEscalated => 'Escalated';
+  @override
+  String get muniBadgeReopened => 'Re-opened';
+  @override
+  String get muniBadgeReinspection => 'Re-inspection';
+  @override
+  String get muniSlaOverdue => 'SLA overdue';
+  @override
+  String get muniSlaOnTrack => 'SLA on track';
+  @override
+  String get muniSlaDone => 'SLA closed';
+  @override
+  String get muniCaseTitle => 'Report details';
+  @override
+  String get muniOriginalIssue => 'Original issue';
+  @override
+  String get muniCitizenReopen => 'Citizen re-open';
+  @override
+  String get muniCitizenNote => 'Citizen note';
+  @override
+  String get muniWardResolution => 'Ward resolution';
+  @override
+  String get muniResolutionNote => 'Resolution note';
+  @override
+  String get muniEscalation => 'Escalation';
+  @override
+  String get muniEscalationReason => 'Reason';
+  @override
+  String get muniEscalationNote => 'Note';
+  @override
+  String get muniOfficerResponse => 'Ward reply';
+  @override
+  String get muniWardOfficer => 'Ward officer';
+  @override
+  String get muniProgressNotes => 'Updates';
+  @override
+  String get muniNoUpdates => 'No updates yet.';
+  @override
+  String get muniViewTimeline => 'View timeline';
+  @override
+  String get muniAddNote => 'Add note for ward';
+  @override
+  String get muniAddNoteHint => 'Write a note or instruction for the ward';
+  @override
+  String get muniSendNote => 'Send note';
+  @override
+  String get muniNoteSent => 'Note sent to the ward.';
+  @override
+  String get muniCloseReport => 'Close report';
+  @override
+  String get muniCloseReportHint => 'Write the reason for closing this report';
+  @override
+  String get muniClosed => 'Report closed. The citizen was told.';
+  @override
+  String get muniReassign => 'Reassign ward';
+  @override
+  String get muniReassignHint => 'Choose the new ward';
+  @override
+  String get muniReassignNoteHint => 'Write a note for the new ward';
+  @override
+  String get muniReassignConfirm => 'Move report';
+  @override
+  String get muniReassigned => 'Report moved to another ward.';
+  @override
+  String get muniActionFailed => 'Could not save. Try again.';
+  @override
+  String get muniNoteTooShort => 'Write at least 5 characters.';
+  @override
+  String get muniProfileTitle => 'Profile';
+  @override
+  String get muniAccountSection => 'Account';
+  @override
+  String get muniAccessLevel => 'Access level';
+  @override
+  String get muniAccessValue => 'Municipality';
+  @override
+  String get muniMunicipalityLabel => 'Municipality';
+  @override
+  String get muniSignedIn => 'Signed in';
+  @override
+  String get muniSignOut => 'Sign out';
+  @override
+  String get muniPickWard => 'Choose a ward';
+  @override
+  String get muniStatusUnderReview => 'Under review';
+  @override
+  String get muniStatusAccepted => 'Accepted';
+  @override
+  String get muniStatusAssigned => 'Assigned';
+  @override
+  String get muniStatusRejected => 'Rejected';
+  @override
+  String get muniStatusAwaiting => 'Awaiting approval';
+  @override
+  String muniNewEscalations(int count) => count == 1
+      ? '1 new escalation from a ward'
+      : '$count new escalations from wards';
+  @override
+  String muniEscalatedSection(int count) =>
+      'Escalated to municipality ($count)';
+  @override
+  String muniReopenedSection(int count) => 'Re-opened reports ($count)';
+  @override
+  String muniWaitingFor(String age) => 'Waiting $age';
+  @override
+  String muniWardLabel(int ward) => 'Ward $ward';
 }
 
 /// Nepali (देवनागरी) implementation of [AppStrings].
@@ -3668,6 +3984,8 @@ class NepaliStrings extends AppStrings {
   String get navFeed => 'फिड';
   @override
   String get navReports => 'मेरो रिपोर्ट';
+  @override
+  String get navPriority => 'प्राथमिकता';
   @override
   String get navNotifications => 'सूचनाहरू';
   @override
@@ -4478,6 +4796,9 @@ class NepaliStrings extends AppStrings {
   String get reportReopenExpired =>
       'यो रिपोर्ट पुनः खोल्ने समय सकियो।';
   @override
+  String get reportReopenOnceOnly =>
+      'यो रिपोर्ट पहिले नै एक पटक पुनः खोलिएको छ। यसलाई फेरि खोल्न सकिँदैन।';
+  @override
   String reportEditedNote(String when) => '$when मा सम्पादित';
   @override
   String get profileActivityOpen => 'मेरा रिपोर्ट खोल्नुहोस्';
@@ -4630,6 +4951,14 @@ class NepaliStrings extends AppStrings {
   String get phaseInProgress => 'कार्य भइरहेको';
   @override
   String get phaseResolved => 'समाधान भयो';
+  @override
+  String get phaseReopened => 'पुनः खोलियो';
+  @override
+  String get phaseReinspected => 'पुनः निरीक्षण भयो';
+  @override
+  String get phaseResolvedAgain => 'फेरि समाधान भयो';
+  @override
+  String get timelineReopenedSection => 'पुनः खोलिएको समस्या';
   @override
   String get shareTimeline => 'समयरेखा साझा गर्नुहोस्';
   @override
@@ -5272,4 +5601,203 @@ class NepaliStrings extends AppStrings {
   String get categoryNoSubcategories => 'यो समूहमा अझै कुनै उपश्रेणी छैन।';
   @override
   String get categoryGroupOff => 'समूह बन्द';
+
+  // ── Municipality dashboard ────────────────────────────────────────────────
+  @override
+  String get muniDashboardTitle => 'नगरपालिका ड्यासबोर्ड';
+  @override
+  String get muniOverview => 'नगरपालिका अवलोकन';
+  @override
+  String get muniSummaryTotal => 'कुल रिपोर्ट';
+  @override
+  String get muniSummaryEscalated => 'माथि पठाइएका';
+  @override
+  String get muniSummaryReopened => 'पुनः खोलिएका';
+  @override
+  String get muniSummaryOpen => 'खुला';
+  @override
+  String get muniSummaryResolved => 'समाधान भएका';
+  @override
+  String get muniQuickActions => 'छिटो काम';
+  @override
+  String get muniQuickEscalated => 'माथि पठाइएका रिपोर्ट';
+  @override
+  String get muniQuickReopened => 'पुनः खोलिएका रिपोर्ट';
+  @override
+  String get muniReportsByWard => 'वडाअनुसार रिपोर्ट';
+  @override
+  String get muniNoReportsYet => 'यो नगरपालिकामा अहिलेसम्म कुनै रिपोर्ट छैन।';
+  @override
+  String get muniReportsTitle => 'रिपोर्टहरू';
+  @override
+  String get muniReportsSubtitle => 'तपाईंको नगरपालिकाका सबै वडा';
+  @override
+  String get muniEscalatedTitle => 'माथि पठाइएका';
+  @override
+  String get muniEscalatedSubtitle => 'वडाले माथि पठाएका रिपोर्ट';
+  @override
+  String get muniSearchHint => 'कोड, विवरण वा वडा खोज्नुहोस्';
+  @override
+  String get muniSortLabel => 'क्रम';
+  @override
+  String get muniSortOldest => 'पहिले पुरानो';
+  @override
+  String get muniSortNewest => 'नयाँ पहिले';
+  @override
+  String get muniSortPriority => 'प्राथमिकता';
+  @override
+  String get muniSortWard => 'वडा';
+  @override
+  String get muniFilterAll => 'सबै';
+  @override
+  String get muniFilterStatusAll => 'सबै स्थिति';
+  @override
+  String get muniFilterEscalated => 'माथि पठाइएका';
+  @override
+  String get muniFilterReopened => 'पुनः खोलिएका';
+  @override
+  String get muniFilterOpen => 'खुला';
+  @override
+  String get muniFilterResolved => 'समाधान भएका';
+  @override
+  String get muniFilterWard => 'वडा';
+  @override
+  String get muniFilterAllWards => 'सबै वडा';
+  @override
+  String get muniFilterCategory => 'वर्ग';
+  @override
+  String get muniFilterAllCategories => 'सबै वर्ग';
+  @override
+  String get muniFilterPriority => 'प्राथमिकता';
+  @override
+  String get muniFilterAllPriorities => 'सबै प्राथमिकता';
+  @override
+  String get muniFilterDate => 'मिति अवधि';
+  @override
+  String get muniFilterAnyDate => 'कुनै पनि मिति';
+  @override
+  String get muniClearFilters => 'फिल्टर हटाउनुहोस्';
+  @override
+  String get muniNoMatch => 'यी फिल्टरसँग कुनै रिपोर्ट मिलेन';
+  @override
+  String get muniNoMatchHint =>
+      'अझ धेरै रिपोर्ट हेर्न फिल्टर बदल्नुहोस् वा हटाउनुहोस्।';
+  @override
+  String get muniLoadError => 'नगरपालिकाका रिपोर्ट लोड भएन।';
+  @override
+  String get muniRetry => 'फेरि प्रयास';
+  @override
+  String get muniNothingEscalated => 'अहिले माथि पठाइएको केही छैन';
+  @override
+  String get muniNothingEscalatedHint =>
+      'वडाले पुनः खोलिएको रिपोर्ट माथि पठाउँदा यहाँ देखिन्छ।';
+  @override
+  String get muniView => 'हेर्नुहोस्';
+  @override
+  String get muniBadgeEscalated => 'माथि पठाइयो';
+  @override
+  String get muniBadgeReopened => 'पुनः खोलियो';
+  @override
+  String get muniBadgeReinspection => 'पुनः निरीक्षण';
+  @override
+  String get muniSlaOverdue => 'SLA ढिलो';
+  @override
+  String get muniSlaOnTrack => 'SLA समयमा';
+  @override
+  String get muniSlaDone => 'SLA बन्द';
+  @override
+  String get muniCaseTitle => 'रिपोर्ट विवरण';
+  @override
+  String get muniOriginalIssue => 'पहिलेको समस्या';
+  @override
+  String get muniCitizenReopen => 'नागरिकले पुनः खोलेको';
+  @override
+  String get muniCitizenNote => 'नागरिकको टिप्पणी';
+  @override
+  String get muniWardResolution => 'वडाको समाधान';
+  @override
+  String get muniResolutionNote => 'समाधान टिप्पणी';
+  @override
+  String get muniEscalation => 'माथि पठाइएको';
+  @override
+  String get muniEscalationReason => 'कारण';
+  @override
+  String get muniEscalationNote => 'टिप्पणी';
+  @override
+  String get muniOfficerResponse => 'वडाको जवाफ';
+  @override
+  String get muniWardOfficer => 'वडा अधिकारी';
+  @override
+  String get muniProgressNotes => 'अपडेटहरू';
+  @override
+  String get muniNoUpdates => 'अहिलेसम्म कुनै अपडेट छैन।';
+  @override
+  String get muniViewTimeline => 'समयरेखा हेर्नुहोस्';
+  @override
+  String get muniAddNote => 'वडाका लागि टिप्पणी';
+  @override
+  String get muniAddNoteHint => 'वडाका लागि टिप्पणी वा निर्देशन लेख्नुहोस्';
+  @override
+  String get muniSendNote => 'टिप्पणी पठाउनुहोस्';
+  @override
+  String get muniNoteSent => 'टिप्पणी वडामा पठाइयो।';
+  @override
+  String get muniCloseReport => 'रिपोर्ट बन्द गर्नुहोस्';
+  @override
+  String get muniCloseReportHint => 'यो रिपोर्ट बन्द गर्ने कारण लेख्नुहोस्';
+  @override
+  String get muniClosed => 'रिपोर्ट बन्द भयो। नागरिकलाई जानकारी दिइयो।';
+  @override
+  String get muniReassign => 'अर्को वडामा पठाउनुहोस्';
+  @override
+  String get muniReassignHint => 'नयाँ वडा छान्नुहोस्';
+  @override
+  String get muniReassignNoteHint => 'नयाँ वडाका लागि टिप्पणी लेख्नुहोस्';
+  @override
+  String get muniReassignConfirm => 'रिपोर्ट सार्नुहोस्';
+  @override
+  String get muniReassigned => 'रिपोर्ट अर्को वडामा सारियो।';
+  @override
+  String get muniActionFailed => 'सुरक्षित भएन। फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get muniNoteTooShort => 'कम्तीमा ५ अक्षर लेख्नुहोस्।';
+  @override
+  String get muniProfileTitle => 'प्रोफाइल';
+  @override
+  String get muniAccountSection => 'खाता';
+  @override
+  String get muniAccessLevel => 'पहुँच स्तर';
+  @override
+  String get muniAccessValue => 'नगरपालिका';
+  @override
+  String get muniMunicipalityLabel => 'नगरपालिका';
+  @override
+  String get muniSignedIn => 'साइन इन';
+  @override
+  String get muniSignOut => 'साइन आउट';
+  @override
+  String get muniPickWard => 'वडा छान्नुहोस्';
+  @override
+  String get muniStatusUnderReview => 'समीक्षामा';
+  @override
+  String get muniStatusAccepted => 'स्वीकृत';
+  @override
+  String get muniStatusAssigned => 'तोकिएको';
+  @override
+  String get muniStatusRejected => 'अस्वीकृत';
+  @override
+  String get muniStatusAwaiting => 'स्वीकृति बाँकी';
+  @override
+  String muniNewEscalations(int count) => count == 1
+      ? '1 नयाँ रिपोर्ट वडाबाट माथि आयो'
+      : '$count नयाँ रिपोर्ट वडाबाट माथि आए';
+  @override
+  String muniEscalatedSection(int count) =>
+      'नगरपालिकामा माथि पठाइएका ($count)';
+  @override
+  String muniReopenedSection(int count) => 'पुनः खोलिएका रिपोर्ट ($count)';
+  @override
+  String muniWaitingFor(String age) => '$ageदेखि पर्खाइमा';
+  @override
+  String muniWardLabel(int ward) => 'वडा $ward';
 }

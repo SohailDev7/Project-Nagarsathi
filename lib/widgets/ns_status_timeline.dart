@@ -16,6 +16,26 @@ class NsStatusTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = context.l10n;
 
+    const firstCycle = [
+      ReportPhase.submitted,
+      ReportPhase.assigned,
+      ReportPhase.inProgress,
+      ReportPhase.resolved,
+    ];
+    final reopened = timeline.hasReopenHistory;
+    final reopenedMilestone = timeline.milestoneFor(
+      ReportPhase.reopened,
+      cycle: 2,
+    );
+    final reinspectedMilestone = timeline.milestoneFor(
+      ReportPhase.reinspected,
+      cycle: 2,
+    );
+    final resolvedAgain = timeline.milestoneFor(ReportPhase.resolved, cycle: 2);
+    final resolvedAgainReached =
+        resolvedAgain != null ||
+        (reopened && timeline.currentPhase == ReportPhase.resolved);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -23,15 +43,55 @@ class NsStatusTimeline extends StatelessWidget {
           _DecisionNote(timeline: timeline),
           const SizedBox(height: 18),
         ],
-        for (final phase in ReportPhase.values)
+        for (var i = 0; i < firstCycle.length; i++) ...[
           _TimelineStep(
-            label: _phaseLabel(strings, phase),
-            milestone: timeline.milestoneFor(phase),
-            reached: timeline.isReached(phase),
-            isCurrent: phase == timeline.currentPhase,
-            isLast: phase == ReportPhase.values.last,
-            color: _phaseColor(context, phase),
+            key: Key('timeline-step-${firstCycle[i].key}-1'),
+            label: _phaseLabel(strings, firstCycle[i]),
+            milestone: timeline.milestoneFor(firstCycle[i], cycle: 1),
+            reached:
+                timeline.isReached(firstCycle[i]) ||
+                timeline.milestoneFor(firstCycle[i], cycle: 1) != null,
+            isCurrent:
+                !reopened && firstCycle[i] == timeline.currentPhase,
+            isLast: i == firstCycle.length - 1,
+            color: _phaseColor(context, firstCycle[i]),
           ),
+        ],
+        if (reopened) ...[
+          _ReopenDivider(label: strings.timelineReopenedSection),
+          _TimelineStep(
+            key: const Key('timeline-step-reopened-2'),
+            label: _phaseLabel(strings, ReportPhase.reopened),
+            milestone: reopenedMilestone,
+            reached: true,
+            isCurrent:
+                timeline.currentPhase == ReportPhase.reopened,
+            isLast: false,
+            color: _phaseColor(context, ReportPhase.reopened),
+          ),
+          _TimelineStep(
+            key: const Key('timeline-step-reinspected-2'),
+            label: _phaseLabel(strings, ReportPhase.reinspected),
+            milestone: reinspectedMilestone,
+            reached:
+                reinspectedMilestone != null ||
+                timeline.currentPhase == ReportPhase.reinspected,
+            isCurrent: timeline.currentPhase == ReportPhase.reinspected,
+            isLast: false,
+            color: _phaseColor(context, ReportPhase.reinspected),
+          ),
+          _TimelineStep(
+            key: const Key('timeline-step-resolved-2'),
+            label: strings.phaseResolvedAgain,
+            milestone: resolvedAgain,
+            reached: resolvedAgainReached,
+            isCurrent:
+                resolvedAgainReached &&
+                timeline.currentPhase == ReportPhase.resolved,
+            isLast: true,
+            color: _phaseColor(context, ReportPhase.resolved),
+          ),
+        ],
       ],
     );
   }
@@ -42,6 +102,8 @@ class NsStatusTimeline extends StatelessWidget {
       ReportPhase.assigned => strings.phaseAssigned,
       ReportPhase.inProgress => strings.phaseInProgress,
       ReportPhase.resolved => strings.phaseResolved,
+      ReportPhase.reopened => strings.phaseReopened,
+      ReportPhase.reinspected => strings.phaseReinspected,
     };
   }
 
@@ -54,7 +116,65 @@ class NsStatusTimeline extends StatelessWidget {
       ReportPhase.assigned => tokens.skyText,
       ReportPhase.inProgress => tokens.amberText,
       ReportPhase.resolved => isDark ? tokens.accentText : AppColors.primary,
+      ReportPhase.reopened => tokens.amberText,
+      ReportPhase.reinspected => tokens.skyText,
     };
+  }
+}
+
+class _ReopenDivider extends StatelessWidget {
+  const _ReopenDivider({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Padding(
+      key: const Key('timeline-reopened-divider'),
+      padding: const EdgeInsets.only(top: 2, bottom: 18),
+      child: Row(
+        children: [
+          Expanded(
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: tokens.hairline,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  size: 15,
+                  color: tokens.amberText,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.amberText,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: tokens.hairline,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -171,6 +291,7 @@ class _DecisionNote extends StatelessWidget {
 
 class _TimelineStep extends StatelessWidget {
   const _TimelineStep({
+    super.key,
     required this.label,
     required this.milestone,
     required this.reached,

@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:http/http.dart' as http;
 
 import '../model/civic_report.dart';
+import '../model/municipality.dart';
 import '../model/official_comment.dart';
 import '../model/report_progress.dart';
 import '../model/ward_triage_decision.dart';
@@ -64,35 +65,56 @@ class WardTriageService {
         .collection('reports')
         .where('ward', isEqualTo: wardNumber)
         .snapshots()
-        .map((snapshot) {
-          final reports = <SubmittedReport>[];
-          for (final doc in snapshot.docs) {
-            final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
-            for (final field in [
-              'createdAt',
-              'updatedAt',
-              'slaExtendedUntil',
-              'rejectedAt',
-              'assignedAt',
-              'resolvedPendingAt',
-              'resolvedAt',
-              'reopenedAt',
-              'officerRespondedAt',
-              'reinspectionScheduledAt',
-              'escalatedAt',
-            ]) {
-              if (raw[field] is Timestamp) {
-                raw[field] = (raw[field] as Timestamp)
-                    .toDate()
-                    .toUtc()
-                    .toIso8601String();
-              }
-            }
-            final report = SubmittedReport.tryFromJson(raw);
-            if (report != null) reports.add(report);
-          }
-          return reports;
-        });
+        .map(_reportsFromSnapshot);
+  }
+
+  /// Live report snapshots for every ward in one municipality. Used by the
+  /// municipality dashboard.
+  Stream<List<SubmittedReport>>? watchMunicipalityReports(
+    Municipality municipality,
+  ) {
+    if (!FirebaseBootstrap.isReady) return null;
+
+    return FirebaseFirestore.instance
+        .collection('reports')
+        .where(
+          'municipality',
+          whereIn: [municipality.code, municipality.name],
+        )
+        .snapshots()
+        .map(_reportsFromSnapshot);
+  }
+
+  List<SubmittedReport> _reportsFromSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    final reports = <SubmittedReport>[];
+    for (final doc in snapshot.docs) {
+      final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
+      for (final field in [
+        'createdAt',
+        'updatedAt',
+        'slaExtendedUntil',
+        'rejectedAt',
+        'assignedAt',
+        'resolvedPendingAt',
+        'resolvedAt',
+        'reopenedAt',
+        'officerRespondedAt',
+        'reinspectionScheduledAt',
+        'escalatedAt',
+      ]) {
+        if (raw[field] is Timestamp) {
+          raw[field] = (raw[field] as Timestamp)
+              .toDate()
+              .toUtc()
+              .toIso8601String();
+        }
+      }
+      final report = SubmittedReport.tryFromJson(raw);
+      if (report != null) reports.add(report);
+    }
+    return reports;
   }
 
   /// Advances a citizen report's triage status through the OTP worker (US-27).
@@ -387,7 +409,112 @@ class WardTriageService {
     );
   }
 
-  /// Escalates a disputed report to the admin and zone office.
+  /// Closes an escalated report from the municipality dashboard. The worker
+  /// accepts the reason as the resolution note and tells the citizen.
+  Future<void> closeEscalatedByMunicipality({
+    required String reportId,
+    required String reason,
+  }) async {
+    final id = reportId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'A report id is required.',
+      );
+    }
+    final text = reason.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'Write a reason of at least $kMinProgressNoteLength characters.',
+      );
+    }
+    if (text.length > maxResolutionNoteLength) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'The reason must stay under $maxResolutionNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/status',
+      body: {
+        'reportId': id,
+        'status': SubmittedReport.statusResolved,
+        'resolutionNote': text,
+      },
+      signInMessage: 'Sign in again to close a report.',
+      timeoutMessage:
+          'Closing the report timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not close the report.',
+    );
+  }
+
+  /// Adds a municipality note or instruction for the ward to the report's
+  /// public updates.
+  Future<void> addMunicipalityNote({
+    required String reportId,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    final text = note.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'Write a note of at least $kMinProgressNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/municipality-action',
+      body: {'reportId': id, 'action': 'note', 'note': text},
+      signInMessage: 'Sign in again to add a note.',
+      timeoutMessage:
+          'Sending the note timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not send the note.',
+    );
+  }
+
+  /// Moves an escalated report to another ward from the municipality
+  /// dashboard.
+  Future<void> reassignFromMunicipality({
+    required String reportId,
+    required int toWard,
+    required String note,
+  }) async {
+    final id = reportId.trim();
+    final text = note.trim();
+    if (text.length < kMinProgressNoteLength) {
+      throw ArgumentError.value(
+        note,
+        'note',
+        'Write a note of at least $kMinProgressNoteLength characters.',
+      );
+    }
+    await _postJson(
+      path: '/reports/municipality-action',
+      body: {
+        'reportId': id,
+        'action': 'reassign',
+        'toWard': toWard,
+        'note': text,
+      },
+      signInMessage: 'Sign in again to move a report.',
+      timeoutMessage:
+          'Moving the report timed out. Check your connection and try again.',
+      networkMessage:
+          'Could not reach NagarSathi. Check your connection and try again.',
+      defaultFailure: 'Could not move the report.',
+    );
+  }
+
+  /// Escalates a disputed report to the municipality dashboard.
   Future<void> escalateDispute({
     required String reportId,
     required String reason,

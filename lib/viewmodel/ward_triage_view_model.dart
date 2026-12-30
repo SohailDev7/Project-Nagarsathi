@@ -137,6 +137,35 @@ class WardTriageViewModel extends ChangeNotifier {
     return items;
   }
 
+  /// Active reports marked High or Critical (emergency hazards included).
+  List<SubmittedReport> get highPriorityReports {
+    final items = _allWardReports.where((report) {
+      if (_wardNumber != null && report.ward != _wardNumber) return false;
+      if (report.isCancelled || report.isRejected) return false;
+      if (report.status == SubmittedReport.statusResolved) return false;
+      return report.priority.rank >= ReportPriority.high.rank ||
+          report.isEmergency;
+    }).toList();
+    final now = DateTime.now();
+    items.sort(
+      (a, b) =>
+          wardPriorityScore(b, now).compareTo(wardPriorityScore(a, now)),
+    );
+    return items;
+  }
+
+  /// Everything on the Priority tab: re-opened reports first, then High and
+  /// Critical priority reports, without duplicates.
+  List<SubmittedReport> get priorityReports {
+    final seen = <String>{};
+    return [
+      for (final report in disputedReports)
+        if (seen.add(report.id)) report,
+      for (final report in highPriorityReports)
+        if (seen.add(report.id)) report,
+    ];
+  }
+
   List<SubmittedReport> get filteredReports {
     final items = _allWardReports.where((report) {
       if (_wardNumber != null && report.ward != _wardNumber) return false;
@@ -507,7 +536,7 @@ class WardTriageViewModel extends ChangeNotifier {
     );
   }
 
-  /// Escalates a disputed report to the admin and zone office.
+  /// Escalates a disputed report to the municipality dashboard.
   Future<bool> escalateDispute({
     required String reportId,
     required String reason,

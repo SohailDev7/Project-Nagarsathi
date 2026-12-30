@@ -6,9 +6,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../model/municipality.dart';
 import '../model/saved_account.dart';
 import 'firebase_bootstrap.dart';
 import 'session_service.dart';
+import 'staff_auth_service.dart';
 
 /// Why an account could not be switched.
 class AccountSwitchException implements Exception {
@@ -50,6 +52,7 @@ class AccountSwitcherService {
 
   static const int citizenLimit = 2;
   static const int staffLimit = 1;
+  static const int municipalityLimit = 2;
   static const int superAdminLimit = 1;
 
   /// True while the login screen was opened from "Add another account".
@@ -130,6 +133,7 @@ class AccountSwitcherService {
   static int limitFor(AccountRole role) => switch (role) {
     AccountRole.citizen => citizenLimit,
     AccountRole.staff => staffLimit,
+    AccountRole.municipality => municipalityLimit,
     AccountRole.superAdmin => superAdminLimit,
   };
 
@@ -202,6 +206,8 @@ class AccountSwitcherService {
       final staffSession = await const SessionService().loadStaffSession();
       final role = staffSession == null
           ? AccountRole.citizen
+          : staffSession.isMunicipality
+          ? AccountRole.municipality
           : (staffSession.isSuperAdmin
                 ? AccountRole.superAdmin
                 : AccountRole.staff);
@@ -437,6 +443,7 @@ class AccountSwitcherService {
         identifier: account.email,
         isPhone: false,
         isSuperAdmin: account.role == AccountRole.superAdmin,
+        municipality: staffSessionMunicipality(account),
       );
     }
     await session.saveRememberMe(true);
@@ -449,4 +456,11 @@ class AccountSwitcherService {
     addingAccount = false;
     return updated;
   }
+
+  /// The municipality of a saved municipality account, or null for other
+  /// account types.
+  Municipality? staffSessionMunicipality(SavedAccount account) =>
+      account.role == AccountRole.municipality
+      ? StaffAuthService.municipalityForEmail(account.email) ?? Municipality.kmc
+      : null;
 }

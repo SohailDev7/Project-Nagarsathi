@@ -434,7 +434,25 @@ the app version needs a new `shorebird release android` plus a GitHub release.
 
 ```sh
 flutter analyze
-flutter test
+flutter test --no-pub
+```
+
+Tests live in feature folders under `test/` (`auth/`, `home/`, `feed/`,
+`reports/`, `ward/`, `profile/`, `notifications/`, `admin/`, `core/`).
+`test/manual/` holds screenshot and contrast-audit tests. They are tagged
+`manual` and skipped in the normal run. Run them when you change visuals:
+
+```sh
+flutter test --run-skipped -t manual test/manual
+```
+
+Worker tests:
+
+```sh
+cd workers/central-worker && npm test
+cd workers/ai-worker && npm test
+cd workers/moderation-worker && npm test
+cd workers/push-worker && npm test
 ```
 
 ## Project structure
@@ -448,7 +466,9 @@ lib/repo/                          Firebase, GitHub release and patch services
 lib/view/                          Login, sign up, home, staff and feed screens
 lib/viewmodel/                     Screen state and business logic
 lib/widgets/                       Shared inputs, buttons, cards and dialogs
-test/smoke_test.dart          Auth flow smoke test
-test/staff_auth_test.dart     Staff navigation, validation and sign-out tests
-test/update_version_test.dart Release tag parsing tests
+test/                         Flutter tests, grouped by feature folder
+test/core/smoke_test.dart     Auth flow smoke test
+test/auth/staff_auth_test.dart Staff navigation, validation and sign-out tests
+test/core/update_version_test.dart Release tag parsing tests
+test/manual/                  Screenshot and visual audit tests (tag: manual)
 ```

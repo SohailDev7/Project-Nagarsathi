@@ -1,5 +1,8 @@
-// Renders the update popup to test/goldens/update_popup.png for review.
-// Run with: flutter test --update-goldens test/update_popup_screenshot_test.dart
+@Tags(['manual'])
+library;
+
+// Renders the update popup to test/manual/goldens/update_popup.png for review.
+// Run with: flutter test --update-goldens test/manual/update_popup_screenshot_test.dart
 import 'dart:io';
 
 import 'package:flutter/services.dart';

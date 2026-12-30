@@ -73,7 +73,12 @@ class _MyReportsView extends StatelessWidget {
     HapticFeedback.selectionClick();
     final fresh = await ReportService.instance.fetchReport(report.id) ?? report;
     if (!context.mounted) return;
-    final action = await showReportActionsSheet(context, report: fresh);
+    final action = await showReportActionsSheet(
+      context,
+      report: fresh,
+      showResolution: fresh.isResolved,
+      showTimeline: true,
+    );
     if (!context.mounted || action == null) return;
 
     switch (action) {
@@ -87,6 +92,34 @@ class _MyReportsView extends StatelessWidget {
         await _deleteNow(context, vm, fresh);
       case ReportAction.reopen:
         await _reopen(context, vm, fresh);
+      case ReportAction.viewResolution:
+        if (fresh.isResolved) {
+          await Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => ResolvedReportScreen(
+                report: fresh,
+                canReopen: fresh.canReopen,
+              ),
+            ),
+          );
+          if (context.mounted) await vm.load();
+        }
+      case ReportAction.viewTimeline:
+        final rawTitle = fresh.description.trim();
+        final title = rawTitle.isEmpty
+            ? fresh.category.label(context.l10n)
+            : rawTitle;
+        await Navigator.of(context).push(
+          NsPageRoute<void>(
+            builder: (_) => ReportTimelineScreen(
+              reportId: fresh.id,
+              initialTitle: title,
+              initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
+              initialTrackingCode: fresh.trackingCode,
+            ),
+          ),
+        );
+        if (context.mounted) await vm.load();
       case ReportAction.details:
       case ReportAction.share:
         break;
@@ -146,7 +179,12 @@ class _MyReportsView extends StatelessWidget {
   ) async {
     HapticFeedback.selectionClick();
     if (!report.canReopen) {
-      _showMessage(context, context.l10n.reportReopenExpired);
+      _showMessage(
+        context,
+        report.wasReopened
+            ? context.l10n.reportReopenOnceOnly
+            : context.l10n.reportReopenExpired,
+      );
       return;
     }
     final reopened = await Navigator.of(context).push<bool>(
@@ -195,14 +233,22 @@ class _MyReportsView extends StatelessWidget {
     });
   }
 
-  void _openTimeline(BuildContext context, SubmittedReport report) {
+  Future<void> _openTimeline(
+    BuildContext context,
+    MyReportsViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
     if (report.isResolved) {
-      Navigator.of(context).push(
+      await Navigator.of(context).push(
         NsPageRoute<void>(
-          builder: (_) => ResolvedReportScreen(report: report),
+          builder: (_) => ResolvedReportScreen(
+            report: report,
+            canReopen: report.canReopen,
+          ),
         ),
       );
+      await vm.load();
       return;
     }
     final rawTitle = report.description.trim();
@@ -285,7 +331,8 @@ class _MyReportsView extends StatelessWidget {
                                 _ReportCard(
                                   report: report,
                                   busy: vm.busyReportId == report.id,
-                                  onTap: () => _openTimeline(context, report),
+                                  onTap: () =>
+                                      _openTimeline(context, vm, report),
                                   onMenu:
                                       report.canEditOrWithdraw ||
                                           report.canRestore ||

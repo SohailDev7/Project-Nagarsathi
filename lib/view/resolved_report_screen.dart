@@ -8,6 +8,7 @@ import '../repo/resolution_feedback_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_route.dart';
 import '../widgets/ns_segmented_control.dart';
+import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
 
 /// US-39: the screen a citizen opens after the ward closes their report.
@@ -22,9 +23,13 @@ class ResolvedReportScreen extends StatefulWidget {
     super.key,
     required this.report,
     this.feedbackService,
+    this.canReopen = false,
   });
 
   final SubmittedReport report;
+
+  /// True when the viewer is the author and the re-open window is still open.
+  final bool canReopen;
 
   /// Overridable for tests.
   final ResolutionFeedbackService? feedbackService;
@@ -80,6 +85,23 @@ class _ResolvedReportScreenState extends State<ResolvedReportScreen> {
     await _feedback.saveRating(widget.report.id, satisfied: satisfied);
     if (!mounted) return;
     setState(() => _savingRating = false);
+  }
+
+  /// US-41: lets the author re-open this resolved report from the result
+  /// screen. Returns to the previous screen once the report is disputed.
+  Future<void> _reopen() async {
+    HapticFeedback.selectionClick();
+    final strings = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final reopened = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ReopenReportScreen(report: widget.report),
+      ),
+    );
+    if (reopened != true || !mounted) return;
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(content: Text(strings.reportReopened)));
+    Navigator.of(context).pop();
   }
 
   void _openZoom(String url, String label) {
@@ -248,6 +270,10 @@ class _ResolvedReportScreenState extends State<ResolvedReportScreen> {
                         _buildDetails(context, report),
                         const SizedBox(height: 14),
                         _buildRating(context),
+                        if (widget.canReopen) ...[
+                          const SizedBox(height: 14),
+                          _buildReopenButton(context),
+                        ],
                         const SizedBox(height: 14),
                         _buildTimelineButton(context, report),
                       ],
@@ -589,6 +615,15 @@ class _ResolvedReportScreenState extends State<ResolvedReportScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildReopenButton(BuildContext context) {
+    return OutlinedButton.icon(
+      key: const Key('resolution-reopen-btn'),
+      onPressed: _reopen,
+      icon: const Icon(Icons.restart_alt_rounded, size: 18),
+      label: Text(context.l10n.reportReopen),
     );
   }
 

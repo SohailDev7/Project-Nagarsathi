@@ -366,27 +366,14 @@ class ReportService {
   /// Returns up to [limit] visible posts, reading past withdrawn documents, so
   /// a batch that happens to contain them still fills the page.
   Future<List<SubmittedReport>> allReports({int limit = 50}) async {
-    await _warmOwnerTag();
     try {
-      final snapshot = await _firestore()
-          .collection('reports')
-          .orderBy('createdAt', descending: true)
-          .limit(limit)
-          .get();
-      final reports = <SubmittedReport>[];
-      for (final doc in snapshot.docs) {
-        final report = _fromDocument(doc.id, doc.data());
-        // A withdrawn report stays in the author's own history but must never
-        // resurface in the community feed. A flagged or merged report is hidden
-        // from public view as soon as moderation writes the flag.
-        if (report == null ||
-            report.isCancelled ||
-            report.isHiddenFromPublic) {
-          continue;
-        }
-        reports.add(report);
-      }
-      return await _withAuthorProfiles(reports);
+      // _readFeedPage keeps reading past withdrawn, merged and moderation-hidden
+      // documents until it has [limit] visible posts or the collection ends.
+      // A single limited query would return a short page when hidden documents
+      // sit among the newest ones, and the feed would stop before the older
+      // posts behind them.
+      final page = await _readFeedPage(limit);
+      return await _withAuthorProfiles(page.reports);
     } catch (_) {
       return const [];
     }
@@ -784,6 +771,44 @@ class ReportService {
       if (!hasMore) break;
     }
 
+    // Firestore leaves out documents that have no `createdAt` field from the
+    // ordered query above, so older or seeded reports could never reach the
+    // feed. Once the ordered pass has reached the end, scan the collection
+    // without an order and add the visible documents the first pass missed.
+    if (!hasMore) {
+      final seen = reports.map((r) => r.id).toSet();
+      final extra = <SubmittedReport>[];
+      DocumentSnapshot<Map<String, dynamic>>? scanCursor;
+      const scanPage = 200;
+      while (true) {
+        Query<Map<String, dynamic>> scan = _firestore()
+            .collection('reports')
+            .limit(scanPage);
+        if (scanCursor != null) {
+          scan = scan.startAfterDocument(scanCursor);
+        }
+        final snapshot = await scan.get();
+        final docs = snapshot.docs;
+        if (docs.isEmpty) break;
+        for (final doc in docs) {
+          if (seen.contains(doc.id)) continue;
+          final report = _fromDocument(doc.id, doc.data());
+          if (report == null ||
+              report.isCancelled ||
+              report.isHiddenFromPublic) {
+            continue;
+          }
+          extra.add(report);
+        }
+        scanCursor = docs.last;
+        if (docs.length < scanPage) break;
+      }
+      if (extra.isNotEmpty) {
+        extra.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        reports.addAll(extra);
+      }
+    }
+
     return (reports: reports, lastDocument: cursor, hasMore: hasMore);
   }
 
@@ -897,7 +922,9 @@ class ReportService {
       description: data['description'] is String
           ? data['description'] as String
           : '',
-      createdAt: createdAt ?? DateTime.now(),
+      // Older documents may have no `createdAt`. Fall back to `updatedAt` so
+      // the feed can still sort them instead of stamping them with "now".
+      createdAt: createdAt ?? updatedAt ?? DateTime.now(),
       photoUrls: photoUrls,
       photoThumbnails: thumbnails,
       videoUrl: videoUrl is String && videoUrl.isNotEmpty ? videoUrl : null,
@@ -1366,6 +1393,11 @@ class ReportService {
     if (!current.isResolved) {
       throw const ReportActionException(
         'Only a resolved report can be re-opened.',
+      );
+    }
+    if (current.wasReopened) {
+      throw const ReportActionException(
+        'This report was already re-opened once. It cannot be re-opened again.',
       );
     }
     if (!current.canReopen) {

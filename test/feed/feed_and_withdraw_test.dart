@@ -167,6 +167,9 @@ void main() {
     await tester.tap(find.byKey(const Key('feed-report-rep_mine')));
     await tester.pumpAndSettle();
 
+    // Edit and Withdraw live in the post's "..." menu.
+    await tester.tap(find.byKey(const Key('feed-detail-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Withdraw'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('report-withdraw-confirm')));
@@ -208,6 +211,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('feed-report-rep_mine')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('feed-detail-more')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Withdraw'));
     await tester.pumpAndSettle();

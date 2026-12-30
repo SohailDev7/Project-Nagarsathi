@@ -1,0 +1,6 @@
+# Manual / visual tests render screenshots and audit reports.
+# They are skipped in the normal run. To run them:
+#   flutter test --run-skipped -t manual test/manual
+tags:
+  manual:
+    skip: "Manual visual test. Run with: flutter test --run-skipped -t manual test/manual"

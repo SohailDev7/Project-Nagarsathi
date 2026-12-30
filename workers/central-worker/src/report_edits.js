@@ -26,11 +26,10 @@ const STATUS_RESOLVED = "resolved";
 const STATUS_DISPUTED = "disputed";
 
 // US-41: a resolved report can be re-opened by its author for this long after
-// `resolvedAt`. Testing value: 10 minutes. Change to 48 hours
-// (48 * 60 * 60 * 1000) after the flow is confirmed, and keep it in step with
-// `SubmittedReport.reopenWindow` in lib/model/civic_report.dart.
-const REOPEN_WINDOW_MINUTES = 10;
-const REOPEN_WINDOW_MS = REOPEN_WINDOW_MINUTES * 60 * 1000;
+// `resolvedAt`. Keep it in step with `SubmittedReport.reopenWindow` in
+// lib/model/civic_report.dart.
+const REOPEN_WINDOW_HOURS = 48;
+const REOPEN_WINDOW_MS = REOPEN_WINDOW_HOURS * 60 * 60 * 1000;
 const MIN_REOPEN_EXPLANATION = 10;
 const MAX_REOPEN_EXPLANATION = 500;
 
@@ -876,6 +875,20 @@ export function createReportEditHandlers({
         {
           error: "Only a resolved report can be re-opened.",
           code: "not_resolved",
+        },
+        409,
+      );
+    }
+    // A report can be re-opened only once. After the ward resolves it again,
+    // the citizen cannot open it a second time.
+    if (
+      Number(loaded.data.reopenCount || 0) > 0 ||
+      String(loaded.data.reopenedAt || "").trim()
+    ) {
+      return json(
+        {
+          error: "This report was already re-opened once and cannot be re-opened again.",
+          code: "already_reopened",
         },
         409,
       );
