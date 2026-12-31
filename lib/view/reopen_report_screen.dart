@@ -117,9 +117,15 @@ class _ReopenReportView extends StatelessWidget {
       case ReopenSaveStatus.invalid:
         break;
       case ReopenSaveStatus.expired:
-        _showMessage(context, context.l10n.reportReopenExpired);
+        _showMessage(
+          context,
+          vm.errorMessage ?? context.l10n.reportReopenExpired,
+        );
       case ReopenSaveStatus.failed:
-        _showMessage(context, context.l10n.reportReopenFailed);
+        _showMessage(
+          context,
+          vm.errorMessage ?? context.l10n.reportReopenFailed,
+        );
     }
   }
 
@@ -267,8 +273,7 @@ class _ReopenReportView extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                   color: tokens.muted,
                                 ),
-                                errorText:
-                                    vm.showErrors && !vm.explanationValid
+                                errorText: vm.showErrors && !vm.explanationValid
                                     ? strings.reportReopenExplanationShort
                                     : null,
                               ),

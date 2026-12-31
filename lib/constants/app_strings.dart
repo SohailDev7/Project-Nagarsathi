@@ -504,6 +504,11 @@ abstract class AppStrings {
   String get reportStepReview;
   String get reportSelectCategoryTitle;
   String get reportSelectCategoryHelp;
+  String get reportCategorySearchButton;
+  String get reportCategorySearchHint;
+  String get reportCategorySearchClear;
+  String get reportCategoryNoMatches;
+  String reportReviewDepartment(String desk);
   String get reportSmartCaptureTitle;
   String get reportSmartCaptureHelp;
   String get reportSmartCapturePrivacy;
@@ -644,6 +649,8 @@ abstract class AppStrings {
   String get reportLocationConfirm;
   String get reportLocationLocating;
   String get reportLocationFailed;
+  String get reportLocationOffline;
+  String get reportLocationRetry;
   String get reportLocationResolving;
   String get reportLocationPinned;
   String reportLocationCoordinates(String coordinates);
@@ -1845,6 +1852,16 @@ class EnglishStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'Pick the closest match. It decides which ward desk handles it.';
   @override
+  String get reportCategorySearchButton => 'Search categories';
+  @override
+  String get reportCategorySearchHint => 'Search categories';
+  @override
+  String get reportCategorySearchClear => 'Clear search';
+  @override
+  String get reportCategoryNoMatches => 'No category matches your search.';
+  @override
+  String reportReviewDepartment(String desk) => 'Handled by: $desk';
+  @override
   String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
@@ -2178,6 +2195,11 @@ class EnglishStrings extends AppStrings {
   String get reportLocationFailed =>
       "Couldn't get your location. Pin it on the map instead.";
   @override
+  String get reportLocationOffline =>
+      'The map needs internet. Use your current location, or try again when you are online.';
+  @override
+  String get reportLocationRetry => 'Try again';
+  @override
   String get reportLocationResolving => 'Reading the address…';
   @override
   String get reportLocationPinned => 'Pinned spot';
@@ -2435,8 +2457,7 @@ class EnglishStrings extends AppStrings {
   String get reportReopenPhotoRequired =>
       'Add a fresh photo that shows the problem remains.';
   @override
-  String get reportReopenExplanationLabel =>
-      'Why is this still unresolved?';
+  String get reportReopenExplanationLabel => 'Why is this still unresolved?';
   @override
   String get reportReopenExplanationHint =>
       'Briefly explain what is still wrong…';
@@ -4185,6 +4206,16 @@ class NepaliStrings extends AppStrings {
   String get reportSelectCategoryHelp =>
       'सबैभन्दा मिल्दो छान्नुहोस्। यसले कुन वडा शाखाले हेर्ने भन्ने निर्धारण गर्छ।';
   @override
+  String get reportCategorySearchButton => 'वर्ग खोज्नुहोस्';
+  @override
+  String get reportCategorySearchHint => 'वर्ग खोज्नुहोस्';
+  @override
+  String get reportCategorySearchClear => 'खोज खाली गर्नुहोस्';
+  @override
+  String get reportCategoryNoMatches => 'तपाईंको खोजसँग कुनै वर्ग मिलेन।';
+  @override
+  String reportReviewDepartment(String desk) => 'हेर्ने शाखा: $desk';
+  @override
   String get reportSmartCaptureTitle => 'Yeti AI';
   @override
   String get reportSmartCaptureHelp =>
@@ -4518,6 +4549,11 @@ class NepaliStrings extends AppStrings {
   String get reportLocationFailed =>
       'तपाईंको स्थान भेटिएन। नक्सामा पिन राख्नुहोस्।';
   @override
+  String get reportLocationOffline =>
+      'नक्साका लागि इन्टरनेट चाहिन्छ। मेरो हालको स्थान प्रयोग गर्नुहोस् वा इन्टरनेट जोडिएपछि फेरि प्रयास गर्नुहोस्।';
+  @override
+  String get reportLocationRetry => 'फेरि प्रयास गर्नुहोस्';
+  @override
   String get reportLocationResolving => 'ठेगाना पढ्दै…';
   @override
   String get reportLocationPinned => 'पिन गरिएको स्थान';
@@ -4776,8 +4812,7 @@ class NepaliStrings extends AppStrings {
   String get reportReopenPhotoRequired =>
       'समस्या अझै बाँकी छ भन्ने नयाँ फोटो थप्नुहोस्।';
   @override
-  String get reportReopenExplanationLabel =>
-      'यो अझै समाधान किन भएन?';
+  String get reportReopenExplanationLabel => 'यो अझै समाधान किन भएन?';
   @override
   String get reportReopenExplanationHint =>
       'अझै के कमी छ, छोटकरीमा लेख्नुहोस्…';
@@ -4793,8 +4828,7 @@ class NepaliStrings extends AppStrings {
   String get reportReopenFailed =>
       'रिपोर्ट पुनः खोल्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
-  String get reportReopenExpired =>
-      'यो रिपोर्ट पुनः खोल्ने समय सकियो।';
+  String get reportReopenExpired => 'यो रिपोर्ट पुनः खोल्ने समय सकियो।';
   @override
   String get reportReopenOnceOnly =>
       'यो रिपोर्ट पहिले नै एक पटक पुनः खोलिएको छ। यसलाई फेरि खोल्न सकिँदैन।';
@@ -5792,8 +5826,7 @@ class NepaliStrings extends AppStrings {
       ? '1 नयाँ रिपोर्ट वडाबाट माथि आयो'
       : '$count नयाँ रिपोर्ट वडाबाट माथि आए';
   @override
-  String muniEscalatedSection(int count) =>
-      'नगरपालिकामा माथि पठाइएका ($count)';
+  String muniEscalatedSection(int count) => 'नगरपालिकामा माथि पठाइएका ($count)';
   @override
   String muniReopenedSection(int count) => 'पुनः खोलिएका रिपोर्ट ($count)';
   @override

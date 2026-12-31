@@ -56,7 +56,9 @@ class ReportActionException implements Exception {
 /// Raised when the ward has taken the report on, so the author can no longer
 /// change or withdraw it.
 class ReportLockedException extends ReportActionException {
-  const ReportLockedException() : super('The report is no longer editable.');
+  const ReportLockedException([
+    super.message = 'The report is no longer editable.',
+  ]);
 }
 
 /// One report waiting in the on-device queue, with its photo when it has one.
@@ -606,10 +608,7 @@ class ReportService {
   ///
   /// [liked] is the state the citizen is leaving: true removes their upvote.
   Future<void> setLiked(String reportId, {required bool liked}) {
-    return setVote(
-      reportId,
-      vote: liked ? null : ReportVote.upvote,
-    );
+    return setVote(reportId, vote: liked ? null : ReportVote.upvote);
   }
 
   /// Sets, switches or clears this citizen's vote on a report through the
@@ -970,8 +969,7 @@ class ReportService {
           : null,
       contactPhone: _nonEmpty(data['contactPhone'] ?? data['phone']),
       contactEmail: _nonEmpty(data['contactEmail'] ?? data['email']),
-      isAnonymous:
-          data['isAnonymous'] == true || data['anonymous'] == true,
+      isAnonymous: data['isAnonymous'] == true || data['anonymous'] == true,
       identityTag: _nonEmpty(data['identityTag']),
       likedBy: _uniqueStringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
@@ -1024,8 +1022,7 @@ class ReportService {
       escalationNote: _nonEmpty(data['escalationNote']),
       escalatedAt: _parseDate(data['escalatedAt']),
       progressNotes: ReportProgressNote.listFrom(data['progressNotes']),
-      slaHours:
-          data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
+      slaHours: data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
           ? (data['slaHours'] as num).toInt()
           : 48,
       slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
@@ -1196,11 +1193,7 @@ class ReportService {
             .collection('reports')
             .doc(report.id)
             .set(
-              _reportDocument(
-                ready,
-                uid,
-                anonymousIdentity: anonymousIdentity,
-              ),
+              _reportDocument(ready, uid, anonymousIdentity: anonymousIdentity),
             );
         sent++;
       } catch (_) {
@@ -1415,10 +1408,7 @@ class ReportService {
       final result = await _postAuthorAction('/reports/reopen', {
         'reportId': id,
         'explanation': trimmed,
-        'photo': {
-          'url': uploaded.url,
-          'thumbnailUrl': uploaded.thumbnailUrl,
-        },
+        'photo': {'url': uploaded.url, 'thumbnailUrl': uploaded.thumbnailUrl},
       });
       reportsChanged.value++;
       return current.copyWith(
@@ -1554,7 +1544,14 @@ class ReportService {
       } catch (_) {}
     }
 
-    if (response.statusCode == 409) throw const ReportLockedException();
+    if (response.statusCode == 409) {
+      final reason = payload['error'];
+      throw ReportLockedException(
+        reason is String && reason.trim().isNotEmpty
+            ? reason.trim()
+            : 'The report is no longer editable.',
+      );
+    }
     if (response.statusCode == 404 && notFoundIsSuccess) {
       return (
         revision: 0,

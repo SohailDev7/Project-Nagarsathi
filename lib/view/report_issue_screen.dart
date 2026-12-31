@@ -99,6 +99,32 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
   int _lastStep = 0;
   bool _forward = true;
 
+  final TextEditingController _categorySearchController =
+      TextEditingController();
+  bool _showCategorySearch = false;
+  String _categoryQuery = '';
+  String? _expandedDesk;
+  bool _categoryDeskTouched = false;
+
+  @override
+  void dispose() {
+    _categorySearchController.dispose();
+    super.dispose();
+  }
+
+  bool _categoryMatches(
+    IssueCategory category,
+    AppStrings strings,
+    String query,
+  ) {
+    final current = category.label(strings).toLowerCase();
+    final english = category.labelFor(language: 'en').toLowerCase();
+    final nepali = category.labelFor(language: 'ne').toLowerCase();
+    return current.contains(query) ||
+        english.contains(query) ||
+        nepali.contains(query);
+  }
+
   Future<void> _addMedia(
     BuildContext context,
     ReportIssueViewModel vm,
@@ -620,21 +646,101 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ScreenHeader(title: strings.reportSelectCategoryTitle),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _ScreenHeader(title: strings.reportSelectCategoryTitle),
+            ),
+            _CircleChromeButton(
+              key: const Key('report-category-search'),
+              tooltip: strings.reportCategorySearchButton,
+              icon: _showCategorySearch
+                  ? Icons.close_rounded
+                  : Icons.search_rounded,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _showCategorySearch = !_showCategorySearch;
+                  if (!_showCategorySearch) {
+                    _categorySearchController.clear();
+                    _categoryQuery = '';
+                  }
+                });
+              },
+            ),
+          ],
+        ),
+        if (_showCategorySearch) ...[
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('report-category-search-field'),
+            controller: _categorySearchController,
+            autofocus: true,
+            onChanged: (value) =>
+                setState(() => _categoryQuery = value.trim().toLowerCase()),
+            textInputAction: TextInputAction.search,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: p.ink,
+            ),
+            decoration: InputDecoration(
+              hintText: strings.reportCategorySearchHint,
+              hintStyle: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: p.muted,
+              ),
+              prefixIcon: Icon(Icons.search_rounded, color: p.muted),
+              suffixIcon: _categoryQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: strings.reportCategorySearchClear,
+                      icon: Icon(Icons.close_rounded, color: p.muted),
+                      onPressed: () {
+                        _categorySearchController.clear();
+                        setState(() => _categoryQuery = '');
+                      },
+                    ),
+              filled: true,
+              fillColor: p.surface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: p.hairline, width: 0.75),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: p.accent, width: 1.5),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         _EmergencyHazardCard(vm: vm, strings: strings),
         const SizedBox(height: 14),
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
-            final categories = vm.isEmergency
+            final all = vm.isEmergency
                 ? vm.emergencyCategories
                 : CategoryService.instance.active;
+            final searching = _categoryQuery.isNotEmpty;
+            final categories = searching
+                ? [
+                    for (final category in all)
+                      if (_categoryMatches(category, strings, _categoryQuery))
+                        category,
+                  ]
+                : all;
             if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  strings.categoryNoItems,
+                  searching
+                      ? strings.reportCategoryNoMatches
+                      : strings.categoryNoItems,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w500,
@@ -643,69 +749,59 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 ),
               );
             }
-            // Two-column tile grid, like the iOS App Library.
+            // Group categories under their desk, in the fixed desk order.
+            final desks = <String>[
+              for (final desk in issueCategoryDesks)
+                if (categories.any((item) => item.desk == desk)) desk,
+              for (final category in categories)
+                if (!issueCategoryDesks.contains(category.desk) &&
+                    !categories.any(
+                      (item) =>
+                          item.desk == category.desk &&
+                          categories.indexOf(item) <
+                              categories.indexOf(category),
+                    ))
+                  category.desk,
+            ];
+            final fallbackDesk = desks.isEmpty ? null : desks.first;
+            final expandedDesk = searching
+                ? null
+                : (_categoryDeskTouched
+                      ? _expandedDesk
+                      : (vm.category?.desk ?? fallbackDesk));
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    const gap = 10.0;
-                    final tileWidth = (constraints.maxWidth - gap) / 2;
-                    final rows = <Widget>[];
-                    for (var i = 0; i < categories.length; i += 2) {
-                      final first = categories[i];
-                      final second = i + 1 < categories.length
-                          ? categories[i + 1]
-                          : null;
-                      rows.add(
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: tileWidth,
-                              child: _CategoryTile(
-                                key: Key('report-category-${first.key}'),
-                                category: first,
-                                label: first.label(strings),
-                                selected: vm.category?.key == first.key,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  vm.selectCategory(first);
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: gap),
-                            if (second != null)
-                              SizedBox(
-                                width: tileWidth,
-                                child: _CategoryTile(
-                                  key: Key('report-category-${second.key}'),
-                                  category: second,
-                                  label: second.label(strings),
-                                  selected: vm.category?.key == second.key,
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    vm.selectCategory(second);
-                                  },
-                                ),
-                              )
-                            else
-                              SizedBox(width: tileWidth),
-                          ],
-                        ),
-                      );
-                      if (i + 2 < categories.length) {
-                        rows.add(const SizedBox(height: gap));
-                      }
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: rows,
-                    );
-                  },
-                ),
+                for (final desk in desks) ...[
+                  _CategoryDeskSection(
+                    desk: desk,
+                    label: strings.languageCode == 'ne'
+                        ? issueCategoryDeskLabelNepali(desk)
+                        : issueCategoryDeskLabel(desk),
+                    icon: issueCategoryDeskIcon(desk),
+                    categories: [
+                      for (final category in categories)
+                        if (category.desk == desk) category,
+                    ],
+                    expanded: searching || expandedDesk == desk,
+                    selectedKey: vm.category?.key,
+                    strings: strings,
+                    onToggle: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _categoryDeskTouched = true;
+                        _expandedDesk = expandedDesk == desk ? null : desk;
+                      });
+                    },
+                    onSelect: (category) {
+                      HapticFeedback.selectionClick();
+                      vm.selectCategory(category);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (vm.category != null) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 4),
                   WizardGroupedCard(
                     radius: 24,
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -966,9 +1062,12 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      strings.languageCode == 'ne'
-                          ? issueCategoryDeskLabelNepali(category.desk)
-                          : issueCategoryDeskLabel(category.desk),
+                      strings.reportReviewDepartment(
+                        strings.languageCode == 'ne'
+                            ? issueCategoryDeskLabelNepali(category.desk)
+                            : issueCategoryDeskLabel(category.desk),
+                      ),
+                      key: const Key('report-review-department'),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -1440,9 +1539,135 @@ class _ScreenHeader extends StatelessWidget {
   }
 }
 
-/// Apple App Library-style category tile with tinted icon and selection ring.
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
+/// Collapsible desk group with its category rows.
+class _CategoryDeskSection extends StatelessWidget {
+  const _CategoryDeskSection({
+    required this.desk,
+    required this.label,
+    required this.icon,
+    required this.categories,
+    required this.expanded,
+    required this.selectedKey,
+    required this.strings,
+    required this.onToggle,
+    required this.onSelect,
+  });
+
+  final String desk;
+  final String label;
+  final IconData icon;
+  final List<IssueCategory> categories;
+  final bool expanded;
+  final String? selectedKey;
+  final AppStrings strings;
+  final VoidCallback onToggle;
+  final ValueChanged<IssueCategory> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    final tint = p.deskTint(desk);
+    return WizardGroupedCard(
+      radius: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: expanded,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: Key('report-category-desk-$desk'),
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(icon, size: 18, color: tint),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                            color: p.heading,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${categories.length}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 22,
+                        color: p.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+            for (var i = 0; i < categories.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 0.75,
+                  thickness: 0.75,
+                  indent: 58,
+                  color: p.hairline,
+                ),
+              _CategoryRow(
+                key: Key('report-category-${categories[i].key}'),
+                category: categories[i],
+                label: categories[i].label(strings),
+                selected: selectedKey == categories[i].key,
+                onTap: () => onSelect(categories[i]),
+              ),
+            ],
+            const SizedBox(height: 4),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Single-column category row with tinted icon and selection mark.
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({
     super.key,
     required this.category,
     required this.label,
@@ -1462,90 +1687,53 @@ class _CategoryTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      child: WizardPressable(
-        onTap: onTap,
-        borderRadius: 22,
-        scale: 0.97,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: selected
-                ? Color.alphaBlend(
-                    p.accent.withValues(alpha: p.isDark ? 0.14 : 0.06),
-                    p.surface,
-                  )
-                : p.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: selected ? p.accent : p.hairline,
-              width: selected ? 1.4 : 0.75,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: p.isDark ? 0 : (selected ? 0.06 : 0.03),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(category.icon, size: 18, color: tint),
                 ),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.25,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: p.heading,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, size: 22, color: p.accent)
+                else
                   Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
-                      color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(category.icon, size: 19, color: tint),
-                  ),
-                  const Spacer(),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected ? p.accentButton : Colors.transparent,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: selected ? p.accentButton : p.hairline,
-                        width: selected ? 0 : 1.3,
-                      ),
+                      border: Border.all(color: p.hairline, width: 1.3),
                     ),
-                    child: selected
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 14,
-                            color: Colors.white,
-                          )
-                        : null,
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  height: 1.2,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
-                  color: p.heading,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2190,8 +2378,7 @@ class _YetiPhotoChoice extends StatelessWidget {
             bytes,
             fit: BoxFit.cover,
             gaplessPlayback: true,
-            errorBuilder: (_, _, _) =>
-                ColoredBox(color: p.surfaceSecondary),
+            errorBuilder: (_, _, _) => ColoredBox(color: p.surfaceSecondary),
           ),
         ),
       ),

@@ -33,6 +33,8 @@ Future<void> _pumpWizard(
   ReportService? service,
   Brightness brightness = Brightness.light,
   IssueCategory? initialCategory,
+  double? latitude,
+  double? longitude,
 }) async {
   tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
@@ -51,6 +53,8 @@ Future<void> _pumpWizard(
         initialCategory: initialCategory,
         ward: 10,
         municipality: 'Kathmandu Metropolitan City',
+        latitude: latitude,
+        longitude: longitude,
       ),
     ),
   );
@@ -68,31 +72,43 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('category step gates the continue button', (tester) async {
+    // A draft with the photo and description done opens on the category step.
+    SharedPreferences.setMockInitialValues({
+      ReportService.draftKey: jsonEncode(
+        ReportDraft(
+          description: 'Open manhole in front of the school gate',
+          media: [_photo('a.png')],
+          ward: 10,
+        ).toJson(),
+      ),
+    });
     await _pumpWizard(tester);
 
     expect(find.text('What is the problem?'), findsOneWidget);
     expect(_continueEnabled(tester), isFalse);
 
+    // A pick goes to the review, where the details are already met.
     await tester.tap(find.byKey(const Key('report-category-pothole')));
     await tester.pumpAndSettle();
 
-    expect(find.text('What is wrong?'), findsOneWidget);
-    expect(_continueEnabled(tester), isFalse);
-
-    // A description alone is not enough: a photo is still missing.
-    await tester.enterText(
-      find.byKey(const Key('report-description')),
-      'Open manhole in front of the school gate',
+    expect(find.text('Check before sending'), findsOneWidget);
+    final submit = tester.widget<NsPrimaryButton>(
+      find.byKey(const Key('report-submit')),
     );
-    await tester.pump();
-    expect(_continueEnabled(tester), isFalse);
+    expect(submit.onPressed, isNotNull);
   });
 
   testWidgets('leaving a filled report keeps no draft', (tester) async {
     final service = ReportService();
-    await _pumpWizard(tester, service: service);
+    // A pinned spot lets the wizard leave the location step for the details.
+    await _pumpWizard(
+      tester,
+      service: service,
+      latitude: 27.7172,
+      longitude: 85.3240,
+    );
 
-    await tester.tap(find.byKey(const Key('report-category-pothole')));
+    await tester.tap(find.byKey(const Key('report-continue')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('report-description')),
@@ -106,8 +122,10 @@ void main() {
 
     expect(await service.loadDraft(), isNull);
 
+    // A fresh wizard starts at the location step with nothing filled in.
     await _pumpWizard(tester);
-    expect(find.text('What is the problem?'), findsOneWidget);
+    expect(find.byKey(const Key('report-location-map')), findsOneWidget);
+    expect(_continueEnabled(tester), isFalse);
   });
 
   testWidgets('a draft left by an older build opens once', (tester) async {
@@ -235,7 +253,8 @@ void main() {
     final queue = jsonDecode(prefs.getString(ReportService.queueKey)!) as List;
     expect(queue, hasLength(1));
     final entry = queue.first as Map;
-    expect(entry['category'], 'sewer');
+    // Reports are routed by desk, so the queued entry carries the desk key.
+    expect(entry['category'], 'drainage');
     expect(entry['photos'], hasLength(2));
     expect(entry['videoPath'], '/tmp/clip.mp4');
     expect(await service.loadDraft(), isNull);
@@ -507,10 +526,10 @@ void main() {
     expect(find.text('open the wizard'), findsOneWidget);
     expect(await service.loadDraft(), isNull);
 
-    // Reopening starts from an empty form, not the cancelled one.
+    // Reopening starts at the empty location step, not the cancelled form.
     await tester.tap(find.text('open the wizard'));
     await tester.pumpAndSettle();
-    expect(find.text('What is the problem?'), findsOneWidget);
+    expect(find.byKey(const Key('report-location-map')), findsOneWidget);
     expect(_continueEnabled(tester), isFalse);
   });
 

@@ -242,10 +242,8 @@ class _MyReportsView extends StatelessWidget {
     if (report.isResolved) {
       await Navigator.of(context).push(
         NsPageRoute<void>(
-          builder: (_) => ResolvedReportScreen(
-            report: report,
-            canReopen: report.canReopen,
-          ),
+          builder: (_) =>
+              ResolvedReportScreen(report: report, canReopen: report.canReopen),
         ),
       );
       await vm.load();
@@ -278,74 +276,101 @@ class _MyReportsView extends StatelessWidget {
       body: NsBackground(
         child: SafeArea(
           top: false,
-          child: RefreshIndicator(
-            color: AppColors.primary,
-            onRefresh: vm.load,
-            child: ListView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
-              children: [
-                _SummaryCard(
-                  total: vm.reports.length,
-                  active: vm.activeCount,
-                  resolved: vm.resolvedCount,
-                  subtitle: strings.myReportsSubtitle,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              final metrics = notification.metrics;
+              if (notification.depth == 0 &&
+                  metrics.maxScrollExtent > 0 &&
+                  metrics.pixels >= metrics.maxScrollExtent - 300) {
+                vm.loadMore();
+              }
+              return false;
+            },
+            child: RefreshIndicator(
+              color: AppColors.primary,
+              onRefresh: vm.refresh,
+              child: ListView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
                 ),
-                const SizedBox(height: 16),
-                _FilterBar(
-                  selected: vm.filter,
-                  onSelect: vm.setFilter,
-                  animate: !reduceMotion,
-                ),
-                const SizedBox(height: 14),
-                if (vm.loading)
-                  const _LoadingList()
-                else
-                  AnimatedSwitcher(
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.02),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
-                      ),
-                    ),
-                    child: vm.visibleReports.isEmpty
-                        ? _EmptyState(
-                            key: ValueKey('empty-${vm.filter.name}'),
-                            filter: vm.filter,
-                          )
-                        : Column(
-                            key: ValueKey('list-${vm.filter.name}'),
-                            children: [
-                              for (final report in vm.visibleReports) ...[
-                                _ReportCard(
-                                  report: report,
-                                  busy: vm.busyReportId == report.id,
-                                  onTap: () =>
-                                      _openTimeline(context, vm, report),
-                                  onMenu:
-                                      report.canEditOrWithdraw ||
-                                          report.canRestore ||
-                                          report.canReopen
-                                      ? () => _openMenu(context, vm, report)
-                                      : null,
-                                ),
-                                const SizedBox(height: 10),
-                              ],
-                            ],
-                          ),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+                children: [
+                  _SummaryCard(
+                    total: vm.reports.length,
+                    active: vm.activeCount,
+                    resolved: vm.resolvedCount,
+                    subtitle: strings.myReportsSubtitle,
                   ),
-              ],
+                  const SizedBox(height: 16),
+                  _FilterBar(
+                    selected: vm.filter,
+                    onSelect: vm.setFilter,
+                    animate: !reduceMotion,
+                  ),
+                  const SizedBox(height: 14),
+                  if (vm.loading)
+                    const _LoadingList()
+                  else
+                    AnimatedSwitcher(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.02),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: vm.visibleReports.isEmpty
+                          ? _EmptyState(
+                              key: ValueKey('empty-${vm.filter.name}'),
+                              filter: vm.filter,
+                            )
+                          : Column(
+                              key: ValueKey('list-${vm.filter.name}'),
+                              children: [
+                                for (final report in vm.visibleReports) ...[
+                                  _ReportCard(
+                                    report: report,
+                                    busy: vm.busyReportId == report.id,
+                                    onTap: () =>
+                                        _openTimeline(context, vm, report),
+                                    onMenu:
+                                        report.canEditOrWithdraw ||
+                                            report.canRestore ||
+                                            report.canReopen
+                                        ? () => _openMenu(context, vm, report)
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                if (vm.loadingMore)
+                                  Padding(
+                                    key: const Key('my-reports-loading-more'),
+                                    padding: const EdgeInsets.only(
+                                      top: 6,
+                                      bottom: 4,
+                                    ),
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

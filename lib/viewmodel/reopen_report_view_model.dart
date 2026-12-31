@@ -33,10 +33,14 @@ class ReopenReportViewModel extends ChangeNotifier {
   bool _saving = false;
   bool _showErrors = false;
   bool _disposed = false;
+  String? _errorMessage;
 
   Uint8List? get photo => _photo;
   bool get saving => _saving;
   bool get showErrors => _showErrors;
+
+  /// The reason the server gave for the last failed submit, if any.
+  String? get errorMessage => _errorMessage;
 
   bool get explanationValid =>
       explanation.text.trim().length >=
@@ -75,6 +79,7 @@ class ReopenReportViewModel extends ChangeNotifier {
       return ReopenSaveStatus.invalid;
     }
     _saving = true;
+    _errorMessage = null;
     notifyListeners();
     try {
       await _service.reopenReport(
@@ -85,10 +90,16 @@ class ReopenReportViewModel extends ChangeNotifier {
       _saving = false;
       _notify();
       return ReopenSaveStatus.saved;
-    } on ReportLockedException {
+    } on ReportLockedException catch (error) {
       _saving = false;
+      _errorMessage = error.message;
       _notify();
       return ReopenSaveStatus.expired;
+    } on ReportActionException catch (error) {
+      _saving = false;
+      _errorMessage = error.message;
+      _notify();
+      return ReopenSaveStatus.failed;
     } catch (_) {
       _saving = false;
       _notify();
