@@ -20,7 +20,10 @@ import 'repo/auth_service.dart';
 import 'repo/category_service.dart';
 import 'repo/firebase_bootstrap.dart';
 import 'repo/push_service.dart';
+import 'repo/emergency_alert_coordinator.dart';
+import 'repo/emergency_alert_service.dart';
 import 'repo/push_token_service.dart';
+import 'repo/report_service.dart';
 import 'repo/report_notification_service.dart';
 import 'repo/session_service.dart';
 import 'repo/staff_auth_service.dart';
@@ -165,11 +168,15 @@ Future<_Startup> _resolveStartup() async {
 
   // US-27: a signed-in citizen keeps this Android device registered for push.
   // A denial or a missing token only logs a reason; start-up still continues.
-  // A staff session stores no citizen token.
+  // A staff session stores no citizen token. US-38: an active ward officer or
+  // field worker registers as an emergency responder instead.
   if (startSignedIn && staffSession == null) {
     unawaited(
       PushTokenService.instance.startForSignedInUser(isStaff: false),
     );
+    unawaited(ReportService.instance.flushPendingEmergencyDispatches());
+  } else if (staffSession != null && !staffSession.isSuperAdmin) {
+    unawaited(PushTokenService.instance.startForSignedInResponder());
   }
 
   return _Startup(
@@ -276,6 +283,10 @@ class _NagarSathiAppState extends State<NagarSathiApp> {
     super.initState();
     // US-27: report notification taps open the public timeline on this navigator.
     ReportNotificationCoordinator.instance.attach(_navigatorKey);
+    // US-38: responder emergency alert taps open the emergency modal here.
+    EmergencyAlertCoordinator.instance.attach(_navigatorKey);
+    EmergencyAlertCoordinator.instance.onAlertClosed =
+        EmergencyAlertService.instance.cancelNotification;
   }
 
   /// Built once: the start screen depends only on the arguments this widget was

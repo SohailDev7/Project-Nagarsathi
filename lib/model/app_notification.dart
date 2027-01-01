@@ -139,6 +139,7 @@ const String reportCommentNotificationType = 'report_comment';
 const String reportStatusSupporterNotificationType = 'report_status_supporter';
 const String reportCommentSupporterNotificationType =
     'report_comment_supporter';
+const String emergencyOnWayNotificationType = 'emergency_on_way';
 
 /// Status update for a report the citizen follows with "Notify me".
 const String reportStatusWatcherNotificationType = 'report_status_watcher';
@@ -165,6 +166,7 @@ const Set<String> _reportNotificationTypes = {
   reportStatusSupporterNotificationType,
   reportCommentSupporterNotificationType,
   reportStatusWatcherNotificationType,
+  emergencyOnWayNotificationType,
 };
 
 /// Same shape the Worker enforces for a report id.

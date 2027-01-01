@@ -190,6 +190,15 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
       return;
     }
 
+    // Default to a remembered session so reopening the app restores the staff
+    // workspace; the remember-me prompt can still clear it if declined.
+    await const SessionService().saveStaffSession(
+      identifier: session.identifier,
+      isPhone: session.isPhone,
+      isSuperAdmin: session.isSuperAdmin,
+    );
+    await const SessionService().saveRememberMe(true);
+
     TextInput.finishAutofillContext();
     if (session.municipality != null) {
       await const SessionService().saveStaffSession(

@@ -13,6 +13,7 @@ import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_progress.dart';
+import 'emergency_dispatch_sender.dart';
 import 'notification_sender.dart';
 import '../model/report_media.dart';
 import 'anonymous_identity_service.dart';
@@ -80,8 +81,13 @@ class ReportService {
   ReportService({
     CloudinaryService? cloudinary,
     AnonymousIdentityService? identity,
+    NotificationSender? notificationSender,
+    EmergencyDispatchSender? emergencyDispatcher,
   }) : _cloudinary = cloudinary ?? CloudinaryService.instance,
-       _identity = identity ?? AnonymousIdentityService.instance;
+       _identity = identity ?? AnonymousIdentityService.instance,
+       _notificationSender = notificationSender ?? const NotificationSender(),
+       _emergencyDispatcher =
+           emergencyDispatcher ?? const EmergencyDispatchSender();
 
   static final ReportService instance = ReportService();
 
@@ -119,6 +125,76 @@ class ReportService {
 
   final CloudinaryService _cloudinary;
   final AnonymousIdentityService _identity;
+  final NotificationSender _notificationSender;
+  final EmergencyDispatchSender _emergencyDispatcher;
+
+  /// Sends the confirmation notification and, for an emergency report, asks
+  /// the central worker to alert responder devices. Called after the report
+  /// document is written, both on direct submit and when an offline queued
+  /// report is flushed later.
+  static const String _pendingEmergencyDispatchesKey =
+      'pending_emergency_dispatches_v1';
+
+  @visibleForTesting
+  Future<void> afterReportCreated(SubmittedReport report) async {
+    final results = await Future.wait(<Future<bool>>[
+      _notificationSender.send(
+        event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
+        reportId: report.id,
+        dedupeKey: 'report_submitted_${report.id}',
+        title: report.isEmergency
+            ? 'EMERGENCY HAZARD: ${report.category.labelFor(language: 'en')}'
+            : null,
+        body: report.isEmergency ? report.description : null,
+      ),
+      if (report.isEmergency)
+        _emergencyDispatcher.dispatch(reportId: report.id)
+      else
+        Future.value(true),
+    ]);
+    if (report.isEmergency &&
+        results.length > 1 &&
+        results[1] == false) {
+      await _queuePendingEmergencyDispatch(report.id);
+    }
+  }
+
+  Future<void> _queuePendingEmergencyDispatch(String reportId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending = prefs.getStringList(_pendingEmergencyDispatchesKey) ??
+          <String>[];
+      if (!pending.contains(reportId)) pending.add(reportId);
+      await prefs.setStringList(_pendingEmergencyDispatchesKey, pending);
+    } catch (_) {
+      // Best effort: the next submission retry or app start may recover.
+    }
+  }
+
+  /// Retries any emergency dispatch that failed earlier. Safe to call often:
+  /// the central worker is idempotent per report and responder.
+  Future<int> flushPendingEmergencyDispatches() async {
+    int sent = 0;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending =
+          prefs.getStringList(_pendingEmergencyDispatchesKey) ?? <String>[];
+      if (pending.isEmpty) return 0;
+      final remaining = <String>[];
+      for (final reportId in pending) {
+        final ok = await _emergencyDispatcher.dispatch(reportId: reportId);
+        if (ok) {
+          sent++;
+        } else {
+          remaining.add(reportId);
+        }
+      }
+      await prefs.setStringList(_pendingEmergencyDispatchesKey, remaining);
+    } catch (_) {
+      // Never break a flush over a storage failure.
+    }
+    return sent;
+  }
 
   Future<ReportDraft?> loadDraft() async {
     try {
@@ -263,18 +339,8 @@ class ReportService {
               ),
             );
         // Confirmation for the bell; emergency submissions also trigger an
-        // instant rapid-response alert bypassing the standard queue (US-37).
-        unawaited(
-          const NotificationSender().send(
-            event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
-            reportId: id,
-            dedupeKey: 'report_submitted_$id',
-            title: report.isEmergency
-                ? 'EMERGENCY HAZARD: ${category.labelFor(language: 'en')}'
-                : null,
-            body: report.isEmergency ? report.description : null,
-          ),
-        );
+        // instant rapid-response alert bypassing the standard queue (US-37/38).
+        unawaited(afterReportCreated(report));
         await clearDraft();
         reportsChanged.value++;
         return ReportOutcome(report: report, queued: false);
@@ -1195,12 +1261,16 @@ class ReportService {
             .set(
               _reportDocument(ready, uid, anonymousIdentity: anonymousIdentity),
             );
+        // US-38: a queued emergency report must still alert responders once
+        // it reaches Firestore, the same as a direct submission.
+        unawaited(afterReportCreated(ready));
         sent++;
       } catch (_) {
         remaining.add(entry);
       }
     }
     await _writeQueue(remaining);
+    unawaited(flushPendingEmergencyDispatches());
     return sent;
   }
 

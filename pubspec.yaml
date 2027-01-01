@@ -64,6 +64,7 @@ flutter:
     - assets/data/official_info.json
     - assets/images/heritage_ward_banner.jpg
     - assets/images/heritage_municipality_banner.jpg
+    - assets/audio/emergency_siren.wav
   fonts:
     - family: NithyaRanjana
       fonts:

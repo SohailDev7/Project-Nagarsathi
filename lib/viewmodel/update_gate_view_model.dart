@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../model/app_update.dart';
 import '../repo/background_update_service.dart';
+import '../repo/emergency_alert_service.dart';
 import '../repo/release_notification_service.dart';
 import '../repo/report_notification_service.dart';
 import '../repo/shorebird_service.dart';
@@ -85,6 +86,8 @@ class UpdateGateViewModel extends ChangeNotifier {
         ReportNotificationCoordinator.instance.handleTap(payload);
       },
     );
+    // US-38: emergency responder alerts listen on the same global FCM stream.
+    await EmergencyAlertService.instance.initialize();
   }
 
   Future<void> _runChecks({
@@ -148,6 +151,7 @@ class UpdateGateViewModel extends ChangeNotifier {
     _disposed = true;
     _startupDelay?.cancel();
     unawaited(_releaseNotifications.dispose());
+    unawaited(EmergencyAlertService.instance.dispose());
     service.dispose();
     super.dispose();
   }

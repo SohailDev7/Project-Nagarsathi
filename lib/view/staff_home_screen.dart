@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,13 @@ import '../viewmodel/staff_home_view_model.dart';
 import '../viewmodel/ward_triage_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/user_profile.dart';
+import '../model/civic_report.dart';
+import '../repo/emergency_alert_coordinator.dart';
+import '../repo/emergency_alert_service.dart';
+import '../repo/push_token_service.dart';
+import '../repo/emergency_dispatch_sender.dart';
+import '../repo/staff_auth_service.dart';
+import '../model/emergency_alert.dart';
 import '../repo/profile_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/ns_app_lock_prompt.dart';
@@ -88,10 +96,85 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   @override
   void initState() {
     super.initState();
+    // US-38: this ward officer workspace receives emergency responder alerts.
+    // Mark ready and prepare the responder channel in the same post-frame
+    // callback, after the navigator exists. Preparing after readiness lets a
+    // cold-start tap open the modal instead of being queued and cancelled.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      EmergencyAlertCoordinator.instance.markResponderReady();
+      unawaited(EmergencyAlertService.instance.prepareForResponder());
+      // US-38: ward officers register as emergency responders. Mirror the
+      // field-worker flow so a cold start that missed startup registration
+      // still ends with a registered device.
+      unawaited(PushTokenService.instance.startForSignedInResponder());
+    });
+    unawaited(_loadOfficerProfile());
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    EmergencyAlertCoordinator.instance.markResponderNotReady();
+    super.dispose();
+  }
+
+  Future<void> _loadOfficerProfile() async {
+    try {
+      final profile = await const StaffAuthService().loadStaffProfile();
+      if (!mounted) return;
+      final ward = profile.assignedWard;
+      if (ward == null) return;
+      // Re-assert readiness and recover any emergency dispatch that was
+      // skipped because this device was not registered or ready when the
+      // report was submitted.
+      EmergencyAlertCoordinator.instance.markResponderReady();
+      unawaited(EmergencyAlertService.instance.prepareForResponder());
+      unawaited(PushTokenService.instance.startForSignedInResponder());
+      await _recoverPendingEmergencyAlerts(ward);
+    } catch (_) {
+      // Best effort: registration and recovery must never break the dashboard.
+    }
+  }
+
+  Future<void> _recoverPendingEmergencyAlerts(int ward) async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('reports')
+          .where('ward', isEqualTo: ward)
+          .where('isEmergency', isEqualTo: true)
+          .get();
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final reportStatus = (data['status'] ?? '').toString();
+        if (reportStatus == SubmittedReport.statusResolved ||
+            reportStatus == SubmittedReport.statusRejected ||
+            reportStatus == SubmittedReport.statusCancelled) {
+          EmergencyAlertCoordinator.instance
+              .dismissRejectedReport(doc.id);
+          continue;
+        }
+        final payload = EmergencyAlertPayload(
+          reportId: doc.id,
+          trackingCode: (data['trackingCode'] ?? '').toString(),
+          category: (data['subcategory'] ?? data['category'] ?? '').toString(),
+          severity: 'critical',
+          latitude: (data['latitude'])?.toString(),
+          longitude: (data['longitude'])?.toString(),
+          title:
+              'EMERGENCY HAZARD: ${(data['category'] ?? '').toString()}',
+          body: (data['description'] ?? '').toString(),
+        );
+        if (payload.reportId.isEmpty) continue;
+        EmergencyAlertCoordinator.instance.handleAlert(payload);
+        unawaited(const EmergencyDispatchSender().dispatch(reportId: doc.id));
+      }
+    } catch (_) {
+      // Recovery is best effort.
     }
   }
 
@@ -118,6 +201,7 @@ class _StaffHomeViewState extends State<_StaffHomeView> {
   }
 
   Future<void> _signOut(StaffHomeViewModel vm) async {
+    await EmergencyAlertCoordinator.instance.clearPending();
     await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
     if (!mounted) return;
