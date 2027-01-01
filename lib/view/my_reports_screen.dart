@@ -122,6 +122,8 @@ class _MyReportsView extends StatelessWidget {
         if (context.mounted) await vm.load();
       case ReportAction.details:
       case ReportAction.share:
+      case ReportAction.notifyMe:
+      case ReportAction.stopNotify:
         break;
     }
   }

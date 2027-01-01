@@ -15,6 +15,8 @@ enum ReportAction {
   restore,
   deleteNow,
   reopen,
+  notifyMe,
+  stopNotify,
 }
 
 /// Shows the owner's menu for [report] in a clean rounded sheet.
@@ -29,6 +31,8 @@ Future<ReportAction?> showReportActionsSheet(
   bool showShare = false,
   bool showResolution = false,
   bool showTimeline = false,
+  bool showNotify = false,
+  bool isWatching = false,
   bool isMine = true,
 }) {
   return showModalBottomSheet<ReportAction>(
@@ -42,6 +46,8 @@ Future<ReportAction?> showReportActionsSheet(
       showShare: showShare,
       showResolution: showResolution,
       showTimeline: showTimeline,
+      showNotify: showNotify,
+      isWatching: isWatching,
       isMine: isMine,
     ),
   );
@@ -54,6 +60,8 @@ class _ReportActionsSheet extends StatelessWidget {
     required this.showShare,
     required this.showResolution,
     required this.showTimeline,
+    required this.showNotify,
+    required this.isWatching,
     required this.isMine,
   });
 
@@ -62,6 +70,8 @@ class _ReportActionsSheet extends StatelessWidget {
   final bool showShare;
   final bool showResolution;
   final bool showTimeline;
+  final bool showNotify;
+  final bool isWatching;
   final bool isMine;
 
   @override
@@ -116,6 +126,24 @@ class _ReportActionsSheet extends StatelessWidget {
                           onTap: () => Navigator.of(
                             context,
                           ).pop(ReportAction.viewTimeline),
+                        ),
+                      if (showNotify)
+                        _SheetAction(
+                          key: Key('report-notify-${report.id}'),
+                          icon: isWatching
+                              ? Icons.notifications_off_outlined
+                              : Icons.notifications_active_outlined,
+                          label: isWatching
+                              ? strings.reportNotifyStop
+                              : strings.reportNotifyMe,
+                          color: isWatching
+                              ? tokens.muted
+                              : tokens.accentText,
+                          onTap: () => Navigator.of(context).pop(
+                            isWatching
+                                ? ReportAction.stopNotify
+                                : ReportAction.notifyMe,
+                          ),
                         ),
                       if (showDetails)
                         _SheetAction(

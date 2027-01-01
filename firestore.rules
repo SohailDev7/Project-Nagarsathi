@@ -339,6 +339,14 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // "Notify me": one row per citizen who follows this report. Only the
+      // follower reads their own row; every write comes from the trusted
+      // `/reports/notify` endpoint.
+      match /watchers/{uid} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
+
       // US-34: one vote row per citizen (upvote or downvote in `voteType`).
       // The collection name is historical. Only the voter may read their own
       // row; every write comes from a trusted vote endpoint.

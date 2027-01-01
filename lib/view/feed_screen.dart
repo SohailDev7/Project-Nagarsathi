@@ -14,6 +14,7 @@ import '../repo/category_service.dart';
 import '../repo/location_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/report_watch_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/feed_detail_sheet.dart';
 import '../widgets/feed_filter_bar.dart';
@@ -168,10 +169,17 @@ class _FeedViewState extends State<_FeedView> {
       showDetails: vm.isMine(fresh),
       showResolution: fresh.isResolved,
       showTimeline: true,
+      // "Notify me" follows any other citizen's open report.
+      showNotify: !vm.isMine(fresh) && !fresh.isCancelled,
+      isWatching: ReportWatchService.instance.isWatching(fresh.id),
       isMine: vm.isMine(fresh),
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case ReportAction.notifyMe:
+        await _setNotify(fresh, notify: true);
+      case ReportAction.stopNotify:
+        await _setNotify(fresh, notify: false);
       case ReportAction.details:
         _openDetail(vm, fresh, liveProfile);
       case ReportAction.viewResolution:
@@ -215,6 +223,22 @@ class _FeedViewState extends State<_FeedView> {
         // happen in My reports. Share is not offered from the feed.
         break;
     }
+  }
+
+  /// Turns "Notify me" on or off for a report and tells the citizen.
+  Future<void> _setNotify(SubmittedReport report, {required bool notify}) async {
+    HapticFeedback.selectionClick();
+    final status = await ReportWatchService.instance.setWatching(
+      report.id,
+      notify: notify,
+    );
+    if (!mounted) return;
+    _showMessage(switch (status) {
+      ReportWatchStatus.watching => context.l10n.reportNotifyEnabled,
+      ReportWatchStatus.stopped => context.l10n.reportNotifyDisabled,
+      ReportWatchStatus.signedOut || ReportWatchStatus.failed =>
+        context.l10n.reportNotifyFailed,
+    });
   }
 
   /// Lets the author re-open a resolved report within its window (US-41).
