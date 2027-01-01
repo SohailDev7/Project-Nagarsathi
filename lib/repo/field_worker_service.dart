@@ -67,11 +67,33 @@ class FieldWorkerService {
       // Fall through to the email lookup below.
     }
     final email = user.email?.trim().toLowerCase();
-    if (email == null || email.isEmpty) return null;
+    if (email == null || email.isEmpty) {
+      // Phone-auth workers have no email; resolve their account by phone
+      // number so the portal can load their worker ID (US-38).
+      final phone = user.phoneNumber?.trim();
+      if (phone != null && phone.isNotEmpty) {
+        try {
+          final query = await FirebaseFirestore.instance
+              .collection(collection)
+              .where('phoneNumber', isEqualTo: phone)
+              .where('active', isEqualTo: true)
+              .limit(1)
+              .get();
+          if (query.docs.isNotEmpty) {
+            final doc = query.docs.first;
+            return FieldWorker.fromFirestore(doc.data(), id: doc.id);
+          }
+        } catch (_) {
+          // Fall through to null below.
+        }
+      }
+      return null;
+    }
     try {
       final query = await FirebaseFirestore.instance
           .collection(collection)
           .where('emailLower', isEqualTo: email)
+          .where('active', isEqualTo: true)
           .limit(1)
           .get();
       if (query.docs.isEmpty) return null;
@@ -205,29 +227,125 @@ class FieldWorkerService {
     throw StateError(message);
   }
 
+  /// The Firestore fields that may hold a Timestamp and must be converted to
+  /// an ISO string before [SubmittedReport.tryFromJson] parses them.
+  static const List<String> _dateFields = [
+    'createdAt',
+    'updatedAt',
+    'assignedAt',
+    'cancelledAt',
+    'resolvedAt',
+    'inProgressAt',
+    'reopenedAt',
+    'rejectedAt',
+    'resolvedPendingAt',
+    'slaExtendedUntil',
+    'mergedAt',
+    'disputedAt',
+    'escalatedAt',
+    'firstResolvedAt',
+    'reinspectionScheduledAt',
+  ];
+
+  /// Parses one Firestore snapshot into the list of non-cancelled reports,
+  /// newest first.
+  static List<SubmittedReport> _parseSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    final reports = <SubmittedReport>[];
+    for (final doc in snapshot.docs) {
+      final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
+      for (final field in _dateFields) {
+        if (raw[field] is Timestamp) {
+          raw[field] = (raw[field] as Timestamp)
+              .toDate()
+              .toUtc()
+              .toIso8601String();
+        }
+      }
+      final report = SubmittedReport.tryFromJson(raw);
+      if (report != null && !report.isCancelled) reports.add(report);
+    }
+    reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return reports;
+  }
+
   /// Live list of reports assigned to [workerId], newest first.
+  ///
+  /// The input is normalized so callers can pass a raw or padded worker ID.
+  /// The query stays a real-time snapshot stream, so a report assigned after
+  /// the portal opens appears without restarting the app. A numeric fallback
+  /// query is merged in when the worker ID is all digits, so reports stored
+  /// with a numeric `assignedWorkerId` are not missed.
   Stream<List<SubmittedReport>> watchWorkerReports(String workerId) {
-    return FirebaseFirestore.instance
+    final clean = FieldWorker.normalizeId(workerId);
+    if (clean.isEmpty) {
+      return Stream<List<SubmittedReport>>.value(
+        const <SubmittedReport>[],
+      );
+    }
+
+    final stringStream = FirebaseFirestore.instance
         .collection('reports')
-        .where('assignedWorkerId', isEqualTo: workerId)
+        .where('assignedWorkerId', isEqualTo: clean)
         .snapshots()
-        .map((snapshot) {
-          final reports = <SubmittedReport>[];
-          for (final doc in snapshot.docs) {
-            final raw = Map<String, dynamic>.from(doc.data())..['id'] = doc.id;
-            for (final field in ['createdAt', 'updatedAt']) {
-              if (raw[field] is Timestamp) {
-                raw[field] = (raw[field] as Timestamp)
-                    .toDate()
-                    .toUtc()
-                    .toIso8601String();
-              }
-            }
-            final report = SubmittedReport.tryFromJson(raw);
-            if (report != null && !report.isCancelled) reports.add(report);
-          }
-          reports.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          return reports;
-        });
+        .map(_parseSnapshot);
+
+    final asInt = int.tryParse(clean);
+    if (asInt == null) {
+      return stringStream;
+    }
+
+    final intStream = FirebaseFirestore.instance
+        .collection('reports')
+        .where('assignedWorkerId', isEqualTo: asInt)
+        .snapshots()
+        .map(_parseSnapshot)
+        .handleError((_) {});
+
+    // Merge the two real-time streams, de-duplicating by report id and
+    // keeping the newest-first order.
+    final controller =
+        StreamController<List<SubmittedReport>>.broadcast();
+    List<SubmittedReport> latestString = const <SubmittedReport>[];
+    List<SubmittedReport> latestInt = const <SubmittedReport>[];
+    void emit() {
+      final byId = <String, SubmittedReport>{};
+      for (final report in latestString) {
+        byId[report.id] = report;
+      }
+      for (final report in latestInt) {
+        byId[report.id] = report;
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (!controller.isClosed) controller.add(merged);
+    }
+
+    final subs = <StreamSubscription<List<SubmittedReport>>>[];
+    subs.add(
+      stringStream.listen(
+        (value) {
+          latestString = value;
+          emit();
+        },
+        onError: controller.addError,
+      ),
+    );
+    subs.add(
+      intStream.listen(
+        (value) {
+          latestInt = value;
+          emit();
+        },
+        onError: (_) {},
+      ),
+    );
+    controller.onCancel = () {
+      for (final sub in subs) {
+        sub.cancel();
+      }
+    };
+    return controller.stream;
   }
 }

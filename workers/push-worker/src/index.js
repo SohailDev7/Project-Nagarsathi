@@ -24,6 +24,7 @@ const EVENTS = new Set([
   "report_resolved",
   "report_comment",
   "report_update",
+  "emergency_hazard",
   "app_update",
 ]);
 
@@ -322,6 +323,11 @@ function reportCopy(event, report) {
       return {
         title: "New comment on your report",
         body: "Someone replied on your report. Open the app to read it.",
+      };
+    case "emergency_hazard":
+      return {
+        title: "Emergency hazard reported",
+        body: "Responders have been alerted. Keep clear of the hazard. Tap to follow your report.",
       };
     case "app_update":
       return {
@@ -737,8 +743,13 @@ async function handleNotify(request, env) {
     });
   }
 
+  // US-38: `emergency_hazard` is the citizen's confirmation event. The
+  // responder alarm uses the same event name on the central worker, so this
+  // confirmation is sent as a normal report_submitted notification. Sending
+  // `emergency_hazard` here would make the citizen's phone play the responder
+  // siren and open the responder modal.
   const data = {
-    type: event,
+    type: event === "emergency_hazard" ? "report_submitted" : event,
     title,
     body: bodyText,
     createdAt: new Date().toISOString(),

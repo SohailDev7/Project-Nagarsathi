@@ -2650,6 +2650,12 @@ export default {
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
     }
+    if (url.pathname === "/reports/emergency") {
+      return reportStatus.dispatchEmergency(request, env);
+    }
+    if (url.pathname === "/reports/emergency/on-my-way") {
+      return reportStatus.onMyWay(request, env);
+    }
     if (url.pathname === "/reports/upvote") {
       // Old app builds still send the upvote-only body.
       return reportUpvotes.toggleUpvote(request, env);

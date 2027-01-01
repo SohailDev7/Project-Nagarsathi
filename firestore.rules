@@ -373,6 +373,37 @@ service cloud.firestore {
           ]));
     }
 
+    // US-38: push tokens of active responders (field workers and ward
+    // officers). Each responder manages only their own device rows. The central
+    // worker reads them with its service account for emergency dispatch.
+    match /responder_devices/{uid} {
+      function isActiveResponderAccount() {
+        return request.auth != null && request.auth.uid == uid && (
+          (exists(/databases/$(database)/documents/field_workers/$(uid))
+            && get(/databases/$(database)/documents/field_workers/$(uid)).data.active == true)
+          || (exists(/databases/$(database)/documents/ward_officers/$(uid))
+            && get(/databases/$(database)/documents/ward_officers/$(uid)).data.status == 'active')
+        );
+      }
+      allow read, write: if false;
+      match /devices/{tokenId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if isActiveResponderAccount()
+          && request.resource.data.uid == uid
+          && request.resource.data.token == tokenId;
+        allow delete: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    // US-38 Stage 3: municipal audit of emergency responder "On My Way"
+    // actions. The trusted central worker writes each record; only active ward
+    // officers and verified super admins may read them, so records stay for
+    // municipal accountability and no client can change or delete them.
+    match /emergency_dispatches/{dispatchId} {
+      allow read: if isActiveStaff() || isVerifiedSuperAdmin();
+      allow create, update, delete: if false;
+    }
+
     match /officer_audit_logs/{logId} {
       allow read, write: if isActiveStaffManager();
     }
