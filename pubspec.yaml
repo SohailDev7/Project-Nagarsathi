@@ -58,6 +58,7 @@ flutter:
     - shorebird.yaml
     - assets/icon/icon.png
     - assets/icon/google_g.png
+    - assets/audio/emergency_siren.wav
   fonts:
     - family: Nunito
       fonts:

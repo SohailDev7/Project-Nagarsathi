@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../model/app_notification.dart';
 import '../model/app_update.dart';
+import '../model/emergency_alert.dart';
+import 'emergency_alert_coordinator.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_store.dart';
 
@@ -239,6 +241,7 @@ class ReleaseNotificationService {
       final response = launchDetails?.notificationResponse;
       if ((launchDetails?.didNotificationLaunchApp ?? false) &&
           response != null) {
+        if (_handleEmergencyLocalPayload(response.payload)) return;
         if (_handleReportLocalPayload(response.payload)) return;
         if (_isUpdatePayload(response.payload)) {
           _onUpdateNotificationTap?.call();
@@ -271,6 +274,7 @@ class ReleaseNotificationService {
 
       await _openedAppSub?.cancel();
       _openedAppSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        if (EmergencyAlertPayload.isEmergencyData(message.data)) return;
         final report = reportPayloadFromMessage(message);
         if (report != null) {
           _onReportNotificationTap?.call(report);
@@ -282,6 +286,10 @@ class ReleaseNotificationService {
       });
 
       final initialMessage = await messaging.getInitialMessage();
+      if (initialMessage != null &&
+          EmergencyAlertPayload.isEmergencyData(initialMessage.data)) {
+        return;
+      }
       if (initialMessage != null) {
         final report = reportPayloadFromMessage(initialMessage);
         if (report != null) {
@@ -297,6 +305,7 @@ class ReleaseNotificationService {
   }
 
   void _handleNotificationResponse(NotificationResponse response) {
+    if (_handleEmergencyLocalPayload(response.payload)) return;
     if (_handleReportLocalPayload(response.payload)) return;
     if (_isUpdatePayload(response.payload)) {
       _onUpdateNotificationTap?.call();
@@ -307,6 +316,13 @@ class ReleaseNotificationService {
     final report = ReportNotificationPayload.tryParseLocalPayload(payload);
     if (report == null) return false;
     _onReportNotificationTap?.call(report);
+    return true;
+  }
+
+  bool _handleEmergencyLocalPayload(String? payload) {
+    final alert = EmergencyAlertPayload.tryParseLocalPayload(payload);
+    if (alert == null) return false;
+    EmergencyAlertCoordinator.instance.handleAlert(alert);
     return true;
   }
 
@@ -370,6 +386,8 @@ class ReleaseNotificationService {
   /// Handles one foreground FCM message: stores it in the local bell and shows
   /// an immediate local banner. Returns true when the message was handled here.
   Future<bool> handleForegroundMessage(RemoteMessage message) async {
+    // US-38 emergency alerts are handled by EmergencyAlertService.
+    if (EmergencyAlertPayload.isEmergencyData(message.data)) return true;
     final report = reportPayloadFromMessage(message);
     if (report != null) {
       final added = await addReportToBell(report, messageId: message.messageId);

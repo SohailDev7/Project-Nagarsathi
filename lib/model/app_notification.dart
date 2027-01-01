@@ -139,12 +139,14 @@ const String reportCommentNotificationType = 'report_comment';
 const String reportStatusSupporterNotificationType = 'report_status_supporter';
 const String reportCommentSupporterNotificationType =
     'report_comment_supporter';
+const String emergencyOnWayNotificationType = 'emergency_on_way';
 
 const Set<String> _reportNotificationTypes = {
   reportStatusNotificationType,
   reportCommentNotificationType,
   reportStatusSupporterNotificationType,
   reportCommentSupporterNotificationType,
+  emergencyOnWayNotificationType,
 };
 
 // Older push-worker events carry a status slug as the type. They still open a
@@ -158,6 +160,7 @@ const Map<String, String> _reportTypeAliases = {
 };
 
 String _canonicalReportType(String raw) => _reportTypeAliases[raw] ?? raw;
+
 
 /// Same shape the Worker enforces for a report id.
 final RegExp _reportIdPattern = RegExp(r'^[A-Za-z0-9_-]{3,128}$');

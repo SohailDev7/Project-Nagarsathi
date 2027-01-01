@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../view/app_lock_screen.dart';
 import '../repo/biometric_service.dart';
+import '../repo/emergency_alert_coordinator.dart';
 import '../repo/report_notification_service.dart';
 import '../repo/session_service.dart';
 import '../viewmodel/app_lock_gate_view_model.dart';
@@ -54,6 +55,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ReportNotificationCoordinator.instance.setAppLockActive(false);
+    EmergencyAlertCoordinator.instance.setAppLockActive(false);
     super.dispose();
   }
 
@@ -81,6 +83,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     _showingLock = true;
     // US-27 review: a notification tap waits while the lock screen is up.
     ReportNotificationCoordinator.instance.setAppLockActive(true);
+    EmergencyAlertCoordinator.instance.setAppLockActive(true);
     try {
       await Navigator.of(context).push(
         PageRouteBuilder<void>(
@@ -103,6 +106,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     } finally {
       _showingLock = false;
       ReportNotificationCoordinator.instance.setAppLockActive(false);
+      EmergencyAlertCoordinator.instance.setAppLockActive(false);
     }
   }
 
