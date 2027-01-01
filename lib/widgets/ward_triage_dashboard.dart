@@ -8,6 +8,65 @@ import '../constants/app_theme.dart';
 import 'ns_card.dart';
 import 'ns_chip.dart';
 import 'ns_route.dart';
+import 'ns_shimmer.dart';
+
+/// Shimmer cards that match a triage report card while the ward reports load.
+class _TriageSkeletonList extends StatelessWidget {
+  const _TriageSkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('triage-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            const _TriageCardSkeleton(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TriageCardSkeleton extends StatelessWidget {
+  const _TriageCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const NsSkeletonCard(
+      radius: 18,
+      padding: EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              NsSkeletonBox(width: 32, height: 32, radius: 8),
+              SizedBox(width: 10),
+              Expanded(child: NsSkeletonLine(widthFactor: 0.55)),
+              SizedBox(width: 8),
+              NsSkeletonBox(width: 50, height: 20, radius: 10),
+            ],
+          ),
+          SizedBox(height: 12),
+          NsSkeletonLine(widthFactor: 0.95, height: 10),
+          SizedBox(height: 6),
+          NsSkeletonLine(widthFactor: 0.65, height: 10),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              NsSkeletonBox(width: 64, height: 20, radius: 10),
+              SizedBox(width: 6),
+              NsSkeletonBox(width: 64, height: 20, radius: 10),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Ward Officer triage dashboard (US-21):
 /// - Strictly filtered to the officer's assigned ward.
@@ -33,21 +92,23 @@ class WardTriageDashboard extends StatelessWidget {
       listenable: viewModel,
       builder: (context, _) {
         final emergency = viewModel.emergencyReports;
+        final disputed = viewModel.disputedReports;
         final reports = viewModel.filteredReports;
         final unreadCount = viewModel.unreadCount;
+        final now = DateTime.now();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (emergency.isNotEmpty) ...[
+            if (disputed.isNotEmpty) ...[
               Container(
-                key: const Key('triage-emergency-section'),
+                key: const Key('triage-reopened-banner'),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: const Color(0xFFDC2626),
+                    color: const Color(0xFFEA580C),
                     width: 1.5,
                   ),
                 ),
@@ -57,18 +118,129 @@ class WardTriageDashboard extends StatelessWidget {
                     Row(
                       children: [
                         const Icon(
-                          Icons.warning_amber_rounded,
+                          Icons.restart_alt_rounded,
                           size: 18,
-                          color: Color(0xFFDC2626),
+                          color: Color(0xFFEA580C),
                         ),
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
-                            'Rapid-Response Emergency (${emergency.length})',
-                            style: const TextStyle(
+                            'Re-opened by citizens (${disputed.length})',
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w900,
-                              color: Color(0xFFDC2626),
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: '24H WINDOW',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Respond, schedule a re-inspection, or escalate within '
+                      '24 hours.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < disputed.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            disputed[i].isDisputeOverdueAt(now)
+                                ? Icons.warning_amber_rounded
+                                : Icons.schedule_rounded,
+                            size: 14,
+                            color: disputed[i].isDisputeOverdueAt(now)
+                                ? Theme.of(context).colorScheme.error
+                                : const Color(0xFFEA580C),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              disputeCountdownLabel(disputed[i], now),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: disputed[i].isDisputeOverdueAt(now)
+                                    ? Theme.of(context).colorScheme.error
+                                    : const Color(0xFF9A3412),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _TriageReportCard(
+                        report: disputed[i],
+                        unread: viewModel.isUnread(disputed[i].id),
+                        strings: strings,
+                        onTap: () {
+                          viewModel.markRead(disputed[i].id);
+                          Navigator.of(context).push(
+                            NsPageRoute<void>(
+                              builder: (_) => WardCaseDetailScreen(
+                                report: disputed[i],
+                                viewModel: viewModel,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (emergency.isNotEmpty) ...[
+              Container(
+                key: const Key('triage-emergency-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.hairline,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Rapid-Response Emergency (${emergency.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
                             ),
                           ),
                         ),
@@ -155,6 +327,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-sort-${sort.name}'),
                       label: Text(sort.label),
                       selected: viewModel.sort == sort,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (_) => viewModel.setSort(sort),
                     ),
                     const SizedBox(width: 6),
@@ -173,6 +347,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-cat-${cat.name}'),
                       label: Text(cat.label),
                       selected: viewModel.categoryFilter == cat,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (_) => viewModel.setCategoryFilter(cat),
                     ),
                     const SizedBox(width: 6),
@@ -190,6 +366,8 @@ class WardTriageDashboard extends StatelessWidget {
                     key: const Key('triage-priority-all'),
                     label: const Text('All urgencies'),
                     selected: viewModel.priorityFilter == null,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onSelected: (_) => viewModel.setPriorityFilter(null),
                   ),
                   const SizedBox(width: 6),
@@ -198,6 +376,8 @@ class WardTriageDashboard extends StatelessWidget {
                       key: Key('triage-priority-${p.key}'),
                       label: Text(p.label),
                       selected: viewModel.priorityFilter == p,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       onSelected: (selected) =>
                           viewModel.setPriorityFilter(selected ? p : null),
                     ),
@@ -208,10 +388,7 @@ class WardTriageDashboard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             if (viewModel.isLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const _TriageSkeletonList()
             else if (viewModel.error != null)
               NsCard(
                 padding: const EdgeInsets.all(16),
@@ -276,6 +453,310 @@ class WardTriageDashboard extends StatelessWidget {
       },
     );
   }
+}
+
+/// Ward Priority tab: reports that need a quick look, re-opened reports first,
+/// then High and Critical priority reports. It uses the same live ward stream
+/// as the Reports tab, so a new priority report appears here on its own.
+class WardPriorityDashboard extends StatelessWidget {
+  const WardPriorityDashboard({super.key, required this.viewModel});
+
+  final WardTriageViewModel viewModel;
+
+  void _openCase(BuildContext context, SubmittedReport report) {
+    viewModel.markRead(report.id);
+    Navigator.of(context).push(
+      NsPageRoute<void>(
+        builder: (_) =>
+            WardCaseDetailScreen(report: report, viewModel: viewModel),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+
+    return ListenableBuilder(
+      listenable: viewModel,
+      builder: (context, _) {
+        final emergency = viewModel.emergencyReports;
+        final disputed = viewModel.disputedReports;
+        final high = [
+          for (final report in viewModel.highPriorityReports)
+            if (!report.isDisputed && !report.isEmergency) report,
+        ];
+        final now = DateTime.now();
+
+        if (viewModel.isLoading) return const _TriageSkeletonList();
+        if (viewModel.error != null) {
+          return NsCard(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              viewModel.error!,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: tokens.muted,
+              ),
+            ),
+          );
+        }
+        if (emergency.isEmpty && disputed.isEmpty && high.isEmpty) {
+          return NsCard(
+            key: const Key('priority-empty'),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Icon(Icons.bolt_rounded, size: 36, color: tokens.muted),
+                const SizedBox(height: 8),
+                Text(
+                  'No priority reports right now',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.heading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Re-opened reports and High or Critical reports from your '
+                  'ward will appear here automatically.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.muted,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (emergency.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-emergency-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.hairline,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Rapid-Response Emergency (${emergency.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: 'BYPASSED QUEUE',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < emergency.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _TriageReportCard(
+                        report: emergency[i],
+                        unread: viewModel.isUnread(emergency[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, emergency[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (disputed.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-reopened-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFEA580C),
+                    width: 1.5,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.restart_alt_rounded,
+                          size: 18,
+                          color: Color(0xFFEA580C),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Re-opened by citizens (${disputed.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: '24H WINDOW',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < disputed.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            disputed[i].isDisputeOverdueAt(now)
+                                ? Icons.warning_amber_rounded
+                                : Icons.schedule_rounded,
+                            size: 14,
+                            color: disputed[i].isDisputeOverdueAt(now)
+                                ? Theme.of(context).colorScheme.error
+                                : const Color(0xFFEA580C),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              disputeCountdownLabel(disputed[i], now),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: disputed[i].isDisputeOverdueAt(now)
+                                    ? Theme.of(context).colorScheme.error
+                                    : const Color(0xFF9A3412),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _TriageReportCard(
+                        report: disputed[i],
+                        unread: viewModel.isUnread(disputed[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, disputed[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (high.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-high-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.hairline,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.bolt_rounded,
+                          size: 18,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'High and Critical priority (${high.length})',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < high.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _TriageReportCard(
+                        report: high[i],
+                        unread: viewModel.isUnread(high[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, high[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Countdown shown on the orange re-opened banner and on the case detail.
+String disputeCountdownLabel(SubmittedReport report, DateTime now) {
+  if (report.hasOfficerResponse) {
+    return 'Reply sent · schedule a re-inspection or escalate';
+  }
+  final deadline = report.disputeDeadline;
+  if (deadline == null) return 'Respond within 24 hours';
+  final left = deadline.difference(now);
+  if (left.isNegative) {
+    final over = -left;
+    return over.inHours >= 1
+        ? 'Overdue by ${over.inHours}h'
+        : 'Overdue by ${over.inMinutes}m';
+  }
+  final hours = left.inHours;
+  final minutes = left.inMinutes.remainder(60);
+  return hours >= 1
+      ? 'Respond within ${hours}h ${minutes}m'
+      : 'Respond within ${minutes}m';
 }
 
 class _TriageReportCard extends StatelessWidget {

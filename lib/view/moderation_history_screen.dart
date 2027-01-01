@@ -5,6 +5,7 @@ import '../repo/moderation_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Moderation history with action, admin and date filters.
 ///
@@ -219,7 +220,7 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                             'Moderation history',
                             style: TextStyle(
                               fontSize: 18,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: tokens.heading,
                             ),
                           ),
@@ -227,8 +228,10 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                             _loading
                                 ? 'Loading history…'
                                 : '${_entries.length} entries',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: tokens.muted,
                             ),
@@ -252,7 +255,7 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                   onChanged: (value) => setState(() => _adminQuery = value),
                   decoration: const InputDecoration(
                     isDense: true,
-                    hintText: 'Filter by admin email or tracking code',
+                    hintText: 'Search admin email or tracking code',
                     prefixIcon: Icon(Icons.search_rounded, size: 20),
                   ),
                 ),
@@ -309,39 +312,44 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                 ),
               ),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [
-                      if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else if (_error != null)
-                        Text(
-                          _error!,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else if (visible.isEmpty)
-                        Text(
-                          'No history entries match these filters.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else
-                        for (final entry in visible)
-                          _buildEntry(entry, tokens),
-                    ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        children: [
+                          if (_loading)
+                            const NsShimmer(
+                              key: Key('history-loading'),
+                              child: NsSkeletonListCard(rows: 5),
+                            )
+                          else if (_error != null)
+                            Text(
+                              _error!,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            )
+                          else if (visible.isEmpty)
+                            Text(
+                              'No history entries match these filters.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.muted,
+                              ),
+                            )
+                          else
+                            for (final entry in visible)
+                              _buildEntry(entry, tokens),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -354,18 +362,21 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
 
   Widget _buildEntry(ModerationLogEntry entry, NsColors tokens) {
     final busy = _undoBusyId == entry.id;
-    final code = entry.trackingCode.isEmpty ? entry.reportId : entry.trackingCode;
+    final code = entry.trackingCode.isEmpty
+        ? entry.reportId
+        : entry.trackingCode;
     final details = <String>[
       if (entry.reason.isNotEmpty) entry.reason.replaceAll('_', ' '),
       if (entry.note.isNotEmpty) entry.note,
     ].join(' · ');
     return Container(
       key: Key('history-entry-${entry.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,9 +386,11 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
               Expanded(
                 child: Text(
                   _actionLabel(entry),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: tokens.heading,
                   ),
                 ),
@@ -386,7 +399,7 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
                 NsChip(label: code, compact: true, tone: NsChipTone.sky),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Text(
             [
               if (entry.adminEmail.isNotEmpty) entry.adminEmail,
@@ -399,19 +412,19 @@ class _ModerationHistoryScreenState extends State<ModerationHistoryScreen> {
             ),
           ),
           if (details.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               details,
               style: TextStyle(
                 fontSize: 12,
                 height: 1.35,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: tokens.ink,
               ),
             ),
           ],
           if (entry.isRestoreDecision && entry.reportId.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 2),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(

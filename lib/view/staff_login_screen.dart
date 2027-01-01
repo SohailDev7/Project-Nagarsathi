@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../viewmodel/staff_login_view_model.dart';
 import '../constants/app_strings.dart';
+import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
 import '../constants/app_theme.dart';
 import '../constants/validators.dart';
@@ -20,9 +21,9 @@ import '../widgets/ns_route.dart';
 import '../widgets/ns_shake.dart';
 import '../widgets/ns_text_field.dart';
 import 'login_screen.dart';
+import 'municipality_home_screen.dart';
 import 'staff_home_screen.dart';
 import 'superadmin_home_screen.dart';
-import 'worker_home_screen.dart';
 
 class StaffLoginScreen extends StatelessWidget {
   const StaffLoginScreen({super.key});
@@ -189,21 +190,37 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
       return;
     }
 
+    // Default to a remembered session so reopening the app restores the staff
+    // workspace; the remember-me prompt can still clear it if declined.
+    await const SessionService().saveStaffSession(
+      identifier: session.identifier,
+      isPhone: session.isPhone,
+      isSuperAdmin: session.isSuperAdmin,
+    );
+    await const SessionService().saveRememberMe(true);
+
     TextInput.finishAutofillContext();
+    if (session.municipality != null) {
+      await const SessionService().saveStaffSession(
+        identifier: session.identifier,
+        isPhone: session.isPhone,
+        municipality: session.municipality,
+      );
+    }
+    if (!mounted || !_isCurrentRoute) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
         style: NsTransitionStyle.fade,
         builder: (_) => AppLockGate(
           isStaff: true,
-          child: session.isSuperAdmin
+          child: session.municipality != null
+              ? MunicipalityHomeScreen(
+                  staffIdentifier: session.identifier,
+                  municipality: session.municipality!,
+                )
+              : session.isSuperAdmin
               ? SuperAdminHomeScreen(
                   staffIdentifier: session.identifier,
-                  showRememberMePrompt: true,
-                )
-              : session.isWorker
-              ? WorkerHomeScreen(
-                  staffIdentifier: session.identifier,
-                  isPhone: session.isPhone,
                   showRememberMePrompt: true,
                 )
               : StaffHomeScreen(

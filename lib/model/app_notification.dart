@@ -139,6 +139,10 @@ const String reportCommentNotificationType = 'report_comment';
 const String reportStatusSupporterNotificationType = 'report_status_supporter';
 const String reportCommentSupporterNotificationType =
     'report_comment_supporter';
+const String emergencyOnWayNotificationType = 'emergency_on_way';
+
+/// Status update for a report the citizen follows with "Notify me".
+const String reportStatusWatcherNotificationType = 'report_status_watcher';
 
 /// In-app warning written by moderation when a report is flagged as spam,
 /// false or abusive. The same row offers the author a dispute action.
@@ -161,6 +165,8 @@ const Set<String> _reportNotificationTypes = {
   reportCommentNotificationType,
   reportStatusSupporterNotificationType,
   reportCommentSupporterNotificationType,
+  reportStatusWatcherNotificationType,
+  emergencyOnWayNotificationType,
 };
 
 /// Same shape the Worker enforces for a report id.

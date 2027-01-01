@@ -17,6 +17,7 @@
 import {
   decryptAnonymousIdentity,
   identitySecret,
+  identityTagForUid,
 } from "./anonymous_identity.js";
 
 const FIRESTORE_BASE = "https://firestore.googleapis.com/v1";
@@ -31,13 +32,30 @@ const DEVICES_COLLECTION = "devices";
 // ward may make next. A skip, a backwards move, `cancelled` or an unknown
 // stored status is refused. The legacy `under_review` status stays supported.
 const STATUS_FLOW = new Map([
-  ["reported", ["under_review", "accepted", "rejected"]],
-  ["under_review", ["accepted", "rejected", "assigned", "in_progress"]],
-  ["accepted", ["assigned", "in_progress"]],
+  ["reported", ["under_review", "accepted", "rejected", "resolved"]],
+  [
+    "under_review",
+    ["accepted", "rejected", "assigned", "in_progress", "resolved"],
+  ],
+  ["accepted", ["assigned", "in_progress", "resolved"]],
   ["rejected", ["under_review", "accepted"]],
   ["assigned", ["in_progress", "resolved"]],
   ["in_progress", ["resolved", "assigned"]],
+  ["resolved_pending", ["resolved", "assigned", "in_progress"]],
   ["resolved", ["in_progress", "assigned"]],
+  [
+    "disputed",
+    [
+      "disputed",
+      "assigned",
+      "in_progress",
+      "reinspection_scheduled",
+      "escalated",
+      "resolved",
+    ],
+  ],
+  ["reinspection_scheduled", ["in_progress", "assigned", "resolved"]],
+  ["escalated", ["in_progress", "assigned", "resolved"]],
 ]);
 
 // Status -> timeline phase. The destination timeline has four phases:
@@ -48,6 +66,10 @@ const STATUS_PHASE = new Map([
   ["accepted", "assigned"],
   ["assigned", "assigned"],
   ["in_progress", "in_progress"],
+  ["resolved_pending", "in_progress"],
+  ["disputed", "in_progress"],
+  ["reinspection_scheduled", "in_progress"],
+  ["escalated", "in_progress"],
   ["resolved", "resolved"],
   ["rejected", "submitted"],
 ]);
@@ -56,6 +78,13 @@ const PHASE_NOTE = new Map([
   ["assigned", "Report accepted by the ward."],
   ["in_progress", "Field work started on this report."],
   ["resolved", "Report marked as resolved."],
+]);
+
+const STATUS_NOTE = new Map([
+  ["disputed", "Citizen re-opened this report; ward review restarted."],
+  ["reinspection_scheduled", "Ward scheduled a field re-inspection."],
+  ["escalated", "Dispute escalated to the municipality."],
+  ["resolved_pending", "Field work finished; awaiting ward approval."],
 ]);
 
 // How often a failed device is retried, in seconds. The cron runs every five
@@ -78,6 +107,20 @@ const OFFICIAL_COMMENTS_COLLECTION = "official_comments";
 const COMMENT_MAX_LENGTH = 1000;
 const COMMENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+// US-38: emergency responder alerts. These jobs live in the same outbox as
+// report status jobs, so the existing cron retry, device tracking and service
+// account push path are reused.
+const EMERGENCY_TYPE = "emergency_hazard";
+const EMERGENCY_CHANNEL = "emergency_alerts";
+const RESPONDER_DEVICES_ROOT = "responder_devices";
+const EMERGENCY_MAX_RECIPIENTS = 10;
+
+// US-38 Stage 3: responder "On My Way" responses and municipal audit trail.
+const EMERGENCY_ON_WAY_TYPE = "emergency_on_way";
+const EMERGENCY_DISPATCHES_COLLECTION = "emergency_dispatches";
+// Rough urban emergency travel speed (about 30 km/h) used for the ETA estimate.
+const EMERGENCY_SPEED_METERS_PER_MINUTE = 500;
+const EMERGENCY_ETA_MAX_MINUTES = 240;
 // Short excerpt length kept for push copy helpers.
 const COMMENT_EXCERPT_LENGTH = 120;
 
@@ -85,8 +128,6 @@ const COMMENT_EXCERPT_LENGTH = 120;
 // worker writes them in the same service-account commit as the status, so the
 // app never needs a direct Firestore write that security rules could reject.
 const ASSIGNED_TEAM = /^[a-z][a-z0-9_]{1,31}$/;
-const ASSIGNED_WORKER_ID = /^\d{6}$/;
-const ASSIGNED_STAFF_MAX = 80;
 const PROGRESS_NOTE_MIN = 5;
 const PROGRESS_NOTE_MAX = 280;
 
@@ -106,6 +147,7 @@ const SNAPSHOT_CHUNK_SIZE = 500;
 const SUPPORTER_EVENT_TYPES = new Set([
   "report_status_supporter",
   "report_comment_supporter",
+  "report_status_watcher",
 ]);
 // The app stores the push preference under NotificationChannel.push.key.
 const NOTIFICATION_PREF_KEY = "push";
@@ -118,15 +160,95 @@ const EMAIL_STATUS_TRANSITIONS = new Set([
   "rejected",
   "assigned",
   "in_progress",
+  "resolved_pending",
+  "disputed",
+  "reinspection_scheduled",
+  "escalated",
   "resolved",
 ]);
+
+const DISPUTE_RESPONSE_MAX = 1000;
+const REINSPECTION_NOTE_MAX = 300;
+const ESCALATION_REASON_MAX = 120;
+const ESCALATION_NOTE_MAX = 500;
+const RESOLUTION_NOTE_MIN = 5;
+const RESOLUTION_NOTE_MAX = 1000;
+const MAX_RESOLUTION_PHOTOS = 5;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // A staff record must say exactly `staff`. `admin` is refused on purpose:
 // this endpoint advances a ward's work, not staff administration. Super admins
 // are recognised by their verified email plus `config/admins` instead.
 const OFFICER_ROLE = "staff";
 
+// Municipality dashboard accounts. Keep in step with the app's
+// StaffAuthService municipality email list.
+const MUNICIPALITY_ACCOUNT_EMAILS = new Map([
+  ["kmcmunicipality@nagarsathi.com", "KMC"],
+  ["lmcmunicipality@nagarsathi.com", "LMC"],
+]);
+
+function municipalityAccountFor(email) {
+  return (
+    MUNICIPALITY_ACCOUNT_EMAILS.get(
+      String(email || "")
+        .trim()
+        .toLowerCase(),
+    ) || ""
+  );
+}
+
+// The only status moves a field worker may make: start work and mark resolved.
+const WORKER_STATUSES = new Set(["in_progress", "resolved"]);
+const ASSIGNED_WORKER_ID = /^\d{6}$/;
+
 // Known spellings of the two municipalities. Ward numbers stay strict.
+/// Great-circle distance in metres between two GPS points.
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (value) => (Number(value) * Math.PI) / 180;
+  const earthRadius = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/// Approximate travel ETA in minutes from the responder's current GPS point to
+/// the emergency report. Returns null when either point is missing or invalid,
+/// so callers can record the response without an ETA.
+function computeEtaMinutes(reportLat, reportLng, responderLat, responderLng) {
+  const rLat = Number(reportLat);
+  const rLng = Number(reportLng);
+  const xLat = Number(responderLat);
+  const xLng = Number(responderLng);
+  if (
+    !Number.isFinite(rLat) ||
+    !Number.isFinite(rLng) ||
+    !Number.isFinite(xLat) ||
+    !Number.isFinite(xLng) ||
+    rLat < -90 ||
+    rLat > 90 ||
+    rLng < -180 ||
+    rLng > 180 ||
+    xLat < -90 ||
+    xLat > 90 ||
+    xLng < -180 ||
+    xLng > 180
+  ) {
+    return null;
+  }
+  const meters = haversineMeters(xLat, xLng, rLat, rLng);
+  if (!Number.isFinite(meters)) return null;
+  const minutes = Math.ceil(meters / EMERGENCY_SPEED_METERS_PER_MINUTE);
+  return Math.max(1, Math.min(EMERGENCY_ETA_MAX_MINUTES, minutes));
+}
+
 function municipalityKey(value) {
   const text = String(value || "").trim().toUpperCase();
   if (!text) return "";
@@ -305,6 +427,22 @@ function supporterUids(report, ownerUid) {
   for (const value of raw) {
     const uid = String(value || "").trim();
     if (!uid || uid === owner || seen.has(uid)) continue;
+    seen.add(uid);
+    result.push(uid);
+  }
+  return result;
+}
+
+/// Citizens who pressed "Notify me" on a report (`reports/{id}/watchers`). The
+/// owner and the supporters are left out: they already get their own copy of
+/// the same status update. Blank or duplicate entries are dropped.
+function watcherRecipientUids(rows, ownerUid, supporters) {
+  const skip = new Set([String(ownerUid || "").trim(), ...(supporters || [])]);
+  const seen = new Set();
+  const result = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const uid = String(row?.data?.uid || row?.id || "").trim();
+    if (!uid || skip.has(uid) || seen.has(uid)) continue;
     seen.add(uid);
     result.push(uid);
   }
@@ -490,13 +628,36 @@ export function createReportStatusHandlers({
   function officialResponseText(progressNote, report, status) {
     const note = String(progressNote || "").trim();
     if (note) return note;
+    if (status === "disputed") {
+      const response = String(report?.officerResponse || "").trim();
+      if (response) return response;
+    }
+    if (status === "reinspection_scheduled") {
+      const date = String(report?.reinspectionDate || "").trim();
+      const time = String(report?.reinspectionTime || "").trim();
+      const text = String(report?.reinspectionNote || "").trim();
+      if (date && time && text) {
+        return `Re-inspection scheduled for ${date} at ${time}: ${text}`;
+      }
+    }
+    if (status === "escalated") {
+      const reason = String(report?.escalationReason || "").trim();
+      const text = String(report?.escalationNote || "").trim();
+      if (reason || text) {
+        return [reason, text].filter(Boolean).join(": ");
+      }
+    }
+    if (status === "resolved") {
+      const resolution = String(report?.resolutionNote || "").trim();
+      if (resolution) return resolution;
+    }
     const notes = Array.isArray(report?.progressNotes)
       ? report.progressNotes
       : [];
     const last = notes.length ? notes[notes.length - 1] : null;
     const body = String(last?.body || last?.text || "").trim();
     if (body) return body;
-    return PHASE_NOTE.get(status) || statusLabelFor(status);
+    return PHASE_NOTE.get(status) || STATUS_NOTE.get(status) || statusLabelFor(status);
   }
 
   function trackingLinkFor(request, reportId) {
@@ -934,6 +1095,27 @@ ${
     return superAdminEmails.has(email);
   }
 
+  /// An assigned field worker passes: active `field_workers` account whose
+  /// workerId matches the report's `assignedWorkerId`. A worker is not tied to
+  /// a ward, and may only start work or mark the report resolved.
+  function workerForReport(workerData, report, target) {
+    if (!workerData) return "Your worker record was not found.";
+    const active =
+      typeof workerData.active === "boolean"
+        ? workerData.active
+        : workerData.status === "active";
+    if (!active) return "This worker account is not active.";
+    if (!WORKER_STATUSES.has(target)) {
+      return "Your account cannot change reports to this status.";
+    }
+    const workerId = String(workerData.workerId || "").trim();
+    const assignedWorkerId = String(report.assignedWorkerId || "").trim();
+    if (!workerId || !assignedWorkerId || workerId !== assignedWorkerId) {
+      return "This report is not assigned to you.";
+    }
+    return null;
+  }
+
   /// An ordinary active ward officer passes: role `staff`, active, and the
   /// report sits in their ward. The manager flag is deliberately not required.
   function officerForWard(staffData, report) {
@@ -1074,6 +1256,8 @@ ${
 
   function statusLabelFor(status) {
     switch (status) {
+      case "reported":
+        return "reported";
       case "under_review":
         return "under review";
       case "accepted":
@@ -1084,12 +1268,64 @@ ${
         return "assigned to a field team";
       case "in_progress":
         return "in progress";
-      default:
+      case "resolved_pending":
+        return "awaiting ward approval";
+      case "disputed":
+        return "re-opened by the citizen";
+      case "reinspection_scheduled":
+        return "re-inspection scheduled";
+      case "escalated":
+        return "escalated to the municipality";
+      case "resolved":
         return "resolved";
+      default:
+        return "updated";
     }
   }
 
-  function notificationCopy({ type, trackingCode, status, excerpt }) {
+  /// A field worker may only start an assigned report and then resolve it.
+  /// The worker account must be active and match the report's assigned id.
+  function workerForReport(workerData, report) {
+    const worker = workerData || {};
+    const active = worker.active === true || worker.status === "active";
+    if (!active) return "This worker account is not active.";
+    const workerId = String(worker.workerId || "").trim();
+    const assignedWorkerId = String(report?.assignedWorkerId || "").trim();
+    if (!workerId || !assignedWorkerId || workerId !== assignedWorkerId) {
+      return "This report is assigned to another field worker.";
+    }
+    return null;
+  }
+
+  function emergencyCategoryLabel(value) {
+    const key = String(value || "").trim().toLowerCase();
+    if (key.includes("live_wire") || key.includes("live")) return "Live wire";
+    if (key.includes("gas")) return "Gas leak";
+    if (key.includes("collapse")) return "Structural collapse";
+    const cleaned = key.replace(/^emergency_/, "").replace(/_/g, " ").trim();
+    return cleaned || "Hazard";
+  }
+
+  function emergencyNotificationCopy({ title, body }) {
+    const cleanTitle = String(title || "").trim();
+    const cleanBody = String(body || "").trim();
+    return {
+      title: (cleanTitle || "EMERGENCY HAZARD").slice(0, 120),
+      body: (cleanBody || "Emergency response needed. Tap to respond.").slice(0, 240),
+    };
+  }
+
+  function notificationCopy({ type, trackingCode, status, excerpt, etaMinutes }) {
+    if (type === EMERGENCY_ON_WAY_TYPE) {
+      const eta = Number(etaMinutes);
+      const hasEta = etaMinutes !== null && etaMinutes !== undefined && Number.isFinite(eta) && eta > 0;
+      return {
+        title: "EMERGENCY: Responder on the way",
+        body: hasEta
+          ? `A responder is on the way to ${trackingCode}. Estimated arrival: about ${Math.trunc(eta)} minutes. This is an estimate, not a guaranteed arrival time.`
+          : `A responder is on the way to ${trackingCode}. Estimated arrival time is not available right now.`,
+      };
+    }
     if (type === "report_comment") {
       const line = String(excerpt || "").trim();
       return {
@@ -1108,10 +1344,29 @@ ${
           : "A report you supported got a new official comment.",
       };
     }
+    const line = String(excerpt || "").trim();
+    if (type === "report_status" && status === "disputed" && line) {
+      return {
+        title: `Report ${trackingCode} update`,
+        body: `Ward response: ${line}`,
+      };
+    }
     if (type === "report_status_supporter") {
       return {
         title: `Report ${trackingCode} update`,
-        body: `A report you supported is now ${statusLabelFor(status)}.`,
+        body:
+          status === "disputed" && line
+            ? `A report you supported got a ward response: ${line}`
+            : `A report you supported is now ${statusLabelFor(status)}.`,
+      };
+    }
+    if (type === "report_status_watcher") {
+      return {
+        title: `Report ${trackingCode} update`,
+        body:
+          status === "disputed" && line
+            ? `A report you follow got a ward response: ${line}`
+            : `A report you follow is now ${statusLabelFor(status)}.`,
       };
     }
     return {
@@ -1136,6 +1391,14 @@ ${
       trackingCode,
       excerpt,
       commentId,
+      notificationId,
+      title,
+      body,
+      category,
+      severity,
+      latitude,
+      longitude,
+      etaMinutes,
     },
     { forceRefresh = false } = {},
   ) {
@@ -1149,19 +1412,55 @@ ${
       "report_comment",
       "report_status_supporter",
       "report_comment_supporter",
+      "report_status_watcher",
+      EMERGENCY_TYPE,
+      EMERGENCY_ON_WAY_TYPE,
     ]);
     const kind = knownTypes.has(type) ? type : "report_status";
-    const copy = notificationCopy({ type: kind, trackingCode, status, excerpt });
+    const emergency = kind === EMERGENCY_TYPE;
+    const copy = emergency
+      ? emergencyNotificationCopy({ title, body })
+      : notificationCopy({ type: kind, trackingCode, status, excerpt, etaMinutes });
     // Only the fields the app needs leave the worker. A comment push carries
     // no comment text beyond the short excerpt that is already in the body,
     // and no push carries a UID, a name or any other supporter's data.
     const data = { type: kind, reportId, trackingCode };
-    if (kind === "report_comment" || kind === "report_comment_supporter") {
+    if (notificationId) data.notificationId = String(notificationId);
+    if (emergency) {
+      data.emergency = "1";
+      data.title = copy.title;
+      data.body = copy.body;
+      if (category) data.category = String(category);
+      if (severity) data.severity = String(severity);
+      if (latitude) data.latitude = String(latitude);
+      if (longitude) data.longitude = String(longitude);
+    } else if (
+      kind === "report_comment" ||
+      kind === "report_comment_supporter"
+    ) {
       if (commentId) data.commentId = commentId;
     } else {
       data.status = status;
       data.phase = phase;
     }
+    // Emergency alerts are data-only so the app builds the local notification
+    // with full-screen intent on the dedicated emergency_alerts channel. A
+    // notification block cannot carry a full-screen intent.
+    const fcmMessage = emergency
+      ? {
+          token,
+          data,
+          android: { priority: "high" },
+        }
+      : {
+          token,
+          notification: { title: copy.title, body: copy.body },
+          data,
+          android: {
+            priority: "high",
+            notification: { channel_id: NOTIFICATION_CHANNEL },
+          },
+        };
     const response = await fetchImpl(
       `${FCM_BASE}/projects/${ctx.project}/messages:send`,
       {
@@ -1170,17 +1469,7 @@ ${
           "Content-Type": "application/json",
           Authorization: `Bearer ${access}`,
         },
-        body: JSON.stringify({
-          message: {
-            token,
-            notification: { title: copy.title, body: copy.body },
-            data,
-            android: {
-              priority: "high",
-              notification: { channel_id: NOTIFICATION_CHANNEL },
-            },
-          },
-        }),
+        body: JSON.stringify({ message: fcmMessage }),
       },
     ).catch(() => null);
     if (!response) return { ok: false, retry: true, code: "network" };
@@ -1274,6 +1563,14 @@ ${
         trackingCode: job.data.trackingCode,
         excerpt: job.data.excerpt,
         commentId: job.data.commentId,
+        notificationId: job.data.notificationId,
+        title: job.data.title,
+        body: job.data.body,
+        category: job.data.category,
+        severity: job.data.severity,
+        latitude: job.data.latitude,
+        longitude: job.data.longitude,
+        etaMinutes: job.data.etaMinutes,
       };
       let result = await sendPush(env, ctx, payload);
       // A rejected OAuth token gets one fresh attempt, never a loop.
@@ -1332,13 +1629,14 @@ ${
       },
     ];
 
+    const deviceRoot = String(job.data.deviceRoot || "users");
     for (const token of deletions) {
       // The token IS the document id. It may hold `:`, which is legal in an id
       // and must not be URL-encoded, or the delete aims at a different name.
       updates.push({
         delete: documentName(
           ctx.project,
-          `users/${job.data.ownerUid}/${DEVICES_COLLECTION}/${token}`,
+          `${deviceRoot}/${job.data.ownerUid}/${DEVICES_COLLECTION}/${token}`,
         ),
       });
     }
@@ -1353,6 +1651,836 @@ ${
     return { notified, failed };
   }
 
+  /// Queries one collection with a single equality filter. Returns null on a
+  /// failed read so a dispatch never treats an error as "no responders".
+  async function queryDocumentsByField(
+    ctx,
+    collectionId,
+    fieldPath,
+    value,
+    limit = 20,
+  ) {
+    const response = await fetchImpl(
+      `${FIRESTORE_BASE}/projects/${ctx.project}/databases/(default)/documents:runQuery`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ctx.token}`,
+        },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath },
+                op: "EQUAL",
+                value,
+              },
+            },
+            limit,
+          },
+        }),
+      },
+    ).catch(() => null);
+    if (!response || !response.ok) return null;
+    const rows = await response.json().catch(() => null);
+    if (!Array.isArray(rows)) return null;
+    return rows
+      .filter((row) => row?.document?.name)
+      .map((row) => ({
+        id: String(row.document.name).split("/").pop() || "",
+        updateTime: row.document.updateTime,
+        data: fieldsToObject(row.document.fields),
+      }));
+  }
+
+  /// Reads one responder's device tokens. Returns null on a failed read so a
+  /// dispatch never treats a Firestore error as "no devices" and stays silent.
+  async function authUidsForOfficer(ctx, data) {
+    const result = [];
+    const email = String(data?.email || "").trim().toLowerCase();
+    let phone = String(data?.phoneNumber || data?.phone || "").trim();
+    // Normalise Nepali numbers to E.164 so Identity Toolkit can look them up.
+    const digits = phone.replace(/[^\d]/g, "");
+    if (phone && !phone.startsWith("+")) {
+      if (digits.length === 10 && digits.startsWith("9")) {
+        phone = "+977" + digits;
+      } else if (digits.length === 13 && digits.startsWith("977")) {
+        phone = "+" + digits;
+      }
+    }
+    const lookups = [];
+    if (email) lookups.push({ email: [email] });
+    if (phone) lookups.push({ phoneNumber: [phone] });
+    for (const body of lookups) {
+      try {
+        const response = await fetchImpl(
+          `${AUTH_BASE}/projects/${ctx.project}/accounts:lookup`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${ctx.token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          },
+        );
+        if (!response || !response.ok) continue;
+        const payload = await response.json().catch(() => null);
+        const users = Array.isArray(payload?.users) ? payload.users : [];
+        for (const user of users) {
+          const localId = String(user?.localId || "").trim();
+          if (localId) result.push(localId);
+        }
+      } catch (_) {
+        // Best effort: fall back to the stored ids.
+      }
+    }
+    return result;
+  }
+
+  async function responderTokensFor(ctx, uid) {
+    if (!uid) return [];
+    const candidates = responderCandidateUids.get(uid) || [uid];
+    const tokens = [];
+    const seen = new Set();
+    let sawError = false;
+    let sawDevices = false;
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const rows = await listDocuments(
+        ctx,
+        `${RESPONDER_DEVICES_ROOT}/${candidate}/${DEVICES_COLLECTION}`,
+      );
+      if (rows === null) {
+        sawError = true;
+        continue;
+      }
+      for (const row of rows) {
+        const token = String(row.data?.token || row.id || "").trim();
+        if (!token || seen.has(token)) continue;
+        seen.add(token);
+        tokens.push(token);
+        sawDevices = true;
+      }
+    }
+    if (sawError && tokens.length === 0 && !sawDevices) return null;
+    return tokens;
+  }
+
+  /// Active ward officers of the report's ward plus its assigned active field
+  /// worker. Workers are not ward-bound, so only the assigned worker is added.
+  /// When [workerOnly] is true, only the assigned field worker is selected, so
+  /// an assignment does not re-alert ward officers who were alerted at
+  /// submission.
+  // US-38: a responder may be registered under a different Firebase UID than
+  // the stored ward_officer/field_worker document id (for example when the
+  // officer signs in with phone OTP). Keep every candidate uid so the device
+  // store can be resolved instead of silently matching zero recipients.
+  const responderCandidateUids = new Map();
+  async function emergencyResponderUids(ctx, report, workerOnly = false) {
+    const uids = new Set();
+    const ward = Number(report.ward);
+    const reportMunicipality = municipalityKey(report.municipality);
+    if (!workerOnly && Number.isFinite(ward)) {
+      const officers = await queryDocumentsByField(
+        ctx,
+        "ward_officers",
+        "assignedWard",
+        { integerValue: String(Math.trunc(ward)) },
+      );
+      if (officers === null) return null;
+      for (const row of officers) {
+        const data = row.data || {};
+        const active = data.status === "active" || data.active === true;
+        if (!active) continue;
+        const role = data.role;
+        if (role && role !== OFFICER_ROLE) continue;
+        const officerMunicipality = municipalityKey(data.municipality);
+        if (
+          officerMunicipality &&
+          reportMunicipality &&
+          officerMunicipality !== reportMunicipality
+        ) {
+          continue;
+        }
+        const primaryUid = String(data.uid || row.id || "").trim();
+        if (primaryUid) {
+          uids.add(primaryUid);
+          const authUids = await authUidsForOfficer(ctx, data);
+          const candidates = [
+            ...new Set([
+              String(data.uid || "").trim(),
+              String(row.id || "").trim(),
+              ...authUids,
+            ]),
+          ].filter(Boolean);
+          responderCandidateUids.set(primaryUid, candidates.length ? candidates : [primaryUid]);
+        }
+      }
+    }
+
+    const workerId = String(report.assignedWorkerId || "").trim();
+    if (workerId) {
+      const workers = await queryDocumentsByField(
+        ctx,
+        "field_workers",
+        "workerIdLower",
+        { stringValue: workerId.toLowerCase() },
+        1,
+      );
+      if (workers === null) return null;
+      for (const row of workers) {
+        const data = row.data || {};
+        const active =
+          typeof data.active === "boolean"
+            ? data.active
+            : data.status === "active";
+        if (!active) continue;
+        if (String(data.workerId || "").trim() !== workerId) continue;
+        const primaryUid = String(data.uid || row.id || "").trim();
+        if (primaryUid) {
+          uids.add(primaryUid);
+          const authUids = await authUidsForOfficer(ctx, data);
+          const candidates = [
+            ...new Set([
+              String(data.uid || "").trim(),
+              String(row.id || "").trim(),
+              ...authUids,
+            ]),
+          ].filter(Boolean);
+          responderCandidateUids.set(primaryUid, candidates.length ? candidates : [primaryUid]);
+        }
+      }
+    }
+
+    return [...uids].slice(0, EMERGENCY_MAX_RECIPIENTS);
+  }
+
+  /// Shared responder-dispatch core (US-38). Computes the responder set for
+  /// one emergency report, creates an idempotent outbox job per responder,
+  /// and delivers through FCM. Safe to call more than once: an existing job
+  /// for a responder is skipped, so repeated calls never duplicate a push.
+  ///
+  /// Returns { ok, duplicate, dispatched, recipients, notified, failed } or
+  /// { ok: false, error } on a hard failure.
+  async function dispatchEmergencyResponders(env, ctx, reportId, report, options = {}) {
+    const workerOnly = Boolean(options?.workerOnly);
+    const responderUids = await emergencyResponderUids(ctx, report, workerOnly);
+    if (responderUids === null) {
+      return { ok: false, error: "Could not load responders." };
+    }
+
+    const trackingCode = trackingCodeFor(reportId);
+    const at = now();
+    const severity = String(report.severity || report.priority || "critical");
+    const category = String(report.subcategory || report.category || "");
+    const title = `EMERGENCY: ${emergencyCategoryLabel(category)}`;
+    const wardLabel = report.ward ? `Ward ${report.ward}` : "Your area";
+    const bodyText = `${wardLabel} • Severity: ${severity}. Tap to respond.`;
+    const latitude = report.latitude ?? "";
+    const longitude = report.longitude ?? "";
+
+    const writes = [];
+    const jobs = [];
+    let existingJobs = 0;
+    for (const uid of responderUids) {
+      const tokens = await responderTokensFor(ctx, uid);
+      if (tokens === null) {
+        logger.error?.("Emergency responder device read failed", { reportId });
+        return { ok: false, error: "Could not load responder devices." };
+      }
+      if (tokens.length === 0) {
+        logger.error?.("Emergency responder has no registered devices", {
+          reportId,
+        });
+        continue;
+      }
+      const jobId = `emergency_${reportId}_${await deviceKey(uid)}`;
+      const existing = await readDocument(
+        ctx,
+        `${OUTBOX_COLLECTION}/${jobId}`,
+      );
+      if (existing.state === "found") {
+        existingJobs += 1;
+        continue;
+      }
+
+      const devices = [];
+      for (const token of tokens) {
+        devices.push({
+          key: await deviceKey(token),
+          token,
+          state: "pending",
+          attempts: 0,
+        });
+      }
+      const fields = {
+        type: stringValue(EMERGENCY_TYPE),
+        reportId: stringValue(reportId),
+        trackingCode: stringValue(trackingCode),
+        ownerUid: stringValue(uid),
+        deviceRoot: stringValue(RESPONDER_DEVICES_ROOT),
+        title: stringValue(title),
+        body: stringValue(bodyText),
+        category: stringValue(category),
+        severity: stringValue(severity),
+        latitude: stringValue(String(latitude)),
+        longitude: stringValue(String(longitude)),
+        state: stringValue("pending"),
+        attempts: intValue(0),
+        createdAt: timeValue(at),
+        nextAttemptAt: timeValue(at),
+        devices: devicesMapValue(devices),
+      };
+      const writeIndex = writes.length;
+      writes.push({
+        update: {
+          name: documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`),
+          fields,
+        },
+        currentDocument: { exists: false },
+      });
+      jobs.push({
+        writeIndex,
+        name: documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`),
+        data: {
+          type: EMERGENCY_TYPE,
+          reportId,
+          trackingCode,
+          ownerUid: uid,
+          deviceRoot: RESPONDER_DEVICES_ROOT,
+          title,
+          body: bodyText,
+          category,
+          severity,
+          latitude: String(latitude),
+          longitude: String(longitude),
+          state: "pending",
+          attempts: 0,
+          createdAt: at,
+          devices: Object.fromEntries(
+            devices.map((entry) => [
+              entry.key,
+              { token: entry.token, state: "pending", attempts: 0 },
+            ]),
+          ),
+        },
+      });
+    }
+
+    if (jobs.length === 0) {
+      if (existingJobs === 0) {
+        logger.error?.("Emergency dispatch found no responder devices", {
+          reportId,
+          recipients: responderUids.length,
+        });
+      }
+      return {
+        ok: true,
+        duplicate: existingJobs > 0,
+        dispatched: 0,
+        recipients: responderUids.length,
+        notified: 0,
+        failed: 0,
+      };
+    }
+
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return {
+          ok: true,
+          duplicate: true,
+          dispatched: 0,
+          recipients: responderUids.length,
+          notified: 0,
+          failed: 0,
+        };
+      }
+      logger.error?.("Emergency dispatch commit failed", { reportId });
+      return { ok: false, error: "Could not dispatch responders." };
+    }
+
+    let notified = 0;
+    let failed = 0;
+    for (const job of jobs) {
+      const updateTime =
+        committed.results?.[job.writeIndex]?.updateTime || committed.commitTime;
+      const sent = await deliverJob(env, ctx, {
+        ...job,
+        updateTime,
+      }).catch((error) => {
+        logger.error?.("Emergency push failed", {
+          code: String(error?.message || error),
+        });
+        return { skipped: true };
+      });
+      if (!sent.skipped) {
+        notified += sent.notified || 0;
+        failed += sent.failed || 0;
+      }
+    }
+
+    return {
+      ok: true,
+      duplicate: false,
+      dispatched: jobs.length,
+      recipients: responderUids.length,
+      notified,
+      failed,
+    };
+  }
+
+
+      async function dispatchEmergency(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json(
+        { error: "Emergency dispatch is not available right now." },
+        500,
+      );
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The request could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const loaded = await readDocument(ctx, "reports/" + reportId);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+    if (report.isEmergency !== true) {
+      return json({ error: "This report is not an emergency." }, 400);
+    }
+
+    const ownerUid = await ownerOf(report, reportId, env);
+    let authorized =
+      Boolean(ownerUid) && caller.uid === ownerUid;
+    // US-35/US-38: an anonymous report stores a keyed identity tag. Verify
+    // ownership from that tag as well, so a citizen can still dispatch even
+    // if the sealed identity cannot be decrypted (for example after a queued
+    // offline submission or a changed binding). The tag is only reproducible
+    // with the server secret and the caller's verified UID.
+    if (!authorized && report.isAnonymous === true) {
+      const storedTag = String(report.identityTag || "").trim();
+      if (storedTag) {
+        const callerTag = await identityTagForUid(
+          identitySecret(env),
+          caller.uid,
+        );
+        authorized = Boolean(callerTag) && callerTag === storedTag;
+      }
+    }
+    if (!authorized) {
+      authorized = await isSuperAdmin(ctx, caller.email);
+    }
+    if (!authorized) {
+      const staff = await readDocument(ctx, "ward_officers/" + caller.uid);
+      if (staff.state === "found") {
+        authorized = !officerForWard(staff.data, report);
+      } else {
+        const worker = await readDocument(ctx, "field_workers/" + caller.uid);
+        authorized =
+          worker.state === "found" &&
+          !workerForReport(worker.data, report, "in_progress");
+      }
+    }
+    if (!authorized) {
+      return json(
+        { error: "You cannot dispatch responders for this report." },
+        403,
+      );
+    }
+
+    const result = await dispatchEmergencyResponders(env, ctx, reportId, report);
+    if (!result.ok) {
+      return json({ error: result.error || "Could not dispatch responders. Try again." }, 502);
+    }
+    // A dispatch that reached no responder device is not a success: the
+    // caller must keep it queued and retry later instead of treating the
+    // missing delivery as completed.
+    if (!result.duplicate && (result.notified || 0) === 0) {
+      return json(
+        {
+          error: "No responder device received the alert. Try again.",
+          reportId,
+          duplicate: result.duplicate,
+          dispatched: result.dispatched,
+          recipients: result.recipients,
+          notified: result.notified,
+          failed: result.failed,
+        },
+        502,
+      );
+    }
+    return json({
+      ok: true,
+      reportId,
+      duplicate: result.duplicate,
+      dispatched: result.dispatched,
+      recipients: result.recipients,
+      notified: result.notified,
+      failed: result.failed,
+    });
+  }
+
+  /// US-38 Stage 3: the assigned field worker or an authorized ward officer
+  /// marks themselves "On My Way" to an emergency report.
+  ///
+  /// The caller's uid and role come from the verified ID token and the stored
+  /// staff/worker records, never from the request body. The handler records one
+  /// audit entry per (report, responder), calculates an approximate ETA from
+  /// the responder's GPS fix when it is available, updates the report, and
+  /// notifies the citizen. Repeated requests return the saved result and send
+  /// nothing again.
+  async function onMyWay(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json(
+        { error: "Emergency response is not available right now." },
+        500,
+      );
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The request could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+    if (report.isEmergency !== true) {
+      return json({ error: "This report is not an emergency." }, 400);
+    }
+
+    const status = String(report.status || "").trim().toLowerCase();
+    if (status === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+    if (status === "resolved") {
+      return json(
+        { error: "This report is already resolved.", code: "resolved" },
+        409,
+      );
+    }
+
+    // Verify the responder role from the stored records. Only an active ward
+    // officer of the report's ward, or the assigned active field worker,
+    // passes.
+    let responderRole = null;
+    let responderName = "";
+    const staff = await readDocument(ctx, `ward_officers/${caller.uid}`);
+    if (staff.state === "error") {
+      return json({ error: "Could not verify your responder account." }, 502);
+    }
+    if (staff.state === "found" && !officerForWard(staff.data, report)) {
+      responderRole = "ward_officer";
+      responderName = String(
+        staff.data?.name || staff.data?.fullName || "Ward officer",
+      ).trim();
+    }
+    if (!responderRole) {
+      const worker = await readDocument(ctx, `field_workers/${caller.uid}`);
+      if (worker.state === "error") {
+        return json(
+          { error: "Could not verify your responder account." },
+          502,
+        );
+      }
+      if (
+        worker.state === "found" &&
+        !workerForReport(worker.data, report, "in_progress")
+      ) {
+        responderRole = "field_worker";
+        responderName = String(
+          worker.data?.name || worker.data?.fullName || "Field worker",
+        ).trim();
+      }
+    }
+    if (!responderRole) {
+      return json(
+        { error: "You cannot respond to this emergency report." },
+        403,
+      );
+    }
+
+    const auditKey = await deviceKey(caller.uid);
+    const auditId = `dispatch_${reportId}_${auditKey}`;
+    const auditPath = `${EMERGENCY_DISPATCHES_COLLECTION}/${auditId}`;
+    const existing = await readDocument(ctx, auditPath);
+    if (existing.state === "found") {
+      const savedEta = existing.data?.etaMinutes;
+      return json({
+        ok: true,
+        reportId,
+        duplicate: true,
+        responderRole: String(
+          existing.data?.responderRole || responderRole,
+        ),
+        etaMinutes: typeof savedEta === "number" ? savedEta : null,
+      });
+    }
+    if (existing.state !== "missing") {
+      return json({ error: "Could not check your response. Try again." }, 502);
+    }
+
+    // Accept a GPS fix only when both coordinates are valid. Missing or bad
+    // values simply mean no ETA; the response itself is still recorded.
+    let responderLat = null;
+    let responderLng = null;
+    if (
+      body.latitude !== undefined &&
+      body.latitude !== null &&
+      body.longitude !== undefined &&
+      body.longitude !== null
+    ) {
+      const lat = Number(body.latitude);
+      const lng = Number(body.longitude);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        responderLat = lat;
+        responderLng = lng;
+      }
+    }
+    const etaMinutes =
+      responderLat !== null && responderLng !== null
+        ? computeEtaMinutes(
+            report.latitude,
+            report.longitude,
+            responderLat,
+            responderLng,
+          )
+        : null;
+
+    const trackingCode = trackingCodeFor(reportId);
+    const ownerUid = await ownerOf(report, reportId, env);
+    const tokens = await deviceTokensFor(ctx, ownerUid);
+    const devices = [];
+    for (const token of tokens) {
+      devices.push({
+        key: await deviceKey(token),
+        token,
+        state: "pending",
+        attempts: 0,
+      });
+    }
+
+    const at = now();
+    const reportFields = {
+      onMyWayBy: stringValue(caller.uid),
+      onMyWayRole: stringValue(responderRole),
+      onMyWayAt: timeValue(at),
+      updatedAt: timeValue(at),
+    };
+    const reportMask = [
+      "onMyWayBy",
+      "onMyWayRole",
+      "onMyWayAt",
+      "updatedAt",
+    ];
+    if (responderName) {
+      reportFields.onMyWayResponderName = stringValue(responderName);
+      reportMask.push("onMyWayResponderName");
+    }
+    if (etaMinutes !== null) {
+      reportFields.onMyWayEtaMinutes = intValue(etaMinutes);
+      reportMask.push("onMyWayEtaMinutes");
+    } else {
+      // A missing field in the mask deletes any older estimate.
+      reportMask.push("onMyWayEtaMinutes");
+    }
+
+    const auditFields = {
+      reportId: stringValue(reportId),
+      trackingCode: stringValue(trackingCode),
+      responderUid: stringValue(caller.uid),
+      responderRole: stringValue(responderRole),
+      respondedAt: timeValue(at),
+      createdAt: timeValue(at),
+      status: stringValue("on_the_way"),
+    };
+    if (responderName) {
+      auditFields.responderName = stringValue(responderName);
+    }
+    if (etaMinutes !== null) {
+      auditFields.etaMinutes = intValue(etaMinutes);
+    }
+    if (responderLat !== null && responderLng !== null) {
+      auditFields.responderLatitude = { doubleValue: responderLat };
+      auditFields.responderLongitude = { doubleValue: responderLng };
+    }
+
+    const writes = [
+      {
+        update: {
+          name: documentName(ctx.project, `reports/${reportId}`),
+          fields: reportFields,
+        },
+        updateMask: { fieldPaths: reportMask },
+        currentDocument: { updateTime: loaded.document.updateTime },
+      },
+      {
+        update: {
+          name: documentName(ctx.project, auditPath),
+          fields: auditFields,
+        },
+        currentDocument: { exists: false },
+      },
+    ];
+
+    const jobId = `emergency_on_way_${reportId}_${auditKey}`;
+    const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
+    let ownerHistoryWrite = null;
+    if (ownerUid) {
+      const pendingJob = devices.length > 0;
+      const jobFields = {
+        type: stringValue(EMERGENCY_ON_WAY_TYPE),
+        reportId: stringValue(reportId),
+        trackingCode: stringValue(trackingCode),
+        ownerUid: stringValue(ownerUid),
+        state: stringValue(pendingJob ? "pending" : "done"),
+        attempts: intValue(0),
+        createdAt: timeValue(at),
+        devices: devicesMapValue(devices),
+      };
+      if (etaMinutes !== null) {
+        jobFields.etaMinutes = intValue(etaMinutes);
+      }
+      if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
+      writes.push({
+        update: { name: jobName, fields: jobFields },
+        currentDocument: { exists: false },
+      });
+      ownerHistoryWrite = historyWriteFor(ctx, ownerUid, jobId, {
+        copy: notificationCopy({
+          type: EMERGENCY_ON_WAY_TYPE,
+          trackingCode,
+          etaMinutes,
+        }),
+        data: {
+          type: EMERGENCY_ON_WAY_TYPE,
+          reportId,
+          trackingCode,
+        },
+        at,
+      });
+      writes.push(ownerHistoryWrite);
+    }
+
+    const committed = await writeCommit(ctx, writes);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        const raced = await readDocument(ctx, auditPath);
+        if (raced.state === "found") {
+          const savedEta = raced.data?.etaMinutes;
+          return json({
+            ok: true,
+            reportId,
+            duplicate: true,
+            responderRole: String(raced.data?.responderRole || responderRole),
+            etaMinutes: typeof savedEta === "number" ? savedEta : null,
+          });
+        }
+        return json(
+          { error: "This report changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      logger.error?.("Emergency on-my-way commit failed", { reportId });
+      return json({ error: "Could not save your response. Try again." }, 502);
+    }
+
+    let notification = { state: "done", notified: 0, failed: 0 };
+    if (ownerUid && devices.length > 0) {
+      const jobWriteIndex = writes.findIndex(
+        (write) => write.update?.name === jobName,
+      );
+      const jobUpdateTime =
+        committed.results?.[jobWriteIndex]?.updateTime || committed.commitTime;
+      const job = {
+        name: jobName,
+        updateTime: jobUpdateTime,
+        data: {
+          type: EMERGENCY_ON_WAY_TYPE,
+          reportId,
+          trackingCode,
+          ownerUid,
+          etaMinutes: etaMinutes === null ? undefined : etaMinutes,
+          state: "pending",
+          attempts: 0,
+          createdAt: at,
+          devices: Object.fromEntries(
+            devices.map((entry) => [
+              entry.key,
+              { token: entry.token, state: "pending", attempts: 0 },
+            ]),
+          ),
+        },
+      };
+      const sent = await deliverJob(env, ctx, job).catch((error) => {
+        logger.error?.("On-my-way push failed", {
+          code: String(error?.message || error),
+        });
+        return { skipped: true };
+      });
+      notification = sent.skipped
+        ? { state: "pending", notified: 0, failed: 0 }
+        : {
+            state: sent.failed > 0 ? "pending" : "done",
+            notified: sent.notified || 0,
+            failed: sent.failed || 0,
+          };
+    }
+
+    return json({
+      ok: true,
+      reportId,
+      duplicate: false,
+      responderRole,
+      etaMinutes,
+      estimated: etaMinutes !== null,
+      notification,
+    });
+  }
+
   async function updateStatus(request, env) {
     const ctx = await contextFor(env);
     if (!ctx) {
@@ -1361,6 +2489,7 @@ ${
 
     const caller = await callerFor(request, ctx);
     if (caller.response) return caller.response;
+    const callerMunicipality = municipalityAccountFor(caller.email);
 
     const body = await parseJson(request);
     if (!body) return json({ error: "The change could not be read." }, 400);
@@ -1374,17 +2503,69 @@ ${
     if (!STATUS_PHASE.has(target)) {
       return json({ error: "Choose a valid report status." }, 400);
     }
+    if (callerMunicipality && target !== "resolved") {
+      return json(
+        { error: "A municipality account can only close an escalated report." },
+        403,
+      );
+    }
 
     const assignedTeam =
       typeof body.assignedTeam === "string" ? body.assignedTeam.trim() : "";
-    const assignedStaff =
-      typeof body.assignedStaff === "string" ? body.assignedStaff.trim() : "";
-    const assignedWorkerId =
-      typeof body.assignedWorkerId === "string"
-        ? body.assignedWorkerId.trim()
-        : "";
     const progressNote =
       typeof body.progressNote === "string" ? body.progressNote.trim() : "";
+    const officerResponse =
+      typeof body.officerResponse === "string" ? body.officerResponse.trim() : "";
+    const hasOfficerResponseAction =
+      body.officerResponse !== undefined ||
+      body.officerResponsePhotos !== undefined;
+    let officerResponsePhotos = [];
+    if (body.officerResponsePhotos !== undefined) {
+      if (!Array.isArray(body.officerResponsePhotos)) {
+        return json({ error: "Response photos must be a list." }, 400);
+      }
+      officerResponsePhotos = body.officerResponsePhotos.map((value) =>
+        typeof value === "string" ? value.trim() : "",
+      );
+    }
+    const reinspectionDate =
+      typeof body.reinspectionDate === "string"
+        ? body.reinspectionDate.trim()
+        : "";
+    const reinspectionTime =
+      typeof body.reinspectionTime === "string"
+        ? body.reinspectionTime.trim()
+        : "";
+    const reinspectionNote =
+      typeof body.reinspectionNote === "string"
+        ? body.reinspectionNote.trim()
+        : "";
+    const hasReinspectionAction =
+      body.reinspectionDate !== undefined ||
+      body.reinspectionTime !== undefined ||
+      body.reinspectionNote !== undefined;
+    const escalationReason =
+      typeof body.escalationReason === "string"
+        ? body.escalationReason.trim()
+        : "";
+    const escalationNote =
+      typeof body.escalationNote === "string" ? body.escalationNote.trim() : "";
+    const hasEscalationAction =
+      body.escalationReason !== undefined || body.escalationNote !== undefined;
+    const resolutionNote =
+      typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : "";
+    let resolutionPhotos = [];
+    if (body.resolutionPhotos !== undefined) {
+      if (!Array.isArray(body.resolutionPhotos)) {
+        return json({ error: "Resolution photos must be a list." }, 400);
+      }
+      resolutionPhotos = body.resolutionPhotos.map((value) =>
+        typeof value === "string" ? value.trim() : "",
+      );
+    }
+    const hasResolutionProof =
+      body.resolutionNote !== undefined || body.resolutionPhotos !== undefined;
+
     if (assignedTeam && target !== "assigned") {
       return json(
         { error: "Assignment details only apply when assigning a report." },
@@ -1393,24 +2574,6 @@ ${
     }
     if (assignedTeam && !ASSIGNED_TEAM.test(assignedTeam)) {
       return json({ error: "Choose a valid maintenance team." }, 400);
-    }
-    if (assignedStaff && target !== "assigned") {
-      return json(
-        { error: "Assignment details only apply when assigning a report." },
-        400,
-      );
-    }
-    if (assignedStaff.length > ASSIGNED_STAFF_MAX) {
-      return json({ error: "The worker name is too long." }, 400);
-    }
-    if (assignedWorkerId && target !== "assigned") {
-      return json(
-        { error: "Assignment details only apply when assigning a report." },
-        400,
-      );
-    }
-    if (assignedWorkerId && !ASSIGNED_WORKER_ID.test(assignedWorkerId)) {
-      return json({ error: "Choose a valid field worker ID." }, 400);
     }
     if (progressNote) {
       if (target !== "assigned" && target !== "in_progress") {
@@ -1435,6 +2598,143 @@ ${
       }
     }
 
+    if (hasOfficerResponseAction) {
+      if (target !== "disputed") {
+        return json(
+          { error: "A dispute response only applies to a disputed report." },
+          400,
+        );
+      }
+      if (
+        officerResponse.length < 5 ||
+        officerResponse.length > DISPUTE_RESPONSE_MAX
+      ) {
+        return json(
+          {
+            error: `Write a response between 5 and ${DISPUTE_RESPONSE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        officerResponsePhotos.length < 1 ||
+        officerResponsePhotos.length > 5 ||
+        officerResponsePhotos.some((value) => !/^https:\/\//i.test(value))
+      ) {
+        return json(
+          {
+            error:
+              "Attach 1-5 photo links with an https address to answer a dispute.",
+          },
+          400,
+        );
+      }
+    }
+
+    if (hasReinspectionAction) {
+      if (target !== "reinspection_scheduled") {
+        return json(
+          {
+            error:
+              "Re-inspection details only apply when scheduling a re-inspection.",
+          },
+          400,
+        );
+      }
+      if (!ISO_DATE.test(reinspectionDate) ||
+        !Number.isFinite(Date.parse(`${reinspectionDate}T00:00:00Z`))) {
+        return json({ error: "Choose a valid re-inspection date." }, 400);
+      }
+      if (!TIME_24H.test(reinspectionTime)) {
+        return json({ error: "Choose a valid re-inspection time." }, 400);
+      }
+      if (
+        reinspectionNote.length < 5 ||
+        reinspectionNote.length > REINSPECTION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `A re-inspection note must be 5-${REINSPECTION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+    } else if (target === "reinspection_scheduled") {
+      return json(
+        { error: "Re-inspection date, time and note are required." },
+        400,
+      );
+    }
+
+    if (hasEscalationAction) {
+      if (target !== "escalated") {
+        return json(
+          { error: "Escalation details only apply when escalating a report." },
+          400,
+        );
+      }
+      if (
+        escalationReason.length < 3 ||
+        escalationReason.length > ESCALATION_REASON_MAX
+      ) {
+        return json(
+          {
+            error: `Choose an escalation reason up to ${ESCALATION_REASON_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        escalationNote.length < 5 ||
+        escalationNote.length > ESCALATION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `An escalation note must be 5-${ESCALATION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+    } else if (target === "escalated") {
+      return json(
+        { error: "An escalation reason and note are required." },
+        400,
+      );
+    }
+
+    if (target === "resolved") {
+      if (
+        resolutionNote.length < RESOLUTION_NOTE_MIN ||
+        resolutionNote.length > RESOLUTION_NOTE_MAX
+      ) {
+        return json(
+          {
+            error: `Add a resolution note between ${RESOLUTION_NOTE_MIN} and ${RESOLUTION_NOTE_MAX} characters.`,
+          },
+          400,
+        );
+      }
+      if (
+        !callerMunicipality &&
+        (resolutionPhotos.length < 1 ||
+          resolutionPhotos.length > MAX_RESOLUTION_PHOTOS ||
+          resolutionPhotos.some((value) => !/^https:\/\//i.test(value)))
+      ) {
+        return json(
+          {
+            error:
+              "Attach 1-5 resolution photos with an https address to resolve a report.",
+          },
+          400,
+        );
+      }
+    } else if (hasResolutionProof) {
+      return json(
+        { error: "Resolution proof only applies when resolving a report." },
+        400,
+      );
+    }
+
     const loaded = await readDocument(ctx, `reports/${reportId}`);
     if (loaded.state === "missing") {
       return json({ error: "This report is no longer available." }, 404);
@@ -1448,7 +2748,21 @@ ${
       .toLowerCase();
 
     const admin = await isSuperAdmin(ctx, caller.email);
-    if (!admin) {
+    if (callerMunicipality) {
+      const reportMunicipality = municipalityKey(report.municipality) || "KMC";
+      if (reportMunicipality !== callerMunicipality) {
+        return json({ error: "This report belongs to another municipality." }, 403);
+      }
+      if (current !== "escalated") {
+        return json(
+          {
+            error: "Only an escalated report can be closed by the municipality.",
+            code: "invalid_transition",
+          },
+          409,
+        );
+      }
+    } else if (!admin) {
       const staff = await readDocument(ctx, `ward_officers/${caller.uid}`);
       if (staff.state !== "found") {
         return json({ error: "Your staff record was not found." }, 403);
@@ -1467,7 +2781,9 @@ ${
       );
     }
 
-    if (current === target) {
+    // A dispute response keeps the report in `disputed`; the action fields
+    // still need to be written even though current === target.
+    if (current === target && !hasOfficerResponseAction) {
       logStatusEmailDiagnostic(current, target, { reason: "unchanged" });
       return json({
         report: { id: reportId, status: current, trackingCode },
@@ -1490,6 +2806,11 @@ ${
     const phase = STATUS_PHASE.get(target);
     const ownerUid = await ownerOf(report, reportId, env);
     const supporters = supporterUids(report, ownerUid);
+    const watcherRows = await listDocuments(
+      ctx,
+      `reports/${reportId}/watchers`,
+    );
+    const watchers = watcherRecipientUids(watcherRows, ownerUid, supporters);
     const tokens = await deviceTokensFor(ctx, ownerUid);
 
     const devices = [];
@@ -1509,9 +2830,14 @@ ${
     const hasSubmitted = timelineRows.some(
       (row) => String(row.data?.phase || "") === "submitted",
     );
-    const existingMilestone = timelineRows.find(
-      (row) => String(row.data?.phase || "") === phase,
-    );
+    // After the citizen re-opens a report, the ward's next steps belong to a
+    // second timeline cycle. They use their own milestone documents so the
+    // first resolution and the re-opened resolution stay as separate nodes.
+    const reopenCount = Number(report.reopenCount || 0);
+    const inReopenCycle = reopenCount > 0;
+    const milestoneCycle = inReopenCycle ? 2 : 1;
+    const milestoneId = inReopenCycle ? `${phase}_reopened` : phase;
+    const existingMilestone = timelineRows.find((row) => row.id === milestoneId);
 
     const at = now();
     const stamp = eventStamp(loaded.document.updateTime, at);
@@ -1519,6 +2845,11 @@ ${
     // `accepted` and `assigned` never collide on the same job or history row.
     const jobId = `report_status_${reportId}_${target}_${stamp}`;
     const jobName = documentName(ctx.project, `${OUTBOX_COLLECTION}/${jobId}`);
+
+    const responseExcerpt =
+      target === "disputed" && hasOfficerResponseAction && officerResponse
+        ? safeExcerpt(officerResponse)
+        : undefined;
 
     // Supporter fan-out rides on the same outbox. The job id is fixed per
     // event, so the same status event can never queue two fan-outs.
@@ -1529,6 +2860,7 @@ ${
           type: "report_status",
           trackingCode,
           status: target,
+          excerpt: responseExcerpt,
         }),
         data: {
           type: "report_status",
@@ -1556,6 +2888,7 @@ ${
         status: target,
         phase,
         trackingCode,
+        excerpt: responseExcerpt,
         ownerUid,
         totalSupporters: supporters.length,
         snapshotChunks: snapshotWrites.length,
@@ -1567,6 +2900,46 @@ ${
       };
       fanoutJob = { name: fanoutName, data: fanoutData };
     }
+    // "Notify me" followers get their own fan-out with their own copy.
+    let watcherFanoutJob = null;
+    let watcherFanoutWrite = null;
+    if (watchers.length > 0) {
+      const watcherFanoutId = `${jobId}_watchers_fanout`;
+      const watcherFanoutName = documentName(
+        ctx.project,
+        `${OUTBOX_COLLECTION}/${watcherFanoutId}`,
+      );
+      const watcherSnapshots = snapshotWritesFor(
+        ctx,
+        `${jobId}_watchers`,
+        watchers,
+        at,
+      );
+      snapshotWrites = [...snapshotWrites, ...watcherSnapshots];
+      const watcherFanoutData = fanoutJobData({
+        eventType: "report_status_watcher",
+        reportId,
+        status: target,
+        phase,
+        trackingCode,
+        excerpt: responseExcerpt,
+        ownerUid,
+        totalSupporters: watchers.length,
+        snapshotChunks: watcherSnapshots.length,
+        createdAt: at,
+      });
+      watcherFanoutWrite = {
+        update: {
+          name: watcherFanoutName,
+          fields: fanoutJobFields(watcherFanoutData),
+        },
+        currentDocument: { exists: false },
+      };
+      watcherFanoutJob = {
+        name: watcherFanoutName,
+        data: watcherFanoutData,
+      };
+    }
 
     // Status fields and their transforms. The update mask only names direct
     // fields; a masked field with no value (empty assignedStaff) is deleted.
@@ -1575,22 +2948,79 @@ ${
     const reportTransforms = [
       { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
     ];
+    if (target === "disputed" && hasOfficerResponseAction) {
+      reportFields.officerResponse = stringValue(officerResponse);
+      reportFields.officerResponsePhotos = {
+        arrayValue: {
+          values: officerResponsePhotos.map((value) => stringValue(value)),
+        },
+      };
+      reportFields.officerRespondedAt = timeValue(at);
+      reportMask.push(
+        "officerResponse",
+        "officerResponsePhotos",
+        "officerRespondedAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(officerResponse, caller.email, at),
+      );
+    }
+    if (target === "reinspection_scheduled") {
+      reportFields.reinspectionDate = stringValue(reinspectionDate);
+      reportFields.reinspectionTime = stringValue(reinspectionTime);
+      reportFields.reinspectionNote = stringValue(reinspectionNote);
+      reportFields.reinspectionScheduledAt = timeValue(at);
+      reportMask.push(
+        "reinspectionDate",
+        "reinspectionTime",
+        "reinspectionNote",
+        "reinspectionScheduledAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(
+          `Re-inspection scheduled for ${reinspectionDate} at ${reinspectionTime}: ${reinspectionNote}`,
+          caller.email,
+          at,
+        ),
+      );
+    }
+    if (target === "escalated") {
+      reportFields.escalationReason = stringValue(escalationReason);
+      reportFields.escalationNote = stringValue(escalationNote);
+      reportFields.escalatedAt = timeValue(at);
+      reportMask.push(
+        "escalationReason",
+        "escalationNote",
+        "escalatedAt",
+      );
+      reportTransforms.push(
+        progressNoteTransform(
+          `Escalated: ${escalationReason}. ${escalationNote}`,
+          caller.email,
+          at,
+        ),
+      );
+    }
+    if (target === "resolved") {
+      reportFields.resolutionNote = stringValue(resolutionNote);
+      reportFields.resolutionPhotos = {
+        arrayValue: {
+          values: resolutionPhotos.map((value) => stringValue(value)),
+        },
+      };
+      reportFields.resolvedAt = timeValue(at);
+      reportMask.push("resolutionNote", "resolutionPhotos", "resolvedAt");
+      // Keep the first resolution time so the timeline can still show the
+      // first "Resolved" node after the report is re-opened and resolved again.
+      if (!inReopenCycle && !report.firstResolvedAt) {
+        reportFields.firstResolvedAt = timeValue(at);
+        reportMask.push("firstResolvedAt");
+      }
+    }
     if (target === "assigned") {
       if (assignedTeam) {
         reportFields.assignedTeam = stringValue(assignedTeam);
         reportMask.push("assignedTeam");
-      }
-      if (assignedWorkerId) {
-        reportFields.assignedWorkerId = stringValue(assignedWorkerId);
-        reportMask.push("assignedWorkerId");
-      } else {
-        reportMask.push("assignedWorkerId");
-      }
-      if (assignedStaff) {
-        reportFields.assignedStaff = stringValue(assignedStaff);
-        reportMask.push("assignedStaff");
-      } else {
-        reportMask.push("assignedStaff");
       }
       reportTransforms.push({
         fieldPath: "assignedAt",
@@ -1614,23 +3044,41 @@ ${
       }
     }
 
+    const timelineNote =
+      target === "disputed" && hasOfficerResponseAction
+        ? officerResponse
+        : target === "reinspection_scheduled"
+          ? `Re-inspection scheduled for ${reinspectionDate} at ${reinspectionTime}: ${reinspectionNote}`
+          : target === "escalated"
+            ? `Escalated: ${escalationReason}. ${escalationNote}`
+            : target === "resolved"
+              ? resolutionNote
+              : STATUS_NOTE.get(target) || PHASE_NOTE.get(phase) || "";
+
     const milestoneWrite = {
       update: {
         name: documentName(
           ctx.project,
-          `reports/${reportId}/timeline/${encodeURIComponent(phase)}`,
+          `reports/${reportId}/timeline/${encodeURIComponent(milestoneId)}`,
         ),
         fields: {
           phase: stringValue(phase),
           occurredAt: timeValue(at),
           officerDesignation: stringValue("Ward Officer"),
-          note: stringValue(PHASE_NOTE.get(phase) || ""),
+          note: stringValue(timelineNote),
+          cycle: intValue(milestoneCycle),
         },
       },
       updateMask: {
-        fieldPaths: ["phase", "occurredAt", "officerDesignation", "note"],
+        fieldPaths: [
+          "phase",
+          "occurredAt",
+          "officerDesignation",
+          "note",
+          "cycle",
+        ],
       },
-      // A repeated phase (under_review -> assigned, or a reopen cycle) updates
+      // A repeated phase in the same cycle (under_review -> assigned) updates
       // the one milestone document instead of failing the whole commit.
       ...(existingMilestone
         ? existingMilestone.updateTime
@@ -1672,6 +3120,84 @@ ${
       });
     }
 
+    if (target === "escalated") {
+      const alertPath = `admin_alerts/${reportId}`;
+      const existingAlert = await readDocument(ctx, alertPath);
+      const alertFields = {
+        reportId: stringValue(reportId),
+        status: stringValue("open"),
+        ward: intValue(report.ward || 0),
+        municipality: stringValue(report.municipality || ""),
+        trackingCode: stringValue(trackingCode),
+        reason: stringValue(escalationReason),
+        note: stringValue(escalationNote),
+        escalatedBy: stringValue(caller.uid),
+        escalatedByEmail: stringValue(caller.email || ""),
+        ownerUid: stringValue(ownerUid),
+        createdAt: timeValue(at),
+      };
+      writes.push({
+        update: {
+          name: documentName(ctx.project, alertPath),
+          fields: alertFields,
+        },
+        updateMask: { fieldPaths: Object.keys(alertFields) },
+        ...(existingAlert.state === "found" && existingAlert.document.updateTime
+          ? { currentDocument: { updateTime: existingAlert.document.updateTime } }
+          : { currentDocument: { exists: false } }),
+      });
+    }
+
+    // Department quality assurance: every dispute step lands in one shared
+    // log so the admin console can report re-opened cases, officer replies,
+    // re-inspections, escalations and how fast the ward answered.
+    const qaEvent =
+      target === "disputed" && hasOfficerResponseAction
+        ? "responded"
+        : target === "reinspection_scheduled"
+          ? "reinspection_scheduled"
+          : target === "escalated"
+            ? "escalated"
+            : target === "resolved" && Number(report.reopenCount || 0) > 0
+              ? "resolved_after_dispute"
+              : "";
+    if (qaEvent) {
+      const qaId = `${reportId}_${qaEvent}_${stamp}`;
+      const reopenedAtMs = Date.parse(String(report.reopenedAt || ""));
+      const responseHours = Number.isFinite(reopenedAtMs)
+        ? Math.max(0, Math.round(((at - reopenedAtMs) / 3600000) * 100) / 100)
+        : null;
+      const qaFields = {
+        reportId: stringValue(reportId),
+        event: stringValue(qaEvent),
+        department: stringValue(report.desk || report.category || "general"),
+        category: stringValue(report.subcategory || report.category || ""),
+        ward: intValue(report.ward || 0),
+        municipality: stringValue(report.municipality || ""),
+        trackingCode: stringValue(trackingCode),
+        actorUid: stringValue(caller.uid),
+        actorEmail: stringValue(caller.email || ""),
+        createdAt: timeValue(at),
+      };
+      if (Number.isFinite(reopenedAtMs)) {
+        qaFields.reopenedAt = timeValue(reopenedAtMs);
+        qaFields.responseHours = { doubleValue: responseHours };
+        qaFields.answeredWithinWindow = {
+          booleanValue: responseHours <= 24,
+        };
+      }
+      writes.push({
+        update: {
+          name: documentName(
+            ctx.project,
+            `department_qa/${encodeURIComponent(qaId)}`,
+          ),
+          fields: qaFields,
+        },
+        currentDocument: { exists: false },
+      });
+    }
+
     const pendingJob = devices.length > 0;
     const jobFields = {
       type: stringValue("report_status"),
@@ -1685,6 +3211,7 @@ ${
       createdAt: timeValue(at),
       devices: devicesMapValue(devices),
     };
+    if (responseExcerpt) jobFields.excerpt = stringValue(responseExcerpt);
     // Only a pending job carries a retry time. A done job carries neither
     // timestamp; a sending job later gets only `leaseUntil`.
     if (pendingJob) jobFields.nextAttemptAt = timeValue(at);
@@ -1696,6 +3223,7 @@ ${
     if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
     writes.push(...snapshotWrites);
     if (fanoutWrite) writes.push(fanoutWrite);
+    if (watcherFanoutWrite) writes.push(watcherFanoutWrite);
 
     const committed = await writeCommit(ctx, writes);
     if (!committed.ok) {
@@ -1727,6 +3255,7 @@ ${
           status: target,
           phase,
           trackingCode,
+          ...(responseExcerpt ? { excerpt: responseExcerpt } : {}),
           ownerUid,
           state: "pending",
           attempts: 0,
@@ -1774,9 +3303,19 @@ ${
         } else {
           emailDiag.recipientFound = true;
           const photoUrl = firstReportPhoto(report);
+          const reportForCopy = {
+            ...report,
+            status: target,
+            ...(officerResponse ? { officerResponse } : {}),
+            ...(reinspectionDate
+              ? { reinspectionDate, reinspectionTime, reinspectionNote }
+              : {}),
+            ...(escalationReason ? { escalationReason, escalationNote } : {}),
+            ...(resolutionNote ? { resolutionNote, resolutionPhotos } : {}),
+          };
           const responseText = officialResponseText(
             progressNote,
-            report,
+            reportForCopy,
             target,
           );
           const link = trackingLinkFor(request, reportId);
@@ -1850,6 +3389,46 @@ ${
           code: String(error?.message || error),
         });
       });
+    }
+    // "Notify me" followers start with the first batch too.
+    if (watcherFanoutJob) {
+      const watcherIndex = writes.findIndex(
+        (write) => write.update?.name === watcherFanoutJob.name,
+      );
+      const watcherUpdateTime =
+        committed.results?.[watcherIndex]?.updateTime || committed.commitTime;
+      await processFanoutJob(env, ctx, {
+        ...watcherFanoutJob,
+        updateTime: watcherUpdateTime,
+      }).catch((error) => {
+        logger.error?.("Watcher fan-out start failed", {
+          code: String(error?.message || error),
+        });
+      });
+    }
+
+    // US-38: when an emergency report is assigned to a field worker, dispatch
+    // the loud alert to that worker too. Ward officers were alerted at
+    // submission; this adds only the newly assigned worker. Idempotent per
+    // responder uid, so repeated or reassigned requests never duplicate.
+    const nextWorkerId = String(
+      body.assignedWorkerId || report.assignedWorkerId || "",
+    ).trim();
+    if (
+      target === "assigned" &&
+      report.isEmergency === true &&
+      ASSIGNED_WORKER_ID.test(nextWorkerId)
+    ) {
+      const dispatchReport = { ...report, assignedWorkerId: nextWorkerId };
+      await dispatchEmergencyResponders(env, ctx, reportId, dispatchReport, {
+        workerOnly: true,
+      }).catch(
+        (error) => {
+          logger.error?.("Emergency dispatch after assignment failed", {
+            code: String(error?.message || error),
+          });
+        },
+      );
     }
 
     return json({
@@ -2662,6 +4241,162 @@ ${
     }
   }
 
+  /// Municipality dashboard actions: add a note for the ward, or move an
+  /// escalated report to another ward. The caller must be one of the
+  /// municipality accounts and the report must belong to that municipality.
+  async function municipalityAction(request, env) {
+    const ctx = await contextFor(env);
+    if (!ctx) {
+      return json({ error: "Report changes are not available right now." }, 500);
+    }
+
+    const caller = await callerFor(request, ctx);
+    if (caller.response) return caller.response;
+    const callerMunicipality = municipalityAccountFor(caller.email);
+    if (!callerMunicipality) {
+      return json({ error: "Only a municipality account can do this." }, 403);
+    }
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "The change could not be read." }, 400);
+    }
+
+    const reportId = String(body.reportId || "").trim();
+    if (!REPORT_ID.test(reportId)) {
+      return json({ error: "A valid report id is required." }, 400);
+    }
+
+    const action = String(body.action || "").trim();
+    if (action !== "note" && action !== "reassign") {
+      return json({ error: "Choose a valid action." }, 400);
+    }
+
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    if (note.length < 5 || note.length > 500) {
+      return json(
+        { error: "Write a note between 5 and 500 characters." },
+        400,
+      );
+    }
+
+    const loaded = await readDocument(ctx, `reports/${reportId}`);
+    if (loaded.state === "missing") {
+      return json({ error: "This report is no longer available." }, 404);
+    }
+    if (loaded.state !== "found") {
+      return json({ error: "Could not load this report. Try again." }, 502);
+    }
+    const report = loaded.data;
+
+    const reportMunicipality = municipalityKey(report.municipality) || "KMC";
+    if (reportMunicipality !== callerMunicipality) {
+      return json({ error: "This report belongs to another municipality." }, 403);
+    }
+    if (String(report.status || "").trim() === "cancelled") {
+      return json(
+        { error: "This report was withdrawn and cannot change.", code: "cancelled" },
+        409,
+      );
+    }
+    if (action === "reassign" && String(report.status || "").trim() !== "escalated") {
+      return json(
+        {
+          error: "Only an escalated report can be moved to another ward.",
+          code: "invalid_transition",
+        },
+        409,
+      );
+    }
+
+    const at = now();
+    const fields = {};
+    const fieldPaths = [];
+    let timelineNote = note;
+    if (action === "note") {
+      fields.lastMunicipalityNoteAt = timeValue(at);
+      fieldPaths.push("lastMunicipalityNoteAt");
+    } else {
+      const toWard = Number(body.toWard);
+      const fromWard = Number(report.ward);
+      if (!Number.isInteger(toWard) || toWard < 1 || toWard > 40) {
+        return json({ error: "Choose a valid ward." }, 400);
+      }
+      if (!Number.isFinite(fromWard) || fromWard === toWard) {
+        return json({ error: "Pick a different ward." }, 400);
+      }
+      fields.status = stringValue("reported");
+      fields.ward = intValue(toWard);
+      fields.reassignedFromWard = intValue(fromWard);
+      fields.transferNote = stringValue(note);
+      fields.reassignedAt = timeValue(at);
+      fieldPaths.push(
+        "status",
+        "ward",
+        "reassignedFromWard",
+        "transferNote",
+        "reassignedAt",
+      );
+      timelineNote = `Moved to Ward ${toWard}: ${note}`;
+    }
+
+    const committed = await writeCommit(ctx, [
+      {
+        update: {
+          name: documentName(ctx.project, `reports/${reportId}`),
+          fields,
+        },
+        updateMask: { fieldPaths },
+        updateTransforms: [
+          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+          progressNoteTransform(timelineNote, caller.email, at),
+        ],
+        currentDocument: { updateTime: loaded.document.updateTime },
+      },
+    ]);
+    if (!committed.ok) {
+      if (committed.conflict) {
+        return json(
+          { error: "This report changed. Refresh and try again.", code: "conflict" },
+          409,
+        );
+      }
+      return json({ error: "Could not save the change. Try again." }, 502);
+    }
+
+    return json({ ok: true, report: { id: reportId, action } });
+  }
+
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeMunicipalityAction(request, env) {
+    try {
+      return await municipalityAction(request, env);
+    } catch (error) {
+      logger.error?.("Municipality action failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeDispatchEmergency(request, env) {
+    try {
+      return await dispatchEmergency(request, env);
+    } catch (error) {
+      logger.error?.("Emergency dispatch request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
+
   /// Every unexpected failure becomes JSON, never an HTML worker error page.
   async function safeAddComment(request, env) {
     try {
@@ -2677,6 +4412,20 @@ ${
     }
   }
 
+  /// Every unexpected failure becomes JSON, never an HTML worker error page.
+  async function safeOnMyWay(request, env) {
+    try {
+      return await onMyWay(request, env);
+    } catch (error) {
+      logger.error?.("Emergency on-my-way request failed", {
+        code: String(error?.message || error),
+      });
+      return json(
+        { error: "Something went wrong. Try again.", code: "server_error" },
+        500,
+      );
+    }
+  }
   async function emailPreferences(request, env) {
     const ctx = await contextFor(env);
     if (!ctx) {
@@ -2759,7 +4508,10 @@ ${
 
   return {
     updateStatus: safeUpdateStatus,
+    municipalityAction: safeMunicipalityAction,
     addComment: safeAddComment,
+    dispatchEmergency: safeDispatchEmergency,
+    onMyWay: safeOnMyWay,
     emailPreferences: safeEmailPreferences,
     unsubscribeEmail: safeEmailPreferences,
     unsubscribe: safeEmailPreferences,

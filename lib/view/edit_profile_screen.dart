@@ -94,15 +94,23 @@ class _EditProfileViewState extends State<_EditProfileView> {
     final bytes = await pickAvatarPhoto(context, picker: vm.imagePicker);
     if (bytes == null || !mounted) return;
 
-    final failure = await vm.saveAvatarBytes(bytes);
+    final result = await vm.saveAvatarBytes(bytes);
     if (!mounted) return;
-    if (failure == null) {
-      _showMessage('Profile photo updated.');
-    } else {
-      _showMessage(
-        'Photo saved on this device, but the cloud upload failed. '
-        'Check your connection and try again.',
-      );
+    switch (result) {
+      case EditProfilePhotoResult.saved:
+        _showMessage('Profile photo updated.');
+      case EditProfilePhotoResult.notPerson:
+        _showMessage(
+          'This photo is not an appropriate profile picture because it does '
+          'not show a person. Please choose a photo that shows a person.',
+        );
+      case EditProfilePhotoResult.cloudFailed:
+        _showMessage(
+          'Photo saved on this device, but the cloud upload failed. '
+          'Check your connection and try again.',
+        );
+      case EditProfilePhotoResult.failed:
+        _showMessage('Could not update profile photo. Please try again.');
     }
   }
 

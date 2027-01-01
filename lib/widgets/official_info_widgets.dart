@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:picons/picons.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/app_strings.dart';
@@ -959,21 +960,89 @@ class OfficialDepartmentRow extends StatelessWidget {
   }
 }
 
-/// Styled loading state for the official screens.
+class _OfficialSkeletonLine extends StatelessWidget {
+  const _OfficialSkeletonLine({
+    required this.widthFactor,
+    required this.colors,
+    this.height = 11,
+  });
+
+  final double widthFactor;
+  final OfficialPalette colors;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: colors.cardSoft,
+          borderRadius: BorderRadius.circular(6),
+        ),
+      ),
+    );
+  }
+}
+
+/// Styled loading state for the official screens: shimmer cards, not a spinner.
 class OfficialLoading extends StatelessWidget {
   const OfficialLoading({super.key});
 
   @override
   Widget build(BuildContext context) {
     final p = OfficialPalette.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 64),
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: CircularProgressIndicator(strokeWidth: 2.8, color: p.primary),
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final skeleton = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var index = 0; index < 3; index++) ...[
+                if (index > 0) const SizedBox(height: 12),
+                OfficialCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _OfficialSkeletonLine(
+                        widthFactor: 0.4,
+                        colors: p,
+                        height: 12,
+                      ),
+                      const SizedBox(height: 12),
+                      _OfficialSkeletonLine(
+                        widthFactor: 0.9,
+                        colors: p,
+                        height: 10,
+                      ),
+                      const SizedBox(height: 8),
+                      _OfficialSkeletonLine(
+                        widthFactor: 0.65,
+                        colors: p,
+                        height: 10,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
+      ),
+    );
+    if (reduceMotion) return ExcludeSemantics(child: skeleton);
+    return ExcludeSemantics(
+      child: Shimmer.fromColors(
+        baseColor: p.cardSoft,
+        highlightColor: Color.lerp(p.cardSoft, p.accentSoft, 0.55)!,
+        period: const Duration(milliseconds: 1200),
+        child: skeleton,
       ),
     );
   }

@@ -93,6 +93,12 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
   MapController? _controller;
   bool _styleLoaded = false;
 
+  /// True when the map style could not load, as happens with no internet.
+  bool _styleFailed = false;
+
+  /// Bumped by "Try again" so the map is built anew and reloads its style.
+  int _mapAttempt = 0;
+
   @override
   void initState() {
     super.initState();
@@ -124,9 +130,29 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
 
   void _onStyleLoaded(StyleController style) {
     if (!_styleLoaded && mounted) {
-      setState(() => _styleLoaded = true);
+      setState(() {
+        _styleLoaded = true;
+        _styleFailed = false;
+      });
     }
     _syncCamera();
+  }
+
+  /// A failed tile or glyph keeps the map usable; a style the map never loaded
+  /// leaves a blank hole, so the picker shows an offline card instead.
+  void _onMapError(MapEventError error) {
+    if (error.kind != MapErrorKind.style || _styleLoaded || _styleFailed) {
+      return;
+    }
+    if (mounted) setState(() => _styleFailed = true);
+  }
+
+  void _retryMap() {
+    setState(() {
+      _styleLoaded = false;
+      _styleFailed = false;
+      _mapAttempt += 1;
+    });
   }
 
   /// Keeps the pin on the spot the wizard holds, without fighting a drag: a
@@ -210,10 +236,12 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
       children: [
         Positioned.fill(
           child: mapRenderingSupported
-              ? _buildMap(context, viewModel)
+              ? (_styleFailed
+                    ? _buildOfflineCard(context, p, coordinates)
+                    : _buildMap(context, viewModel))
               : _buildStaticCard(context, p, coordinates),
         ),
-        if (mapRenderingSupported) ...[
+        if (mapRenderingSupported && !_styleFailed) ...[
           // The pin sits fixed; the map slides underneath it.
           Positioned.fill(
             child: IgnorePointer(
@@ -284,7 +312,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
 
     return MapLibreMap(
       key: ValueKey(
-        'map-style-${viewModel.satellite ? 'satellite' : 'vector'}',
+        'map-style-${viewModel.satellite ? 'satellite' : 'vector'}-$_mapAttempt',
       ),
       options: MapOptions(
         style: viewModel.satellite
@@ -301,6 +329,7 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
       ),
       onMapCreated: _onMapCreated,
       onStyleLoaded: _onStyleLoaded,
+      onError: _onMapError,
       onCameraMoveEnd: _onCameraMoveEnd,
       children: [
         SourceAttribution(
@@ -388,43 +417,46 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
               ),
               Divider(height: 0.75, thickness: 0.75, color: p.hairline),
             ],
-            Tooltip(
-              message: isSatellite
-                  ? 'Switch to Vector Map'
-                  : 'Switch to Satellite',
-              child: InkWell(
-                key: const Key('map-layer-toggle'),
-                onTap: viewModel.toggleMapStyle,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 9,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isSatellite
-                            ? Icons.map_outlined
-                            : Icons.satellite_alt_rounded,
-                        size: 16,
-                        color: p.accent,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        isSatellite ? 'Vector' : 'Satellite',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.heading,
+            if (!_styleFailed) ...[
+              Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+              Tooltip(
+                message: isSatellite
+                    ? 'Switch to Vector Map'
+                    : 'Switch to Satellite',
+                child: InkWell(
+                  key: const Key('map-layer-toggle'),
+                  onTap: viewModel.toggleMapStyle,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 9,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isSatellite
+                              ? Icons.map_outlined
+                              : Icons.satellite_alt_rounded,
+                          size: 16,
+                          color: p.accent,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 5),
+                        Text(
+                          isSatellite ? 'Vector' : 'Satellite',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.heading,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -661,6 +693,63 @@ class _ReportLocationPickerViewState extends State<_ReportLocationPickerView> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Shown when the map style cannot load, as when there is no internet. The
+  /// citizen can still pin the phone's own spot and retry once back online.
+  Widget _buildOfflineCard(
+    BuildContext context,
+    ReportWizardPalette p,
+    String? coordinates,
+  ) {
+    final strings = context.l10n;
+    return Container(
+      key: const Key('report-location-offline'),
+      decoration: BoxDecoration(
+        color: p.surfaceSecondary,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.hairline, width: 0.75),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 64, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.wifi_off_rounded, size: 34, color: p.muted),
+              const SizedBox(height: 8),
+              Text(
+                strings.reportLocationOffline,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                  color: p.muted,
+                ),
+              ),
+              if (coordinates != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  coordinates,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.heading,
+                  ),
+                ),
+              ],
+              TextButton(
+                key: const Key('report-location-retry'),
+                onPressed: _retryMap,
+                child: Text(strings.reportLocationRetry),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

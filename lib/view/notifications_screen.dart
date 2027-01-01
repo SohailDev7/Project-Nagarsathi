@@ -14,6 +14,7 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_card.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Signed-in citizen notification history (US-27 Phase 5).
 ///
@@ -295,10 +296,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_viewModel.isUnauthenticated) return _EmptyBell(tokens: tokens);
 
     if (_viewModel.loading) {
-      return const Center(
-        key: Key('notifications-loading'),
-        child: CircularProgressIndicator(),
-      );
+      return const _NotificationsSkeleton(key: Key('notifications-loading'));
     }
 
     if (_viewModel.loadError != null) {
@@ -466,6 +464,55 @@ class _BellEntry {
 
   String get id => local?.id ?? server!.id;
   DateTime? get createdAt => local?.createdAt ?? server?.createdAt;
+}
+
+/// Shimmer cards that match a notification row while the first page loads.
+class _NotificationsSkeleton extends StatelessWidget {
+  const _NotificationsSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      child: ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        itemCount: 4,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, _) => const _NotificationSkeletonCard(),
+      ),
+    );
+  }
+}
+
+class _NotificationSkeletonCard extends StatelessWidget {
+  const _NotificationSkeletonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const NsSkeletonCard(
+      radius: 20,
+      padding: EdgeInsets.fromLTRB(14, 14, 12, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NsSkeletonBox(width: 38, height: 38, circle: true),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NsSkeletonLine(widthFactor: 0.7),
+                SizedBox(height: 8),
+                NsSkeletonLine(widthFactor: 0.95, height: 10),
+                SizedBox(height: 6),
+                NsSkeletonLine(widthFactor: 0.55, height: 10),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _NotificationTile extends StatelessWidget {

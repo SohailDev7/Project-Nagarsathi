@@ -268,13 +268,139 @@ test("an unclear photo asks for manual selection", async () => {
   assert.equal(payload.reason, "not-sure");
 });
 
-test("a low-confidence guess is not shown as a suggestion", async () => {
+test("a low-confidence guess comes back as a best guess to confirm", async () => {
   const handlers = harness(async () =>
-    geminiReply({ category: "waste", confidence: 0.31, severity: "high" }),
+    geminiReply({ category: "waste", confidence: 0.4, severity: "high" }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.equal(payload.unclear, undefined);
+  assert.equal(payload.category, "waste");
+  assert.equal(payload.confidence, 0.4);
+  assert.equal(payload.uncertain, true);
+});
+
+test("a confident answer is not marked uncertain", async () => {
+  const handlers = harness(async () =>
+    geminiReply({ category: "waste", confidence: 0.9, severity: "high" }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.equal(payload.uncertain, false);
+});
+
+test("a guess below the floor is not shown as a suggestion", async () => {
+  const handlers = harness(async () =>
+    geminiReply({ category: "waste", confidence: 0.1, severity: "high" }),
   );
 
   const payload = await (await handlers.classifyIssue(request(body()), env)).json();
   assert.equal(payload.unclear, true);
+});
+
+test("quick tags come back only from the list the app sent, at most two", async () => {
+  let prompt = "";
+  const handlers = harness(async (url, init) => {
+    prompt = JSON.parse(init.body).contents[0].parts[0].text;
+    return geminiReply({
+      category: "pothole",
+      confidence: 0.9,
+      severity: "high",
+      tags: ["vehicle_fall_risk", "made_up_tag", "urgent_hazard", "blocking_traffic"],
+    });
+  });
+
+  const payload = await (
+    await handlers.classifyIssue(
+      request(
+        body({
+          quickTags: [
+            { key: "vehicle_fall_risk", label: "Vehicle / Fall Risk" },
+            { key: "urgent_hazard", label: "Urgent Hazard" },
+            { key: "blocking_traffic", label: "Blocking Traffic" },
+          ],
+        }),
+      ),
+      env,
+    )
+  ).json();
+
+  assert.deepEqual(payload.tags, ["vehicle_fall_risk", "urgent_hazard"]);
+  assert.ok(prompt.includes("vehicle_fall_risk"));
+});
+
+test("a photo that is not a civic issue says so", async () => {
+  const handlers = harness(async () =>
+    geminiReply({ category: "not-civic", confidence: 0, severity: "low" }),
+  );
+
+  const payload = await (await handlers.classifyIssue(request(body()), env)).json();
+  assert.equal(payload.unclear, true);
+  assert.equal(payload.reason, "not-civic");
+});
+
+test("a report summary comes back as one short text", async () => {
+  const handlers = harness(async () =>
+    geminiReply({
+      summary:
+        "Deep pothole on the main road. Send the road team to barricade it.",
+    }),
+  );
+
+  const response = await handlers.summarizeReport(
+    request({
+      categoryLabel: "Pothole",
+      description: "Big pothole near the chowk.",
+      priority: "high",
+      ward: 16,
+      language: "en",
+    }),
+    env,
+  );
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(
+    payload.summary,
+    "Deep pothole on the main road. Send the road team to barricade it.",
+  );
+  assert.equal(payload.provider, "gemini");
+});
+
+test("a summary without a report description is refused", async () => {
+  const handlers = harness(async () => geminiReply({}));
+  const response = await handlers.summarizeReport(
+    request({ categoryLabel: "Pothole", description: "  " }),
+    env,
+  );
+  assert.equal(response.status, 400);
+});
+
+test("a failed summary provider answers 503 so the app can retry", async () => {
+  const handlers = harness(async () => new Response("nope", { status: 500 }));
+  const response = await handlers.summarizeReport(
+    request({ categoryLabel: "Pothole", description: "Big pothole near the chowk." }),
+    env,
+  );
+  assert.equal(response.status, 503);
+});
+
+test("feedback accepts only up or down", async () => {
+  const handlers = harness(async () => geminiReply({}));
+  const bad = await handlers.recordFeedback(request({ vote: "maybe" }), env);
+  assert.equal(bad.status, 400);
+  const good = await handlers.recordFeedback(
+    request({
+      vote: "up",
+      category: "pothole",
+      confidence: 0.9,
+      severity: "high",
+      provider: "gemini",
+    }),
+    env,
+  );
+  assert.equal(good.status, 200);
+  assert.deepEqual(await good.json(), { ok: true });
 });
 
 test("every provider failing still answers so the app can continue", async () => {

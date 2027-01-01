@@ -118,9 +118,107 @@ class ReportTimelineService {
     final parsed = <ReportMilestone>[];
     for (final doc in milestones) {
       final milestone = _milestoneFromMap(doc);
-      if (milestone != null) parsed.add(milestone);
+      if (milestone != null) parsed.add(_inReopenCycle(milestone));
     }
-    parsed.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+
+    final reopenedAt = _dateTime(report['reopenedAt']);
+    final firstResolvedAt = _dateTime(report['firstResolvedAt']);
+    final resolvedAt = _dateTime(report['resolvedAt']);
+    final hasReopen = reopenedAt != null ||
+        parsed.any((m) => m.phase == ReportPhase.reopened);
+
+    // A re-open and a re-inspection come after the first resolution. The
+    // status timeline docs store both as `in_progress`, so build these steps
+    // from the report's own fields instead.
+    if (!parsed.any((m) => m.phase == ReportPhase.reopened)) {
+      if (reopenedAt != null) {
+        parsed.add(
+          ReportMilestone(
+            phase: ReportPhase.reopened,
+            occurredAt: reopenedAt,
+            officerDesignation: '',
+            note:
+                _text(report['reopenExplanation']) ??
+                'The citizen re-opened this report. The ward review restarted.',
+            cycle: 2,
+          ),
+        );
+      }
+    }
+    if (!parsed.any((m) => m.phase == ReportPhase.reinspected)) {
+      final reinspectionAt = _dateTime(report['reinspectionScheduledAt']);
+      if (reinspectionAt != null) {
+        parsed.add(
+          ReportMilestone(
+            phase: ReportPhase.reinspected,
+            occurredAt: reinspectionAt,
+            officerDesignation: 'Ward Officer',
+            note: _reinspectionNote(report),
+            cycle: 2,
+          ),
+        );
+      }
+    }
+
+    if (hasReopen) {
+      // Older data overwrote the first `resolved` milestone with the second
+      // resolution. Move that node to the re-opened cycle so the first
+      // "Resolved" step stays before the "Reopened issue" divider.
+      if (reopenedAt != null &&
+          !parsed.any(
+            (m) => m.phase == ReportPhase.resolved && m.cycle > 1,
+          )) {
+        for (var i = 0; i < parsed.length; i++) {
+          final m = parsed[i];
+          if (m.phase == ReportPhase.resolved &&
+              m.cycle == 1 &&
+              m.occurredAt.isAfter(reopenedAt)) {
+            parsed[i] = _withCycle(m, 2);
+          }
+        }
+      }
+
+      // First resolution from its own field when the old milestone is gone.
+      if (firstResolvedAt != null &&
+          !parsed.any(
+            (m) => m.phase == ReportPhase.resolved && m.cycle == 1,
+          )) {
+        parsed.add(
+          ReportMilestone(
+            phase: ReportPhase.resolved,
+            occurredAt: firstResolvedAt,
+            officerDesignation: 'Ward Officer',
+            cycle: 1,
+          ),
+        );
+      }
+
+      // The resolution after a re-open is a separate node in cycle 2.
+      if (resolvedAt != null &&
+          reopenedAt != null &&
+          !resolvedAt.isBefore(reopenedAt) &&
+          !parsed.any(
+            (m) => m.phase == ReportPhase.resolved && m.cycle > 1,
+          )) {
+        parsed.add(
+          ReportMilestone(
+            phase: ReportPhase.resolved,
+            occurredAt: resolvedAt,
+            officerDesignation: 'Ward Officer',
+            note: _text(report['resolutionNote']),
+            cycle: 2,
+          ),
+        );
+      }
+    }
+
+    parsed.sort((a, b) {
+      final byTime = a.occurredAt.compareTo(b.occurredAt);
+      if (byTime != 0) return byTime;
+      final byCycle = a.cycle.compareTo(b.cycle);
+      if (byCycle != 0) return byCycle;
+      return a.phase.index.compareTo(b.phase.index);
+    });
 
     final slaHoursRaw = report['slaHours'];
     final slaHours = slaHoursRaw is num && slaHoursRaw.toInt() > 0
@@ -156,6 +254,18 @@ class ReportTimelineService {
     );
   }
 
+  /// Note for the re-inspection step: the ward's note, or the scheduled slot.
+  static String? _reinspectionNote(Map<String, dynamic> report) {
+    final note = _text(report['reinspectionNote']);
+    if (note != null) return note;
+    final date = _text(report['reinspectionDate']);
+    if (date == null) return null;
+    final time = _text(report['reinspectionTime']);
+    return time == null
+        ? 'Re-inspection scheduled for $date.'
+        : 'Re-inspection scheduled for $date at $time.';
+  }
+
   static ReportMilestone? _milestoneFromMap(Map<String, dynamic> data) {
     final phase = ReportPhase.tryFromKey(data[phaseField]);
     if (phase == null) return null;
@@ -168,7 +278,35 @@ class ReportTimelineService {
       occurredAt: occurredAt,
       officerDesignation: _text(data[officerField]) ?? '',
       note: _text(data[noteField]),
+      cycle: _cycle(data['cycle']),
     );
+  }
+
+  static ReportMilestone _inReopenCycle(ReportMilestone milestone) {
+    if (milestone.phase == ReportPhase.reopened ||
+        milestone.phase == ReportPhase.reinspected) {
+      return milestone.cycle < 2 ? _withCycle(milestone, 2) : milestone;
+    }
+    return milestone;
+  }
+
+  static ReportMilestone _withCycle(ReportMilestone milestone, int cycle) {
+    return ReportMilestone(
+      phase: milestone.phase,
+      occurredAt: milestone.occurredAt,
+      officerDesignation: milestone.officerDesignation,
+      note: milestone.note,
+      cycle: cycle,
+    );
+  }
+
+  static int _cycle(Object? value) {
+    if (value is num && value.toInt() > 0) return value.toInt();
+    if (value is String) {
+      final parsed = int.tryParse(value.trim());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return 1;
   }
 
   /// The latest phase the recorded milestones reached, or `submitted`.

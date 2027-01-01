@@ -31,7 +31,9 @@ class FeedReportSheet extends StatefulWidget {
     required this.onOpenPhoto,
     required this.onEdit,
     required this.onWithdraw,
+    this.onReopen,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -48,7 +50,9 @@ class FeedReportSheet extends StatefulWidget {
   final ValueChanged<int> onOpenPhoto;
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
+  final VoidCallback? onReopen;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -62,6 +66,7 @@ class FeedReportSheet extends StatefulWidget {
 
 class _FeedReportSheetState extends State<FeedReportSheet> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _composerFocus = FocusNode();
   Stream<List<ReportComment>>? _commentsStream;
   bool _sending = false;
   bool _anonymous = false;
@@ -71,6 +76,11 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
   void initState() {
     super.initState();
     _bindStream();
+    _composerFocus.addListener(_onComposerFocus);
+  }
+
+  void _onComposerFocus() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -99,6 +109,8 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
 
   @override
   void dispose() {
+    _composerFocus.removeListener(_onComposerFocus);
+    _composerFocus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -136,6 +148,7 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
       if (!mounted) return;
       HapticFeedback.selectionClick();
       _controller.clear();
+      _composerFocus.unfocus();
       widget.onCommentAdded?.call();
     } on CommentException catch (e) {
       if (mounted) {
@@ -175,6 +188,30 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
     final service = widget.commentService;
+
+    // While the citizen types a comment, show only the comment box so the
+    // sheet stays calm. Closing the keyboard brings the post back.
+    if (service != null && _composerFocus.hasFocus) {
+      return ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        child: Material(
+          color: tokens.surface,
+          child: Column(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  key: const Key('feed-comment-typing-space'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _composerFocus.unfocus(),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              _buildComposer(context, strings, tokens),
+            ],
+          ),
+        ),
+      );
+    }
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -252,7 +289,9 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
                     onOpenPhoto: widget.onOpenPhoto,
                     onEdit: widget.onEdit,
                     onWithdraw: widget.onWithdraw,
+                    onReopen: widget.onReopen,
                     onOpenTimeline: widget.onOpenTimeline,
+                    onViewResolution: widget.onViewResolution,
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                   ),
                   if (service != null)
@@ -493,6 +532,7 @@ class _FeedReportSheetState extends State<FeedReportSheet> {
                       ),
                       child: TextField(
                         controller: _controller,
+                        focusNode: _composerFocus,
                         maxLength: CommentService.maxLength,
                         maxLines: 3,
                         minLines: 1,

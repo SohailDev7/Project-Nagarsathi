@@ -20,6 +20,7 @@ import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
 import '../widgets/ns_primary_button.dart';
 import '../widgets/ns_segmented_control.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Super-admin console: municipal ward boundaries.
 ///
@@ -401,7 +402,13 @@ class _WardZoneManagementViewState extends State<_WardZoneManagementView> {
                   ),
                   const SizedBox(height: 8),
                 ],
-              ] else if (!vm.loading && vm.parsedZones == null) ...[
+              ] else if (vm.loading) ...[
+                const SizedBox(height: 16),
+                const NsShimmer(
+                  key: Key('ward-zones-loading'),
+                  child: NsSkeletonListCard(rows: 4, trailing: false),
+                ),
+              ] else if (vm.parsedZones == null) ...[
                 const SizedBox(height: 20),
                 Text(
                   strings.wardZoneNone,

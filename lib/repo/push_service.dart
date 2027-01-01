@@ -8,8 +8,11 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../model/app_notification.dart';
+import '../model/emergency_alert.dart';
 import '../model/user_profile.dart';
 import 'auth_service.dart';
+import 'emergency_alert_coordinator.dart';
+import 'emergency_alert_service.dart';
 import 'firebase_bootstrap.dart';
 import 'notification_store.dart';
 import 'profile_service.dart';
@@ -30,6 +33,12 @@ const String reportChannelDescription =
 @pragma('vm:entry-point')
 Future<void> nagarSathiBackgroundPush(RemoteMessage message) async {
   await FirebaseBootstrap.initialize();
+
+  // US-38: emergency responder alerts use their own loud channel and modal.
+  if (EmergencyAlertPayload.isEmergencyData(message.data)) {
+    await EmergencyAlertService.instance.handleBackgroundMessage(message);
+    return;
+  }
 
   // US-27 report notifications. Notification-block messages are displayed by
   // Android itself while the app is in the background, so only data-only
@@ -89,6 +98,8 @@ Future<bool> _pushEnabledInBackground() async {
 }
 
 AppNotification? _notificationFromMessage(RemoteMessage message) {
+  // US-38 emergency alerts are handled by EmergencyAlertService, not the bell.
+  if (EmergencyAlertPayload.isEmergencyData(message.data)) return null;
   // US-27 report notifications are handled by ReleaseNotificationService and
   // the report notification coordinator, not by the local bell message parser.
   if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
@@ -372,6 +383,9 @@ class PushService {
   }
 
   void _openFromMessage(RemoteMessage message) {
+    if (EmergencyAlertPayload.isEmergencyData(message.data)) {
+      return;
+    }
     if (ReleaseNotificationService.reportPayloadFromMessage(message) != null) {
       return;
     }
@@ -389,6 +403,11 @@ class PushService {
   void _handleTap(NotificationResponse response) {
     final payload = response.payload?.trim() ?? '';
     if (payload.isEmpty) return;
+    final emergency = EmergencyAlertPayload.tryParseLocalPayload(payload);
+    if (emergency != null) {
+      EmergencyAlertCoordinator.instance.handleAlert(emergency);
+      return;
+    }
     final report = ReportNotificationPayload.tryParseLocalPayload(payload);
     if (report != null) {
       ReportNotificationCoordinator.instance.handleTap(report);

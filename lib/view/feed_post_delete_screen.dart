@@ -7,6 +7,7 @@ import '../repo/report_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
+import '../widgets/ns_shimmer.dart';
 
 /// Super admin screen that lists feed posts so the admin can pick one and
 /// delete it. The worker removes the report, its comments and its media.
@@ -25,15 +26,24 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
       widget.service ?? AdminOfficerService();
   late final ReportService _reports = widget.reportService ?? ReportService();
 
+  final TextEditingController _searchController = TextEditingController();
+
   List<SubmittedReport> _posts = const [];
   bool _loading = true;
   String? _error;
   String? _busyId;
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -42,9 +52,7 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
       _error = null;
     });
     try {
-      // moderationReports keeps flagged, hidden and merged posts too, so an
-      // admin can still find and delete a post that moderation hid.
-      final posts = await _reports.moderationReports(limit: 100);
+      final posts = await _reports.allReports(limit: 100);
       if (!mounted) return;
       setState(() {
         _posts = posts;
@@ -57,6 +65,20 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
         _error = 'Could not load feed posts.';
       });
     }
+  }
+
+  List<SubmittedReport> _visible() {
+    final query = _query.trim().toLowerCase();
+    if (query.isEmpty) return _posts;
+    return [
+      for (final post in _posts)
+        if ([
+          post.trackingCode,
+          post.description,
+          post.category.labelFor(language: 'en'),
+        ].join(' ').toLowerCase().contains(query))
+          post,
+    ];
   }
 
   Future<void> _delete(SubmittedReport report) async {
@@ -111,6 +133,7 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
+    final visible = _visible();
 
     return Scaffold(
       body: NsBackground(
@@ -121,7 +144,7 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
                 child: Row(
                   children: [
                     NsBackButton(
@@ -129,28 +152,15 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Delete feed post',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.heading,
-                            ),
-                          ),
-                          Text(
-                            'Pick a post from the feed to delete it',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.muted,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'Delete feed post',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -161,44 +171,71 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: TextField(
+                  key: const Key('feed-post-search'),
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _query = value),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Search code, category or text',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                  ),
+                ),
+              ),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [
-                      if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else if (_error != null)
-                        Text(
-                          _error!,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else if (_posts.isEmpty)
-                        Text(
-                          'No feed posts to show.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.muted,
-                          ),
-                        )
-                      else
-                        for (final post in _posts)
-                          _FeedPostCard(
-                            report: post,
-                            busy: _busyId == post.id,
-                            onDelete: () => _delete(post),
-                          ),
-                    ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        children: [
+                          if (_loading)
+                            const NsShimmer(
+                              key: Key('feed-posts-loading'),
+                              child: NsSkeletonListCard(
+                                rows: 5,
+                                leadingSize: 34,
+                                trailing: false,
+                              ),
+                            )
+                          else if (_error != null)
+                            _Message(text: _error!)
+                          else if (visible.isEmpty)
+                            _Message(
+                              text: _posts.isEmpty
+                                  ? 'No feed posts to show.'
+                                  : 'No posts match this search.',
+                            )
+                          else
+                            _PostGroup(
+                              children: [
+                                for (final post in visible)
+                                  _FeedPostRow(
+                                    report: post,
+                                    busy: _busyId == post.id,
+                                    onDelete: () => _delete(post),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -210,8 +247,58 @@ class _FeedPostDeleteScreenState extends State<FeedPostDeleteScreen> {
   }
 }
 
-class _FeedPostCard extends StatelessWidget {
-  const _FeedPostCard({
+class _Message extends StatelessWidget {
+  const _Message({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: tokens.muted,
+        ),
+      ),
+    );
+  }
+}
+
+class _PostGroup extends StatelessWidget {
+  const _PostGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 14, color: tokens.hairline),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedPostRow extends StatelessWidget {
+  const _FeedPostRow({
     required this.report,
     required this.busy,
     required this.onDelete,
@@ -228,74 +315,63 @@ class _FeedPostCard extends StatelessWidget {
 
     return Container(
       key: Key('feed-post-${report.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.hairline, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  report.category.labelFor(language: 'en'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
-                  ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        report.category.labelFor(language: 'en'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.heading,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    NsChip(label: report.trackingCode, compact: true),
+                  ],
                 ),
-              ),
-              NsChip(label: report.trackingCode, compact: true),
-            ],
-          ),
-          if (text.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              text,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: tokens.ink,
-              ),
-            ),
-          ],
-          const SizedBox(height: 4),
-          Text(
-            'Status: ${report.status.replaceAll('_', ' ')}'
-            '${report.isFlaggedSpam ? ' · flagged ${report.moderationReason ?? 'hidden'}' : ''}'
-            '${report.isHiddenFromPublic && !report.isFlaggedSpam ? ' · hidden' : ''}',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
+                if (text.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.muted,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: Key('delete-feed-post-${report.id}'),
-              onPressed: busy ? null : onDelete,
-              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-              icon: busy
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.delete_outline_rounded, size: 18),
-              label: Text(busy ? 'Deleting…' : 'Delete post'),
-            ),
+          IconButton(
+            key: Key('delete-feed-post-${report.id}'),
+            tooltip: 'Delete post',
+            onPressed: busy ? null : onDelete,
+            icon: busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    Icons.delete_outline_rounded,
+                    size: 20,
+                    color: AppColors.error,
+                  ),
           ),
         ],
       ),

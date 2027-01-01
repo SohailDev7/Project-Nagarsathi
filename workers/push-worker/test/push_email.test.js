@@ -499,7 +499,7 @@ test("push email: authentication and ward officer/worker authorization are prese
   }
 });
 
-test("push email: active ward officers and field workers can notify citizens", async () => {
+test("push email: active ward officers can notify citizens", async () => {
   const officerFixture = createFixture({
     user: userFields(),
     officer: {
@@ -532,7 +532,7 @@ test("push email: active ward officers and field workers can notify citizens", a
       { event: "report_update", toUid: "citizen-1", reportId: "rep_1" },
       { token: idToken("worker-1") },
     );
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 403);
   } finally {
     workerFixture.restore();
   }
@@ -609,6 +609,30 @@ test("release webhook: rejects a bad signature and skips drafts", async () => {
     const draftResult = await draft.json();
     assert.equal(draftResult.skipped, "draft-or-prerelease");
     assert.equal(f.state.fcmMessages.length, 0);
+  } finally {
+    f.restore();
+  }
+});
+
+test("emergency_hazard is accepted and sends a citizen confirmation push", async () => {
+  const f = createFixture();
+  try {
+    const { response, payload } = await notify(f, {
+      event: "emergency_hazard",
+      reportId: "rep_1",
+      dedupeKey: "report_submitted_rep_1",
+    });
+    assert.equal(response.status, 200);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.pushed, 1);
+    assert.equal(f.state.fcmMessages.length, 1);
+    const message = f.state.fcmMessages[0].message;
+    // The citizen confirmation must not reuse the responder alarm type.
+    assert.equal(message.data.type, "report_submitted");
+    assert.equal(message.data.emergency, undefined);
+    assert.equal(message.data.reportId, "rep_1");
+    assert.match(message.data.title, /Emergency/i);
+    assert.match(message.data.body, /Responders have been alerted/i);
   } finally {
     f.restore();
   }

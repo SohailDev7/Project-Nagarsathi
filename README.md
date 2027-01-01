@@ -252,6 +252,13 @@ Create the preset as unsigned in Cloudinary and allow the `nagarsathi/avatars`
 folder. Without those values photos stay on the device. Removing a photo
 clears `photoUrl`; the CDN asset itself is left in place.
 
+Before a profile photo is saved or uploaded, `AvatarModerationService` sends the
+cropped image to the moderation worker (`POST /avatar-check`), which asks Gemini
+vision if it clearly shows a real person. A photo with no person is not saved:
+the old avatar stays, and the app shows a message that it is not an appropriate
+profile picture. If the check cannot run (offline, signed out or no AI key), the
+photo is allowed and the check is skipped.
+
 ### Report photos
 
 Report photos use their own unsigned preset, `nagarsathi-reports` (asset folder
@@ -434,7 +441,25 @@ the app version needs a new `shorebird release android` plus a GitHub release.
 
 ```sh
 flutter analyze
-flutter test
+flutter test --no-pub
+```
+
+Tests live in feature folders under `test/` (`auth/`, `home/`, `feed/`,
+`reports/`, `ward/`, `profile/`, `notifications/`, `admin/`, `core/`).
+`test/manual/` holds screenshot and contrast-audit tests. They are tagged
+`manual` and skipped in the normal run. Run them when you change visuals:
+
+```sh
+flutter test --run-skipped -t manual test/manual
+```
+
+Worker tests:
+
+```sh
+cd workers/central-worker && npm test
+cd workers/ai-worker && npm test
+cd workers/moderation-worker && npm test
+cd workers/push-worker && npm test
 ```
 
 ## Project structure
@@ -448,7 +473,9 @@ lib/repo/                          Firebase, GitHub release and patch services
 lib/view/                          Login, sign up, home, staff and feed screens
 lib/viewmodel/                     Screen state and business logic
 lib/widgets/                       Shared inputs, buttons, cards and dialogs
-test/smoke_test.dart          Auth flow smoke test
-test/staff_auth_test.dart     Staff navigation, validation and sign-out tests
-test/update_version_test.dart Release tag parsing tests
+test/                         Flutter tests, grouped by feature folder
+test/core/smoke_test.dart     Auth flow smoke test
+test/auth/staff_auth_test.dart Staff navigation, validation and sign-out tests
+test/core/update_version_test.dart Release tag parsing tests
+test/manual/                  Screenshot and visual audit tests (tag: manual)
 ```

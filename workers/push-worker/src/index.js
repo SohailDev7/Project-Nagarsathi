@@ -24,6 +24,7 @@ const EVENTS = new Set([
   "report_resolved",
   "report_comment",
   "report_update",
+  "emergency_hazard",
   "app_update",
 ]);
 
@@ -322,6 +323,11 @@ function reportCopy(event, report) {
       return {
         title: "New comment on your report",
         body: "Someone replied on your report. Open the app to read it.",
+      };
+    case "emergency_hazard":
+      return {
+        title: "Emergency hazard reported",
+        body: "Responders have been alerted. Keep clear of the hazard. Tap to follow your report.",
       };
     case "app_update":
       return {
@@ -737,8 +743,13 @@ async function handleNotify(request, env) {
     });
   }
 
+  // US-38: `emergency_hazard` is the citizen's confirmation event. The
+  // responder alarm uses the same event name on the central worker, so this
+  // confirmation is sent as a normal report_submitted notification. Sending
+  // `emergency_hazard` here would make the citizen's phone play the responder
+  // siren and open the responder modal.
   const data = {
-    type: event,
+    type: event === "emergency_hazard" ? "report_submitted" : event,
     title,
     body: bodyText,
     createdAt: new Date().toISOString(),
@@ -796,8 +807,8 @@ async function handleNotify(request, env) {
   });
 }
 
-// Development moved staff records from `staff` to `ward_officers` and added
-// `field_workers`. Either active account may notify a citizen about a report.
+// Staff records live in `ward_officers`. Only an active ward staff account
+// (or super admin) may notify another citizen about a report.
 async function canNotifyOtherCitizens(uid, accessToken) {
   try {
     const officerDoc = await getDocument("ward_officers", uid, accessToken);
@@ -815,19 +826,7 @@ async function canNotifyOtherCitizens(uid, accessToken) {
       }
     }
   } catch {
-    // Try the field worker record below.
-  }
-  try {
-    const workerDoc = await getDocument("field_workers", uid, accessToken);
-    const fields = workerDoc?.fields;
-    if (fields) {
-      const active =
-        fields.active?.booleanValue === true ||
-        fields.status?.stringValue === "active";
-      if (active) return true;
-    }
-  } catch {
-    // Not an active worker.
+    // Not an active staff account.
   }
   return false;
 }

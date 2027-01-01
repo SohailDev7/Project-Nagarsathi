@@ -267,7 +267,12 @@ test("US-28 sends emails for in progress and resolution", async () => {
       const report = reportFields({ status: str("in_progress") });
       const f = fixture({ report });
       const r = await f.handlers.updateStatus(
-        request({ reportId: "rep_1", status: "resolved" }),
+        request({
+          reportId: "rep_1",
+          status: "resolved",
+          resolutionNote: "Pothole filled and road cleaned.",
+          resolutionPhotos: ["https://example.com/proof.jpg"],
+        }),
         { GMAIL_MAIL_SECRET: "secret" },
       );
       assert.equal(r.status, 200);
@@ -336,10 +341,18 @@ test("US-28 sends an email for every meaningful status transition", async () => 
     const { handlers, emails } = fixture({
       report: reportFields({ status: str(from) }),
     });
-    const response = await handlers.updateStatus(
-      request({ reportId: "rep_1", status: to }),
-      { GMAIL_MAIL_SECRET: "secret" },
-    );
+    const requestBody =
+      to === "resolved"
+        ? {
+            reportId: "rep_1",
+            status: to,
+            resolutionNote: "Pothole filled and road cleaned.",
+            resolutionPhotos: ["https://example.com/proof.jpg"],
+          }
+        : { reportId: "rep_1", status: to };
+    const response = await handlers.updateStatus(request(requestBody), {
+      GMAIL_MAIL_SECRET: "secret",
+    });
     assert.equal(response.status, 200, `${from} -> ${to}`);
     const body = await response.json();
     assert.equal(body.report.status, to, `${from} -> ${to}`);

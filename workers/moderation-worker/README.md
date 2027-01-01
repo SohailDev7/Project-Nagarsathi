@@ -15,6 +15,7 @@ needs only `GEMINI_API_KEY` and/or `GROQ_API_KEY`.
 | Route | Caller | Body | Purpose |
 | --- | --- | --- | --- |
 | `POST /duplicate-candidates` | central worker (staff moderation, forwards the staff member's Firebase ID token) or the Flutter app (citizen report wizard, with the citizen's Firebase ID token) | `{ "target": { "id", "category", "ward", "place", "createdAt", "description", "latitude"?, "longitude"? }, "candidates": [ ...same shape... ], "radiusMeters"? }` | Checks the Firebase ID token, asks Gemini (or Groq) and returns `{ matches: [{ id, confidence, reason }], provider, candidatesChecked }`. Only candidates with confidence >= 0.55 are returned, highest first, at most 5. When the target has `latitude` and `longitude`, the worker keeps only candidates with the same category and within `radiusMeters` (default `100`, max `500`) before asking the AI. Answers `503` with `code: "unconfigured"` when no AI key is set. |
+| `POST /avatar-check` | the Flutter app (profile photo upload, with the citizen's Firebase ID token) | `{ "imageBase64": "<base64 or data URL of the cropped photo>" }` | Checks that the photo clearly shows a person. JPEG, PNG or WebP up to 5 MB. Returns `{ person, confidence, provider }`; `person` is `false` when the image has no person or confidence is below 0.6. Answers `503` with `code: "unconfigured"` when no Gemini key is set. |
 | `GET /health` | any | none | Lists which provider keys the deployment has (`providers`) and the number of Gemini keys (`geminiKeys`). |
 
 The caller's Firebase ID token is verified against Google's public secure-token
@@ -32,6 +33,20 @@ reports within `radiusMeters` (default `100`) and asks Gemini (or Groq) which of
 them describe the same issue. The app shows the `Possible Duplicate Found`
 banner only for the confirmed matches; when the check cannot run (offline,
 signed out or no AI key) it falls back to the proximity matches.
+
+The app reads the worker base URL from `--dart-define=MODERATION_WORKER_URL`,
+defaulting to `https://nagarsathi-moderation.sohailk2064.workers.dev`.
+
+## Profile photo person check
+
+When a citizen adds or changes a profile photo, the app sends the cropped image
+to `POST /avatar-check` before saving it. The worker (with the citizen's
+Firebase ID token) asks Gemini vision whether the image clearly shows a real
+person. Cartoons, animals, objects, screenshots, landscapes and unclear images
+come back as `person: false`. The app then does not save the photo, keeps the
+old avatar, and shows a message that the photo is not an appropriate profile
+picture. When the worker is offline or has no key, the app allows the photo and
+the check is skipped, so a network problem never blocks profile editing.
 
 The app reads the worker base URL from `--dart-define=MODERATION_WORKER_URL`,
 defaulting to `https://nagarsathi-moderation.sohailk2064.workers.dev`.

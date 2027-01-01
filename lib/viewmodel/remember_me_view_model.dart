@@ -9,7 +9,6 @@ class RememberMeViewModel {
     this.staffIdentifier,
     this.isPhone = false,
     this.isSuperAdmin = false,
-    this.isWorker = false,
     this.sessionService = const SessionService(),
   });
 
@@ -17,7 +16,6 @@ class RememberMeViewModel {
   final String? staffIdentifier;
   final bool isPhone;
   final bool isSuperAdmin;
-  final bool isWorker;
   final SessionService sessionService;
 
   /// Keeps the session signed in and, for staff, saves the staff session.
@@ -28,7 +26,6 @@ class RememberMeViewModel {
         identifier: staffIdentifier!,
         isPhone: isPhone,
         isSuperAdmin: isSuperAdmin,
-        isWorker: isWorker,
       );
     }
   }

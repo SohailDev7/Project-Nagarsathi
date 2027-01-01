@@ -275,6 +275,8 @@ class LoginViewModel extends ChangeNotifier {
   }
 
   Future<LoginOutcome> _afterAuthSuccess() async {
+    // Stay signed in by default so reopening the app restores the session.
+    await sessionService.saveRememberMe(true);
     isLoading = false;
     notifyListeners();
 

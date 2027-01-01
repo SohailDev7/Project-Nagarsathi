@@ -11,6 +11,7 @@ import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/report_watch_service.dart';
 import '../repo/saved_reports_service.dart';
 
 /// Which municipality slice of the community feed is shown.
@@ -115,11 +116,24 @@ class FeedViewModel extends ChangeNotifier {
       ),
     );
     unawaited(
+      ReportWatchService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
+    unawaited(
       CategoryService.instance.ensureLoaded().whenComplete(() {
         _notify();
       }),
     );
-    if (ProfileService.instance.notifier.value == null) {
+    // Load the profile when it is missing or still belongs to another account
+    // (for example a ward officer who signed out before the citizen signed
+    // in), so the feed never shows the previous account's name.
+    final currentUid = _service.currentUserId;
+    final liveProfile = ProfileService.instance.notifier.value;
+    if (liveProfile == null ||
+        (currentUid != null &&
+            liveProfile.uid.isNotEmpty &&
+            liveProfile.uid != currentUid)) {
       unawaited(ProfileService.instance.loadProfile());
     }
     unawaited(load());
@@ -178,6 +192,11 @@ class FeedViewModel extends ChangeNotifier {
   void _onProfileChanged() {
     unawaited(
       SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
+    unawaited(
+      ReportWatchService.instance.bind(
         ProfileService.instance.notifier.value?.uid,
       ),
     );

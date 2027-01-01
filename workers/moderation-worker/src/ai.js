@@ -28,6 +28,27 @@ const DEFAULT_NEARBY_RADIUS_METERS = 100;
 const MAX_NEARBY_RADIUS_METERS = 500;
 const MAX_NEARBY_CANDIDATE_POOL = 100;
 
+// Profile photo person check. The app sends the cropped avatar as base64.
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const MIN_PERSON_CONFIDENCE = 0.6;
+const AVATAR_SCHEMA = {
+  type: "object",
+  properties: {
+    person: { type: "boolean" },
+    confidence: { type: "number" },
+  },
+  required: ["person", "confidence"],
+};
+const AVATAR_PROMPT = [
+  "You check profile photos for NagarSathi, a civic issue reporting app in Nepal.",
+  "Look at the image and decide if it clearly shows at least one real human person (a face or a body).",
+  "A person is present when a real human being is clearly visible, even in a group photo or a full-body shot.",
+  "Not a person: animals, cartoons, drawings, anime, memes, logos, text, screenshots, objects, vehicles, buildings, landscapes, empty or blank images.",
+  "If you are not sure, answer person: false.",
+  'Reply with JSON ONLY in this format: {"person":true,"confidence":0.0}',
+  "confidence is a number from 0 to 1.",
+].join("\n");
+
 const DEFAULT_PROJECT_ID = "nagar-sathi-23080";
 const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -281,7 +302,7 @@ export function geminiApiKeys(env) {
   return keys;
 }
 
-async function geminiAnswerWithKey(apiKey, prompt, fetchImpl) {
+async function geminiJson(apiKey, parts, responseSchema, fetchImpl) {
   const response = await fetchImpl(
     `${GEMINI_ENDPOINT}/${GEMINI_MODEL}:generateContent`,
     {
@@ -291,29 +312,12 @@ async function geminiAnswerWithKey(apiKey, prompt, fetchImpl) {
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [{ role: "user", parts }],
         generationConfig: {
           temperature: 0,
           maxOutputTokens: 700,
           responseMimeType: "application/json",
-          responseSchema: {
-            type: "object",
-            properties: {
-              matches: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    id: { type: "string" },
-                    confidence: { type: "number" },
-                    reason: { type: "string" },
-                  },
-                  required: ["id", "confidence", "reason"],
-                },
-              },
-            },
-            required: ["matches"],
-          },
+          responseSchema,
         },
       }),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
@@ -325,19 +329,42 @@ async function geminiAnswerWithKey(apiKey, prompt, fetchImpl) {
     throw error;
   }
   const payload = await response.json().catch(() => null);
-  const parts = payload?.candidates?.[0]?.content?.parts;
-  const text = Array.isArray(parts)
-    ? parts.map((part) => part?.text || "").join("")
+  const answerParts = payload?.candidates?.[0]?.content?.parts;
+  const text = Array.isArray(answerParts)
+    ? answerParts.map((part) => part?.text || "").join("")
     : "";
   const answer = parseAnswer(text);
   if (!answer) throw new Error("gemini-bad-json");
   return answer;
 }
 
+const MATCHES_SCHEMA = {
+  type: "object",
+  properties: {
+    matches: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          confidence: { type: "number" },
+          reason: { type: "string" },
+        },
+        required: ["id", "confidence", "reason"],
+      },
+    },
+  },
+  required: ["matches"],
+};
+
+async function geminiAnswerWithKey(apiKey, prompt, fetchImpl) {
+  return geminiJson(apiKey, [{ text: prompt }], MATCHES_SCHEMA, fetchImpl);
+}
+
 /// Tries each Gemini key in turn. Keys that hit quota or an auth error are put
 /// on a cooldown and skipped first on later calls. Other keys are still tried
 /// when a call fails, so one empty key never blocks the rest.
-async function geminiAnswer(keys, keyState, prompt, fetchImpl, logger) {
+async function geminiWithKeys(keys, keyState, askWithKey, logger) {
   if (keys.length === 0) throw new Error("gemini-no-key");
   const now = Date.now();
   const ordered = keys
@@ -346,7 +373,7 @@ async function geminiAnswer(keys, keyState, prompt, fetchImpl, logger) {
   let lastError = null;
   for (const entry of ordered) {
     try {
-      const answer = await geminiAnswerWithKey(entry.key, prompt, fetchImpl);
+      const answer = await askWithKey(entry.key);
       keyState.delete(entry.key);
       return answer;
     } catch (error) {
@@ -364,6 +391,15 @@ async function geminiAnswer(keys, keyState, prompt, fetchImpl, logger) {
     }
   }
   throw lastError || new Error("gemini-failed");
+}
+
+async function geminiAnswer(keys, keyState, prompt, fetchImpl, logger) {
+  return geminiWithKeys(
+    keys,
+    keyState,
+    (key) => geminiAnswerWithKey(key, prompt, fetchImpl),
+    logger,
+  );
 }
 
 async function groqAnswer(env, prompt, fetchImpl) {
@@ -540,6 +576,163 @@ export function createDuplicateSuggestionHandler({
       matches: normalizeMatches(answer, candidateById),
       provider: providerName,
       candidatesChecked: candidates.length,
+    });
+  };
+}
+
+// ─── Profile photo person check ──────────────────────────────────────────────
+
+/// Reads the image type from the first bytes so a renamed file is still judged
+/// by its real format. Returns "" when the bytes are not JPEG, PNG or WebP.
+function imageMimeOf(bytes) {
+  const at = (index) => bytes[index];
+  if (bytes.length >= 3 && at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 8 &&
+    at(0) === 0x89 &&
+    at(1) === 0x50 &&
+    at(2) === 0x4e &&
+    at(3) === 0x47 &&
+    at(4) === 0x0d &&
+    at(5) === 0x0a &&
+    at(6) === 0x1a &&
+    at(7) === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (
+    bytes.length >= 12 &&
+    at(0) === 0x52 &&
+    at(1) === 0x49 &&
+    at(2) === 0x46 &&
+    at(3) === 0x46 &&
+    at(8) === 0x57 &&
+    at(9) === 0x45 &&
+    at(10) === 0x42 &&
+    at(11) === 0x50
+  ) {
+    return "image/webp";
+  }
+  return "";
+}
+
+/// Accepts raw base64 or a `data:image/...;base64,` string. Returns
+/// `{ mimeType, base64 }` or null when the image is missing, too large or not
+/// JPEG, PNG or WebP.
+export function decodeAvatarImage(raw) {
+  if (typeof raw !== "string") return null;
+  let text = raw.trim();
+  if (text.startsWith("data:")) {
+    const match = /^data:image\/(?:png|jpe?g|webp);base64,/i.exec(text);
+    if (!match) return null;
+    text = text.slice(match[0].length);
+  }
+  text = text.replace(/\s+/g, "");
+  if (!text || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
+  let binary = "";
+  try {
+    binary = atob(text);
+  } catch {
+    return null;
+  }
+  if (!binary.length || binary.length > MAX_AVATAR_BYTES) return null;
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  const mimeType = imageMimeOf(bytes);
+  if (!mimeType) return null;
+  return { mimeType, base64: text };
+}
+
+/// Checks one profile photo with Gemini vision. Answers `{ person, confidence,
+/// provider }`. Photos that do not show a person clearly enough come back as
+/// `person: false`.
+export function createAvatarCheckHandler({
+  fetch: fetchImpl = (...args) => fetch(...args),
+  verifyToken = (token, env) =>
+    verifyFirebaseIdToken(token, env, { fetch: fetchImpl }),
+  logger = console,
+} = {}) {
+  const geminiKeyState = new Map();
+  return async function checkAvatar(request, env) {
+    const idToken = readBearerToken(request);
+    if (!idToken) {
+      return json({ error: "Sign in to continue." }, 401);
+    }
+    const caller = await verifyToken(idToken, env).catch(() => null);
+    if (!caller?.uid) {
+      return json(
+        { error: "Your session has expired. Sign in again." },
+        401,
+      );
+    }
+
+    const body = await parseJson(request);
+    if (!body || typeof body !== "object") {
+      return json({ error: "The request could not be read." }, 400);
+    }
+    const image = decodeAvatarImage(body.imageBase64 ?? body.image);
+    if (!image) {
+      return json(
+        { error: "Send a JPEG, PNG or WebP profile photo up to 5 MB." },
+        400,
+      );
+    }
+
+    const keys = geminiApiKeys(env);
+    if (keys.length === 0) {
+      return json(
+        {
+          error:
+            "Profile photo check is not configured. Add GEMINI_API_KEY to the moderation worker.",
+          code: "unconfigured",
+        },
+        503,
+      );
+    }
+
+    let answer = null;
+    try {
+      answer = await geminiWithKeys(
+        keys,
+        geminiKeyState,
+        (key) =>
+          geminiJson(
+            key,
+            [
+              { text: AVATAR_PROMPT },
+              { inlineData: { mimeType: image.mimeType, data: image.base64 } },
+            ],
+            AVATAR_SCHEMA,
+            fetchImpl,
+          ),
+        logger,
+      );
+    } catch (error) {
+      logger.error?.("Profile photo check failed.", {
+        code: String(error?.message || error),
+      });
+      return json(
+        {
+          error: "Profile photo check is unavailable right now. Try again.",
+          code: "unavailable",
+        },
+        502,
+      );
+    }
+
+    let confidence = Number(answer?.confidence);
+    if (!Number.isFinite(confidence)) confidence = 0;
+    if (confidence > 1 && confidence <= 100) confidence /= 100;
+    confidence = Math.min(1, Math.max(0, confidence));
+    const person = answer?.person === true && confidence >= MIN_PERSON_CONFIDENCE;
+    return json({
+      person,
+      confidence: Math.round(confidence * 100) / 100,
+      provider: "gemini",
     });
   };
 }

@@ -10,9 +10,47 @@ import '../repo/report_timeline_service.dart';
 import '../widgets/ns_back_button.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_outline_button.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/ns_status_timeline.dart';
 import '../widgets/ns_ward_accountability_card.dart';
 import '../widgets/ns_ward_notice_card.dart';
+
+/// Shimmer rows that match the timeline steps while the first load runs.
+class _TimelineSkeleton extends StatelessWidget {
+  const _TimelineSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('timeline-loading'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < 4; index++) ...[
+            const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NsSkeletonBox(width: 22, height: 22, circle: true),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NsSkeletonLine(widthFactor: 0.6),
+                      SizedBox(height: 7),
+                      NsSkeletonLine(widthFactor: 0.9, height: 10),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (index < 3) const SizedBox(height: 16),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /// Full-screen status timeline of one citizen report (Apple HIG redesign).
 ///
@@ -325,10 +363,7 @@ class _ReportTimelineScreenState extends State<ReportTimelineScreen> {
     final strings = context.l10n;
 
     if (_loading) {
-      return const SizedBox(
-        height: 160,
-        child: Center(child: CircularProgressIndicator()),
-      );
+      return const _TimelineSkeleton();
     }
 
     if (_error != null) {

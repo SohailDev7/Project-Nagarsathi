@@ -903,7 +903,12 @@ test("a withdrawn report still queues no supporter fan-out", async () => {
     users: { sup_a: { devices: ["tok-a"] } },
   });
   const response = await f.updateStatus(
-    postRequest("/reports/status", { reportId: "rep_1", status: "resolved" }),
+    postRequest("/reports/status", {
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "Pothole filled and road cleaned.",
+      resolutionPhotos: ["https://example.com/proof.jpg"],
+    }),
     {},
   );
   assert.equal(response.status, 409);

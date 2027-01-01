@@ -552,6 +552,8 @@ class MapViewModel extends ChangeNotifier {
     SubmittedReport.statusResolved => statusGroupResolved,
     SubmittedReport.statusUnderReview ||
     SubmittedReport.statusAssigned => statusGroupReview,
+    // A re-opened report is open again until the ward resolves it.
+    SubmittedReport.statusDisputed => statusGroupPending,
     _ => statusGroupPending,
   };
 

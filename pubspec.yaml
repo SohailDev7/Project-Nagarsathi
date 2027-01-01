@@ -1,7 +1,7 @@
 name: projectnagarsathi
 description: "NagarSathi"
 publish_to: 'none'
-version: 1.7.2+15
+version: 1.7.3+16
 
 environment:
   sdk: ^3.13.4
@@ -47,6 +47,7 @@ dependencies:
   just_audio: ^0.10.6
   record: ^7.2.0
   picons: ^3.0.1
+  shimmer: ^4.0.0
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +64,7 @@ flutter:
     - assets/data/official_info.json
     - assets/images/heritage_ward_banner.jpg
     - assets/images/heritage_municipality_banner.jpg
+    - assets/audio/emergency_siren.wav
   fonts:
     - family: NithyaRanjana
       fonts:

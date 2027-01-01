@@ -622,13 +622,24 @@ class SubmittedReport {
     this.reassignedFromWard,
     this.transferNote,
     this.assignedTeam,
-    this.assignedStaff,
-    this.assignedWorkerId,
-    this.assignedAt,
     this.resolutionPhotos = const [],
     this.resolutionNote,
     this.resolvedPendingAt,
     this.resolvedAt,
+    this.reopenedAt,
+    this.reopenPhotos = const [],
+    this.reopenExplanation,
+    this.reopenCount = 0,
+    this.officerResponse,
+    this.officerResponsePhotos = const [],
+    this.officerRespondedAt,
+    this.reinspectionDate,
+    this.reinspectionTime,
+    this.reinspectionNote,
+    this.reinspectionScheduledAt,
+    this.escalationReason,
+    this.escalationNote,
+    this.escalatedAt,
     this.progressNotes = const [],
     this.slaHours = 48,
     this.slaExtendedUntil,
@@ -676,6 +687,16 @@ class SubmittedReport {
   /// The ward approved the work and closed the report.
   static const statusResolved = 'resolved';
 
+  /// US-41: the citizen disputed the resolution and re-opened the report. It
+  /// goes back to the ward officer's priority queue.
+  static const statusDisputed = 'disputed';
+
+  /// The ward officer scheduled a field re-inspection after a dispute.
+  static const statusReinspectionScheduled = 'reinspection_scheduled';
+
+  /// The dispute was escalated to the municipality dashboard.
+  static const statusEscalated = 'escalated';
+
   /// The author withdrew the report before a ward accepted it.
   static const statusCancelled = 'cancelled';
 
@@ -691,7 +712,23 @@ class SubmittedReport {
     statusInProgress,
     statusResolvedPending,
     statusResolved,
+    statusDisputed,
+    statusReinspectionScheduled,
+    statusEscalated,
     statusCancelled,
+  };
+
+  /// Statuses that still need ward work and can be resolved by an officer.
+  static const activeStatuses = <String>{
+    statusReported,
+    statusUnderReview,
+    statusAccepted,
+    statusAssigned,
+    statusInProgress,
+    statusResolvedPending,
+    statusDisputed,
+    statusReinspectionScheduled,
+    statusEscalated,
   };
 
   /// Reads the status stored on a document or a queue entry.
@@ -899,29 +936,62 @@ class SubmittedReport {
   /// Note the ward wrote when it moved the report to another ward.
   final String? transferNote;
 
-  /// Wire key of the maintenance team the report was handed to (US-32).
+  /// Wire key of the maintenance team the report was handed to, when stored.
   final String? assignedTeam;
 
-  /// Name of the field worker the report was handed to, when one was named.
-  final String? assignedStaff;
-
-  /// Worker ID of the field worker account the report was assigned to (US-32).
-  final String? assignedWorkerId;
-
-  /// When the ward handed the report to the field team, when stored.
-  final DateTime? assignedAt;
-
-  /// Photo URLs the worker uploaded as proof of the finished work.
+  /// Photo URLs the ward uploaded as proof of the finished work.
   final List<String> resolutionPhotos;
 
-  /// Optional note the worker wrote when marking the work resolved.
+  /// Note the ward wrote when marking the report resolved.
   final String? resolutionNote;
 
-  /// When the worker marked the work resolved, waiting for ward approval.
+  /// Legacy timestamp from when field work finished and waited for approval.
   final DateTime? resolvedPendingAt;
 
-  /// When the ward approved the work and closed the report.
+  /// When the ward closed the report as resolved.
   final DateTime? resolvedAt;
+
+  /// When the citizen last re-opened this report (US-41).
+  final DateTime? reopenedAt;
+
+  /// Photo URLs the citizen uploaded as proof the problem remains (US-41).
+  final List<String> reopenPhotos;
+
+  /// The citizen's explanation for re-opening the report (US-41).
+  final String? reopenExplanation;
+
+  /// How many times the citizen has re-opened this report (US-41).
+  final int reopenCount;
+
+  /// Officer's written response to the citizen's dispute.
+  final String? officerResponse;
+
+  /// Photos the officer attached as resolution/evidence evidence for the dispute.
+  final List<String> officerResponsePhotos;
+
+  /// When the officer responded to the dispute.
+  final DateTime? officerRespondedAt;
+
+  /// ISO date (`yyyy-MM-dd`) picked for a re-inspection.
+  final String? reinspectionDate;
+
+  /// Local time (`HH:mm`) picked for a re-inspection.
+  final String? reinspectionTime;
+
+  /// Officer note explaining the scheduled re-inspection.
+  final String? reinspectionNote;
+
+  /// When the re-inspection was scheduled.
+  final DateTime? reinspectionScheduledAt;
+
+  /// Reason code/label chosen when escalating a dispute.
+  final String? escalationReason;
+
+  /// Officer note sent with the escalation.
+  final String? escalationNote;
+
+  /// When the dispute was escalated.
+  final DateTime? escalatedAt;
 
   /// Public progress notes the ward posted, newest first.
   final List<ReportProgressNote> progressNotes;
@@ -1040,6 +1110,9 @@ class SubmittedReport {
       status == statusInProgress ||
       status == statusResolvedPending ||
       status == statusResolved ||
+      status == statusDisputed ||
+      status == statusReinspectionScheduled ||
+      status == statusEscalated ||
       status == statusRejected;
 
   /// First photo, kept so existing single-photo readers keep working.
@@ -1071,42 +1144,129 @@ class SubmittedReport {
   /// The ward refused this report.
   bool get isRejected => status == statusRejected;
 
+  /// True once the report has reached a terminal state that no longer needs
+  /// responder attention (resolved, rejected, or cancelled).
+  bool get isTerminal =>
+      status == statusResolved ||
+      status == statusRejected ||
+      status == statusCancelled;
+
   /// The ward took this report in.
   bool get isAccepted => status == statusAccepted;
 
   /// The field team started the work.
   bool get isInProgress => status == statusInProgress;
 
-  /// The worker marked the work done; the ward must approve it.
+  /// Legacy status from when field work finished and waited for approval.
   bool get isResolvedPending => status == statusResolvedPending;
 
-  /// True once the ward approved the work and closed the report.
+  /// True once the ward closed the report as resolved.
   bool get isResolved => status == statusResolved;
 
-  /// True when the worker uploaded at least one photo of the finished work.
-  bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
+  /// True when the citizen re-opened a resolved report (US-41).
+  bool get isDisputed => status == statusDisputed;
 
-  /// The ward named a maintenance team or a field worker for this report.
-  bool get hasFieldAssignment =>
-      (assignedTeam?.trim().isNotEmpty ?? false) ||
-      (assignedStaff?.trim().isNotEmpty ?? false) ||
-      (assignedWorkerId?.trim().isNotEmpty ?? false);
+  /// True while the dispute still needs the officer's first answer.
+  bool get needsDisputeResponse => isDisputed && officerRespondedAt == null;
 
-  /// "Roads maintenance team · Ram Bahadur (102345)", or null when not
-  /// assigned yet.
-  String? get fieldAssignmentLabel {
-    final team = MaintenanceTeam.tryFromKey(assignedTeam)?.label;
-    final staff = assignedStaff?.trim() ?? '';
-    final workerId = assignedWorkerId?.trim() ?? '';
-    final parts = [
-      ?team,
-      if (staff.isNotEmpty)
-        workerId.isEmpty ? staff : '$staff ($workerId)'
-      else if (workerId.isNotEmpty)
-        workerId,
-    ];
-    return parts.isEmpty ? null : parts.join(' · ');
+  /// True when the citizen re-opened this report and the ward has any dispute
+  /// evidence or action on it (response, re-inspection or escalation).
+  bool get hasDisputeHistory =>
+      isDisputed ||
+      status == statusReinspectionScheduled ||
+      isEscalated ||
+      hasReopenPhotos ||
+      (reopenExplanation ?? '').trim().isNotEmpty ||
+      hasOfficerResponse;
+
+  /// True when the ward officer scheduled a re-inspection for a dispute.
+  bool get isReinspectionScheduled =>
+      status == statusReinspectionScheduled;
+
+  /// When the issue was closed: the approval date, the completion date, or
+  /// the last update as a fallback (US-39).
+  DateTime? get resolutionDate => resolvedAt ?? resolvedPendingAt ?? updatedAt;
+
+  /// Name of the team that fixed the issue (US-39): the assigned team, or the
+  /// desk that owns the report's category when no team was stored.
+  String? get resolvingDepartmentLabel =>
+      MaintenanceTeam.tryFromKey(assignedTeam)?.label ??
+      MaintenanceTeam.tryFromKey(category.desk)?.label;
+
+  /// Officer's closing comment, trimmed, or null when none was written.
+  String? get resolutionComment {
+    final note = (resolutionNote ?? '').trim();
+    return note.isEmpty ? null : note;
   }
+
+  /// True when a dispute was escalated to the municipality dashboard.
+  bool get isEscalated => status == statusEscalated;
+
+  /// True while the report still needs ward work and may be resolved.
+  bool get isActiveReport => activeStatuses.contains(status);
+
+  /// True once the officer answered the citizen's dispute.
+  bool get hasOfficerResponse =>
+      (officerResponse?.trim().isNotEmpty ?? false) ||
+      officerResponsePhotos.isNotEmpty ||
+      officerRespondedAt != null;
+
+  /// Officers must respond to a re-opened report within this window.
+  static const disputeResponseWindow = Duration(hours: 24);
+
+  /// The last moment the officer may answer this dispute, or null.
+  DateTime? get disputeDeadline =>
+      reopenedAt?.add(disputeResponseWindow);
+
+  /// True when a dispute is still unanswered past its 24-hour window.
+  bool get isDisputeOverdue => isDisputeOverdueAt(DateTime.now());
+
+  /// [isDisputeOverdue] evaluated at [now] so tests and live UIs agree.
+  bool isDisputeOverdueAt(DateTime now) {
+    if (!isDisputed || officerRespondedAt != null) return false;
+    final deadline = disputeDeadline;
+    return deadline != null && now.isAfter(deadline);
+  }
+
+  /// The scheduled re-inspection moment, when both date and time are stored.
+  DateTime? get reinspectionAt {
+    final date = reinspectionDate?.trim() ?? '';
+    final time = reinspectionTime?.trim() ?? '';
+    if (date.isEmpty || time.isEmpty) return null;
+    return DateTime.tryParse('${date}T$time');
+  }
+
+  /// True when the citizen attached a fresh photo to their dispute.
+  bool get hasReopenPhotos => reopenPhotos.isNotEmpty;
+
+  /// How long after resolution the author may re-open a report (US-41).
+  ///
+  /// Keep it in step with `REOPEN_WINDOW_MS` in the central worker
+  /// (`workers/central-worker/src/report_edits.js`).
+  static const reopenWindow = Duration(hours: 48);
+
+  /// True when the report was already re-opened once.
+  bool get wasReopened => reopenCount > 0 || reopenedAt != null;
+
+  /// The last moment the author can re-open this resolved report, or null.
+  DateTime? get reopenDeadline {
+    if (!isResolved || wasReopened) return null;
+    final at = resolvedAt ?? updatedAt;
+    return at?.add(reopenWindow);
+  }
+
+  /// True while the resolved report is still inside its re-open window.
+  ///
+  /// A report can be re-opened only once. After it is resolved again, it
+  /// cannot be re-opened a second time.
+  bool get canReopen {
+    final deadline = reopenDeadline;
+    return isResolved && !wasReopened && deadline != null &&
+        DateTime.now().isBefore(deadline);
+  }
+
+  /// True when the ward uploaded at least one photo of the finished work.
+  bool get hasResolutionPhotos => resolutionPhotos.isNotEmpty;
 
   /// True once the author has revised the report at least once.
   bool get wasEdited => revision > 0;
@@ -1191,13 +1351,24 @@ class SubmittedReport {
     int? reassignedFromWard,
     String? transferNote,
     String? assignedTeam,
-    String? assignedStaff,
-    String? assignedWorkerId,
-    DateTime? assignedAt,
     List<String>? resolutionPhotos,
     String? resolutionNote,
     DateTime? resolvedPendingAt,
     DateTime? resolvedAt,
+    DateTime? reopenedAt,
+    List<String>? reopenPhotos,
+    String? reopenExplanation,
+    int? reopenCount,
+    String? officerResponse,
+    List<String>? officerResponsePhotos,
+    DateTime? officerRespondedAt,
+    String? reinspectionDate,
+    String? reinspectionTime,
+    String? reinspectionNote,
+    DateTime? reinspectionScheduledAt,
+    String? escalationReason,
+    String? escalationNote,
+    DateTime? escalatedAt,
     List<ReportProgressNote>? progressNotes,
     int? slaHours,
     DateTime? slaExtendedUntil,
@@ -1278,13 +1449,26 @@ class SubmittedReport {
       reassignedFromWard: reassignedFromWard ?? this.reassignedFromWard,
       transferNote: transferNote ?? this.transferNote,
       assignedTeam: assignedTeam ?? this.assignedTeam,
-      assignedStaff: assignedStaff ?? this.assignedStaff,
-      assignedWorkerId: assignedWorkerId ?? this.assignedWorkerId,
-      assignedAt: assignedAt ?? this.assignedAt,
       resolutionPhotos: resolutionPhotos ?? this.resolutionPhotos,
       resolutionNote: resolutionNote ?? this.resolutionNote,
       resolvedPendingAt: resolvedPendingAt ?? this.resolvedPendingAt,
       resolvedAt: resolvedAt ?? this.resolvedAt,
+      reopenedAt: reopenedAt ?? this.reopenedAt,
+      reopenPhotos: reopenPhotos ?? this.reopenPhotos,
+      reopenExplanation: reopenExplanation ?? this.reopenExplanation,
+      reopenCount: reopenCount ?? this.reopenCount,
+      officerResponse: officerResponse ?? this.officerResponse,
+      officerResponsePhotos:
+          officerResponsePhotos ?? this.officerResponsePhotos,
+      officerRespondedAt: officerRespondedAt ?? this.officerRespondedAt,
+      reinspectionDate: reinspectionDate ?? this.reinspectionDate,
+      reinspectionTime: reinspectionTime ?? this.reinspectionTime,
+      reinspectionNote: reinspectionNote ?? this.reinspectionNote,
+      reinspectionScheduledAt:
+          reinspectionScheduledAt ?? this.reinspectionScheduledAt,
+      escalationReason: escalationReason ?? this.escalationReason,
+      escalationNote: escalationNote ?? this.escalationNote,
+      escalatedAt: escalatedAt ?? this.escalatedAt,
       progressNotes: progressNotes ?? this.progressNotes,
       slaHours: slaHours ?? this.slaHours,
       slaExtendedUntil: slaExtendedUntil ?? this.slaExtendedUntil,
@@ -1353,14 +1537,32 @@ class SubmittedReport {
     if (reassignedFromWard != null) 'reassignedFromWard': reassignedFromWard,
     if (transferNote != null) 'transferNote': transferNote,
     if (assignedTeam != null) 'assignedTeam': assignedTeam,
-    if (assignedStaff != null) 'assignedStaff': assignedStaff,
-    if (assignedWorkerId != null) 'assignedWorkerId': assignedWorkerId,
-    if (assignedAt != null) 'assignedAt': assignedAt!.toUtc().toIso8601String(),
     if (resolutionPhotos.isNotEmpty) 'resolutionPhotos': resolutionPhotos,
     if (resolutionNote != null) 'resolutionNote': resolutionNote,
     if (resolvedPendingAt != null)
       'resolvedPendingAt': resolvedPendingAt!.toUtc().toIso8601String(),
     if (resolvedAt != null) 'resolvedAt': resolvedAt!.toUtc().toIso8601String(),
+    if (reopenedAt != null)
+      'reopenedAt': reopenedAt!.toUtc().toIso8601String(),
+    if (reopenPhotos.isNotEmpty) 'reopenPhotos': reopenPhotos,
+    if (reopenExplanation != null) 'reopenExplanation': reopenExplanation,
+    if (reopenCount > 0) 'reopenCount': reopenCount,
+    if (officerResponse != null) 'officerResponse': officerResponse,
+    if (officerResponsePhotos.isNotEmpty)
+      'officerResponsePhotos': officerResponsePhotos,
+    if (officerRespondedAt != null)
+      'officerRespondedAt': officerRespondedAt!.toUtc().toIso8601String(),
+    if (reinspectionDate != null) 'reinspectionDate': reinspectionDate,
+    if (reinspectionTime != null) 'reinspectionTime': reinspectionTime,
+    if (reinspectionNote != null) 'reinspectionNote': reinspectionNote,
+    if (reinspectionScheduledAt != null)
+      'reinspectionScheduledAt': reinspectionScheduledAt!
+          .toUtc()
+          .toIso8601String(),
+    if (escalationReason != null) 'escalationReason': escalationReason,
+    if (escalationNote != null) 'escalationNote': escalationNote,
+    if (escalatedAt != null)
+      'escalatedAt': escalatedAt!.toUtc().toIso8601String(),
     if (progressNotes.isNotEmpty)
       'progressNotes': [for (final note in progressNotes) note.toMap()],
     'slaHours': slaHours,
@@ -1516,17 +1718,6 @@ class SubmittedReport {
               (raw['assignedTeam'] as String).trim().isNotEmpty
           ? (raw['assignedTeam'] as String).trim()
           : null,
-      assignedStaff:
-          raw['assignedStaff'] is String &&
-              (raw['assignedStaff'] as String).trim().isNotEmpty
-          ? (raw['assignedStaff'] as String).trim()
-          : null,
-      assignedWorkerId:
-          raw['assignedWorkerId'] is String &&
-              (raw['assignedWorkerId'] as String).trim().isNotEmpty
-          ? (raw['assignedWorkerId'] as String).trim()
-          : null,
-      assignedAt: DateTime.tryParse('${raw['assignedAt']}'),
       resolutionPhotos: _stringList(raw['resolutionPhotos']),
       resolutionNote:
           raw['resolutionNote'] is String &&
@@ -1535,6 +1726,28 @@ class SubmittedReport {
           : null,
       resolvedPendingAt: DateTime.tryParse('${raw['resolvedPendingAt']}'),
       resolvedAt: DateTime.tryParse('${raw['resolvedAt']}'),
+      reopenedAt: DateTime.tryParse('${raw['reopenedAt']}'),
+      reopenPhotos: _stringList(raw['reopenPhotos']),
+      reopenExplanation:
+          raw['reopenExplanation'] is String &&
+              (raw['reopenExplanation'] as String).trim().isNotEmpty
+          ? (raw['reopenExplanation'] as String).trim()
+          : null,
+      reopenCount: raw['reopenCount'] is num
+          ? (raw['reopenCount'] as num).toInt()
+          : 0,
+      officerResponse: _trimmedOrNull(raw['officerResponse']),
+      officerResponsePhotos: _stringList(raw['officerResponsePhotos']),
+      officerRespondedAt: DateTime.tryParse('${raw['officerRespondedAt']}'),
+      reinspectionDate: _trimmedOrNull(raw['reinspectionDate']),
+      reinspectionTime: _trimmedOrNull(raw['reinspectionTime']),
+      reinspectionNote: _trimmedOrNull(raw['reinspectionNote']),
+      reinspectionScheduledAt: DateTime.tryParse(
+        '${raw['reinspectionScheduledAt']}',
+      ),
+      escalationReason: _trimmedOrNull(raw['escalationReason']),
+      escalationNote: _trimmedOrNull(raw['escalationNote']),
+      escalatedAt: DateTime.tryParse('${raw['escalatedAt']}'),
       progressNotes: ReportProgressNote.listFrom(raw['progressNotes']),
       slaHours: raw['slaHours'] is num && (raw['slaHours'] as num).toInt() > 0
           ? (raw['slaHours'] as num).toInt()
@@ -1584,6 +1797,12 @@ class SubmittedReport {
           : null,
       disputedAt: DateTime.tryParse('${raw['disputedAt']}'),
     );
+  }
+
+  static String? _trimmedOrNull(Object? raw) {
+    if (raw is! String) return null;
+    final text = raw.trim();
+    return text.isEmpty ? null : text;
   }
 
   static List<String> _stringList(Object? raw) => [

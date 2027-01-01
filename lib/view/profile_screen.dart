@@ -74,6 +74,11 @@ class _ProfileViewState extends State<_ProfileView> {
     switch (status) {
       case AvatarSaveStatus.saved:
         _showSnack('Profile photo updated.');
+      case AvatarSaveStatus.notPerson:
+        _showSnack(
+          'This photo is not an appropriate profile picture because it does '
+          'not show a person. Please choose a photo that shows a person.',
+        );
       case AvatarSaveStatus.cloudFailed:
         _showSnack(
           'Photo saved on this device, but the cloud upload failed. '

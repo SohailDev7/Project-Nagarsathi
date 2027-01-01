@@ -167,6 +167,7 @@ class SavedReportsService extends ChangeNotifier {
       SubmittedReport.statusAssigned => 'Assigned',
       SubmittedReport.statusInProgress => 'In progress',
       SubmittedReport.statusResolved => 'Resolved',
+      SubmittedReport.statusDisputed => 'Disputed / Re-opened',
       SubmittedReport.statusRejected => 'Rejected',
       SubmittedReport.statusCancelled => 'Cancelled',
       _ => 'Updated',

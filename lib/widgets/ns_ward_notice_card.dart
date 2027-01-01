@@ -104,7 +104,6 @@ class NsWardAcknowledgementBanner extends StatelessWidget {
         ? strings.wardOfficeGeneric
         : 'Ward ${report.ward}';
     final team = MaintenanceTeam.tryFromKey(report.assignedTeam);
-    final staff = report.assignedStaff?.trim() ?? '';
     final rejection = TriageRejectionReason.tryFromWire(report.rejectionReason);
 
     final (IconData icon, Color fg, Color bg, String badge, String message) =
@@ -130,6 +129,13 @@ class NsWardAcknowledgementBanner extends StatelessWidget {
             strings.wardNoticeResolvedBadge(wardName),
             strings.wardNoticeResolvedBody(wardName),
           ),
+          SubmittedReport.statusDisputed => (
+            Icons.restart_alt_rounded,
+            tokens.amberText,
+            tokens.amberSurface,
+            strings.wardNoticeDisputedBadge(wardName),
+            strings.wardNoticeDisputedBody(wardName),
+          ),
           SubmittedReport.statusResolvedPending => (
             Icons.fact_check_rounded,
             tokens.skyText,
@@ -142,22 +148,14 @@ class NsWardAcknowledgementBanner extends StatelessWidget {
             tokens.amberText,
             tokens.amberSurface,
             strings.wardNoticeInProgressBadge(wardName),
-            strings.wardNoticeInProgressBody(
-              wardName,
-              team?.label,
-              staff.isEmpty ? null : staff,
-            ),
+            strings.wardNoticeInProgressBody(wardName, team?.label, null),
           ),
           SubmittedReport.statusAssigned => (
             Icons.engineering_rounded,
             tokens.skyText,
             tokens.skySurface,
             strings.wardNoticeAssignedBadge(wardName),
-            strings.wardNoticeAssignedBody(
-              wardName,
-              team?.label,
-              staff.isEmpty ? null : staff,
-            ),
+            strings.wardNoticeAssignedBody(wardName, team?.label, null),
           ),
           SubmittedReport.statusAccepted => (
             Icons.verified_user_rounded,

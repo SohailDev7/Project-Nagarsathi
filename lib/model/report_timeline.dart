@@ -1,14 +1,17 @@
 import 'report_progress.dart';
 
-/// The four stages a citizen's report moves through.
+/// The stages a citizen's report moves through.
 ///
 /// The declaration order is the lifecycle order, so a phase is reached when its
-/// [index] is not greater than the current phase's index.
+/// [index] is not greater than the current phase's index. `reopened` and
+/// `reinspected` come after the first resolution.
 enum ReportPhase {
   submitted('submitted'),
   assigned('assigned'),
   inProgress('in_progress'),
-  resolved('resolved');
+  resolved('resolved'),
+  reopened('reopened'),
+  reinspected('reinspected');
 
   const ReportPhase(this.key);
 
@@ -37,10 +40,14 @@ class ReportMilestone {
     required this.occurredAt,
     required this.officerDesignation,
     this.note,
+    this.cycle = 1,
   });
 
   /// The stage this milestone records.
   final ReportPhase phase;
+
+  /// Lifecycle round: 1 for the first report, 2 for the re-opened report.
+  final int cycle;
 
   /// Exact moment the stage started, shown as date and time.
   final DateTime occurredAt;
@@ -157,13 +164,20 @@ class ReportTimeline {
     return note == null || note.isEmpty ? null : note;
   }
 
-  /// The milestone for [phase], or null when that stage has no entry yet.
-  ReportMilestone? milestoneFor(ReportPhase phase) {
+  /// The milestone for [phase] in [cycle], or null when none is recorded.
+  ReportMilestone? milestoneFor(ReportPhase phase, {int cycle = 1}) {
     for (final milestone in milestones) {
-      if (milestone.phase == phase) return milestone;
+      if (milestone.phase == phase && milestone.cycle == cycle) {
+        return milestone;
+      }
     }
     return null;
   }
+
+  /// True once the citizen re-opened this report.
+  bool get hasReopenHistory =>
+      currentPhase.index >= ReportPhase.reopened.index ||
+      milestones.any((milestone) => milestone.phase == ReportPhase.reopened);
 
   /// True when [phase] is the current phase or an earlier one.
   bool isReached(ReportPhase phase) => phase.index <= currentPhase.index;

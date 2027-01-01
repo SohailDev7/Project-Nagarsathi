@@ -388,7 +388,15 @@ test("requests without a Firebase session are refused before any read", async ()
 
 test("a cancelled report cannot change", async () => {
   const f = fixture({ report: reportFields({ status: str("cancelled") }) });
-  const response = await f.updateStatus(request({ reportId: "rep_1", status: "resolved" }), {});
+  const response = await f.updateStatus(
+    request({
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "Pothole filled and road cleaned.",
+      resolutionPhotos: ["https://example.com/proof.jpg"],
+    }),
+    {},
+  );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, "cancelled");
   assert.equal(f.commits.length, 0);
@@ -396,15 +404,18 @@ test("a cancelled report cannot change", async () => {
 
 test("a skipped or backwards transition is refused", async () => {
   const cases = [
-    ["reported", "resolved"],
+    ["reported", "in_progress"],
     ["reported", "assigned"],
-    ["under_review", "resolved"],
+    ["accepted", "under_review"],
     ["assigned", "under_review"],
   ];
   for (const [current, target] of cases) {
     const f = fixture({ report: reportFields({ status: str(current) }) });
-    const response = await f.updateStatus(request({ reportId: "rep_1", status: target }), {});
-    assert.equal(response.status, 409);
+    const response = await f.updateStatus(
+      request({ reportId: "rep_1", status: target }),
+      {},
+    );
+    assert.equal(response.status, 409, `${current}->${target}`);
     assert.equal((await response.json()).code, "invalid_transition");
     assert.equal(f.commits.length, 0);
   }
@@ -655,7 +666,15 @@ test("a repeated 401 is retried only once, then left for the cron", async () => 
 
 test("resolving writes the resolved milestone", async () => {
   const f = fixture({ report: reportFields({ status: str("assigned") }) });
-  const response = await f.updateStatus(request({ reportId: "rep_1", status: "resolved" }), {});
+  const response = await f.updateStatus(
+    request({
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "Pothole filled and road cleaned.",
+      resolutionPhotos: ["https://example.com/proof.jpg"],
+    }),
+    {},
+  );
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.equal(payload.report.phase, "resolved");
@@ -663,6 +682,33 @@ test("resolving writes the resolved milestone", async () => {
     timelineWrite(f.commits[0], "resolved").update.fields.phase.stringValue,
     "resolved",
   );
+});
+
+test("resolving a re-opened report writes a second resolved milestone", async () => {
+  const f = fixture({
+    report: reportFields({
+      status: str("disputed"),
+      reopenCount: int(1),
+      firstResolvedAt: ts(Date.UTC(2026, 11, 2, 9, 0, 0)),
+    }),
+  });
+  const response = await f.updateStatus(
+    request({
+      reportId: "rep_1",
+      status: "resolved",
+      resolutionNote: "Pothole filled and road cleaned.",
+      resolutionPhotos: ["https://example.com/proof.jpg"],
+    }),
+    {},
+  );
+  assert.equal(response.status, 200);
+  const second = timelineWrite(f.commits[0], "resolved_reopened");
+  assert.ok(second);
+  assert.equal(second.update.fields.phase.stringValue, "resolved");
+  assert.equal(second.update.fields.cycle.integerValue, "2");
+  assert.equal(timelineWrite(f.commits[0], "resolved"), undefined);
+  const reportWrite = atomicWrite(f.commits[0]);
+  assert.equal(reportWrite.updateMask.fieldPaths.includes("firstResolvedAt"), false);
 });
 
 // ── US-27 Phase 3: official staff comments ────────────────────────────────

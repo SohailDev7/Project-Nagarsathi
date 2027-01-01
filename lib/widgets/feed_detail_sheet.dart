@@ -24,7 +24,9 @@ class FeedDetailSheet extends StatelessWidget {
     required this.onOpenPhoto,
     required this.onEdit,
     required this.onWithdraw,
+    this.onReopen,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -38,7 +40,9 @@ class FeedDetailSheet extends StatelessWidget {
   final ValueChanged<int> onOpenPhoto;
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
+  final VoidCallback? onReopen;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -62,7 +66,9 @@ class FeedDetailSheet extends StatelessWidget {
           onOpenPhoto: onOpenPhoto,
           onEdit: onEdit,
           onWithdraw: onWithdraw,
+          onReopen: onReopen,
           onOpenTimeline: onOpenTimeline,
+          onViewResolution: onViewResolution,
           padding: EdgeInsets.zero,
         ),
       ),
@@ -83,7 +89,9 @@ class FeedDetailContent extends StatelessWidget {
     required this.onOpenPhoto,
     required this.onEdit,
     required this.onWithdraw,
+    this.onReopen,
     this.onOpenTimeline,
+    this.onViewResolution,
     this.upvoted = false,
     this.onUpvote,
     this.downvoted = false,
@@ -98,7 +106,9 @@ class FeedDetailContent extends StatelessWidget {
   final ValueChanged<int> onOpenPhoto;
   final VoidCallback onEdit;
   final VoidCallback onWithdraw;
+  final VoidCallback? onReopen;
   final VoidCallback? onOpenTimeline;
+  final VoidCallback? onViewResolution;
   final bool upvoted;
   final VoidCallback? onUpvote;
   final bool downvoted;
@@ -126,6 +136,18 @@ class FeedDetailContent extends StatelessWidget {
         report.isSlaExtended &&
         (report.slaExtensionReason ?? '').trim().isNotEmpty;
     final showVotes = onUpvote != null || onDownvote != null;
+    final showResolution = report.isResolved && onViewResolution != null;
+    final showReopen = isMine && report.canReopen && onReopen != null;
+    final showAuthorActions = isMine && report.canEditOrWithdraw;
+    final hasMenu =
+        showResolution ||
+        onOpenTimeline != null ||
+        showReopen ||
+        showAuthorActions;
+    final meta = <String>[
+      if (place.isNotEmpty) place,
+      feedRelativeTime(report.createdAt, strings),
+    ].join(' · ');
 
     return Padding(
       padding: padding,
@@ -153,9 +175,31 @@ class FeedDetailContent extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               _StatusPill(label: statusLabel, dotColor: statusColor),
+              if (hasMenu) ...[
+                const SizedBox(width: 2),
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: IconButton(
+                    key: const Key('feed-detail-more'),
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).showMenuTooltip,
+                    padding: EdgeInsets.zero,
+                    onPressed: busy
+                        ? null
+                        : () => _openMenu(context, strings, tokens, showResolution, showReopen, showAuthorActions),
+                    icon: Icon(
+                      Icons.more_horiz_rounded,
+                      size: 22,
+                      color: tokens.muted,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           // Author row.
           Row(
             children: [
@@ -227,8 +271,21 @@ class FeedDetailContent extends StatelessWidget {
               color: tokens.heading,
             ),
           ),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              meta,
+              key: const Key('feed-detail-meta'),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w500,
+                color: tokens.muted,
+              ),
+            ),
+          ],
           if (showVotes) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Row(
               children: [
                 if (onUpvote != null)
@@ -335,102 +392,162 @@ class FeedDetailContent extends StatelessWidget {
               ],
             ],
           ],
-          const SizedBox(height: 12),
-          // Grouped facts card: place, reported time, and the timeline row.
-          Container(
-            decoration: BoxDecoration(
-              color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                if (place.isNotEmpty) ...[
-                  _DetailRow(
-                    icon: Icons.place_rounded,
-                    label: 'Place',
-                    value: place,
-                  ),
-                  Divider(height: 1, color: tokens.hairline.withValues(alpha: 0.5)),
-                ],
-                _DetailRow(
-                  icon: Icons.schedule_rounded,
-                  label: 'Reported',
-                  value: feedRelativeTime(report.createdAt, strings),
+          if (report.isDisputed &&
+              ((report.reopenExplanation ?? '').trim().isNotEmpty ||
+                  report.reopenPhotos.isNotEmpty)) ...[
+            const SizedBox(height: 16),
+            Container(
+              key: const Key('feed-detail-reopen-info'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: tokens.errorBorder.withValues(alpha: 0.4),
                 ),
-                if (onOpenTimeline != null) ...[
-                  Divider(
-                    height: 1,
-                    color: tokens.hairline.withValues(alpha: 0.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.restart_alt_rounded,
+                        size: 16,
+                        color: tokens.amberText,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          strings.reportReopen,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.heading,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  InkWell(
-                    key: const Key('feed-detail-open-timeline'),
-                    onTap: onOpenTimeline,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.timeline_rounded,
-                              size: 16,
-                              color: tokens.accentText,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                strings.viewFullTimeline,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.accentText,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
+                  if ((report.reopenExplanation ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      report.reopenExplanation!.trim(),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ],
+                  if (report.reopenPhotos.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 10,
+                        child: Image.network(
+                          report.reopenPhotos.first,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: tokens.mint,
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.broken_image_rounded,
                               color: tokens.muted,
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          if (isMine && report.canEditOrWithdraw) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _PillButton(
-                    label: strings.reportEdit,
-                    icon: Icons.edit_outlined,
-                    background: tokens.surfaceSoft,
-                    foreground: tokens.heading,
-                    onPressed: busy ? null : onEdit,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _PillButton(
-                    label: strings.reportWithdraw,
-                    icon: Icons.delete_outline_rounded,
-                    background: const Color(0xFFB3261E),
-                    foreground: Colors.white,
-                    onPressed: busy ? null : onWithdraw,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ],
       ),
     );
+  }
+
+  Future<void> _openMenu(
+    BuildContext context,
+    AppStrings strings,
+    NsColors tokens,
+    bool showResolution,
+    bool showReopen,
+    bool showAuthorActions,
+  ) async {
+    final items = <_MenuEntry>[
+      if (showResolution)
+        _MenuEntry(
+          key: const Key('feed-detail-view-resolution'),
+          icon: Icons.compare_rounded,
+          label: 'View resolution · Before & After',
+          color: tokens.accentText,
+          onTap: onViewResolution!,
+        ),
+      if (onOpenTimeline != null)
+        _MenuEntry(
+          key: const Key('feed-detail-open-timeline'),
+          icon: Icons.timeline_rounded,
+          label: strings.viewFullTimeline,
+          color: tokens.heading,
+          onTap: onOpenTimeline!,
+        ),
+      if (showReopen)
+        _MenuEntry(
+          key: const Key('feed-detail-reopen-btn'),
+          icon: Icons.restart_alt_rounded,
+          label: strings.reportReopen,
+          color: tokens.amberText,
+          onTap: onReopen!,
+        ),
+      if (showAuthorActions) ...[
+        _MenuEntry(
+          key: const Key('feed-detail-edit'),
+          icon: Icons.edit_outlined,
+          label: strings.reportEdit,
+          color: tokens.heading,
+          onTap: onEdit,
+        ),
+        _MenuEntry(
+          key: const Key('feed-detail-withdraw'),
+          icon: Icons.delete_outline_rounded,
+          label: strings.reportWithdraw,
+          color: const Color(0xFFB3261E),
+          onTap: onWithdraw,
+        ),
+      ],
+    ];
+    if (items.isEmpty) return;
+    final picked = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      backgroundColor: tokens.surface,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final item in items)
+                _MenuRow(
+                  item: item,
+                  onTap: () => Navigator.of(sheetContext).pop(item.onTap),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null) picked();
   }
 }
 
@@ -461,58 +578,6 @@ class _VotePill extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: child,
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 38),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: tokens.muted),
-            const SizedBox(width: 10),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-                color: tokens.muted,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                value,
-                textAlign: TextAlign.right,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.heading,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -551,63 +616,6 @@ class _StatusPill extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Flat capsule button used inside sheets.
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.onPressed,
-    this.icon,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-  final VoidCallback? onPressed;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-
-    return Opacity(
-      opacity: enabled ? 1 : 0.5,
-      child: Material(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.2,
-                      color: foreground,
-                    ),
-                  ),
-                  if (icon != null) ...[
-                    const SizedBox(width: 7),
-                    Icon(icon, size: 17, color: foreground),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -845,6 +853,63 @@ class _DetailMediaCarouselState extends State<_DetailMediaCarousel> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuEntry {
+  const _MenuEntry({
+    required this.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final Key key;
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.item, required this.onTap});
+
+  final _MenuEntry item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    return InkWell(
+      key: item.key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Row(
+          children: [
+            Icon(item.icon, size: 20, color: item.color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                item.label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: item.color,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: tokens.muted,
+            ),
+          ],
         ),
       ),
     );

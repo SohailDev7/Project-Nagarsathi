@@ -287,12 +287,11 @@ export async function fetchUserExportData(
   const identityTag = identitySecretValue
     ? await identityTagForUid(identitySecretValue, uid)
     : "";
-  const [citizenDoc, officerDoc, workerDoc] = await Promise.all([
+  const [citizenDoc, officerDoc] = await Promise.all([
     fetchFirestoreDoc(projectId, accessToken, `users/${uid}`),
     fetchFirestoreDoc(projectId, accessToken, `ward_officers/${uid}`),
-    fetchFirestoreDoc(projectId, accessToken, `field_workers/${uid}`),
   ]);
-  const staffDoc = officerDoc || workerDoc;
+  const staffDoc = officerDoc;
 
   const [
     reportsByUserId,

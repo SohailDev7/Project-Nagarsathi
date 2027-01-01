@@ -38,6 +38,7 @@ import { createReportEditHandlers } from "./report_edits.js";
 import { createAnonymousIdentityHandlers } from "./anonymous_identity.js";
 import { createReportStatusHandlers } from "./report_status.js";
 import { createReportUpvoteHandlers } from "./report_upvotes.js";
+import { createReportWatcherHandlers } from "./report_watchers.js";
 import { createMediaCleanupHandlers } from "./media_cleanup.js";
 import { createFeedAdminHandlers } from "./feed_admin.js";
 import { createModerationHandlers } from "./moderation.js";
@@ -2376,6 +2377,13 @@ const reportUpvotes = createReportUpvoteHandlers({
   logger: console,
 });
 
+// "Notify me": a citizen follows any report and gets its progress updates.
+const reportWatchers = createReportWatcherHandlers({
+  projectId: (env) => readServiceAccount(env)?.project_id || "",
+  accessToken: (env) => getGoogleAccessToken(env),
+  logger: console,
+});
+
 // US-24: one photo in, a category and severity out. The provider keys live only
 // here, and the caller's uid comes from the verified ID token.
 // US-35: encrypts the identity behind an anonymous report or comment, and
@@ -2978,8 +2986,14 @@ export default {
     if (url.pathname === "/reports/delete") {
       return reportEdits.deleteReport(request, env);
     }
+    if (url.pathname === "/reports/reopen") {
+      return reportEdits.reopenReport(request, env);
+    }
     if (url.pathname === "/reports/status") {
       return reportStatus.updateStatus(request, env);
+    }
+    if (url.pathname === "/reports/municipality-action") {
+      return reportStatus.municipalityAction(request, env);
     }
     if (url.pathname === "/moderation/duplicate-candidates") {
       return moderation.findDuplicateCandidates(request, env);
@@ -3020,12 +3034,21 @@ export default {
     if (url.pathname === "/reports/comments") {
       return reportStatus.addComment(request, env);
     }
+    if (url.pathname === "/reports/emergency") {
+      return reportStatus.dispatchEmergency(request, env);
+    }
+    if (url.pathname === "/reports/emergency/on-my-way") {
+      return reportStatus.onMyWay(request, env);
+    }
     if (url.pathname === "/reports/upvote") {
       // Old app builds still send the upvote-only body.
       return reportUpvotes.toggleUpvote(request, env);
     }
     if (url.pathname === "/reports/vote") {
       return reportUpvotes.castVote(request, env);
+    }
+    if (url.pathname === "/reports/notify") {
+      return reportWatchers.setNotify(request, env);
     }
     if (
       url.pathname === "/email-preferences" ||

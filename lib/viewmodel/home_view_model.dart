@@ -453,6 +453,7 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    ProfileService.instance.clear();
     await authService.signOut();
     await const SessionService().clearStaffSession();
     await const SessionService().saveRememberMe(false);

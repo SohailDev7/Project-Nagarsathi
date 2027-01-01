@@ -1,5 +1,5 @@
-/// The three account types that can share one device.
-enum AccountRole { citizen, staff, superAdmin }
+/// The account types that can share one device.
+enum AccountRole { citizen, staff, municipality, superAdmin }
 
 /// One account saved on this device for instant switching.
 ///
@@ -30,6 +30,7 @@ class SavedAccount {
   String get roleLabel => switch (role) {
     AccountRole.citizen => 'Citizen',
     AccountRole.staff => 'Staff',
+    AccountRole.municipality => 'Municipality',
     AccountRole.superAdmin => 'Super admin',
   };
 

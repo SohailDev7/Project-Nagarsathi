@@ -65,3 +65,18 @@ test("a GET on the scan route is refused", async () => {
   );
   assert.equal(response.status, 405);
 });
+
+test("the summary and feedback routes need a sign-in", async () => {
+  for (const path of ["/ai/summarize-report", "/ai/feedback"]) {
+    const response = await worker.fetch(post(path), env);
+    assert.equal(response.status, 401);
+  }
+});
+
+test("a GET on the summary route is refused", async () => {
+  const response = await worker.fetch(
+    new Request("https://ai.test/ai/summarize-report"),
+    env,
+  );
+  assert.equal(response.status, 405);
+});

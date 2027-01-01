@@ -35,6 +35,9 @@ class EditProfileSaveFailed extends EditProfileSaveResult {
   const EditProfileSaveFailed();
 }
 
+/// Result of saving the profile photo from the edit-profile screen.
+enum EditProfilePhotoResult { saved, notPerson, cloudFailed, failed }
+
 /// Owns the edit-profile form: photo, avatar colour, name, username, phone,
 /// home ward and notification channels.
 class EditProfileViewModel extends ChangeNotifier {
@@ -175,19 +178,19 @@ class EditProfileViewModel extends ChangeNotifier {
   }
 
   /// Saves an already-picked, already-cropped avatar.
-  Future<AvatarUploadException?> saveAvatarBytes(Uint8List bytes) async {
-    if (_photoBusy) return null;
+  Future<EditProfilePhotoResult> saveAvatarBytes(Uint8List bytes) async {
+    if (_photoBusy) return EditProfilePhotoResult.failed;
     _photoBusy = true;
     notifyListeners();
     try {
       await ProfileService.instance.saveAvatarBytes(bytes);
-      _photoBusy = false;
-      notifyListeners();
-      return null;
-    } on AvatarUploadException catch (error) {
-      _photoBusy = false;
-      notifyListeners();
-      return error;
+      return EditProfilePhotoResult.saved;
+    } on AvatarNotPersonException {
+      return EditProfilePhotoResult.notPerson;
+    } on AvatarUploadException {
+      return EditProfilePhotoResult.cloudFailed;
+    } catch (_) {
+      return EditProfilePhotoResult.failed;
     } finally {
       _photoBusy = false;
       _notify();

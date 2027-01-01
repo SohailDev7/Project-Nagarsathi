@@ -14,6 +14,7 @@ import '../repo/category_service.dart';
 import '../repo/location_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/report_watch_service.dart';
 import '../constants/app_theme.dart';
 import '../widgets/feed_detail_sheet.dart';
 import '../widgets/feed_filter_bar.dart';
@@ -22,12 +23,15 @@ import '../widgets/feed_story_card.dart';
 import '../widgets/ns_background.dart';
 import '../widgets/ns_bottom_nav.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'citizen_profile_screen.dart';
 import 'edit_report_screen.dart';
 import 'map_screen.dart';
+import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
+import 'resolved_report_screen.dart';
 
 /// The community feed: a large title, one row of filters, then a stack of
 /// full-bleed story cards. Each card is a photo with its report written over
@@ -161,22 +165,102 @@ class _FeedViewState extends State<_FeedView> {
     final action = await showReportActionsSheet(
       context,
       report: fresh,
-      showDetails: true,
+      // Other people's reports get only View resolution and View timeline.
+      showDetails: vm.isMine(fresh),
+      showResolution: fresh.isResolved,
+      showTimeline: true,
+      // "Notify me" follows any other citizen's open report.
+      showNotify: !vm.isMine(fresh) && !fresh.isCancelled,
+      isWatching: ReportWatchService.instance.isWatching(fresh.id),
+      isMine: vm.isMine(fresh),
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case ReportAction.notifyMe:
+        await _setNotify(fresh, notify: true);
+      case ReportAction.stopNotify:
+        await _setNotify(fresh, notify: false);
       case ReportAction.details:
         _openDetail(vm, fresh, liveProfile);
+      case ReportAction.viewResolution:
+        if (fresh.isResolved) {
+          await Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => ResolvedReportScreen(
+                report: fresh,
+                canReopen: vm.isMine(fresh) && fresh.canReopen,
+              ),
+            ),
+          );
+          if (mounted) await vm.load();
+        }
+      case ReportAction.viewTimeline:
+        final rawTitle = fresh.description.trim();
+        final title = rawTitle.isEmpty
+            ? fresh.category.label(context.l10n)
+            : rawTitle;
+        await Navigator.of(context).push(
+          NsPageRoute<void>(
+            builder: (_) => ReportTimelineScreen(
+              reportId: fresh.id,
+              initialTitle: title,
+              initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
+              initialTrackingCode: fresh.trackingCode,
+            ),
+          ),
+        );
+        if (mounted) await vm.load();
       case ReportAction.edit:
         await _editReport(vm, fresh);
       case ReportAction.withdraw:
         await _withdrawReport(vm, fresh);
+      case ReportAction.reopen:
+        await _reopenReport(vm, fresh);
       case ReportAction.share:
       case ReportAction.restore:
       case ReportAction.deleteNow:
         // Withdrawn reports are not part of the feed; restoring and deleting
         // happen in My reports. Share is not offered from the feed.
         break;
+    }
+  }
+
+  /// Turns "Notify me" on or off for a report and tells the citizen.
+  Future<void> _setNotify(SubmittedReport report, {required bool notify}) async {
+    HapticFeedback.selectionClick();
+    final status = await ReportWatchService.instance.setWatching(
+      report.id,
+      notify: notify,
+    );
+    if (!mounted) return;
+    _showMessage(switch (status) {
+      ReportWatchStatus.watching => context.l10n.reportNotifyEnabled,
+      ReportWatchStatus.stopped => context.l10n.reportNotifyDisabled,
+      ReportWatchStatus.signedOut || ReportWatchStatus.failed =>
+        context.l10n.reportNotifyFailed,
+    });
+  }
+
+  /// Lets the author re-open a resolved report within its window (US-41).
+  Future<void> _reopenReport(
+    FeedViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    if (!report.canReopen) {
+      _showMessage(
+        report.wasReopened
+            ? context.l10n.reportReopenOnceOnly
+            : context.l10n.reportReopenExpired,
+      );
+      return;
+    }
+    final reopened = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ReopenReportScreen(report: report)),
+    );
+    if (reopened == true && mounted) {
+      _showMessage(context.l10n.reportReopened);
+      await vm.load();
     }
   }
 
@@ -400,6 +484,10 @@ class _FeedViewState extends State<_FeedView> {
                   Navigator.of(sheetContext).pop();
                   _withdrawReport(vm, live);
                 },
+                onReopen: () {
+                  Navigator.of(sheetContext).pop();
+                  _reopenReport(vm, live);
+                },
                 onOpenTimeline: () {
                   Navigator.of(sheetContext).pop();
                   Navigator.of(context).push(
@@ -414,6 +502,19 @@ class _FeedViewState extends State<_FeedView> {
                       ),
                     ),
                   );
+                },
+                onViewResolution: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context)
+                      .push(
+                        NsPageRoute<void>(
+                          builder: (_) => ResolvedReportScreen(
+                            report: live,
+                            canReopen: mine && live.canReopen,
+                          ),
+                        ),
+                      )
+                      .then((_) => vm.load());
                 },
               );
             },
@@ -571,18 +672,7 @@ class _FeedViewState extends State<_FeedView> {
                             padding: const EdgeInsets.only(top: 6, bottom: 28),
                             children: [
                               if (vm.loading)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 56),
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: 28,
-                                      height: 28,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.6,
-                                      ),
-                                    ),
-                                  ),
-                                )
+                                const _FeedSkeleton()
                               else if (vm.failed && vm.reports.isEmpty)
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
@@ -688,6 +778,77 @@ class _FeedViewState extends State<_FeedView> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Shimmer cards that match a feed post while the first page loads.
+class _FeedSkeleton extends StatelessWidget {
+  const _FeedSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return NsShimmer(
+      key: const Key('feed-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) const _FeedCardSkeleton(),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedCardSkeleton extends StatelessWidget {
+  const _FeedCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: NsSkeletonCard(
+        radius: 18,
+        padding: EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            NsSkeletonBox(width: 30, height: 58, radius: 15),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      NsSkeletonBox(width: 28, height: 28, circle: true),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: NsSkeletonLine(widthFactor: 0.5, height: 10),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  NsSkeletonLine(widthFactor: 0.92),
+                  SizedBox(height: 7),
+                  NsSkeletonLine(widthFactor: 0.68),
+                  SizedBox(height: 10),
+                  NsSkeletonBox(height: 150, radius: 14),
+                  SizedBox(height: 10),
+                  Row(
+                    children: [
+                      NsSkeletonBox(width: 56, height: 18, radius: 9),
+                      Spacer(),
+                      NsSkeletonBox(width: 34, height: 18, radius: 9),
+                      SizedBox(width: 8),
+                      NsSkeletonBox(width: 34, height: 18, radius: 9),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

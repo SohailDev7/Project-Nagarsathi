@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_theme.dart';
+import '../model/municipality.dart';
 import '../model/saved_account.dart';
 import '../repo/account_switcher_service.dart';
 import '../repo/profile_service.dart';
+import '../repo/staff_auth_service.dart';
 import '../view/home_screen.dart';
 import '../view/login_screen.dart';
+import '../view/municipality_home_screen.dart';
 import '../view/staff_home_screen.dart';
 import '../view/superadmin_home_screen.dart';
 import 'app_lock_gate.dart';
@@ -130,6 +133,15 @@ class _AccountSwitcherSheetState extends State<_AccountSwitcherSheet> {
         isStaff: true,
         child: StaffHomeScreen(staffIdentifier: account.email),
       ),
+      AccountRole.municipality => AppLockGate(
+        isStaff: true,
+        child: MunicipalityHomeScreen(
+          staffIdentifier: account.email,
+          municipality:
+              StaffAuthService.municipalityForEmail(account.email) ??
+              Municipality.kmc,
+        ),
+      ),
       AccountRole.superAdmin => AppLockGate(
         isStaff: true,
         child: SuperAdminHomeScreen(staffIdentifier: account.email),
@@ -157,16 +169,20 @@ class _AccountSwitcherSheetState extends State<_AccountSwitcherSheet> {
     final admins = accounts
         .where((account) => account.role == AccountRole.superAdmin)
         .length;
+    final municipalities = accounts
+        .where((account) => account.role == AccountRole.municipality)
+        .length;
     final full =
         citizens >= AccountSwitcherService.citizenLimit &&
         staff >= AccountSwitcherService.staffLimit &&
+        municipalities >= AccountSwitcherService.municipalityLimit &&
         admins >= AccountSwitcherService.superAdminLimit;
     if (full) {
       if (!mounted) return;
       setState(() {
         _error =
-            'You can keep up to 2 citizen, 1 staff and 1 super admin account. '
-            'Remove one first.';
+            'You can keep up to 2 citizen, 1 staff, 2 municipality and '
+            '1 super admin account. Remove one first.';
       });
       return;
     }
@@ -207,6 +223,7 @@ class _AccountSwitcherSheetState extends State<_AccountSwitcherSheet> {
   Widget _avatar(SavedAccount account, NsColors tokens) {
     final isStaff =
         account.role == AccountRole.staff ||
+        account.role == AccountRole.municipality ||
         account.role == AccountRole.superAdmin;
     return Container(
       width: 40,

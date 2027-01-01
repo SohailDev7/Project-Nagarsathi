@@ -13,6 +13,7 @@ import '../model/duplicate_report.dart';
 import '../model/issue_category.dart';
 import '../model/issue_suggestion.dart';
 import '../model/report_progress.dart';
+import 'emergency_dispatch_sender.dart';
 import 'notification_sender.dart';
 import '../model/report_media.dart';
 import 'anonymous_identity_service.dart';
@@ -56,7 +57,9 @@ class ReportActionException implements Exception {
 /// Raised when the ward has taken the report on, so the author can no longer
 /// change or withdraw it.
 class ReportLockedException extends ReportActionException {
-  const ReportLockedException() : super('The report is no longer editable.');
+  const ReportLockedException([
+    super.message = 'The report is no longer editable.',
+  ]);
 }
 
 /// One report waiting in the on-device queue, with its photo when it has one.
@@ -78,8 +81,13 @@ class ReportService {
   ReportService({
     CloudinaryService? cloudinary,
     AnonymousIdentityService? identity,
+    NotificationSender? notificationSender,
+    EmergencyDispatchSender? emergencyDispatcher,
   }) : _cloudinary = cloudinary ?? CloudinaryService.instance,
-       _identity = identity ?? AnonymousIdentityService.instance;
+       _identity = identity ?? AnonymousIdentityService.instance,
+       _notificationSender = notificationSender ?? const NotificationSender(),
+       _emergencyDispatcher =
+           emergencyDispatcher ?? const EmergencyDispatchSender();
 
   static final ReportService instance = ReportService();
 
@@ -88,6 +96,10 @@ class ReportService {
 
   /// SharedPreferences key holding submissions that still need a connection.
   static const queueKey = 'pending_reports_v1';
+
+  /// US-41: length limits for the citizen's reason to re-open a report.
+  static const int minReopenExplanationLength = 10;
+  static const int maxReopenExplanationLength = 500;
 
   /// Trusted backend for the author's edit and withdrawal.
   ///
@@ -113,6 +125,76 @@ class ReportService {
 
   final CloudinaryService _cloudinary;
   final AnonymousIdentityService _identity;
+  final NotificationSender _notificationSender;
+  final EmergencyDispatchSender _emergencyDispatcher;
+
+  /// Sends the confirmation notification and, for an emergency report, asks
+  /// the central worker to alert responder devices. Called after the report
+  /// document is written, both on direct submit and when an offline queued
+  /// report is flushed later.
+  static const String _pendingEmergencyDispatchesKey =
+      'pending_emergency_dispatches_v1';
+
+  @visibleForTesting
+  Future<void> afterReportCreated(SubmittedReport report) async {
+    final results = await Future.wait(<Future<bool>>[
+      _notificationSender.send(
+        event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
+        reportId: report.id,
+        dedupeKey: 'report_submitted_${report.id}',
+        title: report.isEmergency
+            ? 'EMERGENCY HAZARD: ${report.category.labelFor(language: 'en')}'
+            : null,
+        body: report.isEmergency ? report.description : null,
+      ),
+      if (report.isEmergency)
+        _emergencyDispatcher.dispatch(reportId: report.id)
+      else
+        Future.value(true),
+    ]);
+    if (report.isEmergency &&
+        results.length > 1 &&
+        results[1] == false) {
+      await _queuePendingEmergencyDispatch(report.id);
+    }
+  }
+
+  Future<void> _queuePendingEmergencyDispatch(String reportId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending = prefs.getStringList(_pendingEmergencyDispatchesKey) ??
+          <String>[];
+      if (!pending.contains(reportId)) pending.add(reportId);
+      await prefs.setStringList(_pendingEmergencyDispatchesKey, pending);
+    } catch (_) {
+      // Best effort: the next submission retry or app start may recover.
+    }
+  }
+
+  /// Retries any emergency dispatch that failed earlier. Safe to call often:
+  /// the central worker is idempotent per report and responder.
+  Future<int> flushPendingEmergencyDispatches() async {
+    int sent = 0;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending =
+          prefs.getStringList(_pendingEmergencyDispatchesKey) ?? <String>[];
+      if (pending.isEmpty) return 0;
+      final remaining = <String>[];
+      for (final reportId in pending) {
+        final ok = await _emergencyDispatcher.dispatch(reportId: reportId);
+        if (ok) {
+          sent++;
+        } else {
+          remaining.add(reportId);
+        }
+      }
+      await prefs.setStringList(_pendingEmergencyDispatchesKey, remaining);
+    } catch (_) {
+      // Never break a flush over a storage failure.
+    }
+    return sent;
+  }
 
   Future<ReportDraft?> loadDraft() async {
     try {
@@ -257,18 +339,8 @@ class ReportService {
               ),
             );
         // Confirmation for the bell; emergency submissions also trigger an
-        // instant rapid-response alert bypassing the standard queue (US-37).
-        unawaited(
-          const NotificationSender().send(
-            event: report.isEmergency ? 'emergency_hazard' : 'report_submitted',
-            reportId: id,
-            dedupeKey: 'report_submitted_$id',
-            title: report.isEmergency
-                ? 'EMERGENCY HAZARD: ${category.labelFor(language: 'en')}'
-                : null,
-            body: report.isEmergency ? report.description : null,
-          ),
-        );
+        // instant rapid-response alert bypassing the standard queue (US-37/38).
+        unawaited(afterReportCreated(report));
         await clearDraft();
         reportsChanged.value++;
         return ReportOutcome(report: report, queued: false);
@@ -362,27 +434,14 @@ class ReportService {
   /// Returns up to [limit] visible posts, reading past withdrawn documents, so
   /// a batch that happens to contain them still fills the page.
   Future<List<SubmittedReport>> allReports({int limit = 50}) async {
-    await _warmOwnerTag();
     try {
-      final snapshot = await _firestore()
-          .collection('reports')
-          .orderBy('createdAt', descending: true)
-          .limit(limit)
-          .get();
-      final reports = <SubmittedReport>[];
-      for (final doc in snapshot.docs) {
-        final report = _fromDocument(doc.id, doc.data());
-        // A withdrawn report stays in the author's own history but must never
-        // resurface in the community feed. A flagged or merged report is hidden
-        // from public view as soon as moderation writes the flag.
-        if (report == null ||
-            report.isCancelled ||
-            report.isHiddenFromPublic) {
-          continue;
-        }
-        reports.add(report);
-      }
-      return await _withAuthorProfiles(reports);
+      // _readFeedPage keeps reading past withdrawn, merged and moderation-hidden
+      // documents until it has [limit] visible posts or the collection ends.
+      // A single limited query would return a short page when hidden documents
+      // sit among the newest ones, and the feed would stop before the older
+      // posts behind them.
+      final page = await _readFeedPage(limit);
+      return await _withAuthorProfiles(page.reports);
     } catch (_) {
       return const [];
     }
@@ -615,10 +674,7 @@ class ReportService {
   ///
   /// [liked] is the state the citizen is leaving: true removes their upvote.
   Future<void> setLiked(String reportId, {required bool liked}) {
-    return setVote(
-      reportId,
-      vote: liked ? null : ReportVote.upvote,
-    );
+    return setVote(reportId, vote: liked ? null : ReportVote.upvote);
   }
 
   /// Sets, switches or clears this citizen's vote on a report through the
@@ -780,6 +836,44 @@ class ReportService {
       if (!hasMore) break;
     }
 
+    // Firestore leaves out documents that have no `createdAt` field from the
+    // ordered query above, so older or seeded reports could never reach the
+    // feed. Once the ordered pass has reached the end, scan the collection
+    // without an order and add the visible documents the first pass missed.
+    if (!hasMore) {
+      final seen = reports.map((r) => r.id).toSet();
+      final extra = <SubmittedReport>[];
+      DocumentSnapshot<Map<String, dynamic>>? scanCursor;
+      const scanPage = 200;
+      while (true) {
+        Query<Map<String, dynamic>> scan = _firestore()
+            .collection('reports')
+            .limit(scanPage);
+        if (scanCursor != null) {
+          scan = scan.startAfterDocument(scanCursor);
+        }
+        final snapshot = await scan.get();
+        final docs = snapshot.docs;
+        if (docs.isEmpty) break;
+        for (final doc in docs) {
+          if (seen.contains(doc.id)) continue;
+          final report = _fromDocument(doc.id, doc.data());
+          if (report == null ||
+              report.isCancelled ||
+              report.isHiddenFromPublic) {
+            continue;
+          }
+          extra.add(report);
+        }
+        scanCursor = docs.last;
+        if (docs.length < scanPage) break;
+      }
+      if (extra.isNotEmpty) {
+        extra.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        reports.addAll(extra);
+      }
+    }
+
     return (reports: reports, lastDocument: cursor, hasMore: hasMore);
   }
 
@@ -893,7 +987,9 @@ class ReportService {
       description: data['description'] is String
           ? data['description'] as String
           : '',
-      createdAt: createdAt ?? DateTime.now(),
+      // Older documents may have no `createdAt`. Fall back to `updatedAt` so
+      // the feed can still sort them instead of stamping them with "now".
+      createdAt: createdAt ?? updatedAt ?? DateTime.now(),
       photoUrls: photoUrls,
       photoThumbnails: thumbnails,
       videoUrl: videoUrl is String && videoUrl.isNotEmpty ? videoUrl : null,
@@ -939,8 +1035,7 @@ class ReportService {
           : null,
       contactPhone: _nonEmpty(data['contactPhone'] ?? data['phone']),
       contactEmail: _nonEmpty(data['contactEmail'] ?? data['email']),
-      isAnonymous:
-          data['isAnonymous'] == true || data['anonymous'] == true,
+      isAnonymous: data['isAnonymous'] == true || data['anonymous'] == true,
       identityTag: _nonEmpty(data['identityTag']),
       likedBy: _uniqueStringList(data['likedBy']),
       priority: ReportPriority.fromValue(data['priority'] ?? data['severity']),
@@ -972,16 +1067,28 @@ class ReportService {
           : null,
       transferNote: _nonEmpty(data['transferNote']),
       assignedTeam: _nonEmpty(data['assignedTeam']),
-      assignedStaff: _nonEmpty(data['assignedStaff']),
-      assignedWorkerId: _nonEmpty(data['assignedWorkerId']),
-      assignedAt: _parseDate(data['assignedAt']),
       resolutionPhotos: _stringList(data['resolutionPhotos']),
       resolutionNote: _nonEmpty(data['resolutionNote']),
       resolvedPendingAt: _parseDate(data['resolvedPendingAt']),
       resolvedAt: _parseDate(data['resolvedAt']),
+      reopenedAt: _parseDate(data['reopenedAt']),
+      reopenPhotos: _stringList(data['reopenPhotos']),
+      reopenExplanation: _nonEmpty(data['reopenExplanation']),
+      reopenCount: data['reopenCount'] is num
+          ? (data['reopenCount'] as num).toInt()
+          : 0,
+      officerResponse: _nonEmpty(data['officerResponse']),
+      officerResponsePhotos: _stringList(data['officerResponsePhotos']),
+      officerRespondedAt: _parseDate(data['officerRespondedAt']),
+      reinspectionDate: _nonEmpty(data['reinspectionDate']),
+      reinspectionTime: _nonEmpty(data['reinspectionTime']),
+      reinspectionNote: _nonEmpty(data['reinspectionNote']),
+      reinspectionScheduledAt: _parseDate(data['reinspectionScheduledAt']),
+      escalationReason: _nonEmpty(data['escalationReason']),
+      escalationNote: _nonEmpty(data['escalationNote']),
+      escalatedAt: _parseDate(data['escalatedAt']),
       progressNotes: ReportProgressNote.listFrom(data['progressNotes']),
-      slaHours:
-          data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
+      slaHours: data['slaHours'] is num && (data['slaHours'] as num).toInt() > 0
           ? (data['slaHours'] as num).toInt()
           : 48,
       slaExtendedUntil: _parseDate(data['slaExtendedUntil']),
@@ -1152,18 +1259,18 @@ class ReportService {
             .collection('reports')
             .doc(report.id)
             .set(
-              _reportDocument(
-                ready,
-                uid,
-                anonymousIdentity: anonymousIdentity,
-              ),
+              _reportDocument(ready, uid, anonymousIdentity: anonymousIdentity),
             );
+        // US-38: a queued emergency report must still alert responders once
+        // it reaches Firestore, the same as a direct submission.
+        unawaited(afterReportCreated(ready));
         sent++;
       } catch (_) {
         remaining.add(entry);
       }
     }
     await _writeQueue(remaining);
+    unawaited(flushPendingEmergencyDispatches());
     return sent;
   }
 
@@ -1307,6 +1414,89 @@ class ReportService {
     );
   }
 
+  /// Re-opens a resolved report within its re-open window (US-41).
+  ///
+  /// The citizen must attach a fresh photo and explain why the resolution is
+  /// unsatisfactory. The trusted backend verifies ownership and the window
+  /// against the stored `resolvedAt`, then moves the report to `disputed`, so
+  /// it returns to the ward officer's priority queue with the new evidence.
+  Future<SubmittedReport> reopenReport({
+    required String id,
+    required String explanation,
+    required Uint8List photoBytes,
+  }) async {
+    final trimmed = explanation.trim();
+    if (trimmed.length < minReopenExplanationLength) {
+      throw const ReportActionException(
+        'Please explain why the resolution is unsatisfactory.',
+      );
+    }
+    if (trimmed.length > maxReopenExplanationLength) {
+      throw const ReportActionException('The explanation is too long.');
+    }
+    if (photoBytes.isEmpty) {
+      throw const ReportActionException(
+        'Add a fresh photo that shows the problem remains.',
+      );
+    }
+    final uid = _currentUid();
+    if (uid == null) {
+      throw const ReportActionException('Sign in to re-open a report.');
+    }
+
+    final snapshot = await _firestore().collection('reports').doc(id).get();
+    final data = snapshot.data();
+    final current = snapshot.exists ? _fromDocument(snapshot.id, data!) : null;
+    if (current == null || data == null) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!(await _ownsReportData(data, uid))) {
+      throw const ReportActionException('This report is not yours.');
+    }
+    if (!current.isResolved) {
+      throw const ReportActionException(
+        'Only a resolved report can be re-opened.',
+      );
+    }
+    if (current.wasReopened) {
+      throw const ReportActionException(
+        'This report was already re-opened once. It cannot be re-opened again.',
+      );
+    }
+    if (!current.canReopen) {
+      throw const ReportActionException(
+        'The re-open window for this report has ended.',
+      );
+    }
+
+    final uploaded = await _cloudinary.uploadReportPhoto(
+      photoBytes,
+      reportId: id,
+    );
+
+    try {
+      final result = await _postAuthorAction('/reports/reopen', {
+        'reportId': id,
+        'explanation': trimmed,
+        'photo': {'url': uploaded.url, 'thumbnailUrl': uploaded.thumbnailUrl},
+      });
+      reportsChanged.value++;
+      return current.copyWith(
+        status: result.status,
+        revision: result.revision,
+        updatedAt: result.updatedAt,
+        reopenPhotos: [uploaded.url],
+        reopenExplanation: trimmed,
+        reopenedAt: DateTime.now().toUtc(),
+        reopenCount: current.reopenCount + 1,
+      );
+    } catch (_) {
+      // The report was not re-opened, so the fresh photo is now unreferenced.
+      await deleteUploadedMedia([uploaded.url]);
+      rethrow;
+    }
+  }
+
   /// Permanently deletes one of the citizen's own reports.
   ///
   /// The trusted backend verifies the session and ownership, removes the
@@ -1424,7 +1614,14 @@ class ReportService {
       } catch (_) {}
     }
 
-    if (response.statusCode == 409) throw const ReportLockedException();
+    if (response.statusCode == 409) {
+      final reason = payload['error'];
+      throw ReportLockedException(
+        reason is String && reason.trim().isNotEmpty
+            ? reason.trim()
+            : 'The report is no longer editable.',
+      );
+    }
     if (response.statusCode == 404 && notFoundIsSuccess) {
       return (
         revision: 0,

@@ -99,6 +99,32 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
   int _lastStep = 0;
   bool _forward = true;
 
+  final TextEditingController _categorySearchController =
+      TextEditingController();
+  bool _showCategorySearch = false;
+  String _categoryQuery = '';
+  String? _expandedDesk;
+  bool _categoryDeskTouched = false;
+
+  @override
+  void dispose() {
+    _categorySearchController.dispose();
+    super.dispose();
+  }
+
+  bool _categoryMatches(
+    IssueCategory category,
+    AppStrings strings,
+    String query,
+  ) {
+    final current = category.label(strings).toLowerCase();
+    final english = category.labelFor(language: 'en').toLowerCase();
+    final nepali = category.labelFor(language: 'ne').toLowerCase();
+    return current.contains(query) ||
+        english.contains(query) ||
+        nepali.contains(query);
+  }
+
   Future<void> _addMedia(
     BuildContext context,
     ReportIssueViewModel vm,
@@ -620,21 +646,101 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ScreenHeader(title: strings.reportSelectCategoryTitle),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _ScreenHeader(title: strings.reportSelectCategoryTitle),
+            ),
+            _CircleChromeButton(
+              key: const Key('report-category-search'),
+              tooltip: strings.reportCategorySearchButton,
+              icon: _showCategorySearch
+                  ? Icons.close_rounded
+                  : Icons.search_rounded,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _showCategorySearch = !_showCategorySearch;
+                  if (!_showCategorySearch) {
+                    _categorySearchController.clear();
+                    _categoryQuery = '';
+                  }
+                });
+              },
+            ),
+          ],
+        ),
+        if (_showCategorySearch) ...[
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('report-category-search-field'),
+            controller: _categorySearchController,
+            autofocus: true,
+            onChanged: (value) =>
+                setState(() => _categoryQuery = value.trim().toLowerCase()),
+            textInputAction: TextInputAction.search,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: p.ink,
+            ),
+            decoration: InputDecoration(
+              hintText: strings.reportCategorySearchHint,
+              hintStyle: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: p.muted,
+              ),
+              prefixIcon: Icon(Icons.search_rounded, color: p.muted),
+              suffixIcon: _categoryQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: strings.reportCategorySearchClear,
+                      icon: Icon(Icons.close_rounded, color: p.muted),
+                      onPressed: () {
+                        _categorySearchController.clear();
+                        setState(() => _categoryQuery = '');
+                      },
+                    ),
+              filled: true,
+              fillColor: p.surface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: p.hairline, width: 0.75),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: p.accent, width: 1.5),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         _EmergencyHazardCard(vm: vm, strings: strings),
         const SizedBox(height: 14),
         ValueListenableBuilder<List<IssueCategory>>(
           valueListenable: CategoryService.instance.catalog,
           builder: (context, catalog, _) {
-            final categories = vm.isEmergency
+            final all = vm.isEmergency
                 ? vm.emergencyCategories
                 : CategoryService.instance.active;
+            final searching = _categoryQuery.isNotEmpty;
+            final categories = searching
+                ? [
+                    for (final category in all)
+                      if (_categoryMatches(category, strings, _categoryQuery))
+                        category,
+                  ]
+                : all;
             if (categories.isEmpty) {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  strings.categoryNoItems,
+                  searching
+                      ? strings.reportCategoryNoMatches
+                      : strings.categoryNoItems,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w500,
@@ -643,69 +749,59 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 ),
               );
             }
-            // Two-column tile grid, like the iOS App Library.
+            // Group categories under their desk, in the fixed desk order.
+            final desks = <String>[
+              for (final desk in issueCategoryDesks)
+                if (categories.any((item) => item.desk == desk)) desk,
+              for (final category in categories)
+                if (!issueCategoryDesks.contains(category.desk) &&
+                    !categories.any(
+                      (item) =>
+                          item.desk == category.desk &&
+                          categories.indexOf(item) <
+                              categories.indexOf(category),
+                    ))
+                  category.desk,
+            ];
+            final fallbackDesk = desks.isEmpty ? null : desks.first;
+            final expandedDesk = searching
+                ? null
+                : (_categoryDeskTouched
+                      ? _expandedDesk
+                      : (vm.category?.desk ?? fallbackDesk));
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    const gap = 10.0;
-                    final tileWidth = (constraints.maxWidth - gap) / 2;
-                    final rows = <Widget>[];
-                    for (var i = 0; i < categories.length; i += 2) {
-                      final first = categories[i];
-                      final second = i + 1 < categories.length
-                          ? categories[i + 1]
-                          : null;
-                      rows.add(
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: tileWidth,
-                              child: _CategoryTile(
-                                key: Key('report-category-${first.key}'),
-                                category: first,
-                                label: first.label(strings),
-                                selected: vm.category?.key == first.key,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  vm.selectCategory(first);
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: gap),
-                            if (second != null)
-                              SizedBox(
-                                width: tileWidth,
-                                child: _CategoryTile(
-                                  key: Key('report-category-${second.key}'),
-                                  category: second,
-                                  label: second.label(strings),
-                                  selected: vm.category?.key == second.key,
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    vm.selectCategory(second);
-                                  },
-                                ),
-                              )
-                            else
-                              SizedBox(width: tileWidth),
-                          ],
-                        ),
-                      );
-                      if (i + 2 < categories.length) {
-                        rows.add(const SizedBox(height: gap));
-                      }
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: rows,
-                    );
-                  },
-                ),
+                for (final desk in desks) ...[
+                  _CategoryDeskSection(
+                    desk: desk,
+                    label: strings.languageCode == 'ne'
+                        ? issueCategoryDeskLabelNepali(desk)
+                        : issueCategoryDeskLabel(desk),
+                    icon: issueCategoryDeskIcon(desk),
+                    categories: [
+                      for (final category in categories)
+                        if (category.desk == desk) category,
+                    ],
+                    expanded: searching || expandedDesk == desk,
+                    selectedKey: vm.category?.key,
+                    strings: strings,
+                    onToggle: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _categoryDeskTouched = true;
+                        _expandedDesk = expandedDesk == desk ? null : desk;
+                      });
+                    },
+                    onSelect: (category) {
+                      HapticFeedback.selectionClick();
+                      vm.selectCategory(category);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (vm.category != null) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 4),
                   WizardGroupedCard(
                     radius: 24,
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -966,9 +1062,12 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      strings.languageCode == 'ne'
-                          ? issueCategoryDeskLabelNepali(category.desk)
-                          : issueCategoryDeskLabel(category.desk),
+                      strings.reportReviewDepartment(
+                        strings.languageCode == 'ne'
+                            ? issueCategoryDeskLabelNepali(category.desk)
+                            : issueCategoryDeskLabel(category.desk),
+                      ),
+                      key: const Key('report-review-department'),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -1157,41 +1256,58 @@ class _ReportIssueViewState extends State<_ReportIssueView> {
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(24),
-                  onTap: vm.submitting
+                  onTap: (vm.submitting || vm.isEmergency)
                       ? null
                       : () {
                           HapticFeedback.selectionClick();
                           vm.setPostAnonymously(!vm.postAnonymously);
                         },
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.visibility_off_rounded,
-                          size: 19,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            strings.postAnonymously,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.2,
-                              color: p.heading,
+                  child: Opacity(
+                    opacity: vm.isEmergency ? 0.55 : 1,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.visibility_off_rounded,
+                            size: 19,
+                            color: p.accent,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  strings.postAnonymously,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.2,
+                                    color: p.heading,
+                                  ),
+                                ),
+                                if (vm.isEmergency)
+                                  Text(
+                                    'Contact info required for emergency response',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: p.muted,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                        Switch.adaptive(
-                          key: const Key('report-anonymous-toggle'),
-                          value: vm.postAnonymously,
-                          onChanged: vm.submitting
-                              ? null
-                              : vm.setPostAnonymously,
-                        ),
-                      ],
+                          Switch.adaptive(
+                            key: const Key('report-anonymous-toggle'),
+                            value: vm.postAnonymously,
+                            onChanged: (vm.submitting || vm.isEmergency)
+                                ? null
+                                : vm.setPostAnonymously,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1423,9 +1539,135 @@ class _ScreenHeader extends StatelessWidget {
   }
 }
 
-/// Apple App Library-style category tile with tinted icon and selection ring.
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
+/// Collapsible desk group with its category rows.
+class _CategoryDeskSection extends StatelessWidget {
+  const _CategoryDeskSection({
+    required this.desk,
+    required this.label,
+    required this.icon,
+    required this.categories,
+    required this.expanded,
+    required this.selectedKey,
+    required this.strings,
+    required this.onToggle,
+    required this.onSelect,
+  });
+
+  final String desk;
+  final String label;
+  final IconData icon;
+  final List<IssueCategory> categories;
+  final bool expanded;
+  final String? selectedKey;
+  final AppStrings strings;
+  final VoidCallback onToggle;
+  final ValueChanged<IssueCategory> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    final tint = p.deskTint(desk);
+    return WizardGroupedCard(
+      radius: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: expanded,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: Key('report-category-desk-$desk'),
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(icon, size: 18, color: tint),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                            color: p.heading,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${categories.length}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 22,
+                        color: p.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            Divider(height: 0.75, thickness: 0.75, color: p.hairline),
+            for (var i = 0; i < categories.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 0.75,
+                  thickness: 0.75,
+                  indent: 58,
+                  color: p.hairline,
+                ),
+              _CategoryRow(
+                key: Key('report-category-${categories[i].key}'),
+                category: categories[i],
+                label: categories[i].label(strings),
+                selected: selectedKey == categories[i].key,
+                onTap: () => onSelect(categories[i]),
+              ),
+            ],
+            const SizedBox(height: 4),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Single-column category row with tinted icon and selection mark.
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({
     super.key,
     required this.category,
     required this.label,
@@ -1445,90 +1687,53 @@ class _CategoryTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      child: WizardPressable(
-        onTap: onTap,
-        borderRadius: 22,
-        scale: 0.97,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: selected
-                ? Color.alphaBlend(
-                    p.accent.withValues(alpha: p.isDark ? 0.14 : 0.06),
-                    p.surface,
-                  )
-                : p.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: selected ? p.accent : p.hairline,
-              width: selected ? 1.4 : 0.75,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: p.isDark ? 0 : (selected ? 0.06 : 0.03),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(category.icon, size: 18, color: tint),
                 ),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.25,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: p.heading,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, size: 22, color: p.accent)
+                else
                   Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
-                      color: tint.withValues(alpha: p.isDark ? 0.20 : 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(category.icon, size: 19, color: tint),
-                  ),
-                  const Spacer(),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected ? p.accentButton : Colors.transparent,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: selected ? p.accentButton : p.hairline,
-                        width: selected ? 0 : 1.3,
-                      ),
+                      border: Border.all(color: p.hairline, width: 1.3),
                     ),
-                    child: selected
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 14,
-                            color: Colors.white,
-                          )
-                        : null,
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  height: 1.2,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
-                  color: p.heading,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1616,7 +1821,7 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
   void _analyze() {
     if (!widget.vm.canAnalyzePhoto) return;
     HapticFeedback.selectionClick();
-    widget.vm.scanAttachedPhoto();
+    widget.vm.scanAttachedPhoto(language: widget.strings.languageCode);
   }
 
   @override
@@ -1627,6 +1832,19 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
     final suggestion = vm.suggestion;
     final applied = vm.suggestionApplied && suggestion != null && !vm.scanning;
     final label = vm.category?.label(strings) ?? '';
+    final photoEntries = <MapEntry<int, ReportMedia>>[
+      for (var i = 0; i < vm.media.length; i++)
+        if (vm.media[i].isPhoto && (vm.media[i].bytes?.isNotEmpty ?? false))
+          MapEntry(i, vm.media[i]),
+    ];
+    final chosen = vm.scanMediaIndex;
+    final selectedPhotoIndex =
+        chosen != null &&
+            chosen >= 0 &&
+            chosen < vm.media.length &&
+            vm.media[chosen].isPhoto
+        ? chosen
+        : (photoEntries.isEmpty ? null : photoEntries.last.key);
     final statuses = [
       strings.reportYetiStatusReading,
       strings.reportYetiStatusMatching,
@@ -1659,6 +1877,48 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
               Icon(Icons.check_circle_rounded, size: 18, color: p.accent),
           ],
         ),
+        if (photoEntries.length > 1) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(
+                strings.reportAiPickPhoto,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                  color: p.muted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: photoEntries.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final entry = photoEntries[index];
+                      return _YetiPhotoChoice(
+                        key: Key('report-ai-photo-${entry.key}'),
+                        bytes: entry.value.bytes!,
+                        selected: entry.key == selectedPhotoIndex,
+                        onTap: vm.scanning
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                vm.chooseScanPhoto(entry.key);
+                              },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (vm.scanning) ...[
           const SizedBox(height: 6),
           Row(
@@ -1689,6 +1949,37 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
             ],
           ),
         ] else if (applied) ...[
+          if (vm.suggestionNeedsConfirm) ...[
+            const SizedBox(height: 6),
+            Row(
+              key: const Key('report-ai-confirm-hint'),
+              children: [
+                Icon(Icons.help_outline_rounded, size: 15, color: p.muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    strings.reportAiUncertain,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.25,
+                      fontWeight: FontWeight.w600,
+                      color: p.heading,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _YetiAnalyzeButton(
+                  key: const Key('report-ai-confirm'),
+                  label: strings.reportAiConfirm,
+                  enabled: true,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    vm.confirmSuggestion();
+                  },
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           Text(
             strings.reportSmartCaptureSuggestion(
@@ -1733,16 +2024,57 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                strings.reportAiWasRight,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: p.muted,
+                ),
+              ),
+              const Spacer(),
+              _YetiFeedbackButton(
+                key: const Key('report-ai-up'),
+                icon: Icons.thumb_up_alt_rounded,
+                selected: vm.feedbackVote == 'up',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  vm.sendSuggestionFeedback('up');
+                },
+              ),
+              const SizedBox(width: 6),
+              _YetiFeedbackButton(
+                key: const Key('report-ai-down'),
+                icon: Icons.thumb_down_alt_rounded,
+                selected: vm.feedbackVote == 'down',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  vm.sendSuggestionFeedback('down');
+                },
+              ),
+            ],
+          ),
         ] else ...[
           const SizedBox(height: 6),
           Row(
             children: [
-              if (vm.scanUnclear) ...[
+              if (vm.scanFailed || vm.scanNotCivic || vm.scanUnclear) ...[
                 Expanded(
                   child: Text(
-                    strings.reportSmartCaptureUnclear,
-                    key: const Key('report-ai-unclear'),
-                    maxLines: 2,
+                    vm.scanFailed
+                        ? strings.reportAiFailed
+                        : vm.scanNotCivic
+                        ? strings.reportAiNotCivic
+                        : strings.reportSmartCaptureUnclear,
+                    key: vm.scanFailed
+                        ? const Key('report-ai-failed')
+                        : vm.scanNotCivic
+                        ? const Key('report-ai-not-civic')
+                        : const Key('report-ai-unclear'),
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
@@ -1756,8 +2088,12 @@ class _YetiAnalysisCardState extends State<_YetiAnalysisCard> {
               ] else
                 const Spacer(),
               _YetiAnalyzeButton(
-                key: const Key('report-scan-attached'),
-                label: strings.reportSmartCaptureScanPhoto,
+                key: vm.scanFailed
+                    ? const Key('report-ai-retry')
+                    : const Key('report-scan-attached'),
+                label: vm.scanFailed
+                    ? strings.reportAiRetry
+                    : strings.reportSmartCaptureScanPhoto,
                 enabled: vm.canAnalyzePhoto,
                 onTap: _analyze,
               ),
@@ -2005,7 +2341,93 @@ class _YetiOrbPainter extends CustomPainter {
   }
 }
 
-/// The single Yeti AI action: analyze the latest attached photo on demand.
+/// One small photo in the Yeti AI picker. The selected photo is the one the
+/// scan reads.
+class _YetiPhotoChoice extends StatelessWidget {
+  const _YetiPhotoChoice({
+    super.key,
+    required this.bytes,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Uint8List bytes;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: selected ? p.yetiIndigo : p.hairline,
+              width: selected ? 2 : 0.75,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => ColoredBox(color: p.surfaceSecondary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small thumbs up or down on the suggestion.
+class _YetiFeedbackButton extends StatelessWidget {
+  const _YetiFeedbackButton({
+    super.key,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? p.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.hairline, width: 0.75),
+            ),
+            child: Icon(icon, size: 14, color: selected ? p.accent : p.muted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The single Yeti AI action: analyze the chosen attached photo on demand.
 class _YetiAnalyzeButton extends StatelessWidget {
   const _YetiAnalyzeButton({
     super.key,
@@ -3739,22 +4161,15 @@ class _EmergencyHazardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = ReportWizardPalette.of(context);
     final active = vm.isEmergency;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       key: const Key('report-emergency-card'),
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
       decoration: BoxDecoration(
-        color: active
-            ? _red.withValues(alpha: dark ? 0.20 : 0.10)
-            : (dark
-                  ? Colors.white.withValues(alpha: 0.04)
-                  : _red.withValues(alpha: 0.05)),
+        color: p.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: active ? _red : _red.withValues(alpha: dark ? 0.50 : 0.36),
-          width: active ? 1.4 : 1,
-        ),
+        border: Border.all(color: p.hairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3777,16 +4192,31 @@ class _EmergencyHazardCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  strings.reportEmergencyToggleTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: _red,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.reportEmergencyToggleTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: p.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.reportEmergencyToggleSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                        color: p.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 4),
@@ -3809,25 +4239,26 @@ class _EmergencyHazardCard extends StatelessWidget {
               key: const Key('report-emergency-100-prompt'),
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               decoration: BoxDecoration(
-                color: _red,
+                color: p.surfaceSecondary,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.hairline, width: 1),
               ),
               child: Row(
                 children: [
                   const Icon(
                     Icons.phone_in_talk_rounded,
-                    color: Colors.white,
-                    size: 16,
+                    color: _red,
+                    size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       strings.reportEmergencyCallPrompt,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: p.heading,
                       ),
                     ),
                   ),
@@ -3836,8 +4267,8 @@ class _EmergencyHazardCard extends StatelessWidget {
                     key: const Key('report-emergency-call-100'),
                     onPressed: _dial100,
                     style: TextButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: _red,
+                      backgroundColor: _red,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 6,

@@ -11,10 +11,13 @@ import '../widgets/ns_background.dart';
 import '../widgets/ns_chip.dart';
 import '../widgets/ns_mascot.dart';
 import '../widgets/ns_route.dart';
+import '../widgets/ns_shimmer.dart';
 import '../widgets/report_actions_sheet.dart';
 import '../widgets/report_withdraw_sheet.dart';
 import 'edit_report_screen.dart';
+import 'reopen_report_screen.dart';
 import 'report_timeline_screen.dart';
+import 'resolved_report_screen.dart';
 
 /// The citizen's full report history: every report they filed, filtered by
 /// All, Active (Submitted / In Progress), Resolved or Closed (withdrawn).
@@ -70,7 +73,12 @@ class _MyReportsView extends StatelessWidget {
     HapticFeedback.selectionClick();
     final fresh = await ReportService.instance.fetchReport(report.id) ?? report;
     if (!context.mounted) return;
-    final action = await showReportActionsSheet(context, report: fresh);
+    final action = await showReportActionsSheet(
+      context,
+      report: fresh,
+      showResolution: fresh.isResolved,
+      showTimeline: true,
+    );
     if (!context.mounted || action == null) return;
 
     switch (action) {
@@ -82,8 +90,40 @@ class _MyReportsView extends StatelessWidget {
         await _restore(context, vm, fresh);
       case ReportAction.deleteNow:
         await _deleteNow(context, vm, fresh);
+      case ReportAction.reopen:
+        await _reopen(context, vm, fresh);
+      case ReportAction.viewResolution:
+        if (fresh.isResolved) {
+          await Navigator.of(context).push(
+            NsPageRoute<void>(
+              builder: (_) => ResolvedReportScreen(
+                report: fresh,
+                canReopen: fresh.canReopen,
+              ),
+            ),
+          );
+          if (context.mounted) await vm.load();
+        }
+      case ReportAction.viewTimeline:
+        final rawTitle = fresh.description.trim();
+        final title = rawTitle.isEmpty
+            ? fresh.category.label(context.l10n)
+            : rawTitle;
+        await Navigator.of(context).push(
+          NsPageRoute<void>(
+            builder: (_) => ReportTimelineScreen(
+              reportId: fresh.id,
+              initialTitle: title,
+              initialWard: fresh.ward == null ? null : 'Ward ${fresh.ward}',
+              initialTrackingCode: fresh.trackingCode,
+            ),
+          ),
+        );
+        if (context.mounted) await vm.load();
       case ReportAction.details:
       case ReportAction.share:
+      case ReportAction.notifyMe:
+      case ReportAction.stopNotify:
         break;
     }
   }
@@ -134,6 +174,30 @@ class _MyReportsView extends StatelessWidget {
     });
   }
 
+  Future<void> _reopen(
+    BuildContext context,
+    MyReportsViewModel vm,
+    SubmittedReport report,
+  ) async {
+    HapticFeedback.selectionClick();
+    if (!report.canReopen) {
+      _showMessage(
+        context,
+        report.wasReopened
+            ? context.l10n.reportReopenOnceOnly
+            : context.l10n.reportReopenExpired,
+      );
+      return;
+    }
+    final reopened = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ReopenReportScreen(report: report)),
+    );
+    if (reopened == true && context.mounted) {
+      _showMessage(context, context.l10n.reportReopened);
+      await vm.load();
+    }
+  }
+
   Future<void> _deleteNow(
     BuildContext context,
     MyReportsViewModel vm,
@@ -171,8 +235,22 @@ class _MyReportsView extends StatelessWidget {
     });
   }
 
-  void _openTimeline(BuildContext context, SubmittedReport report) {
+  Future<void> _openTimeline(
+    BuildContext context,
+    MyReportsViewModel vm,
+    SubmittedReport report,
+  ) async {
     HapticFeedback.selectionClick();
+    if (report.isResolved) {
+      await Navigator.of(context).push(
+        NsPageRoute<void>(
+          builder: (_) =>
+              ResolvedReportScreen(report: report, canReopen: report.canReopen),
+        ),
+      );
+      await vm.load();
+      return;
+    }
     final rawTitle = report.description.trim();
     final title = rawTitle.isEmpty
         ? report.category.label(context.l10n)
@@ -200,72 +278,111 @@ class _MyReportsView extends StatelessWidget {
       body: NsBackground(
         child: SafeArea(
           top: false,
-          child: RefreshIndicator(
-            color: AppColors.primary,
-            onRefresh: vm.load,
-            child: ListView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
-              children: [
-                _SummaryCard(
-                  total: vm.reports.length,
-                  active: vm.activeCount,
-                  resolved: vm.resolvedCount,
-                  subtitle: strings.myReportsSubtitle,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              final metrics = notification.metrics;
+              if (notification.depth == 0 &&
+                  metrics.maxScrollExtent > 0 &&
+                  metrics.pixels >= metrics.maxScrollExtent - 300) {
+                vm.loadMore();
+              }
+              return false;
+            },
+            child: RefreshIndicator(
+              color: AppColors.primary,
+              onRefresh: vm.refresh,
+              child: ListView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
                 ),
-                const SizedBox(height: 16),
-                _FilterBar(
-                  selected: vm.filter,
-                  onSelect: vm.setFilter,
-                  animate: !reduceMotion,
-                ),
-                const SizedBox(height: 14),
-                if (vm.loading)
-                  const _LoadingList()
-                else
-                  AnimatedSwitcher(
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.02),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
-                      ),
-                    ),
-                    child: vm.visibleReports.isEmpty
-                        ? _EmptyState(
-                            key: ValueKey('empty-${vm.filter.name}'),
-                            filter: vm.filter,
-                          )
-                        : Column(
-                            key: ValueKey('list-${vm.filter.name}'),
-                            children: [
-                              for (final report in vm.visibleReports) ...[
-                                _ReportCard(
-                                  report: report,
-                                  busy: vm.busyReportId == report.id,
-                                  onTap: () => _openTimeline(context, report),
-                                  onMenu:
-                                      report.canEditOrWithdraw ||
-                                          report.canRestore
-                                      ? () => _openMenu(context, vm, report)
-                                      : null,
-                                ),
-                                const SizedBox(height: 10),
-                              ],
-                            ],
-                          ),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+                children: [
+                  _SummaryCard(
+                    total: vm.reports.length,
+                    active: vm.activeCount,
+                    resolved: vm.resolvedCount,
+                    subtitle: strings.myReportsSubtitle,
                   ),
-              ],
+                  const SizedBox(height: 16),
+                  _FilterBar(
+                    selected: vm.filter,
+                    onSelect: vm.setFilter,
+                    animate: !reduceMotion,
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _SortMenu(
+                      selected: vm.sort,
+                      onSelect: vm.setSort,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (vm.loading)
+                    const _LoadingList()
+                  else
+                    AnimatedSwitcher(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.02),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: vm.visibleReports.isEmpty
+                          ? _EmptyState(
+                              key: ValueKey('empty-${vm.filter.name}'),
+                              filter: vm.filter,
+                            )
+                          : Column(
+                              key: ValueKey(
+                                'list-${vm.filter.name}-${vm.sort.name}',
+                              ),
+                              children: [
+                                for (final report in vm.visibleReports) ...[
+                                  _ReportCard(
+                                    report: report,
+                                    busy: vm.busyReportId == report.id,
+                                    onTap: () =>
+                                        _openTimeline(context, vm, report),
+                                    onMenu:
+                                        report.canEditOrWithdraw ||
+                                            report.canRestore ||
+                                            report.canReopen
+                                        ? () => _openMenu(context, vm, report)
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                if (vm.loadingMore)
+                                  Padding(
+                                    key: const Key('my-reports-loading-more'),
+                                    padding: const EdgeInsets.only(
+                                      top: 6,
+                                      bottom: 4,
+                                    ),
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -495,6 +612,102 @@ class _FilterBar extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Compact sort control: a pill that opens a menu with the three orders.
+class _SortMenu extends StatelessWidget {
+  const _SortMenu({required this.selected, required this.onSelect});
+
+  final MyReportsSort selected;
+  final ValueChanged<MyReportsSort> onSelect;
+
+  String _label(BuildContext context, MyReportsSort sort) {
+    final strings = context.l10n;
+    return switch (sort) {
+      MyReportsSort.newest => strings.myReportsSortNewest,
+      MyReportsSort.oldest => strings.myReportsSortOldest,
+      MyReportsSort.recentlyUpdated => strings.myReportsSortUpdated,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+
+    return PopupMenuButton<MyReportsSort>(
+      key: const Key('my-reports-sort-button'),
+      tooltip: strings.myReportsSort,
+      initialValue: selected,
+      onSelected: (sort) {
+        if (sort == selected) return;
+        HapticFeedback.selectionClick();
+        onSelect(sort);
+      },
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.hairline, width: 1),
+      ),
+      itemBuilder: (context) => [
+        for (final sort in MyReportsSort.values)
+          PopupMenuItem<MyReportsSort>(
+            key: Key('my-reports-sort-${sort.name}'),
+            value: sort,
+            height: 42,
+            child: Row(
+              children: [
+                Icon(
+                  sort == selected
+                      ? Icons.check_circle_rounded
+                      : Icons.circle_outlined,
+                  size: 18,
+                  color: sort == selected ? tokens.accentText : tokens.muted,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  _label(context, sort),
+                  style: TextStyle(
+                    fontFamily: 'Geist',
+                    fontSize: 13.5,
+                    fontWeight: sort == selected
+                        ? FontWeight.w800
+                        : FontWeight.w600,
+                    color: tokens.heading,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: tokens.hairline, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.swap_vert_rounded, size: 16, color: tokens.muted),
+            const SizedBox(width: 6),
+            Text(
+              _label(context, selected),
+              style: TextStyle(
+                fontFamily: 'Geist',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.expand_more_rounded, size: 18, color: tokens.muted),
+          ],
+        ),
       ),
     );
   }
@@ -778,85 +991,48 @@ class _MenuButton extends StatelessWidget {
   }
 }
 
-/// Three placeholder cards whose blocks breathe while the list loads.
-class _LoadingList extends StatefulWidget {
+/// Three shimmer cards that match a report row while the list loads.
+class _LoadingList extends StatelessWidget {
   const _LoadingList();
-
-  @override
-  State<_LoadingList> createState() => _LoadingListState();
-}
-
-class _LoadingListState extends State<_LoadingList>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1000),
-    lowerBound: 0.45,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pulse.value = 1;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
 
-    return FadeTransition(
-      opacity: _pulse,
-      child: ExcludeSemantics(
-        child: Column(
-          children: [
-            for (var index = 0; index < 3; index++) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: tokens.hairline, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _Bar(widthFactor: 0.85, tokens: tokens),
-                          const SizedBox(height: 8),
-                          _Bar(widthFactor: 0.5, tokens: tokens),
-                          const SizedBox(height: 12),
-                          _Bar(widthFactor: 0.3, tokens: tokens, height: 16),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    return NsShimmer(
+      key: const Key('my-reports-loading'),
+      child: Column(
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: tokens.hairline, width: 1),
               ),
-              const SizedBox(height: 10),
-            ],
+              child: Row(
+                children: [
+                  const NsSkeletonBox(width: 72, height: 72, radius: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _Bar(widthFactor: 0.85, tokens: tokens),
+                        const SizedBox(height: 8),
+                        _Bar(widthFactor: 0.5, tokens: tokens),
+                        const SizedBox(height: 12),
+                        _Bar(widthFactor: 0.3, tokens: tokens, height: 16),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -975,6 +1151,10 @@ class _EmptyState extends StatelessWidget {
     SubmittedReport.statusResolved => (
       strings.reportStatusResolved,
       NsChipTone.green,
+    ),
+    SubmittedReport.statusDisputed => (
+      strings.reportStatusDisputed,
+      NsChipTone.sun,
     ),
     SubmittedReport.statusRejected => (
       strings.reportStatusRejected,

@@ -1,23 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_strings.dart';
-import '../model/civic_report.dart';
 import '../constants/app_theme.dart';
-import 'ns_chip.dart';
+import '../model/civic_report.dart';
 
 /// A choice made from a report's ⋯ menu.
-enum ReportAction { details, share, edit, withdraw, restore, deleteNow }
+enum ReportAction {
+  details,
+  share,
+  viewResolution,
+  viewTimeline,
+  edit,
+  withdraw,
+  restore,
+  deleteNow,
+  reopen,
+  notifyMe,
+  stopNotify,
+}
 
-/// Shows the author's menu for [report] in a rounded sheet.
+/// Shows the owner's menu for [report] in a clean rounded sheet.
 ///
-/// Edit and Withdraw live here rather than on every card, so a long list of
-/// reports stays calm and readable. [showDetails] and [showShare] add the
-/// read-only actions used by the community feed.
+/// The sheet keeps only short rows: one row per action, with a quiet header
+/// that names the report. Dangerous actions (Withdraw) sit at the bottom in
+/// the error colour, away from the read-only rows.
 Future<ReportAction?> showReportActionsSheet(
   BuildContext context, {
   required SubmittedReport report,
   bool showDetails = false,
   bool showShare = false,
+  bool showResolution = false,
+  bool showTimeline = false,
+  bool showNotify = false,
+  bool isWatching = false,
+  bool isMine = true,
 }) {
   return showModalBottomSheet<ReportAction>(
     context: context,
@@ -28,6 +44,11 @@ Future<ReportAction?> showReportActionsSheet(
       report: report,
       showDetails: showDetails,
       showShare: showShare,
+      showResolution: showResolution,
+      showTimeline: showTimeline,
+      showNotify: showNotify,
+      isWatching: isWatching,
+      isMine: isMine,
     ),
   );
 }
@@ -37,170 +58,188 @@ class _ReportActionsSheet extends StatelessWidget {
     required this.report,
     required this.showDetails,
     required this.showShare,
+    required this.showResolution,
+    required this.showTimeline,
+    required this.showNotify,
+    required this.isWatching,
+    required this.isMine,
   });
 
   final SubmittedReport report;
   final bool showDetails;
   final bool showShare;
+  final bool showResolution;
+  final bool showTimeline;
+  final bool showNotify;
+  final bool isWatching;
+  final bool isMine;
 
   @override
   Widget build(BuildContext context) {
     final strings = context.l10n;
     final tokens = NsColors.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final editable = report.canEditOrWithdraw;
-    final restorable = report.canRestore;
-    final place = report.locationLabel ?? report.coordinates;
-    final created = report.createdAt.toLocal();
-    final dateLabel = '${created.day}/${created.month}/${created.year}';
+    final editable = isMine && report.canEditOrWithdraw;
+    final reopenable = isMine && report.canReopen;
+    final restorable = isMine && report.canRestore;
+    final expired = isMine && report.isRestoreExpired;
 
     return SafeArea(
       top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: tokens.hairline, width: 1),
         ),
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: tokens.hairline, width: 1),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _header(context, strings, tokens, dateLabel),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _preview(strings, tokens, place),
-                        if (editable) ...[
-                          const SizedBox(height: 14),
-                          _ActionTile(
-                            key: Key('report-edit-${report.id}'),
-                            icon: Icons.edit_rounded,
-                            title: strings.reportEdit,
-                            subtitle: strings.reportEditHelp,
-                            foreground: tokens.accentText,
-                            tint: tokens.mint,
-                            border: tokens.primaryStrong.withValues(
-                              alpha: 0.42,
-                            ),
-                            onTap: () =>
-                                Navigator.of(context).pop(ReportAction.edit),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, strings, tokens),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showResolution)
+                        _SheetAction(
+                          key: Key('report-view-resolution-${report.id}'),
+                          icon: Icons.compare_rounded,
+                          label: 'View resolution · Before & After',
+                          color: tokens.accentText,
+                          onTap: () => Navigator.of(
+                            context,
+                          ).pop(ReportAction.viewResolution),
+                        ),
+                      if (showTimeline)
+                        _SheetAction(
+                          key: Key('report-view-timeline-${report.id}'),
+                          icon: Icons.timeline_rounded,
+                          label: strings.viewFullTimeline,
+                          color: tokens.heading,
+                          onTap: () => Navigator.of(
+                            context,
+                          ).pop(ReportAction.viewTimeline),
+                        ),
+                      if (showNotify)
+                        _SheetAction(
+                          key: Key('report-notify-${report.id}'),
+                          icon: isWatching
+                              ? Icons.notifications_off_outlined
+                              : Icons.notifications_active_outlined,
+                          label: isWatching
+                              ? strings.reportNotifyStop
+                              : strings.reportNotifyMe,
+                          color: isWatching
+                              ? tokens.muted
+                              : tokens.accentText,
+                          onTap: () => Navigator.of(context).pop(
+                            isWatching
+                                ? ReportAction.stopNotify
+                                : ReportAction.notifyMe,
                           ),
-                          const SizedBox(height: 10),
-                          _ActionTile(
-                            key: Key('report-withdraw-${report.id}'),
-                            icon: Icons.delete_sweep_rounded,
-                            title: strings.reportWithdraw,
-                            subtitle: strings.reportActionsWithdrawHint,
-                            foreground: scheme.error,
-                            tint: tokens.errorBorder.withValues(alpha: 0.08),
-                            border: tokens.errorBorder.withValues(alpha: 0.45),
-                            onTap: () =>
-                                Navigator.of(context)
-                                    .pop(ReportAction.withdraw),
-                          ),
-                          const SizedBox(height: 12),
-                          _Footnote(
-                            icon: Icons.shield_moon_outlined,
-                            text: strings.myReportsSubtitle,
-                          ),
-                        ] else if (report.isCancelled) ...[
-                          const SizedBox(height: 14),
-                          if (restorable) ...[
-                            _ActionTile(
-                              key: Key('report-restore-${report.id}'),
-                              icon: Icons.restore_rounded,
-                              title: strings.reportRestore,
-                              subtitle: strings.reportRestoreHint(
-                                report.restoreDaysLeft,
-                              ),
-                              foreground: tokens.accentText,
-                              tint: tokens.mint,
-                              border: tokens.primaryStrong.withValues(
-                                alpha: 0.42,
-                              ),
-                              onTap: () =>
-                                  Navigator.of(context)
-                                      .pop(ReportAction.restore),
-                            ),
-                            const SizedBox(height: 10),
-                            _ActionTile(
-                              key: Key('report-delete-now-${report.id}'),
-                              icon: Icons.delete_forever_rounded,
-                              title: strings.reportDeleteNow,
-                              subtitle: strings.reportDeleteNowHint,
-                              foreground: scheme.error,
-                              tint: tokens.errorBorder.withValues(alpha: 0.08),
-                              border: tokens.errorBorder.withValues(
-                                alpha: 0.45,
-                              ),
-                              onTap: () =>
-                                  Navigator.of(context)
-                                      .pop(ReportAction.deleteNow),
-                            ),
-                          ] else
-                            _Footnote(
-                              icon: Icons.block_rounded,
-                              text: strings.reportRestoreExpired,
-                            ),
-                        ] else if (showDetails || showShare) ...[
-                          const SizedBox(height: 10),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 2,
-                              vertical: 4,
-                            ),
-                            child: Text(
-                              strings.reportLockedHint,
-                              style: TextStyle(
-                                fontSize: 11,
-                                height: 1.4,
-                                fontWeight: FontWeight.w600,
+                        ),
+                      if (showDetails)
+                        _SheetAction(
+                          key: Key('report-details-${report.id}'),
+                          icon: Icons.visibility_outlined,
+                          label: strings.feedViewDetails,
+                          color: tokens.heading,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.details),
+                        ),
+                      if (showShare)
+                        _SheetAction(
+                          key: Key('report-share-${report.id}'),
+                          icon: Icons.send_rounded,
+                          label: strings.feedShareReport,
+                          color: tokens.heading,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.share),
+                        ),
+                      if (reopenable)
+                        _SheetAction(
+                          key: Key('report-reopen-${report.id}'),
+                          icon: Icons.restart_alt_rounded,
+                          label: strings.reportReopen,
+                          color: tokens.amberText,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.reopen),
+                        ),
+                      if (editable) ...[
+                        _SheetDivider(tokens: tokens),
+                        _SheetAction(
+                          key: Key('report-edit-${report.id}'),
+                          icon: Icons.edit_outlined,
+                          label: strings.reportEdit,
+                          color: tokens.heading,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.edit),
+                        ),
+                        _SheetAction(
+                          key: Key('report-withdraw-${report.id}'),
+                          icon: Icons.delete_outline_rounded,
+                          label: strings.reportWithdraw,
+                          color: scheme.error,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.withdraw),
+                        ),
+                      ],
+                      if (restorable) ...[
+                        _SheetDivider(tokens: tokens),
+                        _SheetAction(
+                          key: Key('report-restore-${report.id}'),
+                          icon: Icons.restore_rounded,
+                          label: strings.reportRestore,
+                          color: tokens.accentText,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.restore),
+                        ),
+                        _SheetAction(
+                          key: Key('report-delete-now-${report.id}'),
+                          icon: Icons.delete_forever_rounded,
+                          label: strings.reportDeleteNow,
+                          color: scheme.error,
+                          onTap: () =>
+                              Navigator.of(context).pop(ReportAction.deleteNow),
+                        ),
+                      ] else if (expired) ...[
+                        _SheetDivider(tokens: tokens),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.block_rounded,
+                                size: 16,
                                 color: tokens.muted,
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  strings.reportRestoreExpired,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                        if (showDetails || showShare) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            height: 1,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            color: tokens.hairline,
-                          ),
-                          const SizedBox(height: 4),
-                          if (showDetails)
-                            _MenuRow(
-                              icon: Icons.visibility_outlined,
-                              label: strings.feedViewDetails,
-                              onTap: () =>
-                                  Navigator.of(context)
-                                      .pop(ReportAction.details),
-                            ),
-                          if (showShare)
-                            _MenuRow(
-                              icon: Icons.send_rounded,
-                              label: strings.feedShareReport,
-                              onTap: () =>
-                                  Navigator.of(context).pop(ReportAction.share),
-                            ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -212,11 +251,11 @@ class _ReportActionsSheet extends StatelessWidget {
     BuildContext context,
     AppStrings strings,
     NsColors tokens,
-    String dateLabel,
   ) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 10, 12, 16),
-      color: tokens.surface,
+    final created = report.createdAt.toLocal();
+    final dateLabel = '${created.day}/${created.month}/${created.year}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -234,19 +273,19 @@ class _ReportActionsSheet extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: tokens.primaryStrong,
+                  color: tokens.mint,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   report.category.icon,
-                  size: 21,
-                  color: Colors.white,
+                  size: 19,
+                  color: tokens.accentText,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,9 +295,9 @@ class _ReportActionsSheet extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 17.5,
+                        fontSize: 16.5,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
+                        letterSpacing: -0.3,
                         color: tokens.heading,
                       ),
                     ),
@@ -268,218 +307,7 @@ class _ReportActionsSheet extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _CloseButton(onTap: () => Navigator.of(context).pop()),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _preview(AppStrings strings, NsColors tokens, String place) {
-    final photo = report.thumbnailUrl ?? report.photoUrl;
-    final (statusLabel, statusTone) = _statusStyle(strings);
-
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.hairline, width: 1.1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(13),
-            child: SizedBox(
-              width: 54,
-              height: 54,
-              child: photo == null || photo.isEmpty
-                  ? _photoFallback(tokens)
-                  : Image.network(
-                      photo,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => _photoFallback(tokens),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  report.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.ink,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                Row(
-                  children: [
-                    NsChip(label: statusLabel, tone: statusTone, compact: true),
-                    if (place.isNotEmpty) ...[
-                      const SizedBox(width: 7),
-                      Icon(
-                        Icons.place_outlined,
-                        size: 11,
-                        color: tokens.accentText,
-                      ),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          place,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.muted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _photoFallback(NsColors tokens) {
-    return Container(
-      color: tokens.mint,
-      child: Icon(report.category.icon, size: 24, color: tokens.accentText),
-    );
-  }
-
-  (String, NsChipTone) _statusStyle(AppStrings strings) {
-    return switch (report.status) {
-      SubmittedReport.statusPending => (
-        strings.reportStatusPending,
-        NsChipTone.muted,
-      ),
-      SubmittedReport.statusUnderReview => (
-        strings.reportStatusUnderReview,
-        NsChipTone.sky,
-      ),
-      SubmittedReport.statusAssigned => (
-        strings.reportStatusAssigned,
-        NsChipTone.sun,
-      ),
-      SubmittedReport.statusAccepted => (
-        strings.reportStatusAccepted,
-        NsChipTone.green,
-      ),
-      SubmittedReport.statusResolvedPending => (
-        'Awaiting approval',
-        NsChipTone.sky,
-      ),
-      SubmittedReport.statusResolved => (
-        strings.reportStatusResolved,
-        NsChipTone.green,
-      ),
-      SubmittedReport.statusRejected => (
-        strings.reportStatusRejected,
-        NsChipTone.sun,
-      ),
-      SubmittedReport.statusCancelled => (
-        strings.reportStatusCancelled,
-        NsChipTone.muted,
-      ),
-      _ => (strings.reportStatusSubmitted, NsChipTone.sun),
-    };
-  }
-}
-
-/// Big, tappable row for the two author actions.
-class _ActionTile extends StatelessWidget {
-  const _ActionTile({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.foreground,
-    required this.tint,
-    required this.border,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color foreground;
-  final Color tint;
-  final Color border;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Material(
-      color: tint,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: border, width: 1.4),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: foreground.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 20, color: foreground),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                        color: tokens.heading,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.3,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: tokens.muted,
                       ),
@@ -487,123 +315,82 @@ class _ActionTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tokens.surface.withValues(alpha: 0.85),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: border, width: 1.1),
-                ),
-                child: Icon(icon, size: 15, color: foreground),
-              ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-/// Quiet row for read-only actions such as sharing or opening the detail.
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({
+/// One quiet row in the owner's action sheet.
+class _SheetAction extends StatelessWidget {
+  const _SheetAction({
+    super.key,
     required this.icon,
     required this.label,
+    required this.color,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final Color color;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = NsColors.of(context);
-
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, size: 19, color: tokens.muted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.heading,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: color),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: color,
+                    ),
                   ),
                 ),
-              ),
-              Icon(Icons.chevron_right_rounded, size: 18, color: tokens.muted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CloseButton extends StatelessWidget {
-  const _CloseButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Material(
-      color: tokens.surface.withValues(alpha: 0.7),
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: 34,
-          height: 34,
-          child: Icon(Icons.close_rounded, size: 17, color: tokens.heading),
-        ),
-      ),
-    );
-  }
-}
-
-class _Footnote extends StatelessWidget {
-  const _Footnote({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = NsColors.of(context);
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 13, color: tokens.muted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 10.8,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
-              color: tokens.muted,
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: tokens.muted,
+                ),
+              ],
             ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _SheetDivider extends StatelessWidget {
+  const _SheetDivider({required this.tokens});
+
+  final NsColors tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 1,
+      margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+      color: tokens.hairline.withValues(alpha: 0.6),
     );
   }
 }
