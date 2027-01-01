@@ -132,6 +132,7 @@ const SNAPSHOT_CHUNK_SIZE = 500;
 const SUPPORTER_EVENT_TYPES = new Set([
   "report_status_supporter",
   "report_comment_supporter",
+  "report_status_watcher",
 ]);
 // The app stores the push preference under NotificationChannel.push.key.
 const NOTIFICATION_PREF_KEY = "push";
@@ -362,6 +363,22 @@ function supporterUids(report, ownerUid) {
   for (const value of raw) {
     const uid = String(value || "").trim();
     if (!uid || uid === owner || seen.has(uid)) continue;
+    seen.add(uid);
+    result.push(uid);
+  }
+  return result;
+}
+
+/// Citizens who pressed "Notify me" on a report (`reports/{id}/watchers`). The
+/// owner and the supporters are left out: they already get their own copy of
+/// the same status update. Blank or duplicate entries are dropped.
+function watcherRecipientUids(rows, ownerUid, supporters) {
+  const skip = new Set([String(ownerUid || "").trim(), ...(supporters || [])]);
+  const seen = new Set();
+  const result = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const uid = String(row?.data?.uid || row?.id || "").trim();
+    if (!uid || skip.has(uid) || seen.has(uid)) continue;
     seen.add(uid);
     result.push(uid);
   }
@@ -1216,6 +1233,15 @@ ${
             : `A report you supported is now ${statusLabelFor(status)}.`,
       };
     }
+    if (type === "report_status_watcher") {
+      return {
+        title: `Report ${trackingCode} update`,
+        body:
+          status === "disputed" && line
+            ? `A report you follow got a ward response: ${line}`
+            : `A report you follow is now ${statusLabelFor(status)}.`,
+      };
+    }
     return {
       title: `Report ${trackingCode} update`,
       body: `Your report is now ${statusLabelFor(status)}.`,
@@ -1251,6 +1277,7 @@ ${
       "report_comment",
       "report_status_supporter",
       "report_comment_supporter",
+      "report_status_watcher",
     ]);
     const kind = knownTypes.has(type) ? type : "report_status";
     const copy = notificationCopy({ type: kind, trackingCode, status, excerpt });
@@ -1780,6 +1807,11 @@ ${
     const phase = STATUS_PHASE.get(target);
     const ownerUid = await ownerOf(report, reportId, env);
     const supporters = supporterUids(report, ownerUid);
+    const watcherRows = await listDocuments(
+      ctx,
+      `reports/${reportId}/watchers`,
+    );
+    const watchers = watcherRecipientUids(watcherRows, ownerUid, supporters);
     const tokens = await deviceTokensFor(ctx, ownerUid);
 
     const devices = [];
@@ -1868,6 +1900,46 @@ ${
         currentDocument: { exists: false },
       };
       fanoutJob = { name: fanoutName, data: fanoutData };
+    }
+    // "Notify me" followers get their own fan-out with their own copy.
+    let watcherFanoutJob = null;
+    let watcherFanoutWrite = null;
+    if (watchers.length > 0) {
+      const watcherFanoutId = `${jobId}_watchers_fanout`;
+      const watcherFanoutName = documentName(
+        ctx.project,
+        `${OUTBOX_COLLECTION}/${watcherFanoutId}`,
+      );
+      const watcherSnapshots = snapshotWritesFor(
+        ctx,
+        `${jobId}_watchers`,
+        watchers,
+        at,
+      );
+      snapshotWrites = [...snapshotWrites, ...watcherSnapshots];
+      const watcherFanoutData = fanoutJobData({
+        eventType: "report_status_watcher",
+        reportId,
+        status: target,
+        phase,
+        trackingCode,
+        excerpt: responseExcerpt,
+        ownerUid,
+        totalSupporters: watchers.length,
+        snapshotChunks: watcherSnapshots.length,
+        createdAt: at,
+      });
+      watcherFanoutWrite = {
+        update: {
+          name: watcherFanoutName,
+          fields: fanoutJobFields(watcherFanoutData),
+        },
+        currentDocument: { exists: false },
+      };
+      watcherFanoutJob = {
+        name: watcherFanoutName,
+        data: watcherFanoutData,
+      };
     }
 
     // Status fields and their transforms. The update mask only names direct
@@ -2152,6 +2224,7 @@ ${
     if (ownerHistoryWrite) writes.push(ownerHistoryWrite);
     writes.push(...snapshotWrites);
     if (fanoutWrite) writes.push(fanoutWrite);
+    if (watcherFanoutWrite) writes.push(watcherFanoutWrite);
 
     const committed = await writeCommit(ctx, writes);
     if (!committed.ok) {
@@ -2314,6 +2387,22 @@ ${
         updateTime: fanoutUpdateTime,
       }).catch((error) => {
         logger.error?.("Supporter fan-out start failed", {
+          code: String(error?.message || error),
+        });
+      });
+    }
+    // "Notify me" followers start with the first batch too.
+    if (watcherFanoutJob) {
+      const watcherIndex = writes.findIndex(
+        (write) => write.update?.name === watcherFanoutJob.name,
+      );
+      const watcherUpdateTime =
+        committed.results?.[watcherIndex]?.updateTime || committed.commitTime;
+      await processFanoutJob(env, ctx, {
+        ...watcherFanoutJob,
+        updateTime: watcherUpdateTime,
+      }).catch((error) => {
+        logger.error?.("Watcher fan-out start failed", {
           code: String(error?.message || error),
         });
       });

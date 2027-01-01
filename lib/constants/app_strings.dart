@@ -219,6 +219,10 @@ abstract class AppStrings {
   String get myReportsFilterActive;
   String get myReportsFilterResolved;
   String get myReportsFilterClosed;
+  String get myReportsSort;
+  String get myReportsSortNewest;
+  String get myReportsSortOldest;
+  String get myReportsSortUpdated;
   String get myReportsEmpty;
   String profileCitizenSince(String year);
   String get profileEditTitle;
@@ -687,6 +691,11 @@ abstract class AppStrings {
   String get reportActionsTitle;
   String get reportActionsWithdrawHint;
   String get feedViewDetails;
+  String get reportNotifyMe;
+  String get reportNotifyStop;
+  String get reportNotifyEnabled;
+  String get reportNotifyDisabled;
+  String get reportNotifyFailed;
   String get reportEditTitle;
   String get reportEditHelp;
   String get reportEditSaved;
@@ -1419,6 +1428,14 @@ class EnglishStrings extends AppStrings {
   String get myReportsFilterResolved => 'Resolved';
   @override
   String get myReportsFilterClosed => 'Closed';
+  @override
+  String get myReportsSort => 'Sort';
+  @override
+  String get myReportsSortNewest => 'Newest first';
+  @override
+  String get myReportsSortOldest => 'Oldest first';
+  @override
+  String get myReportsSortUpdated => 'Recently updated';
   @override
   String get myReportsEmpty => 'No reports in this filter.';
   @override
@@ -2282,6 +2299,17 @@ class EnglishStrings extends AppStrings {
       'Hide it from the feed — restorable for 10 days';
   @override
   String get feedViewDetails => 'View details';
+  @override
+  String get reportNotifyMe => 'Notify me';
+  @override
+  String get reportNotifyStop => 'Stop notifications';
+  @override
+  String get reportNotifyEnabled => 'You will get updates as this report progresses.';
+  @override
+  String get reportNotifyDisabled => 'Notifications for this report are off.';
+  @override
+  String get reportNotifyFailed =>
+      "Couldn't update notifications. Please try again.";
   @override
   String get reportEditHelp =>
       'Update the category, photo or details before the ward accepts it.';
@@ -3767,6 +3795,14 @@ class NepaliStrings extends AppStrings {
   @override
   String get myReportsFilterClosed => 'बन्द';
   @override
+  String get myReportsSort => 'क्रम';
+  @override
+  String get myReportsSortNewest => 'नयाँ पहिले';
+  @override
+  String get myReportsSortOldest => 'पुरानो पहिले';
+  @override
+  String get myReportsSortUpdated => 'हालै अद्यावधिक';
+  @override
   String get myReportsEmpty => 'यो सूचीमा कुनै रिपोर्ट छैन।';
   @override
   String profileCitizenSince(String year) => '$year देखि नागरिक';
@@ -4633,6 +4669,18 @@ class NepaliStrings extends AppStrings {
       'फिडबाट हटाउनुहोस् — १० दिनसम्म फर्काउन सकिन्छ';
   @override
   String get feedViewDetails => 'विस्तार हेर्नुहोस्';
+  @override
+  String get reportNotifyMe => 'मलाई जानकारी दिनुहोस्';
+  @override
+  String get reportNotifyStop => 'सूचना बन्द गर्नुहोस्';
+  @override
+  String get reportNotifyEnabled =>
+      'यो रिपोर्ट अगाडि बढ्दा तपाईंलाई जानकारी मिल्नेछ।';
+  @override
+  String get reportNotifyDisabled => 'यो रिपोर्टका सूचना बन्द भए।';
+  @override
+  String get reportNotifyFailed =>
+      'सूचना सेटिङ अद्यावधिक गर्न सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
   @override
   String get reportEditHelp =>
       'वडाले स्वीकार गर्नुअघि श्रेणी, फोटो वा विवरण अद्यावधिक गर्नुहोस्।';

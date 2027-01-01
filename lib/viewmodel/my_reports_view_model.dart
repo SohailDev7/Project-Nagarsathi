@@ -6,6 +6,9 @@ import '../repo/report_service.dart';
 /// Which slice of the citizen's reports the screen shows.
 enum MyReportsFilter { all, active, resolved, closed }
 
+/// The order the citizen's reports are shown in.
+enum MyReportsSort { newest, oldest, recentlyUpdated }
+
 /// Outcome of an edit-style action taken from the My Reports list.
 enum MyReportsResult { done, locked, failed }
 
@@ -27,6 +30,7 @@ class MyReportsViewModel extends ChangeNotifier {
   int _limit = pageSize;
   int _generation = 0;
   MyReportsFilter _filter = MyReportsFilter.active;
+  MyReportsSort _sort = MyReportsSort.newest;
   String? _busyReportId;
   bool _disposed = false;
 
@@ -34,6 +38,7 @@ class MyReportsViewModel extends ChangeNotifier {
   bool get loading => _loading;
   bool get loadingMore => _loadingMore;
   MyReportsFilter get filter => _filter;
+  MyReportsSort get sort => _sort;
   String? get busyReportId => _busyReportId;
 
   /// Reports still open with a ward.
@@ -44,9 +49,22 @@ class MyReportsViewModel extends ChangeNotifier {
       .where((report) => report.status == SubmittedReport.statusResolved)
       .length;
 
-  /// Reports matching the selected filter, newest first.
+  /// Reports matching the selected filter, in the selected sort order.
   List<SubmittedReport> get visibleReports {
-    return _reports.where(matches).toList(growable: false);
+    final list = _reports.where(matches).toList();
+    switch (_sort) {
+      case MyReportsSort.newest:
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      case MyReportsSort.oldest:
+        list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      case MyReportsSort.recentlyUpdated:
+        list.sort(
+          (a, b) => (b.updatedAt ?? b.createdAt).compareTo(
+            a.updatedAt ?? a.createdAt,
+          ),
+        );
+    }
+    return List<SubmittedReport>.unmodifiable(list);
   }
 
   /// Whether the report belongs to the selected filter.
@@ -65,6 +83,12 @@ class MyReportsViewModel extends ChangeNotifier {
   void setFilter(MyReportsFilter filter) {
     if (_filter == filter) return;
     _filter = filter;
+    notifyListeners();
+  }
+
+  void setSort(MyReportsSort sort) {
+    if (_sort == sort) return;
+    _sort = sort;
     notifyListeners();
   }
 

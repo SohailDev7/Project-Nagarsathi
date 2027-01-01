@@ -11,6 +11,7 @@ import '../repo/category_service.dart';
 import '../repo/comment_service.dart';
 import '../repo/profile_service.dart';
 import '../repo/report_service.dart';
+import '../repo/report_watch_service.dart';
 import '../repo/saved_reports_service.dart';
 
 /// Which municipality slice of the community feed is shown.
@@ -115,6 +116,11 @@ class FeedViewModel extends ChangeNotifier {
       ),
     );
     unawaited(
+      ReportWatchService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
+    unawaited(
       CategoryService.instance.ensureLoaded().whenComplete(() {
         _notify();
       }),
@@ -186,6 +192,11 @@ class FeedViewModel extends ChangeNotifier {
   void _onProfileChanged() {
     unawaited(
       SavedReportsService.instance.bind(
+        ProfileService.instance.notifier.value?.uid,
+      ),
+    );
+    unawaited(
+      ReportWatchService.instance.bind(
         ProfileService.instance.notifier.value?.uid,
       ),
     );
