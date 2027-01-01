@@ -219,6 +219,10 @@ abstract class AppStrings {
   String get myReportsFilterActive;
   String get myReportsFilterResolved;
   String get myReportsFilterClosed;
+  String get myReportsSort;
+  String get myReportsSortNewest;
+  String get myReportsSortOldest;
+  String get myReportsSortUpdated;
   String get myReportsEmpty;
   String profileCitizenSince(String year);
   String get profileEditTitle;
@@ -1419,6 +1423,14 @@ class EnglishStrings extends AppStrings {
   String get myReportsFilterResolved => 'Resolved';
   @override
   String get myReportsFilterClosed => 'Closed';
+  @override
+  String get myReportsSort => 'Sort';
+  @override
+  String get myReportsSortNewest => 'Newest first';
+  @override
+  String get myReportsSortOldest => 'Oldest first';
+  @override
+  String get myReportsSortUpdated => 'Recently updated';
   @override
   String get myReportsEmpty => 'No reports in this filter.';
   @override
@@ -3766,6 +3778,14 @@ class NepaliStrings extends AppStrings {
   String get myReportsFilterResolved => 'समाधान भएको';
   @override
   String get myReportsFilterClosed => 'बन्द';
+  @override
+  String get myReportsSort => 'क्रम';
+  @override
+  String get myReportsSortNewest => 'नयाँ पहिले';
+  @override
+  String get myReportsSortOldest => 'पुरानो पहिले';
+  @override
+  String get myReportsSortUpdated => 'हालै अद्यावधिक';
   @override
   String get myReportsEmpty => 'यो सूचीमा कुनै रिपोर्ट छैन।';
   @override

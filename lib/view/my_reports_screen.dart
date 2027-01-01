@@ -307,7 +307,15 @@ class _MyReportsView extends StatelessWidget {
                     onSelect: vm.setFilter,
                     animate: !reduceMotion,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _SortMenu(
+                      selected: vm.sort,
+                      onSelect: vm.setSort,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (vm.loading)
                     const _LoadingList()
                   else
@@ -333,7 +341,9 @@ class _MyReportsView extends StatelessWidget {
                               filter: vm.filter,
                             )
                           : Column(
-                              key: ValueKey('list-${vm.filter.name}'),
+                              key: ValueKey(
+                                'list-${vm.filter.name}-${vm.sort.name}',
+                              ),
                               children: [
                                 for (final report in vm.visibleReports) ...[
                                   _ReportCard(
@@ -600,6 +610,102 @@ class _FilterBar extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Compact sort control: a pill that opens a menu with the three orders.
+class _SortMenu extends StatelessWidget {
+  const _SortMenu({required this.selected, required this.onSelect});
+
+  final MyReportsSort selected;
+  final ValueChanged<MyReportsSort> onSelect;
+
+  String _label(BuildContext context, MyReportsSort sort) {
+    final strings = context.l10n;
+    return switch (sort) {
+      MyReportsSort.newest => strings.myReportsSortNewest,
+      MyReportsSort.oldest => strings.myReportsSortOldest,
+      MyReportsSort.recentlyUpdated => strings.myReportsSortUpdated,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = NsColors.of(context);
+    final strings = context.l10n;
+
+    return PopupMenuButton<MyReportsSort>(
+      key: const Key('my-reports-sort-button'),
+      tooltip: strings.myReportsSort,
+      initialValue: selected,
+      onSelected: (sort) {
+        if (sort == selected) return;
+        HapticFeedback.selectionClick();
+        onSelect(sort);
+      },
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.hairline, width: 1),
+      ),
+      itemBuilder: (context) => [
+        for (final sort in MyReportsSort.values)
+          PopupMenuItem<MyReportsSort>(
+            key: Key('my-reports-sort-${sort.name}'),
+            value: sort,
+            height: 42,
+            child: Row(
+              children: [
+                Icon(
+                  sort == selected
+                      ? Icons.check_circle_rounded
+                      : Icons.circle_outlined,
+                  size: 18,
+                  color: sort == selected ? tokens.accentText : tokens.muted,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  _label(context, sort),
+                  style: TextStyle(
+                    fontFamily: 'Geist',
+                    fontSize: 13.5,
+                    fontWeight: sort == selected
+                        ? FontWeight.w800
+                        : FontWeight.w600,
+                    color: tokens.heading,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: tokens.hairline, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.swap_vert_rounded, size: 16, color: tokens.muted),
+            const SizedBox(width: 6),
+            Text(
+              _label(context, selected),
+              style: TextStyle(
+                fontFamily: 'Geist',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.heading,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.expand_more_rounded, size: 18, color: tokens.muted),
+          ],
+        ),
       ),
     );
   }
