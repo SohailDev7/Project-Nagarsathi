@@ -9,7 +9,12 @@ import '../constants/image_compress.dart';
 import '../model/civic_report.dart';
 import '../model/field_worker.dart';
 import '../model/report_progress.dart';
+import '../model/emergency_alert.dart';
+import '../repo/emergency_alert_coordinator.dart';
+import '../repo/emergency_alert_service.dart';
+import '../repo/emergency_dispatch_sender.dart';
 import '../repo/field_worker_service.dart';
+import '../repo/push_token_service.dart';
 import '../repo/session_service.dart';
 import '../repo/staff_auth_service.dart';
 import '../widgets/ns_background.dart';
@@ -50,12 +55,27 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   @override
   void initState() {
     super.initState();
+    // US-38: this field worker workspace receives emergency responder alerts.
+    // Mark ready and prepare the responder channel in the same post-frame
+    // callback, after the navigator exists. Preparing after readiness lets a
+    // cold-start tap open the modal instead of being queued and cancelled.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      EmergencyAlertCoordinator.instance.markResponderReady();
+      unawaited(EmergencyAlertService.instance.prepareForResponder());
+    });
     _loadWorker();
     if (widget.showRememberMePrompt) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybePromptRememberMe();
       });
     }
+  }
+
+  @override
+  void dispose() {
+    EmergencyAlertCoordinator.instance.markResponderNotReady();
+    super.dispose();
   }
 
   Future<void> _maybePromptRememberMe() async {
@@ -81,16 +101,61 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
             ? 'No field worker account is linked to this sign-in.'
             : null;
       });
+      if (worker != null && worker.active) {
+        unawaited(PushTokenService.instance.startForSignedInResponder());
+        // Re-assert responder readiness and flush any alert that arrived while
+        // the worker account was still loading.
+        EmergencyAlertCoordinator.instance.markResponderReady();
+        unawaited(EmergencyAlertService.instance.prepareForResponder());
+        // Recover any emergency dispatch that was skipped because this device
+        // was not registered when the report was assigned.
+        unawaited(_recoverPendingEmergencyAlerts(worker));
+      } else {
+        EmergencyAlertCoordinator.instance.markResponderNotReady();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = 'Could not load your worker account.';
       });
+      EmergencyAlertCoordinator.instance.markResponderNotReady();
+    }
+  }
+
+  Future<void> _recoverPendingEmergencyAlerts(FieldWorker worker) async {
+    try {
+      final reports =
+          await widget.service.watchWorkerReports(worker.workerId).first;
+      for (final report in reports) {
+        if (!report.isEmergency) continue;
+        if (report.isTerminal) {
+          EmergencyAlertCoordinator.instance.dismissRejectedReport(report.id);
+          continue;
+        }
+        final payload = EmergencyAlertPayload(
+          reportId: report.id,
+          trackingCode: report.trackingCode,
+          category: report.category.key,
+          severity: 'critical',
+          latitude: report.latitude?.toString(),
+          longitude: report.longitude?.toString(),
+          title:
+              'EMERGENCY HAZARD: ${report.category.labelFor(language: 'en')}',
+          body: report.description,
+        );
+        EmergencyAlertCoordinator.instance.handleAlert(payload);
+        unawaited(
+          const EmergencyDispatchSender().dispatch(reportId: report.id),
+        );
+      }
+    } catch (_) {
+      // Recovery is best effort.
     }
   }
 
   Future<void> _signOut() async {
+    await EmergencyAlertCoordinator.instance.clearPending();
     await StaffAuthService.signOut();
     await const SessionService().clearStaffSession();
     await const SessionService().saveRememberMe(false);
@@ -151,10 +216,11 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
         note: result.note,
       );
       _showMessage('Job marked resolved. The report is closed.');
-    } catch (_) {
-      _showMessage(
-        'Could not send the resolution. Check your connection and try again.',
-      );
+    } catch (error) {
+      final message = error is StateError && error.message.trim().isNotEmpty
+          ? error.message.trim()
+          : 'Could not send the resolution. Check your connection and try again.';
+      _showMessage(message);
     } finally {
       if (mounted) setState(() => _busyReportId = null);
     }
@@ -239,6 +305,73 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                 else ...[
                   _WorkerIdentityCard(worker: worker),
                   const SizedBox(height: 16),
+                  StreamBuilder<List<SubmittedReport>>(
+                    stream: widget.service.watchWorkerReports(worker.workerId),
+                    builder: (context, snapshot) {
+                      final emergency = (snapshot.data ?? const <SubmittedReport>[]) 
+                          .where(
+                            (report) =>
+                                report.isEmergency &&
+                                !report.isTerminal,
+                          )
+                          .toList();
+                      if (emergency.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: NsCard(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text(
+                                'PENDING EMERGENCY ALERTS',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (final report in emergency) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: FilledButton.icon(
+                                    onPressed: () {
+                                      EmergencyAlertCoordinator.instance
+                                          .handleAlert(
+                                            EmergencyAlertPayload(
+                                              reportId: report.id,
+                                              trackingCode: report.trackingCode,
+                                              category: report.category.key,
+                                              severity: 'critical',
+                                              latitude: report.latitude
+                                                  ?.toString(),
+                                              longitude: report.longitude
+                                                  ?.toString(),
+                                              title:
+                                                  'EMERGENCY HAZARD: ${report.category.labelFor(language: 'en')}',
+                                              body: report.description,
+                                            ),
+                                          );
+                                    },
+                                    icon: const Icon(
+                                      Icons.warning_amber_rounded,
+                                    ),
+                                    label: Text(
+                                      '${report.category.labelFor(language: 'en')} '
+                                      '· ${report.trackingCode}',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   NsCard(
                     padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
                     child: Column(

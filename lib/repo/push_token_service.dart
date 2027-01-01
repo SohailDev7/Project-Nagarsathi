@@ -185,14 +185,21 @@ abstract class PushTokenStore {
   Future<void> removeAll(String uid);
 }
 
-/// Stores tokens in `users/{uid}/devices/{token}`.
+/// Stores tokens in `{rootCollection}/{uid}/devices/{token}`.
+///
+/// Citizens use the default `users` root. Responders (active ward officers and
+/// field workers) use the separate `responder_devices` root, so a staff phone
+/// never receives a citizen's report alerts.
 class FirestorePushTokenStore implements PushTokenStore {
-  const FirestorePushTokenStore();
+  const FirestorePushTokenStore({this.rootCollection = 'users'});
+
+  final String rootCollection;
 
   CollectionReference<Map<String, dynamic>> _devices(String uid) =>
-      FirebaseFirestore.instance.collection('users').doc(uid).collection(
-        'devices',
-      );
+      FirebaseFirestore.instance
+          .collection(rootCollection)
+          .doc(uid)
+          .collection('devices');
 
   @override
   Future<bool> pushEnabled(String uid) async {
@@ -269,11 +276,15 @@ class PushTokenService {
   PushTokenService({
     PushMessagingGateway? messaging,
     PushTokenStore? store,
+    PushTokenStore? responderStore,
     PushDeviceIdProvider? deviceId,
     CurrentUid? currentUid,
     this.supportedOverride,
   }) : _messaging = messaging ?? const FirebasePushMessaging(),
        _store = store ?? const FirestorePushTokenStore(),
+       _responderStore =
+           responderStore ??
+           const FirestorePushTokenStore(rootCollection: 'responder_devices'),
        _deviceId = deviceId ?? const PrefsPushDeviceIdProvider(),
        _currentUid = currentUid ?? _firebaseUid;
 
@@ -281,6 +292,7 @@ class PushTokenService {
 
   final PushMessagingGateway _messaging;
   final PushTokenStore _store;
+  final PushTokenStore _responderStore;
   final PushDeviceIdProvider _deviceId;
   final CurrentUid _currentUid;
 
@@ -289,6 +301,7 @@ class PushTokenService {
 
   StreamSubscription<String>? _refreshSubscription;
   String? _listenedUid;
+  PushTokenStore? _listenedStore;
 
   /// Bumped whenever the listener is replaced or stopped, so a callback from
   /// an older session cannot write a token.
@@ -309,10 +322,15 @@ class PushTokenService {
 
   /// Registers the device for a session that just signed in.
   ///
-  /// A staff session cancels any old listener and stores no token, so a ward
-  /// phone never receives a citizen's report alerts.
-  Future<PushRegistration> startForSignedInUser({required bool isStaff}) async {
+  /// A staff session cancels any old citizen listener and stores no citizen
+  /// token. When [isResponder] is true, an active ward officer or field worker
+  /// registers under `responder_devices` for emergency responder alerts.
+  Future<PushRegistration> startForSignedInUser({
+    required bool isStaff,
+    bool isResponder = false,
+  }) async {
     if (isStaff) {
+      if (isResponder) return startForSignedInResponder();
       await stop();
       return const PushRegistration(PushRegistrationStatus.staffSession);
     }
@@ -325,8 +343,142 @@ class PushTokenService {
   /// unchanged token overwrites the same document.
   Future<PushRegistration> startForCurrentCitizen() async {
     final registration = await syncForCurrentCitizen();
-    if (registration.isRegistered) _listenForTokenRefresh();
+    if (registration.isRegistered) _listenForTokenRefresh(_store);
     return registration;
+  }
+
+  /// Registers an active responder device and keeps listening for rotation.
+  ///
+  /// The server rules accept the write only for an active `field_workers`
+  /// account or an active `ward_officers` account.
+  static const Duration _tokenTimeout = Duration(seconds: 15);
+  static const Duration _firestoreTimeout = Duration(seconds: 15);
+
+  Future<PushRegistration> startForSignedInResponder() async {
+    debugPrint('[US38] startForSignedInResponder: entry');
+    final registration = await syncForCurrentResponder();
+    debugPrint(
+      '[US38] startForSignedInResponder: exit status=${registration.status.name}',
+    );
+    if (registration.isRegistered) {
+      _listenForTokenRefresh(_responderStore);
+    }
+    return registration;
+  }
+
+  Future<PushRegistration> syncForCurrentResponder({String? uid}) async {
+    debugPrint('[US38] syncForCurrentResponder: start');
+    if (!isSupported) {
+      debugPrint(
+        '[US38] early return: unsupported (platform is not Android)',
+      );
+      return const PushRegistration(PushRegistrationStatus.unsupported);
+    }
+
+    final responder = (uid ?? _currentUid())?.trim() ?? '';
+    debugPrint(
+      '[US38] signed-in uid: ${responder.isEmpty ? '(none)' : responder}',
+    );
+    if (responder.isEmpty) {
+      debugPrint('[US38] early return: unavailable (no signed-in uid)');
+      return const PushRegistration(PushRegistrationStatus.unavailable);
+    }
+
+    bool? granted;
+    debugPrint('[US38] permission request: start');
+    try {
+      granted = await _messaging.requestPermission();
+      debugPrint('[US38] permission request: result=$granted');
+    } catch (error) {
+      debugPrint('[US38] permission request: exception $error');
+      debugPrint('Push permission request failed: $error');
+      return const PushRegistration(PushRegistrationStatus.unavailable);
+    }
+    if (granted == false) {
+      debugPrint(
+        '[US38] early return: denied (notification permission refused)',
+      );
+      await _removeDeviceFrom(_responderStore, responder);
+      return const PushRegistration(PushRegistrationStatus.denied);
+    }
+
+    try {
+      debugPrint('[US38] FCM token retrieval: start');
+      final String? rawToken;
+      try {
+        rawToken = await _messaging.currentToken().timeout(_tokenTimeout);
+      } on TimeoutException {
+        debugPrint(
+          '[US38] FCM token retrieval: timed out after '
+          '${_tokenTimeout.inSeconds}s',
+        );
+        return const PushRegistration(PushRegistrationStatus.unavailable);
+      } catch (error) {
+        debugPrint('[US38] FCM token retrieval: exception $error');
+        return const PushRegistration(PushRegistrationStatus.unavailable);
+      }
+      final token = (rawToken ?? '').trim();
+      debugPrint(
+        '[US38] FCM token retrieval: completed, empty=${token.isEmpty}',
+      );
+      if (token.isEmpty) {
+        debugPrint('[US38] early return: failed (empty FCM token)');
+        return const PushRegistration(PushRegistrationStatus.failed);
+      }
+
+      debugPrint('[US38] device id retrieval: start');
+      final deviceId = (await _deviceId.deviceId()).trim();
+      debugPrint(
+        '[US38] device id retrieval: done, empty=${deviceId.isEmpty}',
+      );
+      if (deviceId.isEmpty) {
+        debugPrint('[US38] early return: unavailable (empty device id)');
+        return const PushRegistration(PushRegistrationStatus.unavailable);
+      }
+
+      debugPrint(
+        '[US38] Firestore responder write: start '
+        'responder_devices/$responder/devices (deviceId=$deviceId)',
+      );
+      try {
+        await _responderStore
+            .save(
+              PushTokenRecord(
+                uid: responder,
+                token: token,
+                deviceId: deviceId,
+                platform: PushTokenRecord.android,
+                updatedAt: DateTime.now(),
+              ),
+            )
+            .timeout(_firestoreTimeout);
+      } on TimeoutException {
+        debugPrint(
+          '[US38] Firestore responder write: timed out after '
+          '${_firestoreTimeout.inSeconds}s',
+        );
+        return const PushRegistration(PushRegistrationStatus.unavailable);
+      } catch (error) {
+        debugPrint('[US38] Firestore responder write: failed $error');
+        return const PushRegistration(PushRegistrationStatus.unavailable);
+      }
+      debugPrint(
+        '[US38] Firestore responder write: success '
+        'responder_devices/$responder/devices',
+      );
+      return const PushRegistration(PushRegistrationStatus.registered);
+    } catch (error) {
+      debugPrint('[US38] responder registration failed: $error');
+      debugPrint('Responder push registration failed: $error');
+      return const PushRegistration(PushRegistrationStatus.unavailable);
+    }
+  }
+
+  /// Deletes this installation's responder token rows. Called on staff sign-out.
+  Future<void> unregisterResponder({String? uid}) async {
+    final responder = (uid ?? _currentUid())?.trim() ?? '';
+    if (responder.isEmpty) return;
+    await _removeDeviceFrom(_responderStore, responder);
   }
 
   Future<PushRegistration> syncForCurrentCitizen({String? uid}) async {
@@ -404,10 +556,16 @@ class PushTokenService {
   }
 
   Future<void> _removeDeviceQuietly(String citizen) async {
+    await _removeDeviceFrom(_store, citizen);
+  }
+
+  Future<void> _removeDeviceFrom(PushTokenStore store, String uid) async {
     try {
       final deviceId = (await _deviceId.deviceId()).trim();
       if (deviceId.isEmpty) return;
-      await _store.removeDevice(uid: citizen, deviceId: deviceId);
+      await store
+          .removeDevice(uid: uid, deviceId: deviceId)
+          .timeout(_firestoreTimeout);
     } catch (error) {
       debugPrint('Push token cleanup failed: $error');
     }
@@ -418,28 +576,34 @@ class PushTokenService {
   Future<void> stop() async {
     _generation += 1;
     _listenedUid = null;
+    _listenedStore = null;
     final subscription = _refreshSubscription;
     _refreshSubscription = null;
     await subscription?.cancel();
   }
 
-  void _listenForTokenRefresh() {
-    final citizen = (_currentUid() ?? '').trim();
-    if (citizen.isEmpty) return;
-    if (_refreshSubscription != null && _listenedUid == citizen) return;
+  void _listenForTokenRefresh(PushTokenStore store) {
+    final uid = (_currentUid() ?? '').trim();
+    if (uid.isEmpty) return;
+    if (_refreshSubscription != null &&
+        _listenedUid == uid &&
+        identical(_listenedStore, store)) {
+      return;
+    }
 
-    // A different citizen signed in on this device: drop the old listener.
+    // A different account or token store is active: drop the old listener.
     _refreshSubscription?.cancel();
     _refreshSubscription = null;
 
     final generation = ++_generation;
-    _listenedUid = citizen;
+    _listenedUid = uid;
+    _listenedStore = store;
 
     _refreshSubscription = _messaging.tokenRefreshes().listen(
       (token) async {
         if (generation != _generation) return;
         final current = (_currentUid() ?? '').trim();
-        if (current != citizen) return;
+        if (current != uid) return;
 
         final trimmed = token.trim();
         if (trimmed.isEmpty) return;
@@ -447,9 +611,9 @@ class PushTokenService {
           final deviceId = (await _deviceId.deviceId()).trim();
           if (deviceId.isEmpty) return;
           if (generation != _generation) return;
-          await _store.save(
+          await store.save(
             PushTokenRecord(
-              uid: citizen,
+              uid: uid,
               token: trimmed,
               deviceId: deviceId,
               platform: PushTokenRecord.android,

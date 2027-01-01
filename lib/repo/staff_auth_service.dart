@@ -10,6 +10,7 @@ import 'account_switcher_service.dart';
 import 'auth_service.dart';
 import 'firebase_bootstrap.dart';
 import 'push_token_service.dart';
+import 'emergency_alert_coordinator.dart';
 
 class StaffPhoneChallenge {
   const StaffPhoneChallenge({
@@ -294,6 +295,10 @@ class StaffAuthService {
   }
 
   static Future<void> signOut() async {
+    // Keep this device registered as a responder so emergency alerts can still
+    // reach it while the responder is signed out. Only the in-memory listener
+    // is stopped; the persisted token row stays for the central worker.
+    await EmergencyAlertCoordinator.instance.clearPending();
     await PushTokenService.instance.stop();
     if (!isConfigured) return;
     try {
@@ -327,7 +332,6 @@ class StaffAuthService {
     // Read the admin list before deciding the role, so adding or removing a
     // super admin in Firestore takes effect on the next sign-in.
     await loadSuperAdminEmails();
-    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
     final session = await _loadEmailStaffSession(result.user, normalizedEmail);
     final service = AccountSwitcherService.instance;
     final save = await service.capturePasswordAccount(
@@ -346,6 +350,12 @@ class StaffAuthService {
                   'Remove it before adding another.',
       );
     }
+    // US-38: active ward officers and field workers register as responders.
+    unawaited(
+      session.isSuperAdmin
+          ? PushTokenService.instance.startForSignedInUser(isStaff: true)
+          : PushTokenService.instance.startForSignedInResponder(),
+    );
     return session;
   }
 
@@ -449,9 +459,15 @@ class StaffAuthService {
       throw AuthFailure(_friendlyPhoneMessage(error));
     }
 
-    // US-27: staff phone sessions store no citizen push token.
-    unawaited(PushTokenService.instance.startForSignedInUser(isStaff: true));
-    return _loadStaffSession(result.user, challenge.phoneNumber);
+    final session = await _loadStaffSession(result.user, challenge.phoneNumber);
+    // US-27/US-38: staff phone sessions store no citizen push token; active
+    // ward officers register as emergency responders instead.
+    unawaited(
+      session.isSuperAdmin
+          ? PushTokenService.instance.startForSignedInUser(isStaff: true)
+          : PushTokenService.instance.startForSignedInResponder(),
+    );
+    return session;
   }
 
   Future<void> updateStaffPassword(String newPassword) async {
@@ -598,6 +614,7 @@ class StaffAuthService {
       final snapshot = await FirebaseFirestore.instance
           .collection('field_workers')
           .where('emailLower', isEqualTo: email)
+          .where('active', isEqualTo: true)
           .limit(1)
           .get();
       if (snapshot.docs.isEmpty) return null;

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../viewmodel/staff_login_view_model.dart';
 import '../constants/app_strings.dart';
 import '../repo/staff_auth_service.dart';
+import '../repo/session_service.dart';
 import '../constants/app_theme.dart';
 import '../constants/validators.dart';
 import '../widgets/app_lock_gate.dart';
@@ -189,7 +190,18 @@ class _StaffLoginViewState extends State<_StaffLoginView> {
       return;
     }
 
+    // Default to a remembered session so reopening the app restores the staff
+    // workspace; the remember-me prompt can still clear it if declined.
+    await const SessionService().saveStaffSession(
+      identifier: session.identifier,
+      isPhone: session.isPhone,
+      isSuperAdmin: session.isSuperAdmin,
+      isWorker: session.isWorker,
+    );
+    await const SessionService().saveRememberMe(true);
+
     TextInput.finishAutofillContext();
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       NsPageRoute<void>(
         style: NsTransitionStyle.fade,
