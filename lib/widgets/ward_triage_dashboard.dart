@@ -481,10 +481,11 @@ class WardPriorityDashboard extends StatelessWidget {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
+        final emergency = viewModel.emergencyReports;
         final disputed = viewModel.disputedReports;
         final high = [
           for (final report in viewModel.highPriorityReports)
-            if (!report.isDisputed) report,
+            if (!report.isDisputed && !report.isEmergency) report,
         ];
         final now = DateTime.now();
 
@@ -501,7 +502,7 @@ class WardPriorityDashboard extends StatelessWidget {
             ),
           );
         }
-        if (disputed.isEmpty && high.isEmpty) {
+        if (emergency.isEmpty && disputed.isEmpty && high.isEmpty) {
           return NsCard(
             key: const Key('priority-empty'),
             padding: const EdgeInsets.all(20),
@@ -536,6 +537,69 @@ class WardPriorityDashboard extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (emergency.isNotEmpty) ...[
+              Container(
+                key: const Key('priority-emergency-section'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.hairline,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Rapid-Response Emergency (${emergency.length})',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: tokens.heading,
+                            ),
+                          ),
+                        ),
+                        const NsChip(
+                          label: 'BYPASSED QUEUE',
+                          tone: NsChipTone.sun,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < emergency.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _TriageReportCard(
+                        report: emergency[i],
+                        unread: viewModel.isUnread(emergency[i].id),
+                        strings: strings,
+                        onTap: () => _openCase(context, emergency[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (disputed.isNotEmpty) ...[
               Container(
                 key: const Key('priority-reopened-section'),
@@ -623,11 +687,11 @@ class WardPriorityDashboard extends StatelessWidget {
                 key: const Key('priority-high-section'),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  color: tokens.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: const Color(0xFFDC2626),
-                    width: 1.5,
+                    color: tokens.hairline,
+                    width: 1,
                   ),
                 ),
                 child: Column(

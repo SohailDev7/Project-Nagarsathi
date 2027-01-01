@@ -1769,6 +1769,39 @@ class _ReportSheet extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (report.isEmergency) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const Key('map-emergency-badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDC2626),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            strings.reportEmergencyBadge,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 8),
                   NsChip(label: statusLabel, tone: statusTone, compact: true),
                 ],
