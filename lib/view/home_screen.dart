@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../constants/wards_catalog.dart';
+import '../repo/emergency_alert_coordinator.dart';
 import '../viewmodel/home_view_model.dart';
 import '../constants/app_strings.dart';
 import '../model/app_notification.dart';
@@ -468,6 +469,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   Future<void> _signOut() async {
     final vm = context.read<HomeViewModel>();
+    await EmergencyAlertCoordinator.instance.clearPending();
     await AccountSwitcherService.instance.clearAll();
     await vm.signOut();
     if (!mounted) return;

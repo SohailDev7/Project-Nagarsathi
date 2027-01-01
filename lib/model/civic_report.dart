@@ -920,6 +920,13 @@ class SubmittedReport {
   /// The ward refused this report.
   bool get isRejected => status == statusRejected;
 
+  /// True once the report has reached a terminal state that no longer needs
+  /// responder attention (resolved, rejected, or cancelled).
+  bool get isTerminal =>
+      status == statusResolved ||
+      status == statusRejected ||
+      status == statusCancelled;
+
   /// The ward took this report in.
   bool get isAccepted => status == statusAccepted;
 

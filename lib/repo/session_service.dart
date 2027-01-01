@@ -145,6 +145,171 @@ class SessionService {
     }
   }
 
+  static const pendingEmergencyPrefix = 'pending_emergency_report_id_';
+  static const pendingEmergencyGlobalKey = 'pending_emergency_report_id';
+  static const pendingEmergencyPayloadPrefix = 'pending_emergency_payload_';
+  static const pendingEmergencyPayloadGlobalKey = 'pending_emergency_payload';
+  static const pendingEmergencyResponderUidGlobalKey =
+      'pending_emergency_responder_uid';
+  static const lastResponderUidKey = 'last_responder_uid';
+
+  /// Persists a pending emergency report id for one responder uid.
+  Future<void> savePendingEmergencyReportId(String uid, String reportId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$pendingEmergencyPrefix$uid', reportId);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Reads the pending emergency report id for one responder uid.
+  Future<String?> loadPendingEmergencyReportId(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('$pendingEmergencyPrefix$uid');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists the full emergency alert payload JSON for one responder uid so
+  /// an app restart restores the alert's title, body and coordinates.
+  Future<void> savePendingEmergencyPayload(String uid, String payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$pendingEmergencyPayloadPrefix$uid', payload);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Reads the stored emergency alert payload JSON for one responder uid.
+  Future<String?> loadPendingEmergencyPayload(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('$pendingEmergencyPayloadPrefix$uid');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Removes the pending emergency report id and payload for one responder
+  /// uid.
+  Future<void> clearPendingEmergencyReportId(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('$pendingEmergencyPrefix$uid');
+      await prefs.remove('$pendingEmergencyPayloadPrefix$uid');
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Persists a pending emergency report id for the next responder to claim
+  /// (used before the responder uid is known, e.g. cold start).
+  Future<void> savePendingEmergencyReportIdGlobal(String reportId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(pendingEmergencyGlobalKey, reportId);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  Future<String?> loadPendingEmergencyReportIdGlobal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(pendingEmergencyGlobalKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists the full emergency alert payload JSON before the responder uid
+  /// is known.
+  Future<void> savePendingEmergencyPayloadGlobal(String payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(pendingEmergencyPayloadGlobalKey, payload);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  Future<String?> loadPendingEmergencyPayloadGlobal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(pendingEmergencyPayloadGlobalKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearPendingEmergencyReportIdGlobal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(pendingEmergencyGlobalKey);
+      await prefs.remove(pendingEmergencyPayloadGlobalKey);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Persists the responder uid that a logged-out notification is intended
+  /// for, so a later sign-in can restore the alert only for that account.
+  Future<void> savePendingEmergencyResponderUidGlobal(String uid) async {
+    final value = uid.trim();
+    if (value.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(pendingEmergencyResponderUidGlobalKey, value);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  Future<String?> loadPendingEmergencyResponderUidGlobal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(pendingEmergencyResponderUidGlobalKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearPendingEmergencyResponderUidGlobal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(pendingEmergencyResponderUidGlobalKey);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  /// Remembers the last responder account that registered this device, even
+  /// after that account signs out, so an emergency that arrives while logged
+  /// out can be associated with the intended responder.
+  Future<void> saveLastResponderUid(String uid) async {
+    final value = uid.trim();
+    if (value.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(lastResponderUidKey, value);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  Future<String?> loadLastResponderUid() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(lastResponderUidKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Clears stored staff session details.
   Future<void> clearStaffSession() async {
     try {
