@@ -8,6 +8,8 @@ import 'package:projectnagarsathi/model/issue_category.dart';
 import 'package:projectnagarsathi/view/report_issue_screen.dart';
 import 'package:projectnagarsathi/viewmodel/report_issue_view_model.dart';
 import 'package:projectnagarsathi/viewmodel/ward_triage_view_model.dart';
+import 'package:projectnagarsathi/widgets/feed_story_card.dart';
+import 'package:projectnagarsathi/widgets/municipality_report_card.dart';
 import 'package:projectnagarsathi/widgets/ward_triage_dashboard.dart';
 
 void main() {
@@ -231,5 +233,91 @@ void main() {
         expect(e != n, isTrue);
       }
     });
+
+    testWidgets('FeedStoryCard and MunicipalityReportCard show EMERGENCY badge', (
+      tester,
+    ) async {
+      final report = SubmittedReport(
+        id: 'em-badge-1',
+        category: IssueCategory.emergencyLiveWire,
+        description: 'Exposed live wire sparking near school.',
+        createdAt: DateTime.utc(2026, 12, 21, 10, 0),
+        ward: 16,
+        priority: ReportPriority.critical,
+        isEmergency: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                FeedStoryCard(
+                  report: report,
+                  isMine: false,
+                  liveProfile: null,
+                  onTap: () {},
+                  onMore: () {},
+                  liked: false,
+                  likeCount: 0,
+                  commentCount: 0,
+                  onLike: () {},
+                  onComment: () {},
+                ),
+                MunicipalityReportCard(
+                  report: report,
+                  strings: en,
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('feed-emergency-badge')), findsOneWidget);
+      expect(find.byKey(const Key('muni-emergency-badge')), findsOneWidget);
+      expect(find.text('EMERGENCY'), findsNWidgets(2));
+    });
+
+    testWidgets(
+      'WardPriorityDashboard renders Rapid-Response Emergency section at top',
+      (tester) async {
+        final viewModel = WardTriageViewModel(onNewReportChime: () {});
+        addTearDown(viewModel.dispose);
+        viewModel.bindToWard(16);
+        viewModel.ingestReports([
+          SubmittedReport(
+            id: 'em-prio-1',
+            category: IssueCategory.emergencyGasLeak,
+            description: 'Gas leak reported near market.',
+            createdAt: DateTime.utc(2026, 12, 21, 10, 0),
+            ward: 16,
+            priority: ReportPriority.critical,
+            isEmergency: true,
+          ),
+        ]);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: WardPriorityDashboard(viewModel: viewModel),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(const Key('priority-emergency-section')),
+          findsOneWidget,
+        );
+        expect(find.text('Rapid-Response Emergency (1)'), findsOneWidget);
+        expect(find.text('BYPASSED QUEUE'), findsOneWidget);
+      },
+    );
   });
 }
